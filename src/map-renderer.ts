@@ -220,7 +220,7 @@ export function mapPadding() {
   if (matchMedia('(max-width: 720px)').matches) {
     return {
       top: Math.min(170, map.height * 0.28),
-      bottom: panel.height ? map.bottom - panel.top + 24 : 86,
+      bottom: panel.height && panel.bottom < map.bottom ? map.bottom - panel.top + 24 : 86,
       left: 24, right: 24,
     };
   }

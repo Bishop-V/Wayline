@@ -38,8 +38,10 @@ function placeRecord(feature) {
     || (tags.highway === 'bus_stop' ? 'bus_stop' : undefined) || tags.railway || tags.public_transport
     || (tags.building && tags.building !== 'no' ? 'building' : undefined);
   if (!kind || kind === 'no') return;
+  const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+  const unit = tags['addr:unit'];
   const address = [
-    [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' '),
+    street && unit ? street + ' #' + unit : street,
     tags['addr:city'], [tags['addr:province'], tags['addr:postcode']].filter(Boolean).join(' '),
   ].filter(Boolean).join(', ');
   const wikidata = /^Q\d+$/.test(tags.wikidata ?? '') ? tags.wikidata : undefined;
@@ -51,10 +53,24 @@ function placeRecord(feature) {
     address: address || undefined,
     phone: tags['contact:phone'] || tags.phone,
     website: tags['contact:website'] || tags.website,
+    description: tags['description:en'] || tags.description,
+    openingHours: tags.opening_hours,
+    wheelchair: tags.wheelchair,
+    operator: tags.operator,
+    network: tags.network,
     commons: tags.wikimedia_commons,
     image: tags.image,
     wikidata,
   };
+}
+
+export function osmFromTileId(id) {
+  if (!/^pois:\d+$/.test(id)) return;
+  const encoded = Number(id.slice(5));
+  const type = Math.floor(encoded / 2 ** 44);
+  if (Number.isSafeInteger(encoded) && [1, 2, 3].includes(type)) {
+    return ['', 'node', 'way', 'relation'][type] + '/' + (encoded % 2 ** 44);
+  }
 }
 
 export async function preparePlaceCatalog({ osmium, extract, dataDir, output, baseIndex, bounds }) {
@@ -67,11 +83,8 @@ export async function preparePlaceCatalog({ osmium, extract, dataDir, output, ba
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
     const known = new Map();
     for (const [id, , , , kind] of JSON.parse(await readFile(baseIndex, 'utf8'))) {
-      const encoded = Number(id.split(':')[1]);
-      const type = Math.floor(encoded / 2 ** 44);
-      if (id.startsWith('pois:') && [1, 2, 3].includes(type)) {
-        known.set(['', 'node', 'way', 'relation'][type] + '/' + (encoded % 2 ** 44), { id, kind });
-      }
+      const osm = osmFromTileId(id);
+      if (osm) known.set(osm, { id, kind });
     }
     const places = new Map();
     const [west, south, east, north] = bounds;

@@ -27,7 +27,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
     minZoom: 10, maxZoom: 20, zoomSnap: 0.25, maxBounds: bounds, maxBoundsViscosity: 1,
     zoomControl: false, attributionControl: false, preferCanvas: true,
   });
-  L.control.scale({ imperial: false, maxWidth: 100 }).addTo(map);
+  L.control.scale({ imperial: false, maxWidth: 80 }).addTo(map);
   map.createPane('train-lines').style.zIndex = '350';
   const trains = L.geoJSON(undefined, {
     pane: 'train-lines',
@@ -81,6 +81,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
   let trainsVisible = false;
   function setTheme(value: Theme) {
     const palette = mapPalette(value);
+    map.getContainer().style.backgroundColor = palette.background;
     basemap?.remove();
     const layer = leafletLayer({
       url: archive, bounds, noWrap: true, maxDataZoom: region.maxZoom, maxZoom: 20,
@@ -88,6 +89,12 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
       backgroundColor: palette.background, devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });
     if (!(layer instanceof L.GridLayer)) throw new Error('The 2D tile layer did not initialize.');
+    const tileSize = layer.getTileSize();
+    layer.on('tileload', ({ tile }: L.TileEvent) => {
+      // Overlap rendered canvases by one pixel to cover fractional zoom seams.
+      tile.style.width = `${tileSize.x + 1}px`;
+      tile.style.height = `${tileSize.y + 1}px`;
+    });
     basemap = layer.once('load', () => showMapStatus('')).addTo(map);
   }
   map.on('click', ({ latlng }: L.LeafletMouseEvent) => click([latlng.lng, latlng.lat]));

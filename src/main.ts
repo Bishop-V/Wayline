@@ -1,8 +1,8 @@
 import './style.css';
 import {
-  ArrowUpDown, Bookmark, Bike, BusFront, CarFront, Check, Coffee, Compass, Copy, Download, ExternalLink,
-  Footprints, Globe, Info, LocateFixed, MapPin, Minus, Moon, PanelLeftClose, PanelLeftOpen, Phone, Plus, Route, Search,
-  Share2, Sun, TrainFront, TramFront, Trees, Utensils, X, createIcons,
+  Accessibility, ArrowUpDown, Bookmark, Bike, BusFront, CarFront, Check, ChevronDown, Clock, Coffee, Compass, Copy, Download,
+  ExternalLink, Footprints, Globe, Info, Layers, LocateFixed, MapPin, Menu, Minus, Moon, PanelLeftClose, PanelLeftOpen, Phone, Plus, Radar,
+  RotateCcw, Route, Search, Share2, Sun, TrainFront, TramFront, Trees, Utensils, X, createIcons,
 } from 'lucide';
 import region from '../config/region.json';
 import type { MapView } from './map-renderer';
@@ -13,15 +13,17 @@ import type { Journey, Mode } from './motis';
 import { setupOffline } from './offline';
 import { setupLiveTransit } from './live-transit';
 import {
-  categories, featuredPlaces, kindLabel, nearbyPlaces, normalize, osmFeature, parseCoordinates, pin,
-  placeDetails, placePhoto, samePlace, searchPlaces,
+  categories, findPlaceByReference, kindLabel, nearbyPlaces, normalize, osmFeature, parseCoordinates, pin,
+  placeDetails, placePhoto, placeReference, samePlace, searchPlaces,
 } from './places';
 import type { Category, Place, Point } from './places';
 import { poiIcon } from './poi-symbols';
+import { originalReviewUrl, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
 
 const icons = {
-  ArrowUpDown, Bookmark, Bike, BusFront, CarFront, Check, Coffee, Compass, Copy, Download, ExternalLink, Footprints, Globe, Info,
-  LocateFixed, MapPin, Minus, Moon, PanelLeftClose, PanelLeftOpen, Phone, Plus, Route, Search, Share2, Sun, TrainFront, TramFront, Trees, Utensils, X,
+  Accessibility, ArrowUpDown, Bookmark, Bike, BusFront, CarFront, Check, ChevronDown, Clock, Coffee, Compass, Copy, Download,
+  ExternalLink, Footprints, Globe, Info, Layers, LocateFixed, MapPin, Menu, Minus, Moon, PanelLeftClose, PanelLeftOpen, Phone, Plus, Radar,
+  RotateCcw, Route, Search, Share2, Sun, TrainFront, TramFront, Trees, Utensils, X,
 };
 const drawIcons = () => createIcons({ icons });
 function byId<T extends HTMLElement = HTMLElement>(id: string) {
@@ -70,6 +72,11 @@ const routeStatus = byId('route-status');
 const savedStatus = byId('saved-status');
 const resultsPanel = byId('results-panel');
 const searchArea = byId('search-area');
+const mapMenu = byId<HTMLDialogElement>('map-menu');
+const menuButton = byId('menu-button');
+const about = byId<HTMLDialogElement>('about');
+const sidebar = byId('map-sidebar');
+const showSidebar = byId<HTMLInputElement>('show-sidebar');
 const routeInputs = { from: byId<HTMLInputElement>('route-from'), to: byId<HTMLInputElement>('route-to') };
 const routeDate = byId<HTMLInputElement>('route-date');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
@@ -81,6 +88,7 @@ let currentSearch: AbortController | undefined;
 let currentRoute: AbortController | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let selected: Place | undefined;
+let shareRequest = 0;
 let activeCategory: Category | undefined;
 let categoryCenter: Point | undefined;
 let explorePins: Place[] = [];
@@ -130,7 +138,7 @@ function showTheme() {
   root.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--panel').trim());
   const button = byId('toggle-theme');
-  button.replaceChildren(icon(theme === 'dark' ? 'sun' : 'moon'));
+  button.firstElementChild?.replaceWith(icon(theme === 'dark' ? 'sun' : 'moon'));
   button.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
   button.setAttribute('aria-pressed', String(theme === 'dark'));
   drawIcons();
@@ -162,7 +170,12 @@ function formatPoint(point: Point) {
 }
 async function share(place: Place, button: HTMLButtonElement) {
   const url = new URL(location.href);
-  url.hash = 'pin=' + formatPoint(place.point).replace(' ', '');
+  url.search = '';
+  const [lon, lat] = place.point;
+  const params = new URLSearchParams({ pin: lat.toFixed(6) + ',' + lon.toFixed(6) });
+  const reference = placeReference(place);
+  if (reference) params.set('place', reference);
+  url.hash = params.toString();
   try {
     await navigator.clipboard.writeText(url.href);
     button.replaceChildren(icon('check'), document.createTextNode('Copied'));
@@ -179,9 +192,9 @@ function websiteUrl(value?: string) {
   } catch { return; }
 }
 
-function addDetailRow(list: HTMLElement, glyph: string, label: string, href?: string) {
+function addDetailRow(list: HTMLElement, glyph: string, label: string | HTMLElement, href?: string) {
   const row = element('li', 'detail-info-row');
-  const item = href ? element('a', '', label) : element('span', '', label);
+  const item = typeof label === 'string' ? element(href ? 'a' : 'span', '', label) : label;
   if (item instanceof HTMLAnchorElement && href) {
     item.href = href;
     if (href.startsWith('http')) {
@@ -226,15 +239,79 @@ async function renderPlacePhoto(heading: HTMLElement, place: Place) {
   image.src = photoAsset(photo.file);
 }
 
-function renderDetail(place: Place) {
+function reviewLink(label: string, href: string) {
+  const link = element('a', '', label);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+async function renderPlaceReviews(section: HTMLElement, place: Place) {
+  const url = reviewPlaceUrl(place);
+  if (!url) return;
+  const heading = element('div', 'detail-reviews-heading');
+  heading.append(element('h3', '', 'Reviews'), reviewLink('Add a review on Mangrove', url));
+  const content = element('div');
+  section.replaceChildren(heading, content);
+  section.hidden = false;
+  try {
+    const reviews = await placeReviews(place);
+    if (!reviews.length) {
+      content.append(element('p', 'muted', 'No reviews in the local map.'));
+      return;
+    }
+    const list = element('ul', 'detail-review-list');
+    for (const review of reviews) {
+      const item = element('li');
+      const author = element('strong', '', review.nickname || 'Mangrove reviewer');
+      const byline = element('div', 'detail-review-byline');
+      byline.append(author);
+      if (review.rating !== undefined) {
+        const rating = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(review.rating / 20);
+        byline.append(element('span', '', rating + ' / 5'));
+      }
+      item.append(byline);
+      if (review.opinion) item.append(element('p', 'detail-review-opinion', review.opinion));
+      const credit = element('div', 'detail-review-credit');
+      if (review.issued) {
+        const date = new Date(review.issued * 1000);
+        const stamp = element('time', '', date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }));
+        stamp.dateTime = date.toISOString();
+        credit.append(stamp, ' · ');
+      }
+      const license = reviewLicenses[review.license];
+      credit.append(reviewLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', reviewLink(license.name, license.url));
+      item.append(credit);
+      list.append(item);
+    }
+    content.append(list);
+  } catch {
+    content.append(element('p', 'muted', 'Local reviews are unavailable.'));
+  }
+}
+
+function renderDetail(place: Place, returnFocus?: HTMLElement) {
   const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
+  const title = element('h2', '', place.name);
+  title.id = detail.id + '-title';
+  detail.setAttribute('role', 'region');
+  detail.setAttribute('aria-labelledby', title.id);
   const heading = element('div', 'detail-heading');
-  const title = element('div');
   const kind = element('p', 'detail-kind');
   kind.append(poiIcon(place.kind), kindLabel(place));
-  title.append(element('h2', '', place.name), kind);
-  heading.append(title, action('', 'x', () => { detail.hidden = true; }, 'icon-button close-detail'));
-  heading.querySelector('button')?.setAttribute('aria-label', 'Close details');
+  if (place.network) kind.append(' · ' + place.network);
+  heading.append(title, kind);
+  const toolbar = element('div', 'detail-toolbar');
+  const close = action('', 'x', () => {
+    detail.hidden = true;
+    const fallback = sidebar.hidden ? menuButton : byId('tab-' + view);
+    const focus = returnFocus?.isConnected && returnFocus.getClientRects().length ? returnFocus : fallback;
+    focus.focus({ preventScroll: true });
+  }, 'icon-button close-detail');
+  close.setAttribute('aria-label', 'Close details');
+  close.title = 'Close details';
+  toolbar.append(close);
   const actions = element('div', 'detail-actions');
   let isSaved = saved.some((item) => samePlace(item, place));
   const save = action(isSaved ? 'Saved' : 'Save', 'bookmark', () => {
@@ -260,8 +337,30 @@ function renderDetail(place: Place) {
     switchView('route');
     routeInputs.from.focus();
   }, 'emphasis');
+  const choices = element('div', 'detail-nearby');
+  choices.id = detail.id + '-nearby';
+  choices.hidden = true;
+  choices.setAttribute('role', 'group');
+  choices.setAttribute('aria-label', 'Nearby categories');
+  const nearby = action('Nearby', 'radar', () => {
+    choices.hidden = !choices.hidden;
+    nearby.setAttribute('aria-expanded', String(!choices.hidden));
+  });
+  nearby.setAttribute('aria-expanded', 'false');
+  nearby.setAttribute('aria-controls', choices.id);
+  for (const key of Object.keys(categories) as Category[]) {
+    const category = categories[key];
+    choices.append(action(category.title, category.icon, () => {
+      switchView('explore');
+      byId('place-detail').hidden = true;
+      searchInput.value = '';
+      updateCategories(key);
+      document.querySelector<HTMLElement>('[data-category="' + key + '"]')?.focus();
+      void runExplore(false, place);
+    }));
+  }
   const copy = action('Share', 'share-2', () => { void share(place, copy); });
-  actions.append(directions, save, copy);
+  actions.append(directions, save, nearby, copy);
   const osm = element('a', 'osm-link', 'View or edit in OpenStreetMap');
   const openMap = new URL('https://www.openstreetmap.org/');
   const feature = osmFeature(place);
@@ -275,12 +374,26 @@ function renderDetail(place: Place) {
   notice.setAttribute('role', 'status');
   const info = element('ul', 'detail-info');
   addDetailRow(info, 'map-pin', place.address || formatPoint(place.point));
+  if (place.openingHours === '24/7') addDetailRow(info, 'clock', 'Open 24 hours');
+  else if (place.openingHours) {
+    const hours = element('details', 'detail-hours');
+    const summary = element('summary', '', 'Opening hours');
+    summary.append(icon('chevron-down'));
+    const schedule = place.openingHours.includes('"') ? place.openingHours : place.openingHours.replace(/;\s*/g, '\n');
+    hours.append(summary, element('p', '', schedule));
+    addDetailRow(info, 'clock', hours);
+  }
+  const website = websiteUrl(place.website);
+  if (website) addDetailRow(info, 'globe', website.hostname.replace(/^www\./, ''), website.href);
   if (place.phone) {
     const phone = place.phone.replace(/[^\d+]/g, '');
     addDetailRow(info, 'phone', place.phone, /^\+?\d+$/.test(phone) ? 'tel:' + phone : undefined);
   }
-  const website = websiteUrl(place.website);
-  if (website) addDetailRow(info, 'globe', website.hostname.replace(/^www\./, ''), website.href);
+  if (place.operator && place.operator !== place.network) addDetailRow(info, 'info', 'Operated by ' + place.operator);
+  const wheelchair = { yes: 'Wheelchair accessible', limited: 'Limited wheelchair access', no: 'No wheelchair access' } as const;
+  if (place.wheelchair === 'yes' || place.wheelchair === 'limited' || place.wheelchair === 'no') {
+    addDetailRow(info, 'accessibility', wheelchair[place.wheelchair]);
+  }
   const issues = element('a', 'osm-link', 'Report a map issue');
   const note = new URL('/note/new', openMap);
   note.hash = 'map=17/' + place.point[1] + '/' + place.point[0];
@@ -289,7 +402,9 @@ function renderDetail(place: Place) {
   issues.rel = 'noopener noreferrer';
   const links = element('div', 'osm-links');
   links.append(osm, issues);
-  detail.replaceChildren(heading, actions, info, notice);
+  detail.replaceChildren(toolbar, heading, actions, choices);
+  if (place.description) detail.append(element('p', 'detail-description', place.description));
+  detail.append(info, notice);
   if ((categories.transit.kinds as readonly string[]).includes(place.kind)) {
     const board = element('div', 'departures');
     const output = element('div');
@@ -316,26 +431,49 @@ function renderDetail(place: Place) {
     board.append(load, output);
     detail.append(board);
   }
-  detail.append(links);
+  const reviews = element('section', 'detail-reviews');
+  reviews.hidden = true;
+  detail.append(reviews, links);
   detail.hidden = false;
   drawIcons();
   void renderPlacePhoto(heading, place);
+  void renderPlaceReviews(reviews, place);
   return detail;
 }
 function selectPlace(place: Place, fly = true) {
+  shareRequest++;
   selected = place;
   setPanelOpen(true);
-  const detail = renderDetail(place);
+  const active = document.activeElement;
+  const returnFocus = active instanceof HTMLElement && active.matches('button, input')
+    && !active.closest('.place-detail') ? active : undefined;
+  const detail = renderDetail(place, returnFocus);
+  resultsPanel.scrollTop = 0;
+  detail.querySelector<HTMLButtonElement>('.close-detail')?.focus({ preventScroll: true });
   const selectedView = view;
   void placeDetails(place).then((record) => {
     if (record !== place && selected === place && view === selectedView && !detail.hidden) {
+      const restoreFocus = detail.contains(document.activeElement);
       selected = record;
-      renderDetail(record);
+      renderDetail(record, returnFocus);
+      if (restoreFocus) detail.querySelector<HTMLButtonElement>('.close-detail')?.focus({ preventScroll: true });
       mapView?.mark(record.point, false, record);
     }
   });
-  resultsPanel.scrollTop = 0;
   mapView?.mark(place.point, fly, place.id.startsWith('pin:') ? undefined : place);
+}
+
+async function openSharedPlace() {
+  const request = ++shareRequest;
+  const previousView = view;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const reference = params.get('place');
+  const fallback = parseCoordinates(params.get('pin') ?? '');
+  const match = reference ? await findPlaceByReference(reference).catch(() => undefined) : undefined;
+  const place = match && supportedPoint(match.point) ? match : fallback;
+  if (request !== shareRequest || previousView !== view || !place || !supportedPoint(place.point)) return;
+  if (view !== 'explore') switchView('explore');
+  selectPlace(place);
 }
 function setEndpoint(side: Endpoint, place: Place) {
   endpoints[side] = place;
@@ -352,7 +490,7 @@ function clickMap(point: Point, place?: Place) {
     return;
   }
   if (view !== 'explore' && (view !== 'saved' || !place || !saved.some((item) => samePlace(item, place)))) switchView('explore');
-  selectPlace(place ?? pin(point), false);
+  selectPlace(place ?? pin(point), Boolean(place));
 }
 function biasPoint(): Point {
   return mapView?.center() ?? [region.center[0], region.center[1]];
@@ -378,26 +516,26 @@ function showSearchArea() {
   const center = biasPoint();
   searchArea.hidden = Math.hypot(center[0] - categoryCenter[0], center[1] - categoryCenter[1]) < 0.005;
 }
-async function runExplore(submit = false) {
+async function runExplore(submit = false, around?: Place) {
   currentSearch?.abort();
   const controller = new AbortController();
   currentSearch = controller;
   const query = searchInput.value.trim();
-  exploreStatus.textContent = submit ? 'Searching…' : '';
+  exploreStatus.textContent = submit && query ? 'Searching…' : '';
   try {
     if (activeCategory) {
-      const center = biasPoint();
+      const center = around?.point ?? biasPoint();
       const result = await nearbyPlaces(activeCategory, center);
       if (controller.signal.aborted || !activeCategory) return;
       categoryCenter = center;
-      displayPlaces(categories[activeCategory].label, result);
+      const category = categories[activeCategory];
+      displayPlaces(around ? category.title + ' near ' + around.name : category.label, result);
       showSearchArea();
       if (!result.length) exploreStatus.textContent = 'Try moving the map to another area.';
       return;
     }
     if (!query) {
-      const result = await featuredPlaces();
-      if (!controller.signal.aborted) displayPlaces('', result);
+      displayPlaces('', []);
       return;
     }
     const coordinates = parseCoordinates(query);
@@ -575,10 +713,30 @@ async function runDirections() {
 for (const tab of views) byId('tab-' + tab).addEventListener('click', () => {
   switchView(tab);
   if (tab === 'route') routeInputs.from.focus();
+  else byId(tab === 'explore' ? 'place-detail' : 'saved-detail').hidden = true;
 });
 byId('panel-toggle').addEventListener('click', () => setPanelOpen(resultsPanel.hidden));
+menuButton.addEventListener('click', () => {
+  mapMenu.showModal();
+  menuButton.setAttribute('aria-expanded', 'true');
+});
+mapMenu.addEventListener('close', () => menuButton.setAttribute('aria-expanded', String(mapMenu.open)));
+showSidebar.checked = readLocal<boolean>('show-sidebar', true) !== false;
+sidebar.hidden = !showSidebar.checked;
+showSidebar.addEventListener('change', () => {
+  sidebar.hidden = !showSidebar.checked;
+  storeLocal('show-sidebar', showSidebar.checked);
+});
+for (const button of mapMenu.querySelectorAll<HTMLButtonElement>('[data-menu-target]')) {
+  button.addEventListener('click', () => {
+    const target = byId(button.dataset.menuTarget!);
+    mapMenu.close();
+    target.click();
+    if (target.id === 'tab-explore' || target.id === 'tab-saved') (sidebar.hidden ? menuButton : target).focus();
+  });
+}
 byId('about-button').addEventListener('click', () => {
-  byId<HTMLDialogElement>('about').showModal();
+  about.showModal();
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
   void fetch(asset('provenance.json')).then(async (response) => {
@@ -614,6 +772,7 @@ searchInput.addEventListener('keydown', (event) => {
   const first = byId('place-list').querySelector('button');
   if (!first) return;
   event.preventDefault();
+  byId('place-detail').hidden = true;
   setPanelOpen(true);
   first.focus();
 });
@@ -622,6 +781,7 @@ byId('search-form').addEventListener('submit', (event) => {
   if (view !== 'explore' || resultsPanel.hidden) switchView('explore');
   clearTimeout(searchTimer);
   updateCategories();
+  byId('place-detail').hidden = true;
   void runExplore(true);
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void runDirections(); });
@@ -663,7 +823,10 @@ byId('swap-route').addEventListener('click', () => {
 });
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
-byId('reset-map').addEventListener('click', () => mapView?.reset());
+byId('reset-map').addEventListener('click', () => {
+  mapMenu.close();
+  mapView?.reset();
+});
 byId('toggle-trains').addEventListener('click', () => {
   if (!mapView) return;
   const button = byId('toggle-trains');
@@ -696,11 +859,16 @@ byId('locate').addEventListener('click', () => {
   }, () => showMapStatus('Could not read your location. Check browser permissions.'), { timeout: 7000 });
 });
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !byId<HTMLDialogElement>('about').open) {
+  if (mapMenu.open || about.open) return;
+  if (event.key === 'Escape' && !byId('map-layer-options').matches(':popover-open')) {
+    const detail = document.activeElement?.closest('.place-detail');
     if (picking) clearPick();
+    else if (detail) detail.querySelector<HTMLButtonElement>('.close-detail')?.click();
     else if (document.activeElement === searchInput || resultsPanel.contains(document.activeElement)) {
       setPanelOpen(false);
-      byId('panel-toggle').focus();
+      const toggle = byId('panel-toggle');
+      const fallback = sidebar.hidden ? menuButton : byId('tab-explore');
+      (toggle.getClientRects().length ? toggle : fallback).focus();
     }
   }
   if (event.key !== '/' || (event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable]'))) return;
@@ -731,14 +899,17 @@ async function startMap() {
       return;
     }
   }
+  const scale = container.querySelector('.maplibregl-ctrl-scale, .leaflet-control-scale');
+  if (scale) byId('map-scale').append(scale);
   setupLiveTransit(mapView);
   mapView.onMoveEnd(showSearchArea);
   syncResultPins();
   if (activeJourney) mapView.setRoute(activeJourney);
   else if (selected) mapView.mark(selected.point, true, selected.id.startsWith('pin:') ? undefined : selected);
-  const url = new URLSearchParams(location.hash.slice(1));
-  const shared = parseCoordinates(url.get('pin') ?? '');
-  if (shared && supportedPoint(shared.point)) mapView.whenReady(() => selectPlace(shared));
+  mapView.whenReady(() => {
+    window.addEventListener('hashchange', () => { void openSharedPlace(); });
+    if (!selected && view === 'explore') void openSharedPlace();
+  });
 }
 showTheme();
 setPanelOpen(true);
@@ -746,5 +917,4 @@ if ('ResizeObserver' in window) {
   new ResizeObserver(() => byId('app').style.setProperty('--panel-height', resultsPanel.offsetHeight + 'px')).observe(resultsPanel);
 }
 setupOffline();
-void runExplore();
 void startMap();

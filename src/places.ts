@@ -4,23 +4,26 @@ export type Point = [number, number];
 export type Place = {
   id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map';
   osm?: string; address?: string; phone?: string; website?: string;
+  description?: string; openingHours?: string; wheelchair?: string; operator?: string; network?: string;
 };
 export type PlacePhoto = { file: string; source: string; author: string; license: string; licenseUrl?: string };
 type Entry = [string, string, number, number, string];
 
 export const categories = {
-  food: { label: 'Nearby restaurants', kinds: ['restaurant', 'fast_food', 'food_court'] },
-  parks: { label: 'Parks near the map centre', kinds: ['park', 'nature_reserve', 'garden'] },
-  coffee: { label: 'Coffee near the map centre', kinds: ['cafe', 'coffee_shop'] },
-  transit: { label: 'Transit near the map centre', kinds: ['bus_stop', 'station', 'tram_stop', 'railway_station', 'light_rail', 'platform', 'stop'] },
+  food: { title: 'Restaurants', icon: 'utensils', label: 'Nearby restaurants', kinds: ['restaurant', 'fast_food', 'food_court'] },
+  coffee: { title: 'Coffee', icon: 'coffee', label: 'Coffee near the map centre', kinds: ['cafe', 'coffee_shop'] },
+  parks: { title: 'Parks', icon: 'trees', label: 'Parks near the map centre', kinds: ['park', 'nature_reserve', 'garden'] },
+  transit: { title: 'Transit', icon: 'tram-front', label: 'Transit near the map centre', kinds: ['bus_stop', 'station', 'tram_stop', 'railway_station', 'light_rail', 'platform', 'stop'] },
 } as const;
 export type Category = keyof typeof categories;
+
+const osmReference = /^(node|way|relation)\/\d+$/;
+const localPlaceId = /^(pois|places):\d+$/;
 
 export const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/['’]/g, '').replace(/[^\p{Letter}\p{Number}]+/gu, ' ').trim();
 export const kindLabel = (place: Place) => place.kind === 'cafe' ? 'Café'
   : place.kind.replaceAll('_', ' ').replace(/^./, (character) => character.toUpperCase());
 let placeData: Promise<{ place: Place; name: string }[]> | undefined;
-let highlights: Promise<Place[]> | undefined;
 let catalog: Promise<{ places: Place[]; byId: Map<string, Place>; byOsm: Map<string, Place> }> | undefined;
 let photos: Promise<Record<string, PlacePhoto>> | undefined;
 
@@ -45,7 +48,11 @@ function loadCatalog() {
 
 export function osmFeature(place: Place) {
   const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1];
-  return id && /^(node|way|relation)\/\d+$/.test(id) ? id : undefined;
+  return id && osmReference.test(id) ? id : undefined;
+}
+
+export function placeReference(place: Place) {
+  return osmFeature(place) ?? (localPlaceId.test(place.id) ? place.id : undefined);
 }
 
 export function samePlace(a: Place, b: Place) {
@@ -54,11 +61,11 @@ export function samePlace(a: Place, b: Place) {
 }
 
 export async function placeDetails(place: Place) {
-  if (place.osm || place.id.startsWith('pin:')) return place;
+  if (place.id.startsWith('pin:')) return place;
   const { byId, byOsm } = await loadCatalog();
   const osm = osmFeature(place);
   const match = byId.get(place.id) ?? (osm ? byOsm.get(osm) : undefined);
-  return match ? { ...place, ...match, id: place.id } : place;
+  return match && match !== place ? { ...place, ...match, id: place.id } : place;
 }
 
 export async function placePhoto(place: Place) {
@@ -86,6 +93,13 @@ function loadPlaces() {
   return placeData;
 }
 
+export async function findPlaceByReference(reference: string) {
+  if (osmReference.test(reference)) return (await loadCatalog()).byOsm.get(reference);
+  if (!localPlaceId.test(reference)) return;
+  const { byId } = await loadCatalog();
+  return byId.get(reference) ?? (await loadPlaces()).find(({ place }) => place.id === reference)?.place;
+}
+
 export async function poiPlaces() {
   const { places } = await loadCatalog();
   return places.length ? places : readPlaces('places.json');
@@ -93,14 +107,6 @@ export async function poiPlaces() {
 
 function proximity(a: Point, b: Point) {
   return (a[1] - b[1]) ** 2 + ((a[0] - b[0]) * Math.cos(b[1] * Math.PI / 180)) ** 2;
-}
-
-export function featuredPlaces() {
-  highlights ??= readPlaces('featured.json').catch((error) => {
-    highlights = undefined;
-    throw error;
-  });
-  return highlights;
 }
 
 export async function nearbyPlaces(category: Category, center: Point) {

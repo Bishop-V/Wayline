@@ -18,6 +18,8 @@ The website is the first release. Android and iOS are separate native apps, buil
 
 The pilot includes a locally served vector basemap, named-place search, browser-local bookmarks, map pins, CTrain line overlays, and links to OpenStreetMap. Map coverage includes Calgary, Airdrie, Chestermere, Cochrane and Okotoks. With MOTIS running, it also supports address search, walking, cycling and driving directions, scheduled Calgary Transit trips, departures near stops, and GPX route export.
 
+Use **Share** in a place preview to copy a link that reopens the same place. The link uses the local place index and includes a coordinate fallback for dropped pins and places missing from another instance's data.
+
 On Linux x64 or arm64, install Node.js 22.12 or newer, `curl`, and `tar`. The tool installer verifies the pinned PMTiles and MOTIS release archives and writes both executables into `.data/tools`.
 
 ```sh
@@ -38,6 +40,16 @@ npm run data:prepare -- --pois --photos
 ```
 
 `--pois` reads named OpenStreetMap features and places the icon inside a building or area when its tags are on the outline. The import uses the wider Calgary extract when available. `--photos` follows exact file references in the feature's `image` or `wikimedia_commons` tags or in the linked Wikidata item's image property. Commons supplies the referenced file and its license. Each photo carries its source and license in the preview. During map browsing, thumbnails are served from the same host as Wayline. The offline download includes the place index. [OpenStreetMap photo linking](https://wiki.openstreetmap.org/wiki/Photo_linking)
+
+### Refresh place reviews
+
+Wayline imports public [Mangrove reviews](https://mangrove.reviews/) for the Calgary map during data preparation. Reviews are served from the same host and included in the offline download. Place details link to Mangrove for contributions and show the source and license for each imported review.
+
+```sh
+npm run data:prepare -- --reviews
+```
+
+The importer matches reviews by OpenStreetMap ID or by a unique name match within 50 metres. Refresh the snapshot to pick up edits and new reviews. [Mangrove licensing and attribution](https://mangrove.reviews/terms#8-licensing-of-content)
 
 ### Add private routing and address search
 

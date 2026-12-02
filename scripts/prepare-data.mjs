@@ -7,6 +7,7 @@ import { PMTiles } from 'pmtiles';
 import { dataDir, routingDirectory, toolPath } from './tool-path.mjs';
 import { preparePlaceCatalog } from './prepare-places.mjs';
 import { preparePlacePhotos } from './prepare-photos.mjs';
+import { preparePlaceReviews } from './prepare-reviews.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
 const publicDir = resolve('public/maps');
@@ -15,6 +16,7 @@ const routing = process.argv.includes('--routing');
 const metro = process.argv.includes('--metro-routing');
 const preparePois = process.argv.includes('--pois');
 const preparePhotos = process.argv.includes('--photos');
+const prepareReviews = process.argv.includes('--reviews');
 const refresh = process.argv.includes('--refresh');
 const refreshRouting = refresh || process.argv.includes('--refresh-routing');
 const featured = ['Calgary Tower', "Prince's Island Park", 'Studio Bell', 'Calgary Zoo', 'Fish Creek Provincial Park'];
@@ -157,7 +159,8 @@ const regionRevision = join(publicDir, 'region.json');
 const provenance = join(publicDir, 'provenance.json');
 const mapConfig = JSON.stringify({ bounds: region.bounds, maxZoom: region.maxZoom }) + '\n';
 const lastConfig = await readFile(regionRevision, 'utf8').catch(() => '');
-if (refresh || lastConfig !== mapConfig || !await exists(archive)) {
+const rebuildMap = refresh || lastConfig !== mapConfig || !await exists(archive);
+if (rebuildMap) {
   await extractArchive(archive);
   await unlink(index).catch((error) => { if (error.code !== 'ENOENT') throw error; });
   await unlink(highlights).catch((error) => { if (error.code !== 'ENOENT') throw error; });
@@ -224,4 +227,13 @@ if (preparePhotos) {
   await preparePlacePhotos(catalog, photosPath, resolve('public/place-photos'));
 } else if (!await exists(photosPath)) {
   await writeFile(photosPath, '{}\n');
+}
+const reviewsPath = join(publicDir, 'place-reviews.json');
+if (prepareReviews || rebuildMap || preparePois || metro || !await exists(reviewsPath)) {
+  try {
+    await preparePlaceReviews({ baseIndex: index, catalogPath, bounds: region.bounds, output: reviewsPath });
+  } catch (error) {
+    if (prepareReviews) throw error;
+    console.warn('Could not refresh Mangrove reviews: ' + error.message);
+  }
 }

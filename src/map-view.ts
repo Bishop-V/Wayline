@@ -127,7 +127,7 @@ export function createMap(theme: Theme, click: MapClick): MapView {
       showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');
     }
   });
-  map.addControl(new ScaleControl({ unit: 'metric', maxWidth: 100 }), 'bottom-left');
+  map.addControl(new ScaleControl({ unit: 'metric', maxWidth: 80 }), 'bottom-left');
 
   return {
     center(): Point { return map.getCenter().toArray(); },
