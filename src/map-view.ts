@@ -7,7 +7,7 @@ import region from '../config/region.json';
 import { mapStyle } from './map-style';
 import { asset, showMapStatus } from './region';
 import type { Theme } from './map-style';
-import { mapOffset, mapPadding, poiOverlay, poiOverlayZoom, routeLines } from './map-renderer';
+import { browseMaxZoom, mapOffset, mapPadding, poiOverlay, poiOverlayZoom, routeLines } from './map-renderer';
 import type { MapClick, MapView, Vehicles } from './map-renderer';
 import type { Point } from './places';
 
@@ -40,6 +40,7 @@ export function createMap(theme: Theme, click: MapClick): MapView {
   let vehicles: Vehicles = { type: 'FeatureCollection', features: [] };
   let showTrains = false;
   let hasPlaceOverlay = false;
+  let basemapLabels: Set<string> = new Set();
 
   function updateBasemapPois() {
     if (hasPlaceOverlay && map.getLayer('pois')) map.setLayerZoomRange('pois', 0, poiOverlayZoom);
@@ -53,12 +54,15 @@ export function createMap(theme: Theme, click: MapClick): MapView {
       width: canvas.clientWidth,
       height: canvas.clientHeight,
       project: (point) => map.project(point),
+      labelCollides: ({ left, top, right, bottom }) => basemapLabels.size > 0 &&
+        map.queryRenderedFeatures([[left, top], [right, bottom]], { layers: basemapLabels }).length > 0,
     };
   }, (point, element) => new Marker({ element }).setLngLat(point).addTo(map), (marker) => marker.remove(), click, () => {
     hasPlaceOverlay = true;
     updateBasemapPois();
   });
-  map.on('moveend', poi.update);
+  map.on('movestart', poi.pauseLayout);
+  map.on('idle', poi.scheduleLayout);
 
   function updateTrainLayer() {
     if (!map.getSource(routeId)) return;
@@ -106,6 +110,7 @@ export function createMap(theme: Theme, click: MapClick): MapView {
     updateTrainLayer();
   }
   map.on('style.load', () => {
+    basemapLabels = new Set(map.getStyle().layers.filter((layer) => layer.type === 'symbol' && layer.layout?.['text-field']).map((layer) => layer.id));
     updateBasemapPois();
     addRouteLayer();
   });
@@ -131,6 +136,16 @@ export function createMap(theme: Theme, click: MapClick): MapView {
 
   return {
     center(): Point { return map.getCenter().toArray(); },
+    browseViewport() {
+      const [x, y] = mapOffset();
+      const canvas = map.getCanvas();
+      return { center: map.unproject([canvas.clientWidth / 2 + x, canvas.clientHeight / 2 + y]).toArray(), zoom: map.getZoom() };
+    },
+    fitPlaces(places) {
+      const bounds = new LngLatBounds();
+      for (const place of places) bounds.extend(place.point);
+      if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: mapPadding(), maxZoom: Math.min(map.getZoom(), browseMaxZoom), animate: false });
+    },
     zoomIn() { map.zoomIn(); },
     zoomOut() { map.zoomOut(); },
     whenReady(callback) {
@@ -144,7 +159,11 @@ export function createMap(theme: Theme, click: MapClick): MapView {
       vehicles = data;
       (map.getSource('transit-vehicles') as GeoJSONSource | undefined)?.setData(vehicles);
     },
-    setTheme(value: Theme) { map.setStyle(mapStyle(value), { diff: false }); },
+    setTheme(value: Theme) {
+      poi.pauseLayout();
+      basemapLabels.clear();
+      map.setStyle(mapStyle(value), { diff: false });
+    },
     setResultPins: poi.setResults,
     mark(point: Point, fly = true, place) {
       marker.remove();

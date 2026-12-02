@@ -14,7 +14,7 @@ PMTiles stores a hierarchy of tiles in a single file and lets the viewer fetch s
 
 ## Calgary implementation
 
-The pilot uses MOTIS for submitted address queries, street routing, and scheduled transit. Its OSM geocoder and street graph work alongside the Calgary GTFS import in a single local process. The browser also searches a named-place index built from the regional basemap, so suggestions and saved places work on a static host. The app loads just the map viewport by default. Users can explicitly save the full region and later use the map and index offline. The service, data preparation, and same-origin proxy are described in the [README](../README.md). [MOTIS](https://github.com/motis-project/motis), [Transitous API](https://transitous.org/api/)
+The pilot uses MOTIS for submitted address queries, street routing, and scheduled transit. Its OSM geocoder and street graph work alongside the Calgary GTFS import in a single local process. The browser also searches a named-place index built from the regional basemap, so suggestions and saved places work on a static host. The app loads just the map viewport by default. Users can explicitly save the full region and later use the map and index offline. [MOTIS](https://github.com/motis-project/motis), [Transitous API](https://transitous.org/api/)
 
 ## Proposed architecture as coverage grows
 

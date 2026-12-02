@@ -16,9 +16,10 @@
         <form id="search-form" role="search" class="search-field">
           <button id="menu-button" type="button" class="search-menu-button" aria-label="Open menu" title="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
           <input id="search-input" type="search" aria-label="Search places or addresses" placeholder="Search Wayline" autocomplete="off">
-          <button type="submit" class="search-submit" aria-label="Search" title="Search"><i data-lucide="search"></i></button>
-          <button id="panel-toggle" class="search-menu-button" type="button" title="Hide panel" aria-label="Hide panel" aria-controls="results-panel" aria-expanded="true"><i data-lucide="panel-left-close"></i></button>
+          <button id="search-clear" type="button" class="search-clear" aria-label="Clear search" title="Clear search"><i data-lucide="x"></i></button>
           <button id="tab-route" class="directions-shortcut" type="button" aria-label="Directions" title="Directions" aria-pressed="false"><i data-lucide="route"></i></button>
+          <button type="submit" class="search-submit" aria-label="Search" title="Search"><i data-lucide="search"></i></button>
+          <button id="panel-toggle" class="search-menu-button" type="button" title="Close panel" aria-label="Close panel" aria-controls="results-panel" aria-expanded="true"><i data-lucide="x"></i></button>
         </form>
       </div>
       <div class="category-list" aria-label="Browse nearby places" role="group">
@@ -28,9 +29,9 @@
         <button type="button" data-category="transit" aria-pressed="false"><i data-lucide="tram-front"></i> Transit</button>
       </div>
       <nav id="map-sidebar" class="map-sidebar" aria-label="Map sidebar">
-        <button id="tab-explore" class="active" type="button" aria-pressed="true"><i data-lucide="compass"></i> Explore</button>
-        <button id="tab-saved" type="button" aria-pressed="false"><i data-lucide="bookmark"></i> Saved</button>
-        <button id="about-button" type="button" title="Data sources and offline map" aria-label="Data sources and offline map"><i data-lucide="info"></i> About</button>
+        <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
+        <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
+        <button type="button" data-about aria-label="Data sources and offline map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="results-panel" class="results-panel" aria-label="Map panel">
         <div class="sidebar-body">
@@ -38,10 +39,18 @@
             <div id="place-detail" class="place-detail" hidden></div>
             <div class="section-heading">
               <h1 id="place-heading" hidden></h1>
-              <button id="search-area" class="area-search" type="button" hidden>Search this area</button>
+            </div>
+            <div id="browse-filters" class="browse-filters" hidden>
+              <label for="browse-type">Type</label>
+              <select id="browse-type"><option value="">All types</option></select>
+              <span id="browse-count" role="status"></span>
             </div>
             <p id="explore-status" class="muted" role="status"></p>
             <ul id="place-list" class="result-list"></ul>
+            <div id="browse-controls" class="browse-controls" hidden>
+              <label><input id="refresh-browse" type="checkbox"> Refresh as I move the map</label>
+              <button id="search-area" class="area-search" type="button" hidden>Search this area</button>
+            </div>
           </section>
           <section id="view-route" aria-label="Directions" hidden>
             <h1>Directions</h1>
@@ -65,7 +74,7 @@
             <div id="route-results"></div>
           </section>
           <section id="view-saved" aria-label="Saved places" hidden>
-            <h1>Saved places</h1>
+            <h1 id="saved-heading" tabindex="-1">Saved places</h1>
             <p class="muted">Stored in this browser.</p>
             <div id="saved-status" class="muted" role="status"></div>
             <div id="saved-detail" class="place-detail" hidden></div>
@@ -114,16 +123,20 @@
         <form method="dialog"><button type="submit" class="icon-button" aria-label="Close menu" autofocus><i data-lucide="x"></i></button></form>
       </div>
       <nav class="map-menu-links" aria-label="Wayline navigation">
-        <button type="button" data-menu-target="tab-explore"><i data-lucide="compass"></i> Explore</button>
-        <button type="button" data-menu-target="tab-saved"><i data-lucide="bookmark"></i> Saved places</button>
-        <button type="button" data-menu-target="tab-route"><i data-lucide="route"></i> Directions</button>
+        <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
+        <button type="button" data-view-link="saved"><i data-lucide="bookmark"></i> Saved places</button>
+        <button type="button" data-view-link="route"><i data-lucide="route"></i> Directions</button>
         <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
-        <button type="button" data-menu-target="about-button"><i data-lucide="info"></i> Data sources and offline map</button>
+        <button type="button" data-about><i data-lucide="info"></i> Data sources and offline map</button>
       </nav>
-      <label class="map-menu-setting"><i data-lucide="panel-left-open"></i> Show sidebar <input id="show-sidebar" type="checkbox" role="switch" aria-controls="map-sidebar" checked></label>
+      <label class="sidebar-setting">
+        <i data-lucide="panel-left-open"></i> Show sidebar
+        <input id="show-sidebar" type="checkbox" role="switch" aria-controls="map-sidebar" checked>
+        <span class="sidebar-setting-switch" aria-hidden="true"></span>
+      </label>
     </dialog>
-    <dialog id="about">
-      <div class="dialog-head"><h2>About this map</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close"><i data-lucide="x"></i></button></form></div>
+    <dialog id="about" aria-labelledby="about-title">
+      <div class="dialog-head"><h2 id="about-title">About this map</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close"><i data-lucide="x"></i></button></form></div>
       <p>Map tiles and searchable places are based on <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors’ data</a>. The basemap is a <a href="https://docs.protomaps.com/basemaps/downloads">Protomaps</a> regional extract.</p>
       <p id="map-provenance" hidden></p>
       <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
@@ -137,6 +150,28 @@
           <button id="offline-remove" type="button" hidden>Remove download</button>
         </div>
       </section>
+    </dialog>
+    <dialog id="photo-viewer" class="photo-viewer" aria-labelledby="photo-viewer-title">
+      <header class="photo-viewer-header">
+        <div id="photo-viewer-search" class="photo-viewer-search"></div>
+        <div class="photo-viewer-caption">
+          <h2 id="photo-viewer-title"></h2>
+          <div aria-live="polite">
+            <p id="photo-viewer-credit"></p>
+            <p id="photo-viewer-date"></p>
+          </div>
+        </div>
+        <form method="dialog" class="photo-viewer-close">
+          <button type="submit" class="icon-button" aria-label="Close photo" title="Close photo" autofocus><i data-lucide="x"></i></button>
+        </form>
+      </header>
+      <aside id="photo-viewer-thumbnails" class="photo-viewer-thumbnails" aria-label="Choose a photo"></aside>
+      <div id="photo-viewer-stage" class="photo-viewer-stage"></div>
+      <div id="photo-viewer-controls" class="photo-viewer-controls" role="group" aria-label="Photo navigation" hidden>
+        <button id="photo-previous" type="button" class="icon-button" aria-label="Previous photo"><i data-lucide="chevron-left"></i></button>
+        <span id="photo-position" aria-live="polite"></span>
+        <button id="photo-next" type="button" class="icon-button" aria-label="Next photo"><i data-lucide="chevron-right"></i></button>
+      </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { preparePoiAssets } from './prepare-poi-assets.mjs';
 
 const root = 'dist';
 const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
@@ -12,13 +13,16 @@ async function collect(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name);
     if (item.isDirectory()) await collect(path);
-    else if (item.isFile()) files.push(relative(root, path).replaceAll('\\', '/'));
+    else if (item.isFile() && path !== join(root, 'maps', 'poi-catalog.json')) {
+      files.push(relative(root, path).replaceAll('\\', '/'));
+    }
   }
 }
 
 try {
   await collect(join(root, 'assets'));
   await collect(join(root, 'icons'));
+  await preparePoiAssets(join(root, 'maps'));
   await collect(join(root, 'maps'));
   if (!files.some((file) => file.endsWith('.pmtiles'))) throw new Error('Archive not found');
 } catch {

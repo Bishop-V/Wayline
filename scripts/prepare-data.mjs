@@ -6,7 +6,9 @@ import Pbf from 'pbf';
 import { PMTiles } from 'pmtiles';
 import { dataDir, routingDirectory, toolPath } from './tool-path.mjs';
 import { preparePlaceCatalog } from './prepare-places.mjs';
+import { preparePoiAssets } from './prepare-poi-assets.mjs';
 import { preparePlacePhotos } from './prepare-photos.mjs';
+import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
@@ -16,6 +18,7 @@ const routing = process.argv.includes('--routing');
 const metro = process.argv.includes('--metro-routing');
 const preparePois = process.argv.includes('--pois');
 const preparePhotos = process.argv.includes('--photos');
+const prepareOverviews = process.argv.includes('--overviews');
 const prepareReviews = process.argv.includes('--reviews');
 const refresh = process.argv.includes('--refresh');
 const refreshRouting = refresh || process.argv.includes('--refresh-routing');
@@ -208,7 +211,7 @@ if (routing) {
 }
 
 const catalogPath = join(publicDir, 'poi-catalog.json');
-if (preparePois || metro || (preparePhotos && !await readFile(catalogPath, 'utf8')
+if (preparePois || metro || ((preparePhotos || prepareOverviews) && !await readFile(catalogPath, 'utf8')
   .then((data) => JSON.parse(data).length > 0, () => false))) {
   await mkdir(dataDir, { recursive: true });
   const regional = join(dataDir, 'calgary-metro.osm.pbf');
@@ -221,12 +224,17 @@ if (preparePois || metro || (preparePhotos && !await readFile(catalogPath, 'utf8
 } else if (!await exists(catalogPath)) {
   await writeFile(catalogPath, '[]\n');
 }
+await preparePoiAssets(publicDir);
 const photosPath = join(publicDir, 'place-photos.json');
 if (preparePhotos) {
   const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
   await preparePlacePhotos(catalog, photosPath, resolve('public/place-photos'));
 } else if (!await exists(photosPath)) {
   await writeFile(photosPath, '{}\n');
+}
+if (prepareOverviews) {
+  const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
+  await preparePlaceOverviews(catalog, join(publicDir, 'place-overviews.json'));
 }
 const reviewsPath = join(publicDir, 'place-reviews.json');
 if (prepareReviews || rebuildMap || preparePois || metro || !await exists(reviewsPath)) {
