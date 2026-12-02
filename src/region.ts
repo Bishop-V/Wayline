@@ -1,0 +1,18 @@
+import region from '../config/region.json';
+import type { Point } from './places';
+
+const base = new URL(import.meta.env.BASE_URL, document.baseURI);
+const [west, south, east, north] = region.bounds;
+
+export const asset = (file: string) => new URL('maps/' + file, base).href;
+export const photoAsset = (file: string) => new URL('place-photos/' + file, base).href;
+
+export function supportedPoint([lon, lat]: Point) {
+  return lon >= west && lon <= east && lat >= south && lat <= north;
+}
+
+export function showMapStatus(text: string) {
+  const status = document.querySelector<HTMLElement>('#map-status')!;
+  status.textContent = text;
+  status.hidden = !text;
+}

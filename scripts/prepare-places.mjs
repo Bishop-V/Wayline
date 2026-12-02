@@ -1,0 +1,98 @@
+import { spawnSync } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import polylabel from 'polylabel';
+
+function run(osmium, args) {
+  const result = spawnSync(osmium, args, { stdio: 'inherit' });
+  if (result.status !== 0) {
+    throw new Error('Could not prepare OpenStreetMap places. Install Osmium or set OSMIUM_BIN.', { cause: result.error });
+  }
+}
+
+function area(ring) {
+  const [lon, lat] = ring[0];
+  let sum = 0;
+  for (let i = 1; i < ring.length; i++) {
+    const [a, b] = ring[i - 1];
+    const [c, d] = ring[i];
+    sum += (a - lon) * (d - lat) - (c - lon) * (b - lat);
+  }
+  return Math.abs(sum);
+}
+
+export function placePoint(geometry) {
+  if (geometry.type === 'Point') return geometry.coordinates;
+  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+  const main = polygons.reduce((largest, polygon) => area(polygon[0]) > area(largest[0]) ? polygon : largest);
+  return polylabel(main, 0.000001);
+}
+
+function placeRecord(feature) {
+  const tags = feature.properties;
+  const name = tags['name:en'] || tags.name;
+  if (!name) return;
+  const kind = tags.tourism || tags.amenity || tags.shop || tags.leisure
+    || (tags.highway === 'bus_stop' ? 'bus_stop' : undefined) || tags.railway || tags.public_transport
+    || (tags.building && tags.building !== 'no' ? 'building' : undefined);
+  if (!kind || kind === 'no') return;
+  const address = [
+    [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' '),
+    tags['addr:city'], [tags['addr:province'], tags['addr:postcode']].filter(Boolean).join(' '),
+  ].filter(Boolean).join(', ');
+  const wikidata = /^Q\d+$/.test(tags.wikidata ?? '') ? tags.wikidata : undefined;
+  return {
+    osm: tags['@type'] + '/' + tags['@id'],
+    name,
+    kind,
+    point: placePoint(feature.geometry).map((coordinate) => +coordinate.toFixed(6)),
+    address: address || undefined,
+    phone: tags['contact:phone'] || tags.phone,
+    website: tags['contact:website'] || tags.website,
+    commons: tags.wikimedia_commons,
+    image: tags.image,
+    wikidata,
+  };
+}
+
+export async function preparePlaceCatalog({ osmium, extract, dataDir, output, baseIndex, bounds }) {
+  const temp = await mkdtemp(join(dataDir, 'place-build-'));
+  const filtered = join(temp, 'named.osm.pbf');
+  const geometry = join(temp, 'named.geojsonseq');
+  try {
+    run(osmium, ['tags-filter', extract, 'nwr/name', 'nwr/name:en', '-o', filtered]);
+    run(osmium, ['export', filtered, '--geometry-types=point,polygon', '-a', 'type,id',
+      '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
+    const known = new Map();
+    for (const [id, , , , kind] of JSON.parse(await readFile(baseIndex, 'utf8'))) {
+      const encoded = Number(id.split(':')[1]);
+      const type = Math.floor(encoded / 2 ** 44);
+      if (id.startsWith('pois:') && [1, 2, 3].includes(type)) {
+        known.set(['', 'node', 'way', 'relation'][type] + '/' + (encoded % 2 ** 44), { id, kind });
+      }
+    }
+    const places = new Map();
+    const [west, south, east, north] = bounds;
+    for await (const line of createInterface({ input: createReadStream(geometry), crlfDelay: Infinity })) {
+      if (!line) continue;
+      const feature = JSON.parse(line);
+      const place = placeRecord(feature);
+      if (!place) continue;
+      const [lon, lat] = place.point;
+      if (lon < west || lon > east || lat < south || lat > north) continue;
+      const base = known.get(place.osm);
+      place.id = base?.id ?? 'osm:' + place.osm;
+      if (base && ['building', 'platform', 'stop_position'].includes(place.kind)) place.kind = base.kind;
+      places.set(place.osm, place);
+    }
+    const catalog = [...places.values()];
+    await writeFile(output + '.part', JSON.stringify(catalog) + '\n');
+    await rename(output + '.part', output);
+    console.log(`Prepared ${catalog.length.toLocaleString()} OpenStreetMap place records from points and areas`);
+    return catalog;
+  } finally {
+    await rm(temp, { force: true, recursive: true });
+  }
+}

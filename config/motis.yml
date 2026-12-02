@@ -1,0 +1,14 @@
+server:
+  host: 127.0.0.1
+  port: 8097
+osm: calgary.osm.pbf
+street_routing: true
+geocoding: true
+reverse_geocoding: true
+timetable:
+  first_day: TODAY
+  num_days: 90
+  with_shapes: true
+  datasets:
+    calgary:
+      path: calgary-gtfs.zip
