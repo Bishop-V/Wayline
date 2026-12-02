@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Explore Calgary with a locally hosted, privacy-first map.">
+    <meta name="theme-color" content="#ffffff">
+    <title>Wayline · Calgary</title>
+    <link rel="icon" href="/icons/wayline.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icons/wayline-192.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+  </head>
+  <body>
+    <div id="app">
+      <div class="search-dock" aria-label="Map tools" role="region">
+        <form id="search-form" role="search" class="search-field">
+          <button id="menu-button" type="button" class="search-menu-button" aria-label="Open menu" title="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
+          <input id="search-input" type="search" aria-label="Search places or addresses" placeholder="Search Wayline" autocomplete="off">
+          <button type="submit" class="search-submit" aria-label="Search" title="Search"><i data-lucide="search"></i></button>
+          <button id="panel-toggle" class="search-menu-button" type="button" title="Hide panel" aria-label="Hide panel" aria-controls="results-panel" aria-expanded="true"><i data-lucide="panel-left-close"></i></button>
+          <button id="tab-route" class="directions-shortcut" type="button" aria-label="Directions" title="Directions" aria-pressed="false"><i data-lucide="route"></i></button>
+        </form>
+      </div>
+      <div class="category-list" aria-label="Browse nearby places" role="group">
+        <button type="button" data-category="food" aria-pressed="false"><i data-lucide="utensils"></i> Restaurants</button>
+        <button type="button" data-category="coffee" aria-pressed="false"><i data-lucide="coffee"></i> Coffee</button>
+        <button type="button" data-category="parks" aria-pressed="false"><i data-lucide="trees"></i> Parks</button>
+        <button type="button" data-category="transit" aria-pressed="false"><i data-lucide="tram-front"></i> Transit</button>
+      </div>
+      <nav id="map-sidebar" class="map-sidebar" aria-label="Map sidebar">
+        <button id="tab-explore" class="active" type="button" aria-pressed="true"><i data-lucide="compass"></i> Explore</button>
+        <button id="tab-saved" type="button" aria-pressed="false"><i data-lucide="bookmark"></i> Saved</button>
+        <button id="about-button" type="button" title="Data sources and offline map" aria-label="Data sources and offline map"><i data-lucide="info"></i> About</button>
+      </nav>
+      <aside id="results-panel" class="results-panel" aria-label="Map panel">
+        <div class="sidebar-body">
+          <section id="view-explore" aria-label="Explore">
+            <div id="place-detail" class="place-detail" hidden></div>
+            <div class="section-heading">
+              <h1 id="place-heading" hidden></h1>
+              <button id="search-area" class="area-search" type="button" hidden>Search this area</button>
+            </div>
+            <p id="explore-status" class="muted" role="status"></p>
+            <ul id="place-list" class="result-list"></ul>
+          </section>
+          <section id="view-route" aria-label="Directions" hidden>
+            <h1>Directions</h1>
+            <form id="route-form">
+              <fieldset class="mode-list">
+                <legend class="sr-only">Travel mode</legend>
+                <label title="Walk"><input name="mode" type="radio" value="WALK" checked><span><i data-lucide="footprints"></i> Walk</span></label>
+                <label title="Bike"><input name="mode" type="radio" value="BIKE"><span><i data-lucide="bike"></i> Bike</span></label>
+                <label title="Transit"><input name="mode" type="radio" value="TRANSIT"><span><i data-lucide="tram-front"></i> Transit</span></label>
+                <label title="Drive"><input name="mode" type="radio" value="CAR"><span><i data-lucide="car-front"></i> Drive</span></label>
+              </fieldset>
+              <label class="field-label" for="route-from">From</label>
+              <div class="route-field"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Place, address, or coordinates" required><button class="icon-button pick" type="button" data-endpoint="from" title="Pick start on map" aria-label="Pick start on map"><i data-lucide="map-pin"></i></button></div>
+              <label class="field-label" for="route-to">To</label>
+              <div class="route-field"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Place, address, or coordinates" required><button class="icon-button pick" type="button" data-endpoint="to" title="Pick destination on map" aria-label="Pick destination on map"><i data-lucide="map-pin"></i></button></div>
+              <label id="route-date-label" class="field-label" for="route-date" hidden>Depart at (Calgary time)</label>
+              <input id="route-date" type="datetime-local" hidden>
+              <div class="route-actions"><button id="route-submit" type="submit" class="primary-button"><i data-lucide="route"></i> Find routes</button><button id="swap-route" type="button" class="icon-button" title="Swap endpoints" aria-label="Swap endpoints"><i data-lucide="arrow-up-down"></i></button></div>
+            </form>
+            <p id="route-status" class="muted" role="status"></p>
+            <div id="route-results"></div>
+          </section>
+          <section id="view-saved" aria-label="Saved places" hidden>
+            <h1>Saved places</h1>
+            <p class="muted">Stored in this browser.</p>
+            <div id="saved-status" class="muted" role="status"></div>
+            <div id="saved-detail" class="place-detail" hidden></div>
+            <ul id="saved-list" class="result-list"></ul>
+          </section>
+        </div>
+      </aside>
+      <main class="map-shell" aria-label="Calgary map">
+        <div id="map"></div>
+        <div id="map-status" class="map-status" role="status" hidden></div>
+        <button type="button" class="map-layers" popovertarget="map-layer-options"><i data-lucide="layers"></i> Layers</button>
+        <div id="map-layer-options" class="map-layer-options" popover aria-label="Map layers" role="group">
+          <button type="button" id="toggle-trains" aria-label="Show CTrain lines" aria-pressed="false"><i data-lucide="train-front"></i> CTrain lines</button>
+          <button type="button" id="toggle-live" aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live transit vehicles</button>
+          <button type="button" id="toggle-theme" title="Switch to dark mode" aria-pressed="false"><i data-lucide="moon"></i> Dark mode</button>
+        </div>
+        <div class="map-navigation map-controls" aria-label="Map navigation" role="group">
+          <button type="button" id="locate" title="Use my location" aria-label="Use my location"><i data-lucide="locate-fixed"></i></button>
+          <div class="map-zoom" aria-label="Zoom" role="group">
+            <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in"><i data-lucide="plus"></i></button>
+            <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out"><i data-lucide="minus"></i></button>
+          </div>
+        </div>
+        <div class="map-legends">
+          <div id="train-legend" class="train-legend" aria-label="CTrain lines" hidden>
+            <span><b class="red-line"></b> Red Line</span><span><b class="blue-line"></b> Blue Line</span>
+            <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Routes/hpnd-riq4" target="_blank" rel="noopener noreferrer">City of Calgary</a>
+          </div>
+          <div id="live-legend" class="train-legend" role="status" hidden>
+            <span></span><a href="https://data.calgary.ca/d/am7c-qe3u" target="_blank" rel="noopener noreferrer">City of Calgary</a>
+          </div>
+        </div>
+        <footer class="map-footer" aria-label="Map scale and attribution">
+          <div id="map-scale"></div>
+          <div class="attribution">
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+            <span>·</span>
+            <a href="https://docs.protomaps.com/basemaps/downloads" target="_blank" rel="noopener noreferrer">Protomaps</a>
+          </div>
+        </footer>
+      </main>
+    </div>
+    <dialog id="map-menu" class="map-menu" aria-labelledby="map-menu-title" closedby="any">
+      <div class="dialog-head">
+        <h2 id="map-menu-title">Wayline</h2>
+        <form method="dialog"><button type="submit" class="icon-button" aria-label="Close menu" autofocus><i data-lucide="x"></i></button></form>
+      </div>
+      <nav class="map-menu-links" aria-label="Wayline navigation">
+        <button type="button" data-menu-target="tab-explore"><i data-lucide="compass"></i> Explore</button>
+        <button type="button" data-menu-target="tab-saved"><i data-lucide="bookmark"></i> Saved places</button>
+        <button type="button" data-menu-target="tab-route"><i data-lucide="route"></i> Directions</button>
+        <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
+        <button type="button" data-menu-target="about-button"><i data-lucide="info"></i> Data sources and offline map</button>
+      </nav>
+      <label class="map-menu-setting"><i data-lucide="panel-left-open"></i> Show sidebar <input id="show-sidebar" type="checkbox" role="switch" aria-controls="map-sidebar" checked></label>
+    </dialog>
+    <dialog id="about">
+      <div class="dialog-head"><h2>About this map</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close"><i data-lucide="x"></i></button></form></div>
+      <p>Map tiles and searchable places are based on <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors’ data</a>. The basemap is a <a href="https://docs.protomaps.com/basemaps/downloads">Protomaps</a> regional extract.</p>
+      <p id="map-provenance" hidden></p>
+      <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
+      <p>MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
+      <p>Saved places stay in your browser. Search suggestions run locally. Submitted address searches and directions go to this site’s server when MOTIS is available.</p>
+      <section id="offline-area" class="offline-area" aria-label="Offline map" hidden>
+        <h3>Offline map</h3>
+        <p id="offline-status" role="status"></p>
+        <div class="detail-actions">
+          <button id="offline-download" type="button">Download Calgary</button>
+          <button id="offline-remove" type="button" hidden>Remove download</button>
+        </div>
+      </section>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

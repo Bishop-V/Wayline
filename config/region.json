@@ -1,0 +1,15 @@
+{
+  "id": "calgary",
+  "name": "Calgary",
+  "area": "Calgary, Airdrie, Chestermere, Cochrane and Okotoks",
+  "timeZone": "America/Edmonton",
+  "center": [-114.074, 51.051],
+  "bounds": [-114.62, 50.66, -113.71, 51.39],
+  "archive": "calgary.pmtiles",
+  "maxZoom": 15,
+  "mapSource": "https://build.protomaps.com/20261201.pmtiles",
+  "fallbackMapSource": "https://data.source.coop/protomaps/openstreetmap/v4.pmtiles",
+  "osmSource": "https://download.bbbike.org/osm/bbbike/Calgary/Calgary.osm.pbf",
+  "regionalOsmSource": "https://download.geofabrik.de/north-america/canada/alberta-latest.osm.pbf",
+  "gtfsSource": "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+}

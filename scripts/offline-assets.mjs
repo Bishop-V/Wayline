@@ -1,0 +1,49 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { copyFile, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+
+const root = 'dist';
+const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
+const hash = createHash('sha256');
+let size = 0;
+
+async function collect(directory) {
+  for (const item of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, item.name);
+    if (item.isDirectory()) await collect(path);
+    else if (item.isFile()) files.push(relative(root, path).replaceAll('\\', '/'));
+  }
+}
+
+try {
+  await collect(join(root, 'assets'));
+  await collect(join(root, 'icons'));
+  await collect(join(root, 'maps'));
+  if (!files.some((file) => file.endsWith('.pmtiles'))) throw new Error('Archive not found');
+} catch {
+  throw new Error('Prepare the regional map with npm run data:prepare before building.');
+}
+
+await copyFile('LICENSE', join(root, 'LICENSE.txt'));
+const licenses = [
+  ['MapLibre GL JS', 'node_modules/maplibre-gl/LICENSE.txt'],
+  ['Leaflet', 'node_modules/leaflet/LICENSE'],
+  ['Protomaps for Leaflet', 'node_modules/protomaps-leaflet/LICENSE'],
+  ['Lucide', 'node_modules/lucide/LICENSE'],
+  ['PMTiles', 'licenses/pmtiles.txt'],
+  ['Protomaps Basemaps', 'licenses/protomaps-basemaps.md'],
+];
+const notices = await Promise.all(licenses.map(async ([name, file]) => name + '\n\n' + (await readFile(file, 'utf8')).trim()));
+await writeFile(join(root, 'THIRD-PARTY-NOTICES.txt'), notices.join('\n\n-----\n\n') + '\n');
+
+files.sort();
+for (const file of files) {
+  const path = join(root, file);
+  const fileSize = (await stat(path)).size;
+  size += fileSize;
+  hash.update(JSON.stringify([file, fileSize]));
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+}
+const manifest = { version: hash.digest('hex').slice(0, 20), size, files };
+await writeFile(join(root, 'offline-assets.json'), JSON.stringify(manifest) + '\n');

@@ -1,0 +1,33 @@
+{
+	admin off
+}
+
+http://127.0.0.1:8088 {
+	root * dist
+	header Referrer-Policy no-referrer
+
+	handle /api/vehicles {
+		root * .data/realtime
+		rewrite * /vehicles.geojson
+		header Cache-Control "no-store"
+		file_server
+	}
+
+	@journeys path /api/v1/geocode /api/v6/plan /api/v6/stoptimes
+	handle @journeys {
+		header Cache-Control "no-store"
+		reverse_proxy 127.0.0.1:8097 {
+			header_down -Access-Control-Allow-Origin
+		}
+	}
+
+	@archive path *.pmtiles
+	handle @archive {
+		file_server
+	}
+
+	handle {
+		encode zstd gzip
+		file_server
+	}
+}
