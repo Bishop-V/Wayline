@@ -1,0 +1,4 @@
+title: Wayline Docs
+description: Design, tools, data, and local setup for Wayline.
+baseurl: /Wayline
+markdown: kramdown

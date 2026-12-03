@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ site.description | escape }}">
+  <title>{{ page.title | escape }} · {{ site.title | escape }}</title>
+  <link rel="icon" href="{{ '/assets/wayline.svg' | relative_url }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-content">
+      <a class="brand" href="{{ '/' | relative_url }}">
+        <img src="{{ '/assets/wayline.svg' | relative_url }}" alt="" width="30" height="30">
+        <span>Wayline Docs</span>
+      </a>
+      <a class="source-link" href="https://github.com/Bishop-V/Wayline">GitHub repository</a>
+    </div>
+  </header>
+  <div class="container docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <ul>
+        <li><a href="{{ '/' | relative_url }}"{% if page.section == 'home' %} aria-current="page"{% endif %}>Overview</a></li>
+        <li><a href="{{ '/design/' | relative_url }}"{% if page.section == 'design' %} aria-current="page"{% endif %}>Design</a></li>
+        <li><a href="{{ '/tools-and-data/' | relative_url }}"{% if page.section == 'tools' %} aria-current="page"{% endif %}>Tools and data</a></li>
+        <li><a href="{{ '/getting-started/' | relative_url }}"{% if page.section == 'setup' %} aria-current="page"{% endif %}>Getting started</a></li>
+      </ul>
+    </nav>
+    <main id="main" tabindex="-1">
+      {{ content }}
+    </main>
+  </div>
+</body>
+</html>
