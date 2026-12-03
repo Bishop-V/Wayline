@@ -13,6 +13,9 @@
   background: var(--background);
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-underline-offset: .18em; }
@@ -23,6 +26,11 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .site-header { border-bottom: 1px solid var(--line); }
 .header-content { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem 1rem; min-height: 4.25rem; padding-block: .65rem; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--ink); font-weight: 700; text-decoration: none; }
+.brand-mark { flex: none; width: 1.875rem; height: 1.875rem; background: currentColor; mask: url("./wayline.svg") center / contain no-repeat; }
+.header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .85rem; }
+.theme-switch { border: 1px solid var(--line); border-radius: .4rem; background: var(--background); color: var(--ink); padding: .35rem .65rem; font: inherit; font-size: .9rem; cursor: pointer; }
+.theme-switch:hover { background: var(--surface); }
+.theme-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .source-link { font-size: .9rem; }
 .docs-layout { display: grid; align-items: start; grid-template-columns: 11rem minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); padding-block: 2.5rem 4rem; }
 .docs-nav { border-inline-end: 1px solid var(--line); padding-inline-end: 1rem; }
