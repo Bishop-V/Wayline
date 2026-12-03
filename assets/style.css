@@ -26,7 +26,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .site-header { border-bottom: 1px solid var(--line); }
 .header-content { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem 1rem; min-height: 4.25rem; padding-block: .65rem; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--ink); font-weight: 700; text-decoration: none; }
-.brand-mark { flex: none; width: 1.875rem; height: 1.875rem; background: currentColor; mask: url("./wayline.svg") center / contain no-repeat; }
+.brand-mark { flex: none; width: 1.875rem; height: 1.875rem; background: currentColor; mask: url("./wayline-mark.svg") center / contain no-repeat; }
 .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .85rem; }
 .theme-switch { border: 1px solid var(--line); border-radius: .4rem; background: var(--background); color: var(--ink); padding: .35rem .65rem; font: inherit; font-size: .9rem; cursor: pointer; }
 .theme-switch:hover { background: var(--surface); }
