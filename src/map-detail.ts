@@ -6,17 +6,19 @@ export const mapDetail = {
   industrial: 13,
   pedestrianArea: 14.5,
   campusTitle: 14.5,
+  indoor: 17,
+  indoorNames: 17.75,
   building: 14.5,
   buildingPart: 17,
   address: 18,
 };
 
 export const roadBands = {
-  local: { zoom: 13, labelZoom: 14.5, arrowZoom: 17 },
-  trail: { zoom: 14.5, labelZoom: 15, arrowZoom: 19 },
-  walkway: { zoom: 16, labelZoom: Infinity, arrowZoom: Infinity },
-  sidewalk: { zoom: 17, labelZoom: Infinity, arrowZoom: Infinity },
-  access: { zoom: 16.75, labelZoom: 17.5, arrowZoom: 19 },
+  local: { zoom: 12, labelZoom: 14, arrowZoom: 17 },
+  trail: { zoom: 13.5, labelZoom: 15, arrowZoom: 19 },
+  walkway: { zoom: 15, labelZoom: Infinity, arrowZoom: Infinity },
+  sidewalk: { zoom: 16, labelZoom: Infinity, arrowZoom: Infinity },
+  access: { zoom: 15.75, labelZoom: 16.5, arrowZoom: 19 },
 };
 
 export const roadLabelSpacing = {

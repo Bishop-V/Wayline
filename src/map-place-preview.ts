@@ -1,0 +1,192 @@
+import { isPopulatedPlace } from './areas';
+import type { MapPlaceHover } from './map-renderer';
+import { appendWheelchairAccess, localitySubtitle, placeRating } from './place-presentation';
+import { kindLabel, placeDetails, placePhotos } from './places';
+import type { Place } from './places';
+import { createPreviewGallery } from './preview-gallery';
+import { drawIcons, element, iconAction } from './ui';
+
+type PlacePreviewOptions = {
+  shell: HTMLElement;
+  searchDock: HTMLElement;
+  showDetails: (place: Place, keyboard: boolean) => void;
+  directionsTo: (place: Place) => void;
+  saveButton: (place: Place, notice: HTMLElement) => HTMLButtonElement;
+  openingHoursLabel: (value: string) => HTMLElement | undefined;
+};
+
+export function createPlaceHover({ shell, searchDock, showDetails, directionsTo, saveButton, openingHoursLabel }: PlacePreviewOptions): MapPlaceHover {
+  const preview = element('div', 'map-place-preview');
+  preview.hidden = true;
+  shell.append(preview);
+  let current: HTMLButtonElement | string | undefined;
+  let localityUnderPointer: string | undefined;
+  let showTimer: number | undefined;
+  let dismissTimer: number | undefined;
+
+  function hide() {
+    window.clearTimeout(showTimer);
+    window.clearTimeout(dismissTimer);
+    if (current instanceof HTMLElement) current.classList.remove('preview-map-pin');
+    current = undefined;
+    localityUnderPointer = undefined;
+    preview.hidden = true;
+    preview.replaceChildren();
+  }
+
+  function dismissSoon() {
+    window.clearTimeout(dismissTimer);
+    dismissTimer = window.setTimeout(() => {
+      if (!preview.matches(':hover')) hide();
+    }, preview.hidden ? 0 : 220);
+  }
+
+  function position(rect: DOMRect, ready: boolean) {
+    const map = shell.getBoundingClientRect();
+    const dock = searchDock.getBoundingClientRect();
+    preview.style.maxHeight = '';
+    const { offsetWidth: width, offsetHeight: height } = preview;
+    const x = (rect.left + rect.right - width) / 2;
+    const left = Math.max(map.left + 8, Math.min(map.right - width - 8, x));
+    const overlapsSearch = dock.width > 0 && left < dock.right && left + width > dock.left;
+    const topLimit = overlapsSearch ? Math.max(map.top + 8, dock.bottom + 4) : map.top + 8;
+    const bottomLimit = map.bottom - 8;
+    const below = Math.max(topLimit, rect.bottom + 7);
+    const above = Math.min(bottomLimit, rect.top - 7);
+    const spaceBelow = bottomLimit - below;
+    const spaceAbove = above - topLimit;
+    const useAbove = (ready && height <= spaceAbove) || spaceAbove > spaceBelow;
+    preview.style.left = left - map.left + 'px';
+    preview.style.top = useAbove ? '' : below - map.top + 'px';
+    preview.style.bottom = useAbove ? map.bottom - above + 'px' : '';
+    preview.style.maxHeight = Math.max(0, useAbove ? spaceAbove : spaceBelow) + 'px';
+  }
+
+  function show(place: Place, anchorRect: () => DOMRect, trigger?: HTMLButtonElement) {
+    const target = trigger ?? place.id;
+    if (current === target) {
+      window.clearTimeout(dismissTimer);
+      return;
+    }
+    hide();
+    current = target;
+    const overTarget = () => trigger ? trigger.isConnected && trigger.matches(':hover') : localityUnderPointer === target;
+    showTimer = window.setTimeout(async () => {
+      if (!overTarget()) {
+        hide();
+        return;
+      }
+      const locality = isPopulatedPlace(place);
+      preview.toggleAttribute('data-locality', locality);
+      const heading = element('div', 'map-preview-heading');
+      const title = element('button', 'map-preview-name', place.name);
+      title.type = 'button';
+      const openPlace = (event: MouseEvent) => showDetails(place, event.detail === 0);
+      title.addEventListener('click', openPlace);
+      const notice = element('p', 'muted');
+      notice.setAttribute('role', 'status');
+      const directions = iconAction('corner-up-right', 'Directions to ' + place.name, () => {
+        hide();
+        directionsTo(place);
+      }, '', 'Directions');
+      const actions = element('div', 'map-preview-actions');
+      actions.append(directions);
+      heading.append(title);
+      if (!locality) {
+        actions.append(saveButton(place, notice));
+        heading.append(actions);
+      }
+      const rating = element('p', 'map-preview-rating');
+      rating.hidden = true;
+      const metadata = element('p', 'map-preview-meta');
+      const captionSubtitle = element('span');
+      function showMetadata(record: Place) {
+        if (locality) {
+          metadata.textContent = captionSubtitle.textContent = localitySubtitle(record);
+          return;
+        }
+        metadata.replaceChildren(kindLabel(record));
+        appendWheelchairAccess(metadata, record.wheelchair);
+        if (record.address) metadata.append(' · ' + record.address);
+      }
+      showMetadata(place);
+      const hours = element('p', 'map-preview-hours');
+      hours.hidden = true;
+      const body = element('div', 'map-preview-body');
+      if (locality) {
+        const identity = element('div', 'map-locality-identity');
+        identity.append(heading, metadata);
+        const open = element('button', 'text-button', 'View details');
+        open.type = 'button';
+        open.addEventListener('click', openPlace);
+        const footer = element('div', 'map-locality-actions');
+        footer.append(open, actions);
+        body.append(identity, footer);
+      } else body.append(heading, rating, metadata, hours, notice);
+      preview.replaceChildren(body);
+      const isCurrent = () => body.isConnected && (!trigger || trigger.isConnected);
+
+      const detailsReady = placeDetails(place).catch(() => place).then(async (record) => {
+        if (!isCurrent()) return;
+        showMetadata(record);
+        const label = record.openingHours?.trim() === '24/7'
+          ? element('span', 'hours-open', 'Open 24 hours')
+          : record.openingHours && openingHoursLabel(record.openingHours);
+        if (label) {
+          hours.append(label);
+          hours.hidden = false;
+        }
+        if (!preview.hidden) drawIcons(preview);
+        const photos = await placePhotos(record);
+        if (!photos.length || !isCurrent()) return;
+        const gallery = await createPreviewGallery({
+          name: place.name, photos, captionSubtitle: locality ? captionSubtitle : undefined, openPlace, isCurrent,
+        });
+        if (gallery && isCurrent()) {
+          preview.prepend(gallery);
+          if (!preview.hidden) drawIcons(preview);
+        }
+      }).catch(() => {});
+      const ratingReady = (locality ? Promise.resolve(undefined) : placeRating(place).catch(() => undefined)).then((summary) => {
+        if (!summary || !isCurrent()) return;
+        const star = element('span', 'map-preview-star', '★');
+        star.setAttribute('aria-hidden', 'true');
+        rating.append(star, ' ' + summary.score + ' / 5 · ' + summary.count + (summary.count === 1 ? ' review' : ' reviews'));
+        rating.hidden = false;
+      });
+      // Late data can expand the card away from its anchor.
+      let revealTimer: number | undefined;
+      const ready = await Promise.race([
+        Promise.all([detailsReady, ratingReady]).then(() => true),
+        new Promise<false>((resolve) => { revealTimer = window.setTimeout(() => resolve(false), 500); }),
+      ]);
+      window.clearTimeout(revealTimer);
+      if (!isCurrent() || !overTarget()) {
+        if (body.isConnected) hide();
+        return;
+      }
+      trigger?.classList.add('preview-map-pin');
+      preview.hidden = false;
+      drawIcons(preview);
+      position(anchorRect(), ready);
+    }, 160);
+  }
+
+  preview.addEventListener('pointerenter', () => window.clearTimeout(dismissTimer));
+  preview.addEventListener('pointerleave', dismissSoon);
+  window.addEventListener('resize', hide);
+  return {
+    show: (place, trigger, anchor) => show(place, () => anchor.getBoundingClientRect(), trigger),
+    hide,
+    leave(trigger) { if (trigger === current) dismissSoon(); },
+    locality(hit) {
+      if (hit) {
+        show(hit.place, () => hit.anchor);
+        localityUnderPointer = hit.place.id;
+      } else if (localityUnderPointer !== undefined) {
+        if (current === localityUnderPointer) dismissSoon();
+        localityUnderPointer = undefined;
+      }
+    },
+  };
+}

@@ -1,7 +1,7 @@
 import type { Polygon } from 'geojson';
 import { baseOsmReference, normalize, oneEdit, placeCell } from './place-index-fields';
 export { normalize } from './place-index-fields';
-import { asset } from './region';
+import { asset, photoAsset } from './region';
 import { openingStatusAt } from './place-hours';
 
 export type Point = [number, number];
@@ -10,14 +10,16 @@ export type Place = {
   id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map';
   osm?: string; address?: string; phone?: string; website?: string;
   description?: string; openingHours?: string; wheelchair?: string; operator?: string; network?: string;
+  religion?: string;
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
   aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
 };
-export type PlacePhoto = { file: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
+export type PlacePhoto = { url: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
+type PlacePhotoEntry = Omit<PlacePhoto, 'url'> & { file?: string; url?: string };
 export type PlaceOverview = { text: string; project: 'Wikivoyage' | 'Wikipedia' | 'Wikidata'; url: string };
 type Entry = [string, string, number, number, string];
 type CatalogEntry = [...Entry, string, (string | null)?, (number | null)?, (1 | null)?, (1 | null)?,
-  (string[] | null)?, (string | null)?, (string | null)?, ([string, string] | null)?, (string | null)?, number?];
+  (string[] | null)?, (string | null)?, (string | null)?, ([string, string] | null)?, (string | null)?, number?, (string | null)?];
 type PlaceIndex = { places: CatalogEntry[]; kinds: Record<string, number[]>; cells: Record<string, number[]>; wordsFile: string };
 type CatalogLookup = { byId: Map<string, Place>; byOsm: Map<string, Place> };
 type Catalog = {
@@ -64,7 +66,7 @@ let placeData: Promise<Place[]> | undefined;
 let basePlaces: Promise<Place[]> | undefined;
 let catalog: Promise<Catalog> | undefined;
 const detailShards = new Map<string, Promise<Record<string, Partial<Place>>>>();
-let photos: Promise<Record<string, PlacePhoto | PlacePhoto[]>> | undefined;
+let photos: Promise<Record<string, PlacePhotoEntry | PlacePhotoEntry[]>> | undefined;
 let overviews: Promise<Record<string, PlaceOverview | undefined>> | undefined;
 
 async function readData<T>(file: string): Promise<T> {
@@ -90,7 +92,7 @@ function decodeCatalog(entries: CatalogEntry[], index?: Catalog['index']): Catal
   const poiOrder = new Map<Place, number>();
   const baseIds = new Map<string, Place>();
   const places = entries.map(([id, name, lon, lat, kind, osm, wikidata, areaM2, hasDetails, campus,
-    aliases, openingHours, cuisine, address, baseId, order]) => {
+    aliases, openingHours, cuisine, address, baseId, order, religion]) => {
     const place: Place = { id, name, point: [lon, lat], kind, osm: osm ?? undefined };
     if (order) poiOrder.set(place, order - 1);
     if (index && !order) place.source = 'map';
@@ -102,6 +104,7 @@ function decodeCatalog(entries: CatalogEntry[], index?: Catalog['index']): Catal
     if (openingHours) place.openingHours = openingHours;
     if (cuisine) place.cuisine = cuisine;
     if (address) [place.houseNumber, place.street] = address;
+    if (religion) place.religion = religion;
     if (hasDetails) detailed.add(place);
     return place;
   });
@@ -157,9 +160,22 @@ export async function placeDetails(place: Place, includeDetails = true) {
 export async function placePhotos(place: Place) {
   const osm = osmFeature(place);
   if (!osm) return [];
-  photos ??= readData<Record<string, PlacePhoto | PlacePhoto[]>>('place-photos.json').catch(() => ({}));
+  photos ??= readData<Record<string, PlacePhotoEntry | PlacePhotoEntry[]>>('place-photos.json').catch(() => ({}));
   const gallery = (await photos)[osm];
-  return Array.isArray(gallery) ? gallery : gallery ? [gallery] : [];
+  const entries = Array.isArray(gallery) ? gallery : gallery ? [gallery] : [];
+  return entries.map(resolvePlacePhoto).filter((photo) => photo !== undefined);
+}
+
+function resolvePlacePhoto({ file, url, ...credits }: PlacePhotoEntry): PlacePhoto | undefined {
+  try {
+    if (new URL(credits.source).origin !== 'https://commons.wikimedia.org') return;
+    if (file && /^[a-f0-9]{20}\.(jpg|png|webp|gif)$/.test(file)) return { ...credits, url: photoAsset(file) };
+    if (!url) return;
+    const image = new URL(url);
+    if (image.origin === 'https://upload.wikimedia.org' || image.origin === 'https://thumb.wikimedia.org') {
+      return { ...credits, url: image.href };
+    }
+  } catch { return; }
 }
 
 export async function placeOverview(place: Place) {
@@ -289,20 +305,22 @@ function nearbyIndexBounds([lon, lat]: Point, radius: number): PlaceBounds {
   return [[lon - lonRadius, lat - radius], [lon + lonRadius, lat + radius]];
 }
 
-const nearbyRadius = 5_000 / 111_195;
+const nearbyMetres = 5_000;
+const nearbyRadius = nearbyMetres / 111_195;
 
-export function nearbyAreaAt(center: Point) {
-  const bounds = nearbyIndexBounds(center, nearbyRadius);
+export function nearbyAreaAt(center: Point, metres = nearbyMetres) {
+  const radius = metres / 111_195;
+  const bounds = nearbyIndexBounds(center, radius);
   const [lon, lat] = center;
   const lonRadius = bounds[1][0] - lon;
   const ring = Array.from({ length: 64 }, (_, index) => {
     const angle = index * 2 * Math.PI / 64;
-    return [lon + lonRadius * Math.cos(angle), lat + nearbyRadius * Math.sin(angle)];
+    return [lon + lonRadius * Math.cos(angle), lat + radius * Math.sin(angle)];
   });
   ring.push(ring[0]);
   const geometry: Polygon = { type: 'Polygon', coordinates: [ring] };
   const proximity = proximityTo(center);
-  return { bounds, geometry, contains: (point: Point) => proximity(point) <= nearbyRadius ** 2 };
+  return { bounds, geometry, contains: (point: Point) => proximity(point) <= radius ** 2 };
 }
 export type NearbySearchArea = ReturnType<typeof nearbyAreaAt>;
 

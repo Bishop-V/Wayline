@@ -1,6 +1,6 @@
 import {
   Banknote, Beef, BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, CarFront, Circle, Coffee, Croissant,
-  Droplets, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, PawPrint,
+  Droplets, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, MoonStar, PawPrint,
   Pill, Plane, Plus, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa, Sparkles,
   TramFront, Trees, Utensils, WashingMachine, Wine, Wrench, createElement,
 } from 'lucide';
@@ -10,6 +10,7 @@ import type { Place } from './places';
 type SymbolStyle = { glyph: IconNode; color: string; zoom: number; landmarkZoom?: number };
 const styles = new Map<string, SymbolStyle>();
 const parkingSign: IconNode = [['path', { d: 'M8 20V4h5a4.5 4.5 0 0 1 0 9H8' }]];
+const hospitalSign: IconNode = [['path', { d: 'M6 4v16M18 4v16M6 12h12' }]];
 
 function category(glyph: IconNode, color: string, zoom: number, kinds: string[], landmarkZoom?: number) {
   const style = { glyph, color, zoom, landmarkZoom };
@@ -58,7 +59,7 @@ category(Fuel, '#63636b', 17.5, ['fuel']);
 category(CarFront, '#63636b', 17.5, ['car', 'car_rental']);
 category(Wrench, '#63636b', 17.5, ['car_repair', 'car_parts', 'tyres']);
 category(Droplets, '#63636b', 17.5, ['car_wash']);
-category(Plus, '#a04270', 12.5, ['hospital'], 11.5);
+category(hospitalSign, '#b63549', 12.5, ['hospital'], 11.5);
 category(Plus, '#a04270', 14.5, ['clinic']);
 category(Plus, '#a04270', 15, ['doctors', 'dentist']);
 category(Pill, '#a04270', 15, ['pharmacy', 'chemist']);
@@ -79,6 +80,13 @@ category(parkingSign, '#50678c', 17.5, ['parking']);
 
 const generic: SymbolStyle = { glyph: Circle, color: '#53646c', zoom: 17.5 };
 const campusBuilding: SymbolStyle = { glyph: GraduationCap, color: '#5a7381', zoom: 15.75 };
+const worshipIcons = new Map<string, IconNode>([
+  ['christian', [['path', { d: 'M12 3v18M6 9h12' }]]],
+  ['muslim', MoonStar],
+  ['jewish', [['polygon', { points: '12 3 20 17 4 17' }], ['polygon', { points: '4 7 20 7 12 21' }]]],
+  ['buddhist', [['circle', { cx: '12', cy: '12', r: '9' }], ['path', { d: 'M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4' }]]],
+]);
+const worshipCharacters = new Map([['hindu', 'ॐ'], ['sikh', '☬'], ['taoist', '☯'], ['shinto', '⛩']]);
 
 export function poiStyle(kind: string, campus?: true) {
   if (campus && kind === 'building') return campusBuilding;
@@ -113,6 +121,22 @@ export function poiLabelKey(place: Place) {
   return `${kind}:${place.name.toLowerCase()}`;
 }
 
-export function poiIcon(kind: string, campus?: true) {
-  return createElement(poiStyle(kind, campus).glyph, { class: 'lucide', 'aria-hidden': 'true' });
+export function poiIcon({ kind, campus, religion }: Pick<Place, 'kind' | 'campus' | 'religion'>) {
+  const faith = kind === 'place_of_worship' ? religion ?? '' : '';
+  const character = worshipCharacters.get(faith);
+  const glyph = worshipIcons.get(faith) ?? poiStyle(kind, campus).glyph;
+  const icon = createElement(character ? [] : glyph, { class: 'lucide', 'aria-hidden': 'true' });
+  if (character) {
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', '12');
+    text.setAttribute('y', '12');
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('dominant-baseline', 'central');
+    text.setAttribute('font-size', '21');
+    text.setAttribute('fill', 'currentColor');
+    text.setAttribute('stroke', 'none');
+    text.textContent = character;
+    icon.append(text);
+  }
+  return icon;
 }

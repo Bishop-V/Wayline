@@ -1,6 +1,8 @@
 {
   "id": "calgary",
   "name": "Calgary",
+  "administrativeArea": "Alberta",
+  "administrativeArea": "Alberta",
   "area": "Calgary, Airdrie, Chestermere, Cochrane and Okotoks",
   "timeZone": "America/Edmonton",
   "fixedTimeZone": { "from": "2026-11-01T08:00:00Z", "id": "Etc/GMT+6" },
@@ -12,5 +14,6 @@
   "fallbackMapSource": "https://data.source.coop/protomaps/openstreetmap/v4.pmtiles",
   "osmSource": "https://download.bbbike.org/osm/bbbike/Calgary/Calgary.osm.pbf",
   "regionalOsmSource": "https://download.geofabrik.de/north-america/canada/alberta-latest.osm.pbf",
+  "elevationSource": "https://elevation-tiles-prod.s3.amazonaws.com/skadi/",
   "gtfsSource": "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
 }

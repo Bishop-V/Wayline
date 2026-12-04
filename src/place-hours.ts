@@ -50,9 +50,10 @@ function mergePeriods(periods: Period[]) {
   return merged;
 }
 
-function formatTime(minutes: number) {
+function formatTime(minutes: number, clock24h: boolean) {
   const hour = Math.floor(minutes / 60) % 24;
   const minute = minutes % 60;
+  if (clock24h) return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const clock = minute ? `${hour % 12 || 12}:${String(minute).padStart(2, '0')}` : String(hour % 12 || 12);
   return clock + (hour < 12 ? ' a.m.' : ' p.m.');
 }
@@ -77,7 +78,7 @@ export function openingStatusAt(now = new Date()) {
   };
 }
 
-export function placeHours(value: string, now = new Date()) {
+export function placeHours(value: string, now = new Date(), clock24h = false) {
   const week = parseWeeklyHours(value);
   if (!week) return;
   const { today, minute } = localWeekTime(now);
@@ -94,14 +95,14 @@ export function placeHours(value: string, now = new Date()) {
   if (change !== undefined && change <= 7 * dayMinutes + minute) {
     const days = Math.floor(change / dayMinutes);
     const day = days === 0 ? '' : days === 1 ? ' tomorrow' : ` ${weekdays[(today + days) % 7]}`;
-    transition = `${open ? 'Closes' : 'Opens'} ${formatTime(change)}${day}`;
+    transition = `${open ? 'Closes' : 'Opens'} ${formatTime(change, clock24h)}${day}`;
   }
 
   const schedule = week.map((periods, day) => ({
     day: weekdays[day],
     current: day === today,
     hours: mergePeriods([...periods]).map(({ start, end }) => start === 0 && end === dayMinutes
-      ? 'Open 24 hours' : `${formatTime(start)} – ${formatTime(end)}`).join(', ') || 'Closed',
+      ? 'Open 24 hours' : `${formatTime(start, clock24h)} – ${formatTime(end, clock24h)}`).join(', ') || 'Closed',
   }));
   return { open, transition, schedule };
 }

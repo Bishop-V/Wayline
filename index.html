@@ -27,11 +27,11 @@
             <span id="search-loading" role="status" hidden><span class="loading-circle" aria-hidden="true"></span><span class="sr-only">Loading</span></span>
           </div>
         </form>
-        <div id="nearby-suggestions" class="nearby-suggestions" role="group" aria-label="Nearby categories" hidden>
+        <div id="nearby-suggestions" class="nearby-suggestions suggestions" role="group" aria-label="Nearby categories" hidden>
           <div id="nearby-suggestions-list" class="search-card-scroll"></div>
         </div>
         <div class="search-extras">
-          <div id="search-dropdown" class="search-dropdown" hidden>
+          <div id="search-dropdown" class="search-dropdown suggestions" hidden>
             <section id="recent-searches" class="recent-searches search-card-scroll" aria-label="Recent searches" hidden></section>
             <section id="live-search" class="live-search search-card-scroll" aria-label="Search suggestions" hidden>
               <ul id="live-search-matches" class="result-list"></ul>
@@ -140,43 +140,69 @@
                 <label title="Transit"><input name="mode" type="radio" value="TRANSIT"><span><i data-lucide="tram-front"></i> Transit</span></label>
                 <label title="Drive"><input name="mode" type="radio" value="CAR"><span><i data-lucide="car-front"></i> Drive</span></label>
               </fieldset>
-              <div class="route-endpoints">
-                <div class="route-row">
+              <div id="route-endpoints" class="route-endpoints">
+                <div class="route-row" data-route-stop>
+                  <button class="icon-button route-reorder" type="button" aria-label="Reorder starting point" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
                   <label class="sr-only" for="route-from">From</label>
-                  <div class="route-field route-start"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose a starting point" required><button class="icon-button pick" type="button" data-endpoint="from" data-tooltip="Pick start on map" aria-label="Pick start on map" aria-pressed="false"><i data-lucide="map-pin"></i></button></div>
-                  <button id="swap-route" type="button" class="icon-button" data-tooltip="Swap endpoints" aria-label="Swap endpoints"><i data-lucide="arrow-up-down"></i></button>
+                  <div class="route-field route-start"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click on the map…" data-tooltip="Choose starting point, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
                 </div>
                 <div id="route-destinations">
                   <div class="route-row" data-route-stop>
-                    <button class="icon-button route-reorder" type="button" aria-label="Reorder stop" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag or use arrow keys to reorder" hidden><i data-lucide="grip-vertical"></i></button>
+                    <button class="icon-button route-reorder" type="button" aria-label="Reorder destination" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
                     <label class="sr-only" for="route-to">To</label>
-                    <div class="route-field route-destination"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose a destination" required><button class="icon-button pick" type="button" data-endpoint="to" data-tooltip="Pick destination on map" aria-label="Pick destination on map" aria-pressed="false"><i data-lucide="map-pin"></i></button></div>
+                    <div class="route-field route-destination"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
                     <button class="icon-button route-remove" type="button" hidden><i data-lucide="x"></i></button>
                   </div>
                 </div>
+                <button id="swap-route" type="button" class="icon-button" data-tooltip="Reverse starting point and destination" aria-label="Reverse starting point and destination"><i data-lucide="arrow-up-down"></i></button>
               </div>
-              <button id="route-add-stop" type="button" class="text-button route-add-stop"><i data-lucide="plus"></i> Add stop</button>
+              <div class="route-tools">
+                <button id="route-add-stop" type="button" class="text-button route-add-stop"><i data-lucide="plus"></i> Add destination</button>
+                <label class="sr-only" for="route-timing">Trip time</label>
+                <select id="route-timing">
+                  <option value="now">Leave now</option>
+                  <option value="depart">Depart at</option>
+                  <option value="arrive">Arrive by</option>
+                </select>
+                <button id="route-options-toggle" type="button" class="text-button route-options-toggle" aria-expanded="false" aria-controls="route-options">Options</button>
+              </div>
               <p id="route-stop-hint" class="route-stop-hint muted" hidden></p>
               <span id="route-stop-status" role="status" class="sr-only"></span>
-              <label class="sr-only" for="route-timing">Trip time</label>
-              <select id="route-timing">
-                <option value="now">Leave now</option>
-                <option value="depart">Depart at</option>
-                <option value="arrive">Arrive by</option>
-              </select>
               <div id="route-date-field" hidden>
                 <label class="field-label" for="route-date">Calgary date and time</label>
                 <input id="route-date" type="datetime-local" disabled>
               </div>
+              <div id="route-options" class="route-options" hidden>
+                <div class="route-options-header"><h2>Route options</h2><button id="route-options-close" class="text-button" type="button">Close options</button></div>
+                <div class="route-option-groups">
+                  <fieldset id="route-transit-options">
+                    <legend>Transit services</legend>
+                    <label><input type="checkbox" name="transit-service" value="BUS"> Bus</label>
+                    <label><input type="checkbox" name="transit-service" value="SUBWAY"> Subway</label>
+                    <label><input type="checkbox" name="transit-service" value="HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN"> Train</label>
+                    <label><input type="checkbox" name="transit-service" value="TRAM"> Tram and light rail</label>
+                  </fieldset>
+                  <fieldset id="route-preferences">
+                    <legend>Prefer</legend>
+                    <label><input type="radio" name="route-preference" value="recommended" checked> Recommended</label>
+                    <label data-transit-preference><input type="radio" name="route-preference" value="transfers"> Fewer transfers</label>
+                    <label data-transit-preference><input type="radio" name="route-preference" value="walking"> Less walking</label>
+                    <label data-accessible-preference><input type="radio" name="route-preference" value="accessible"> Wheelchair accessible</label>
+                    <label data-bike-preference><input type="radio" name="route-preference" value="climbing"> Less climbing</label>
+                    <label data-drive-preference><input type="radio" name="route-preference" value="shortest"> Shorter distance</label>
+                  </fieldset>
+                </div>
+              </div>
               <div class="route-actions"><button id="route-submit" type="submit" class="primary-button"><i data-lucide="route"></i><span class="loading-circle" aria-hidden="true"></span> Find routes</button></div>
             </form>
-            <div id="route-suggestions" class="route-suggestions" hidden>
-              <button id="route-location" type="button" class="result-row"><span class="result-icon"><i data-lucide="locate-fixed"></i></span><strong>Use my location</strong></button>
+            <div id="route-suggestions" class="route-suggestions suggestions" hidden>
+              <button id="route-location" type="button" class="result-row"><span class="result-icon"><i data-lucide="locate-fixed"></i></span><span class="result-label"><strong>Your location</strong></span></button>
               <ul id="route-place-list" class="result-list" aria-label="Suggested places"></ul>
               <p id="route-suggestion-status" class="muted" role="status"></p>
             </div>
             <p id="route-status" class="muted" role="status"></p>
             <div id="route-results"></div>
+            <div id="route-details" hidden></div>
           </section>
           <section id="view-saved" aria-label="Saved places" hidden>
             <h1 id="saved-heading" tabindex="-1">Saved places</h1>
@@ -210,6 +236,7 @@
           <button type="button" id="toggle-live" aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live transit vehicles</button>
         </div>
         <div class="map-navigation map-controls" aria-label="Map navigation" role="group">
+          <label id="indoor-floor" class="indoor-floor" hidden>Floor <select aria-label="Indoor floor"></select></label>
           <button type="button" id="locate" data-tooltip="Use my location" aria-label="Use my location"><i data-lucide="locate-fixed"></i></button>
           <div class="map-zoom" aria-label="Zoom" role="group">
             <button type="button" id="zoom-in" data-tooltip="Zoom in" aria-label="Zoom in"><i data-lucide="plus"></i></button>
@@ -259,17 +286,13 @@
             <input id="show-sidebar" type="checkbox" role="switch" aria-controls="map-sidebar" checked>
             <span class="map-menu-switch" aria-hidden="true"></span>
           </label>
-          <label class="map-menu-setting">
-            <i data-lucide="moon"></i> Dark mode
-            <input id="toggle-theme" type="checkbox" role="switch">
-            <span class="map-menu-switch" aria-hidden="true"></span>
-          </label>
         </div>
         <nav class="map-menu-links" aria-label="Wayline navigation">
           <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
           <button type="button" data-view-link="saved"><i data-lucide="bookmark"></i> Saved places</button>
           <button type="button" data-view-link="route"><i data-lucide="corner-up-right"></i> Directions</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
+          <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
           <button type="button" data-about><i data-lucide="info"></i> Data sources and offline map</button>
           <button type="button" disabled><i data-lucide="languages"></i> Language <small>Coming soon</small></button>
         </nav>
@@ -278,6 +301,11 @@
           <a href="https://github.com/Bishop-V/Wayline/wiki" target="_blank" rel="noopener noreferrer" aria-label="Project wiki" data-tooltip="Project wiki"><i data-lucide="book-open"></i></a>
         </footer>
       </div>
+    </dialog>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close settings"><i data-lucide="x"></i></button></form></div>
+      <label class="settings-row"><span>Appearance</span><select id="theme-preference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="settings-row"><span>24-hour clock</span><input id="clock-preference" type="checkbox" role="switch"></label>
     </dialog>
     <dialog id="about" aria-labelledby="about-title">
       <div class="dialog-head"><h2 id="about-title">About this map</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close"><i data-lucide="x"></i></button></form></div>

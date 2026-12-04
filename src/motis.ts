@@ -2,26 +2,35 @@ import type { Place, Point } from './places';
 
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
 export type RouteTiming = { kind: 'now' } | { kind: 'depart' | 'arrive'; time: string };
+export type RouteOptions = {
+  transitServices: string[];
+  preference: 'recommended' | 'transfers' | 'walking' | 'accessible' | 'climbing' | 'shortest';
+};
 type Match = { id: string; name: string; lat: number; lon: number; type: string; category?: string; areas?: { name: string }[];
   street?: string; houseNumber?: string; modes?: string[] };
 type EncodedLine = { points: string; precision: number; length: number };
-export type Step = { relativeDirection: string; streetName?: string; distance: number; exit?: number };
+export type Step = { relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number };
+type Stop = { name: string; lat: number; lon: number; stopCode?: string; arrival?: string; departure?: string };
 export type Leg = {
   mode: string;
   duration: number;
   distance?: number;
   startTime: string;
   endTime: string;
-  from: { name: string; lat: number; lon: number };
-  to: { name: string; lat: number; lon: number };
+  from: Stop;
+  to: Stop;
   routeShortName?: string;
   routeLongName?: string;
   headsign?: string;
+  agencyName?: string;
+  agencyUrl?: string;
+  agencyFareUrl?: string;
+  intermediateStops?: Stop[] | null;
   legGeometry: EncodedLine;
   steps?: Step[];
 };
 type RouteStop = { number: number; name: string; point: Point; afterLeg: number };
-export type Journey = { duration: number; startTime: string; endTime: string; legs: Leg[]; stops?: RouteStop[] };
+export type Journey = { duration: number; startTime: string; endTime: string; legs: Leg[]; transfers?: number; stops?: RouteStop[] };
 export type Departure = {
   mode: string;
   routeId?: string;
@@ -92,31 +101,66 @@ export async function nearbyAddress(point: Point, signal: AbortSignal) {
   if (meters <= 80) return `${address.houseNumber} ${address.street}`;
 }
 
-async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, signal: AbortSignal): Promise<Journey[]> {
+export function routeDistance(journey: Journey) {
+  return journey.legs.reduce((sum, leg) => sum + (leg.distance ?? 0), 0);
+}
+
+export function walkingDuration(journey: Journey) {
+  return journey.legs.reduce((sum, leg) => sum + (leg.mode === 'WALK' ? leg.duration : 0), 0);
+}
+
+export function hasRouteElevation(journey: Journey) {
+  return journey.legs.some((leg) => leg.steps?.some((step) => step.elevationUp != null || step.elevationDown != null));
+}
+
+async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, signal: AbortSignal, options?: RouteOptions,
+  elevationCosts = options?.preference === 'climbing' ? 'LOW' : 'NONE'): Promise<Journey[]> {
   const transit = mode === 'TRANSIT';
   const result = await get<{ direct: Journey[]; itineraries: Journey[] }>('api/v6/plan', {
     fromPlace: latLon(from), toPlace: latLon(to),
-    transitModes: transit ? 'TRANSIT' : '',
+    transitModes: transit ? options?.transitServices.join(',') || 'TRANSIT' : '',
     directModes: transit ? '' : mode,
     ...(!transit ? { maxDirectTime: '14400' } : {}),
+    ...(options?.preference === 'accessible' ? { pedestrianProfile: 'WHEELCHAIR' } : {}),
+    ...(mode === 'BIKE' && elevationCosts !== 'NONE' ? { elevationCosts } : {}),
     ...(timing.kind !== 'now' ? { time: timing.time, arriveBy: String(timing.kind === 'arrive') } : {}),
   }, signal);
   const journeys = transit ? result.itineraries : result.direct;
-  if (transit && timing.kind === 'arrive') {
+  if (options?.preference === 'transfers') {
+    journeys.sort((a, b) => (a.transfers ?? 0) - (b.transfers ?? 0));
+  } else if (options?.preference === 'walking') {
+    journeys.sort((a, b) => walkingDuration(a) - walkingDuration(b));
+  } else if (options?.preference === 'shortest') {
+    journeys.sort((a, b) => routeDistance(a) - routeDistance(b));
+  } else if (transit && timing.kind === 'arrive') {
     journeys.sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
   }
   return journeys.slice(0, 6);
 }
 
-export async function planRoute(places: readonly Place[], mode: Mode, timing: RouteTiming, signal: AbortSignal): Promise<Journey[]> {
-  if (places.length === 2) return plan(places[0].point, places[1].point, mode, timing, signal);
+export async function planRoute(places: readonly Place[], mode: Mode, timing: RouteTiming, signal: AbortSignal, options?: RouteOptions): Promise<Journey[]> {
+  if (places.length === 2) {
+    const [from, to] = places;
+    const trips = await plan(from.point, to.point, mode, timing, signal, options);
+    if (mode !== 'BIKE' || !trips.some(hasRouteElevation)) return trips;
+    const selectedProfile = options?.preference === 'climbing' ? 'LOW' : 'NONE';
+    const alternatives = await Promise.all(['NONE', 'LOW', 'HIGH'].filter((profile) => profile !== selectedProfile)
+      .map((profile) => plan(from.point, to.point, mode, timing, signal, options, profile).catch(() => [])));
+    signal.throwIfAborted();
+    const unique = new Map<string, Journey>();
+    for (const trip of [...trips, ...alternatives.flat()]) {
+      const key = trip.legs.map((leg) => leg.legGeometry.points).join('|');
+      if (!unique.has(key)) unique.set(key, trip);
+    }
+    return [...unique.values()];
+  }
   if (mode === 'TRANSIT') throw new Error('Choose walking, biking, or driving for multiple stops.');
   const pairs = places.slice(1).map((to, index) => ({ from: places[index], to }));
   if (pairs.some(({ from, to }) => latLon(from.point) === latLon(to.point))) {
     throw new Error('Choose different places for consecutive stops.');
   }
   const segments = await Promise.all(pairs.map(async ({ from, to }, index) => {
-    const [segment] = await plan(from.point, to.point, mode, timing, signal);
+    const [segment] = await plan(from.point, to.point, mode, timing, signal, options);
     if (!segment) {
       const start = index ? 'stop ' + index : 'the starting point';
       const end = index === pairs.length - 1 ? 'the destination' : 'stop ' + (index + 1);

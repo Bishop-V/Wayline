@@ -1,6 +1,6 @@
 import { DARK, LIGHT, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, sidewalkKinds, trailKinds } from './map-detail';
 import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
@@ -8,6 +8,9 @@ import { neighbourhoodKinds } from './areas';
 export type Theme = 'light' | 'dark';
 
 export const campusKinds = ['college', 'university'];
+export const neighbourhoodFilter = [
+  'all', ['in', ['get', 'kind'], ['literal', neighbourhoodKinds]], ['has', 'name'],
+] satisfies ExpressionSpecification;
 const localRoadLayer = /^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/;
 const otherRoadLayer = /^roads_(?:(?:tunnels|bridges)_)?other(?:_casing)?$/;
 const accessRoadLayer = /^roads_minor_service(?:_casing)?$/;
@@ -251,7 +254,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
       };
     }
     if (layer.id === 'places_subplace') {
-      layer.filter = ['all', ['in', ['get', 'kind'], ['literal', neighbourhoodKinds]], ['has', 'name']];
+      layer.filter = neighbourhoodFilter;
       layer.layout['text-field'] = ['get', 'name'];
       layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 13, 15, 14, 18, 15];
       layer.layout['text-letter-spacing'] = 0.025;

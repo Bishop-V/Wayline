@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
 import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import { PMTiles } from 'pmtiles';
@@ -17,9 +20,15 @@ const publicDir = resolve('public/maps');
 const assetBase = 'https://protomaps.github.io/basemaps-assets';
 const routing = process.argv.includes('--routing');
 const metro = process.argv.includes('--metro-routing');
+const prepareElevation = process.argv.includes('--elevation');
+if (prepareElevation && !routing) throw new Error('Use --elevation together with --routing.');
 const preparePois = process.argv.includes('--pois');
 const refreshAreas = process.argv.includes('--areas');
-const preparePhotos = process.argv.includes('--photos');
+const photoOption = process.argv.find((arg) => arg === '--photos' || arg.startsWith('--photos='));
+const photoSource = photoOption === '--photos' ? 'local' : photoOption?.slice('--photos='.length);
+if (photoSource !== undefined && photoSource !== 'local' && photoSource !== 'wikimedia') {
+  throw new Error('Use --photos=local or --photos=wikimedia.');
+}
 const prepareOverviews = process.argv.includes('--overviews');
 const prepareReviews = process.argv.includes('--reviews');
 const refresh = process.argv.includes('--refresh');
@@ -156,6 +165,31 @@ async function prepareRegionalGraph() {
   await rename(output + '.part', output);
 }
 
+async function downloadElevation() {
+  const directory = join(dataDir, 'elevation');
+  await mkdir(directory, { recursive: true });
+  const [west, south, east, north] = region.bounds;
+  for (let lat = Math.floor(south); lat < Math.ceil(north); lat++) {
+    const latitude = (lat < 0 ? 'S' : 'N') + String(Math.abs(lat)).padStart(2, '0');
+    for (let lon = Math.floor(west); lon < Math.ceil(east); lon++) {
+      const longitude = (lon < 0 ? 'W' : 'E') + String(Math.abs(lon)).padStart(3, '0');
+      const name = latitude + longitude + '.hgt';
+      const path = join(directory, name);
+      if (!refreshRouting && await exists(path)) continue;
+      const compressed = path + '.gz';
+      const partial = path + '.part';
+      try {
+        await download(new URL(latitude + '/' + name + '.gz', region.elevationSource).href, compressed, true);
+        await pipeline(createReadStream(compressed), createGunzip(), createWriteStream(partial));
+        await rename(partial, path);
+      } finally {
+        await unlink(compressed).catch(() => {});
+        await unlink(partial).catch(() => {});
+      }
+    }
+  }
+}
+
 await mkdir(publicDir, { recursive: true });
 const archive = join(publicDir, region.archive);
 const index = join(publicDir, 'places.json');
@@ -203,17 +237,33 @@ if (routing) {
   if (metro) await prepareRegionalGraph();
   else await download(region.osmSource, join(dataDir, 'calgary.osm.pbf'), refreshRouting);
   await download(region.gtfsSource, join(dataDir, 'calgary-gtfs.zip'), refreshRouting);
-  if (!await exists(join(workDir, 'config.yml'))) {
+  const routingConfig = join(workDir, 'config.yml');
+  if (!await exists(routingConfig)) {
     const settings = await readFile('config/motis.yml', 'utf8');
     const config = metro ? settings.replace('calgary.osm.pbf', '../calgary-metro.osm.pbf').replace('calgary-gtfs.zip', '../calgary-gtfs.zip') : settings;
-    await writeFile(join(workDir, 'config.yml'), config);
+    await writeFile(routingConfig, config);
+  }
+  if (prepareElevation) {
+    const config = await readFile(routingConfig, 'utf8');
+    const defaultStreetRouting = /^street_routing: true[^\S\r\n]*$/m;
+    const directory = metro ? '../elevation' : 'elevation';
+    const configured = config.match(/^[ \t]+elevation_data_dir:[ \t]*([^#\r\n]+)/m)?.[1].trim();
+    if (!configured && !defaultStreetRouting.test(config)) {
+      throw new Error('Set street_routing.elevation_data_dir in ' + routingConfig + ' for a custom routing configuration.');
+    }
+    if (!configured || configured === directory) await downloadElevation();
+    if (!configured) {
+      const expanded = config.replace(defaultStreetRouting, 'street_routing:\n  elevation_data_dir: ' + directory);
+      await writeFile(routingConfig + '.part', expanded);
+      await rename(routingConfig + '.part', routingConfig);
+    }
   }
   const result = spawnSync(toolPath('motis', process.env.MOTIS_BIN), ['import'], { cwd: workDir, stdio: 'inherit' });
   if (result.status !== 0) throw new Error('MOTIS import failed. Install MOTIS 2.11.4 or set MOTIS_BIN.', { cause: result.error });
 }
 
 const catalogPath = join(publicDir, 'poi-catalog.json');
-const rebuildCatalog = preparePois || metro || ((preparePhotos || prepareOverviews) && !await readFile(catalogPath, 'utf8')
+const rebuildCatalog = preparePois || metro || ((photoSource || prepareOverviews) && !await readFile(catalogPath, 'utf8')
   .then((data) => JSON.parse(data).length > 0, () => false));
 if (rebuildCatalog || refreshAreas) {
   await mkdir(dataDir, { recursive: true });
@@ -221,7 +271,7 @@ if (rebuildCatalog || refreshAreas) {
   const extract = await exists(regional) ? regional : join(dataDir, 'calgary.osm.pbf');
   if (extract !== regional) await download(region.osmSource, extract);
   const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: region.bounds };
-  if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath });
+  if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath, indoorOutput: join(publicDir, 'indoor.geojson') });
   await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
 }
 if (!await exists(catalogPath)) {
@@ -229,9 +279,9 @@ if (!await exists(catalogPath)) {
 }
 await preparePoiAssets(publicDir);
 const photosPath = join(publicDir, 'place-photos.json');
-if (preparePhotos) {
+if (photoSource) {
   const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-  await preparePlacePhotos(catalog, photosPath, resolve('public/place-photos'));
+  await preparePlacePhotos(catalog, photosPath, resolve('public/place-photos'), photoSource);
 } else if (!await exists(photosPath)) {
   await writeFile(photosPath, '{}\n');
 }

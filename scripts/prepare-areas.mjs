@@ -163,7 +163,8 @@ export async function prepareAreas({ osmium, extract, dataDir, output, baseIndex
         osm: label ? undefined : osm,
         wikidata: tags.wikidata,
       };
-      features.push({ type: 'Feature', bbox: bbox.map(round), properties: { osm, place }, geometry: shape });
+      const labelPoint = isNeighbourhood && label ? placePoint(shape).map(round) : undefined;
+      features.push({ type: 'Feature', bbox: bbox.map(round), properties: { osm, place, labelPoint }, geometry: shape });
     }
     const catalog = catalogPath ? JSON.parse(await readFile(catalogPath, 'utf8').catch((error) => {
       if (error.code === 'ENOENT') return '[]';

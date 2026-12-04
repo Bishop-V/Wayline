@@ -3,7 +3,7 @@ import { normalize, osmFeature, proximityTo } from './places';
 import type { Place, PlaceBounds, Point } from './places';
 import { asset } from './region';
 
-export type MapArea = Omit<Feature<Polygon | MultiPolygon, { osm: string; place: Place; relatedLandmarks?: string[] }>, 'bbox'> & {
+export type MapArea = Omit<Feature<Polygon | MultiPolygon, { osm: string; place: Place; labelPoint?: Point; relatedLandmarks?: string[] }>, 'bbox'> & {
   bbox: [number, number, number, number];
 };
 
@@ -18,8 +18,8 @@ const worldRing = [
 const maxLabelDistance = (5 / 111.195) ** 2;
 export const neighbourhoodKinds = ['suburb', 'neighbourhood', 'quarter', 'macrohood'];
 export const isNeighbourhood = (place: Place) => neighbourhoodKinds.includes(place.kind);
-export const isLocality = (place: Place) => isNeighbourhood(place) || place.kind === 'locality'
-  || ['city', 'town', 'village', 'administrative'].includes(place.kind);
+export const isPopulatedPlace = (place: Place) => ['locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind);
+export const isLocality = (place: Place) => isNeighbourhood(place) || isPopulatedPlace(place) || place.kind === 'administrative';
 
 let areas: Promise<MapArea[]> | undefined;
 function areaSize({ bbox: [west, south, east, north] }: MapArea) {
@@ -34,6 +34,16 @@ export function loadAreas() {
       Number(isNeighbourhood(b.properties.place)) - Number(isNeighbourhood(a.properties.place)) || areaSize(a) - areaSize(b));
   }).catch(() => []);
   return areas;
+}
+
+export async function centredNeighbourhoods() {
+  const labels = new Map<number, { point: Point; name: string; kind: string }>();
+  for (const { properties: { place, labelPoint } } of await loadAreas()) {
+    if (!labelPoint || !isNeighbourhood(place) || !/^places:\d+$/.test(place.id)) continue;
+    const id = Number(place.id.slice('places:'.length));
+    if (!labels.has(id)) labels.set(id, { point: labelPoint, name: place.name, kind: place.kind });
+  }
+  return labels;
 }
 
 export function areaBounds({ bbox: [west, south, east, north] }: MapArea): PlaceBounds {

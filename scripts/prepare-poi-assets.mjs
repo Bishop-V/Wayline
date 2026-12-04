@@ -16,7 +16,7 @@ export async function preparePoiAssets(directory) {
     index.set(osm ?? id, [...entry, osm]);
   }
   const details = Array.from({ length: 10 }, () => ({}));
-  for (const [order, { id, name, point: [lon, lat], kind, osm, wikidata, areaM2, campus, aliases, cuisine, ...metadata }]
+  for (const [order, { id, name, point: [lon, lat], kind, osm, wikidata, areaM2, campus, aliases, cuisine, religion, ...metadata }]
     of JSON.parse(catalog).entries()) {
     const entry = [id, name, lon, lat, kind, osm];
     if (wikidata) entry[6] = wikidata;
@@ -36,6 +36,7 @@ export async function preparePoiAssets(directory) {
     const baseId = previous?.[15] ? previous[14] : previous?.[0];
     if (baseId && baseId !== id) entry[14] = baseId;
     entry[15] = order + 1;
+    if (religion) entry[16] = religion;
     index.set(key, entry);
   }
 

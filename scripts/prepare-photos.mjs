@@ -124,8 +124,11 @@ function comparePhotos(a, b) {
     || (a.title < b.title ? -1 : Number(a.title > b.title));
 }
 
-export async function preparePlacePhotos(catalog, output, directory) {
-  await mkdir(directory, { recursive: true });
+export async function preparePlacePhotos(catalog, output, directory, source = 'local') {
+  if (source === 'local') await mkdir(directory, { recursive: true });
+  const savePhoto = source === 'wikimedia'
+    ? async ({ url, attribution }) => ({ url: url.href, ...attribution })
+    : (photo) => localPhoto(photo, directory);
   const ids = [...new Set(catalog.map((place) => place.wikidata).filter(Boolean))];
   const wikidata = new Map();
   for (const batch of chunks(ids, 40)) {
@@ -165,7 +168,8 @@ export async function preparePlacePhotos(catalog, output, directory) {
   for (const batch of chunks(files, 30)) {
     const response = await queryWikimedia('https://commons.wikimedia.org', {
       action: 'query', titles: batch.join('|'), redirects: '1', prop: 'imageinfo',
-      iiprop: 'url|extmetadata|commonmetadata', iiurlwidth: '640', iiextmetadatafilter: 'Attribution|Artist|LicenseShortName|LicenseUrl|DateTimeOriginal',
+      iiprop: 'url|extmetadata|commonmetadata', iiurlwidth: source === 'wikimedia' ? '960' : '640',
+      iiextmetadatafilter: 'Attribution|Artist|LicenseShortName|LicenseUrl|DateTimeOriginal',
     });
     for (const page of response.query?.pages ?? []) {
       const photo = eligiblePhoto(page);
@@ -186,7 +190,7 @@ export async function preparePlacePhotos(catalog, output, directory) {
     return canonical;
   }
 
-  const downloads = new Map();
+  const savedPhotos = new Map();
   const entries = [];
   for (const batch of chunks(referenced, 3)) {
     const galleries = await Promise.all(batch.map(async ({ osm, files }) => {
@@ -200,14 +204,14 @@ export async function preparePlacePhotos(catalog, output, directory) {
       }
       const gallery = [];
       for (const photo of [...candidates.values()].sort(comparePhotos)) {
-        let download = downloads.get(photo.title);
-        if (!download) {
-          download = localPhoto(photo, directory).catch((error) => {
+        let savedPhoto = savedPhotos.get(photo.title);
+        if (!savedPhoto) {
+          savedPhoto = savePhoto(photo).catch((error) => {
             console.warn('Photo unavailable for ' + photo.title + ': ' + error.message);
           });
-          downloads.set(photo.title, download);
+          savedPhotos.set(photo.title, savedPhoto);
         }
-        const saved = await download;
+        const saved = await savedPhoto;
         if (saved) gallery.push(saved);
         if (gallery.length === galleryLimit) break;
       }
