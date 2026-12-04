@@ -15,6 +15,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@mapbox/point-geometry": "1.1.0",
     "@protomaps/basemaps": "5.7.2",
     "gtfs-realtime-bindings": "3.0.0",
     "leaflet": "1.9.4",

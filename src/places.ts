@@ -1,34 +1,66 @@
+import type { Polygon } from 'geojson';
+import { baseOsmReference, normalize, oneEdit, placeCell } from './place-index-fields';
+export { normalize } from './place-index-fields';
 import { asset } from './region';
+import { openingStatusAt } from './place-hours';
 
 export type Point = [number, number];
+export type PlaceBounds = [Point, Point];
 export type Place = {
   id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map';
   osm?: string; address?: string; phone?: string; website?: string;
   description?: string; openingHours?: string; wheelchair?: string; operator?: string; network?: string;
-  wikidata?: string; areaM2?: number; campus?: true;
+  wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
+  aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
 };
 export type PlacePhoto = { file: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
-type PlaceOverview = { text: string; project: 'Wikivoyage' | 'Wikipedia' | 'Wikidata'; url: string };
+export type PlaceOverview = { text: string; project: 'Wikivoyage' | 'Wikipedia' | 'Wikidata'; url: string };
 type Entry = [string, string, number, number, string];
-type CatalogEntry = [...Entry, string, (string | null)?, (number | null)?, (1 | null)?, 1?];
+type CatalogEntry = [...Entry, string, (string | null)?, (number | null)?, (1 | null)?, (1 | null)?,
+  (string[] | null)?, (string | null)?, (string | null)?, ([string, string] | null)?, (string | null)?, number?];
+type PlaceIndex = { places: CatalogEntry[]; kinds: Record<string, number[]>; cells: Record<string, number[]>; wordsFile: string };
 type CatalogLookup = { byId: Map<string, Place>; byOsm: Map<string, Place> };
-type Catalog = { places: Place[]; detailed?: WeakSet<Place>; lookup?: CatalogLookup };
+type Catalog = {
+  places: Place[];
+  detailed?: WeakSet<Place>;
+  lookup?: CatalogLookup;
+  index?: Omit<PlaceIndex, 'places'>;
+  baseIds?: Map<string, Place>;
+  poiOrder?: Map<Place, number>;
+};
 
 export const categories = {
   food: { title: 'Restaurants', icon: 'utensils', kinds: ['restaurant', 'fast_food', 'food_court'] },
+  hotels: { title: 'Hotels', icon: 'bed-double', kinds: ['hotel', 'motel', 'hostel', 'guest_house', 'resort'] },
+  bars: { title: 'Bars and pubs', icon: 'martini', kinds: ['bar', 'pub', 'biergarten'] },
   coffee: { title: 'Coffee', icon: 'coffee', kinds: ['cafe', 'coffee_shop'] },
   parks: { title: 'Parks', icon: 'trees', kinds: ['park', 'nature_reserve', 'garden'] },
   transit: { title: 'Transit', icon: 'tram-front', kinds: ['bus_stop', 'station', 'tram_stop', 'railway_station', 'light_rail', 'platform', 'stop'] },
 } as const;
 export type Category = keyof typeof categories;
+const businessKinds = new Set([
+  ...categories.food.kinds, ...categories.hotels.kinds, ...categories.bars.kinds, ...categories.coffee.kinds,
+  'bakery', 'bank', 'beauty', 'car_rental', 'car_repair', 'car_wash', 'chemist', 'cinema', 'convenience',
+  'department_store', 'fitness_centre', 'florist', 'fuel', 'hairdresser', 'ice_cream',
+  'laundry', 'mall', 'massage', 'optician', 'pharmacy', 'supermarket', 'tattoo',
+]);
+
+export function isBusiness(place: Pick<Place, 'isShop' | 'kind'>) {
+  return place.isShop === true || place.kind.split(';').some((kind) => businessKinds.has(kind.trim()));
+}
+
+export type PriceLevel = 1 | 2 | 3 | 4;
+export type BrowseQuery = {
+  category?: Category; kind?: string; openNow?: boolean; nearMe?: boolean; near?: string; cuisine?: string;
+  priceLevel?: PriceLevel; minRating?: number;
+};
 
 const osmReference = /^(node|way|relation)\/\d+$/;
 const localPlaceId = /^(pois|places):\d+$/;
 
-export const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/['’]/g, '').replace(/[^\p{Letter}\p{Number}]+/gu, ' ').trim();
-export const kindLabel = (place: Place) => place.kind === 'cafe' ? 'Café'
+export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
   : place.kind.replaceAll('_', ' ').replace(/^./, (character) => character.toUpperCase());
-let placeData: Promise<{ place: Place; name: string }[]> | undefined;
+let placeData: Promise<Place[]> | undefined;
 let basePlaces: Promise<Place[]> | undefined;
 let catalog: Promise<Catalog> | undefined;
 const detailShards = new Map<string, Promise<Record<string, Partial<Place>>>>();
@@ -46,25 +78,41 @@ function catalogLookup(catalog: Catalog): CatalogLookup {
   const byId = new Map<string, Place>();
   const byOsm = new Map<string, Place>();
   for (const place of catalog.places) {
+    if (catalog.poiOrder && !catalog.poiOrder.has(place)) continue;
     byId.set(place.id, place);
     if (place.osm) byOsm.set(place.osm, place);
   }
   return catalog.lookup = { byId, byOsm };
 }
 
+function decodeCatalog(entries: CatalogEntry[], index?: Catalog['index']): Catalog {
+  const detailed = new WeakSet<Place>();
+  const poiOrder = new Map<Place, number>();
+  const baseIds = new Map<string, Place>();
+  const places = entries.map(([id, name, lon, lat, kind, osm, wikidata, areaM2, hasDetails, campus,
+    aliases, openingHours, cuisine, address, baseId, order]) => {
+    const place: Place = { id, name, point: [lon, lat], kind, osm: osm ?? undefined };
+    if (order) poiOrder.set(place, order - 1);
+    if (index && !order) place.source = 'map';
+    if (baseId || place.source === 'map') baseIds.set(baseId ?? id, place);
+    if (wikidata) place.wikidata = wikidata;
+    if (areaM2 != null) place.areaM2 = areaM2;
+    if (campus) place.campus = true;
+    if (aliases) place.aliases = aliases;
+    if (openingHours) place.openingHours = openingHours;
+    if (cuisine) place.cuisine = cuisine;
+    if (address) [place.houseNumber, place.street] = address;
+    if (hasDetails) detailed.add(place);
+    return place;
+  });
+  return { places, detailed, index, baseIds, poiOrder: index ? poiOrder : undefined };
+}
+
 function loadCatalog() {
-  catalog ??= readData<CatalogEntry[]>('poi-index.json').then((entries) => {
-    const detailed = new WeakSet<Place>();
-    const places = entries.map(([id, name, lon, lat, kind, osm, wikidata, areaM2, hasDetails, campus]) => {
-      const place: Place = { id, name, point: [lon, lat], kind, osm };
-      if (wikidata) place.wikidata = wikidata;
-      if (areaM2 != null) place.areaM2 = areaM2;
-      if (campus) place.campus = true;
-      if (hasDetails) detailed.add(place);
-      return place;
-    });
-    return { places, detailed };
-  }).catch(() => readData<Place[]>('poi-catalog.json').catch(() => []).then((places) => ({ places })));
+  catalog ??= readData<PlaceIndex>('place-index.json')
+    .then(({ places, ...index }) => decodeCatalog(places, index))
+    .catch(() => readData<CatalogEntry[]>('poi-index.json').then((entries) => decodeCatalog(entries))
+      .catch(() => readData<Place[]>('poi-catalog.json').catch(() => []).then((places) => ({ places }))));
   return catalog;
 }
 
@@ -121,21 +169,23 @@ export async function placeOverview(place: Place) {
 }
 
 function loadBasePlaces() {
-  basePlaces ??= readData<Entry[]>('places.json').then((entries) => entries.map(([id, name, lon, lat, kind]): Place => ({
-    id, name, point: [lon, lat], kind, source: 'map',
-  }))).catch((error) => {
+  basePlaces ??= readData<Entry[]>('places.json').then((entries) => entries.map<Place>(([id, name, lon, lat, kind]) => {
+    const osm = baseOsmReference(id);
+    return { id, name, point: [lon, lat], kind, osm, source: 'map' };
+  })).catch((error) => {
     basePlaces = undefined;
     throw error;
   });
   return basePlaces;
 }
 
-function loadPlaces() {
-  placeData ??= Promise.all([loadBasePlaces(), loadCatalog()]).then(([base, { places }]) => {
+export function searchPlaceIndex() {
+  placeData ??= loadCatalog().then(async ({ places, index }) => {
+    if (index) return places;
     const combined = new Map<string, Place>();
-    for (const place of base) combined.set(place.id, place);
-    for (const place of places) combined.set(place.id, place);
-    return [...combined.values()].map((place) => ({ place, name: normalize(place.name) }));
+    for (const place of await loadBasePlaces()) combined.set(osmFeature(place) ?? place.id, place);
+    for (const place of places) combined.set(osmFeature(place) ?? place.id, place);
+    return [...combined.values()];
   }).catch((error) => {
     placeData = undefined;
     throw error;
@@ -143,62 +193,191 @@ function loadPlaces() {
   return placeData;
 }
 
+let nameWords: Promise<[string, number[]][]> | undefined;
+const wordMatches = new Map<string, number[]>();
+
+export async function nameCandidates(anchors: string[]) {
+  const { places, index } = await loadCatalog();
+  if (!index || !anchors.length) return searchPlaceIndex();
+  nameWords ??= readData<Record<string, number[]>>(index.wordsFile).then(Object.entries).catch((error) => {
+    nameWords = undefined;
+    throw error;
+  });
+  const dictionary = await nameWords.catch(() => undefined);
+  if (!dictionary) return searchPlaceIndex();
+
+  const ids = new Set<number>();
+  for (const anchor of anchors) {
+    let matches = wordMatches.get(anchor);
+    if (!matches) {
+      matches = [];
+      const matching = new Set<number>();
+      for (const [word, postings] of dictionary) {
+        if (word.includes(anchor) || oneEdit(anchor, word)) {
+          let id = 0;
+          for (const delta of postings) {
+            id += delta;
+            matching.add(id);
+          }
+        }
+      }
+      matches = [...matching];
+      if (wordMatches.size >= 32) wordMatches.clear();
+      wordMatches.set(anchor, matches);
+    }
+    for (const id of matches) ids.add(id);
+  }
+  return [...ids].sort((a, b) => a - b).map((id) => places[id]);
+}
+
 export async function findPlaceByReference(reference: string) {
   if (osmReference.test(reference)) return catalogLookup(await loadCatalog()).byOsm.get(reference);
   if (!localPlaceId.test(reference)) return;
-  const { byId } = catalogLookup(await loadCatalog());
-  return byId.get(reference) ?? (await loadBasePlaces()).find((place) => place.id === reference);
+  const data = await loadCatalog();
+  const { byId } = catalogLookup(data);
+  return byId.get(reference) ?? (data.index ? data.baseIds?.get(reference) : (await loadBasePlaces()).find((place) => place.id === reference));
 }
 
-export async function poiPlaces() {
-  const { places } = await loadCatalog();
-  return places.length ? places.filter((place) => !place.id.startsWith('places:')) : loadBasePlaces();
+type OrderedPlace = { place: Place; order: number };
+
+export async function poiPlaceIndex() {
+  const { places, index, poiOrder } = await loadCatalog();
+  if (index && poiOrder) {
+    return {
+      hasPlaces: poiOrder.size ? places.some((place) => poiOrder.has(place) && !place.id.startsWith('places:')) : places.length > 0,
+      cell(key: string): OrderedPlace[] {
+        return (index.cells[key] ?? []).flatMap((id) => {
+          const place = places[id];
+          if (!poiOrder.size) return [{ place, order: id }];
+          const order = poiOrder.get(place);
+          return order === undefined || place.id.startsWith('places:') ? [] : [{ place, order }];
+        });
+      },
+    };
+  }
+  const imported = places.length ? places.filter((place) => !place.id.startsWith('places:')) : await loadBasePlaces();
+  const cells = new Map<string, OrderedPlace[]>();
+  for (const [order, place] of imported.entries()) {
+    const [lon, lat] = place.point;
+    const key = placeCell(lon) + ':' + placeCell(lat);
+    const bucket = cells.get(key);
+    if (bucket) bucket.push({ place, order });
+    else cells.set(key, [{ place, order }]);
+  }
+  return { hasPlaces: imported.length > 0, cell: (key: string) => cells.get(key) ?? [] };
 }
 
-function proximityTo([lon, lat]: Point) {
+export function proximityTo([lon, lat]: Point) {
   const longitudeScale = Math.cos(lat * Math.PI / 180);
   return ([x, y]: Point) => (y - lat) ** 2 + ((x - lon) * longitudeScale) ** 2;
 }
 
-export async function nearbyPlaces(category: Category, center: Point, spread = false) {
-  const kinds: readonly string[] = categories[category].kinds;
+export function withinPlaceBounds([lon, lat]: Point, [[west, south], [east, north]]: PlaceBounds) {
+  return lon >= west && lon <= east && lat >= south && lat <= north;
+}
+
+export type BrowseOptions = {
+  spread?: boolean; kind?: string; bounds?: PlaceBounds; area?: NearbySearchArea; rating?: (place: Place) => number | undefined;
+};
+
+export function cuisineTerms(value?: string) {
+  return value?.split(';').map(normalize).filter(Boolean) ?? [];
+}
+
+function nearbyIndexBounds([lon, lat]: Point, radius: number): PlaceBounds {
+  const lonRadius = radius / Math.max(Math.cos(lat * Math.PI / 180), Number.EPSILON);
+  return [[lon - lonRadius, lat - radius], [lon + lonRadius, lat + radius]];
+}
+
+const nearbyRadius = 5_000 / 111_195;
+
+export function nearbyAreaAt(center: Point) {
+  const bounds = nearbyIndexBounds(center, nearbyRadius);
+  const [lon, lat] = center;
+  const lonRadius = bounds[1][0] - lon;
+  const ring = Array.from({ length: 64 }, (_, index) => {
+    const angle = index * 2 * Math.PI / 64;
+    return [lon + lonRadius * Math.cos(angle), lat + nearbyRadius * Math.sin(angle)];
+  });
+  ring.push(ring[0]);
+  const geometry: Polygon = { type: 'Polygon', coordinates: [ring] };
   const proximity = proximityTo(center);
-  const limit = 12;
-  const ranked = (await loadPlaces()).filter(({ place }) => kinds.includes(place.kind))
-    .map(({ place }) => ({ place, distance: proximity(place.point) }))
+  return { bounds, geometry, contains: (point: Point) => proximity(point) <= nearbyRadius ** 2 };
+}
+export type NearbySearchArea = ReturnType<typeof nearbyAreaAt>;
+
+async function indexedBrowse(kinds?: readonly string[], bounds?: PlaceBounds) {
+  const { index, places } = await loadCatalog();
+  if (!index) return searchPlaceIndex();
+  const kindIds = kinds?.flatMap((kind) => Object.hasOwn(index.kinds, kind) ? index.kinds[kind] : []);
+  let cellIds: number[] | undefined;
+  if (bounds) {
+    const [[west, south], [east, north]] = bounds;
+    const [left, bottom, right, top] = [west, south, east, north].map(placeCell);
+    if ((right - left + 1) * (top - bottom + 1) <= Object.keys(index.cells).length) {
+      cellIds = [];
+      for (let x = left; x <= right; x++) {
+        for (let y = bottom; y <= top; y++) {
+          const cell = index.cells[x + ':' + y];
+          if (cell) cellIds.push(...cell);
+        }
+      }
+    }
+  }
+  const ids = kindIds && (!cellIds || kindIds.length <= cellIds.length) ? kindIds : cellIds;
+  return ids ? ids.sort((a, b) => a - b).map((id) => places[id]) : places;
+}
+
+export async function browseCandidates(query: BrowseQuery, center: Point, { kind, bounds, area }: BrowseOptions = {}) {
+  const kinds: readonly string[] | undefined = query.category && categories[query.category].kinds;
+  const proximity = proximityTo(center);
+  const isOpen = openingStatusAt();
+  const limitToNearby = !bounds && !area && (!query.category || query.openNow || query.nearMe || query.near || query.cuisine);
+  kind ||= query.kind;
+  const candidates = await indexedBrowse(kind ? [kind] : kinds, area?.bounds ?? bounds
+    ?? (limitToNearby ? nearbyIndexBounds(center, nearbyRadius) : undefined));
+  return candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
+    && (!area || area.contains(place.point))
+    && (!kind || place.kind === kind)
+    && (!kinds || kinds.includes(place.kind))
+    && (!limitToNearby || proximity(place.point) <= nearbyRadius ** 2)
+    && (!query.openNow || isOpen(place.openingHours) === true)
+    && (!query.cuisine || cuisineTerms(place.cuisine).includes(query.cuisine)
+      || (foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))));
+}
+
+const foodAndDrinkKinds = new Set<string>([...categories.food.kinds, ...categories.coffee.kinds, ...categories.bars.kinds, 'ice_cream', 'bakery']);
+
+export function rankBrowsePlaces(query: BrowseQuery, center: Point, candidates: Place[],
+  { spread, bounds, rating }: BrowseOptions = {}, limit = 12) {
+  const proximity = proximityTo(center);
+  const ranked = candidates.filter((place) => (!query.priceLevel || place.priceLevel === query.priceLevel)
+    && (!query.minRating || (rating?.(place) ?? 0) >= query.minRating))
+    .map((place) => ({ place, distance: proximity(place.point) }))
     .sort((a, b) => a.distance - b.distance);
   if (!spread) return ranked.slice(0, limit).map(({ place }) => place);
 
-  const nearbyRadius = (2_400 / 111_195) ** 2;
-  const separation = (250 / 111_195) ** 2;
+  const sampleSize = Math.min(limit, 12);
+  const nearbyRadius = bounds ? Infinity : (2_400 / 111_195) ** 2;
+  const separation = bounds ? proximity(bounds[0]) / 16 : (250 / 111_195) ** 2;
   const chosen = new Set<Place>();
   // Sample the surrounding neighbourhood before filling remaining slots from the closest cluster.
   for (const { place, distance } of ranked) {
-    if (chosen.size === limit || distance > nearbyRadius) break;
+    if (chosen.size === sampleSize || distance > nearbyRadius) break;
     const distanceToPlace = proximityTo(place.point);
     if ([...chosen].every((other) => distanceToPlace(other.point) >= separation)) chosen.add(place);
   }
-  for (const { place } of ranked.slice(0, limit)) {
-    if (chosen.size === limit) break;
+  for (const { place } of ranked.slice(0, sampleSize)) {
+    if (chosen.size === sampleSize) break;
     chosen.add(place);
   }
-  return [...chosen].sort((a, b) => proximity(a.point) - proximity(b.point));
+  const first = [...chosen].sort((a, b) => proximity(a.point) - proximity(b.point));
+  if (first.length >= limit) return first;
+  return first.concat(ranked.filter(({ place }) => !chosen.has(place)).slice(0, limit - first.length).map(({ place }) => place));
 }
 
-export async function searchPlaces(query: string, center: Point, limit = 12) {
-  const name = normalize(query);
-  if (!name) return [];
-  const words = name.split(' ');
-  const places = await loadPlaces();
-  const proximity = proximityTo(center);
-  return places.filter((entry) => words.every((word) => entry.name.includes(word)))
-    .map((entry) => ({
-      place: entry.place,
-      rank: entry.name === name ? 0 : entry.name.startsWith(name) ? 1 : 2,
-      distance: proximity(entry.place.point),
-    }))
-    .sort((a, b) => a.rank - b.rank || a.distance - b.distance)
-    .slice(0, limit).map(({ place }) => place);
+export async function nearbyPlaces(query: BrowseQuery, center: Point, options: BrowseOptions = {}) {
+  return rankBrowsePlaces(query, center, await browseCandidates(query, center, options), options);
 }
 
 export function parseCoordinates(text: string): Place | undefined {

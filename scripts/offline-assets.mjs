@@ -6,6 +6,7 @@ import { preparePoiAssets } from './prepare-poi-assets.mjs';
 
 const root = 'dist';
 const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
+const sourcePlaceFiles = new Set(['poi-catalog.json', 'poi-index.json', 'places.json'].map((file) => join(root, 'maps', file)));
 const hash = createHash('sha256');
 let size = 0;
 
@@ -13,7 +14,7 @@ async function collect(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name);
     if (item.isDirectory()) await collect(path);
-    else if (item.isFile() && path !== join(root, 'maps', 'poi-catalog.json')) {
+    else if (item.isFile() && !sourcePlaceFiles.has(path)) {
       files.push(relative(root, path).replaceAll('\\', '/'));
     }
   }
@@ -31,6 +32,7 @@ try {
 
 await copyFile('LICENSE', join(root, 'LICENSE.txt'));
 const licenses = [
+  ['Mapbox Point Geometry', 'node_modules/@mapbox/point-geometry/LICENSE'],
   ['MapLibre GL JS', 'node_modules/maplibre-gl/LICENSE.txt'],
   ['Leaflet', 'node_modules/leaflet/LICENSE'],
   ['Protomaps for Leaflet', 'node_modules/protomaps-leaflet/LICENSE'],
@@ -41,13 +43,16 @@ const licenses = [
 const notices = await Promise.all(licenses.map(async ([name, file]) => name + '\n\n' + (await readFile(file, 'utf8')).trim()));
 await writeFile(join(root, 'THIRD-PARTY-NOTICES.txt'), notices.join('\n\n-----\n\n') + '\n');
 
+const hashes = {};
 files.sort();
 for (const file of files) {
   const path = join(root, file);
   const fileSize = (await stat(path)).size;
   size += fileSize;
-  hash.update(JSON.stringify([file, fileSize]));
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(path)) digest.update(chunk);
+  hashes[file] = digest.digest('hex');
+  hash.update(JSON.stringify([file, hashes[file]]));
 }
-const manifest = { version: hash.digest('hex').slice(0, 20), size, files };
+const manifest = { version: hash.digest('hex').slice(0, 20), size, files, hashes };
 await writeFile(join(root, 'offline-assets.json'), JSON.stringify(manifest) + '\n');

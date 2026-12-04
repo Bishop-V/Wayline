@@ -6,23 +6,6 @@ const sources = [
   { site: 'enwikivoyage', project: 'Wikivoyage', host: 'https://en.wikivoyage.org' },
   { site: 'enwiki', project: 'Wikipedia', host: 'https://en.wikipedia.org' },
 ];
-const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
-const maxLength = 280;
-
-function excerpt(value) {
-  const paragraph = value?.trim().split(/\n\s*\n/, 1)[0].replace(/\s+/g, ' ');
-  if (!paragraph) return;
-  const parts = [];
-  for (const { segment } of sentences.segment(paragraph)) {
-    const sentence = segment.trim();
-    if (parts.join(' ').length + sentence.length + parts.length > maxLength) break;
-    parts.push(sentence);
-    if (parts.length === 2) break;
-  }
-  if (parts.length) return parts.join(' ');
-  return paragraph.slice(0, maxLength - 1).replace(/\s+\S*$/, '') + '…';
-}
-
 export async function preparePlaceOverviews(catalog, output) {
   const ids = [...new Set(catalog.filter((place) => !place.description?.trim())
     .map((place) => place.wikidata).filter((id) => /^Q\d+$/.test(id)))];
@@ -44,13 +27,13 @@ export async function preparePlaceOverviews(catalog, output) {
     for (let i = 0; i < titles.length; i += 20) {
       const { query } = await queryWikimedia(host, {
         action: 'query', titles: titles.slice(i, i + 20).join('|'), prop: 'extracts|pageprops',
-        exintro: '1', explaintext: '1', exchars: '500', exlimit: 'max',
+        exintro: '1', explaintext: '1', exchars: '1200', exlimit: 'max',
         ppprop: 'wikibase_item|disambiguation',
       });
       for (const page of query?.pages ?? []) {
         const id = page.pageprops?.wikibase_item;
         if (page.ns !== 0 || !entities.has(id) || overviews.has(id) || 'disambiguation' in page.pageprops) continue;
-        const text = excerpt(page.extract);
+        const text = page.extract?.trim();
         if (!text) continue;
         const url = host + '/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_'));
         overviews.set(id, { text, project, url });

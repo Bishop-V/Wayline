@@ -1,16 +1,19 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { CenteredTextSymbolizer, labelRules, leafletLayer, LineSymbolizer, linear, paintRules, PolygonSymbolizer } from 'protomaps-leaflet';
-import type { Filter, Labelers } from 'protomaps-leaflet';
+import { CenteredTextSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, paintRules, PolygonSymbolizer } from 'protomaps-leaflet';
+import type { Label, LabelRule, Labelers } from 'protomaps-leaflet';
 import { PMTiles } from 'pmtiles';
 import type { GeoJsonObject } from 'geojson';
 import region from '../config/region.json';
-import { buildingMinZoom, campusKinds, footpathMinZoom, mapPalette, neighbourhoodKinds } from './map-style';
+import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing } from './map-detail';
+import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
+import { areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapOffset, mapPadding, poiMarkerSize, poiOverlay, routeLines } from './map-renderer';
-import type { MapClick, MapView } from './map-renderer';
+import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, poiMarkerHeight, poiMarkerSize, poiOverlay, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import type { Point } from './places';
-import { asset, showMapStatus } from './region';
+import { asset, basemapArchive, showMapStatus } from './region';
+import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 
 const [west, south, east, north] = region.bounds;
 const bounds = L.latLngBounds([south, west], [north, east]);
@@ -18,15 +21,82 @@ const center: L.LatLngTuple = [region.center[1], region.center[0]];
 const defaultZoom = 13.4;
 const latLng = ([lon, lat]: number[]): L.LatLngTuple => [lat, lon];
 const neighbourhoodSize = linear([[12, 10], [14, 14], [16, 16]]);
-const buildingOpacity = linear([[16, 0.4], [17, 0.76], [19, 0.94]]);
+const buildingOpacity = linear([[mapDetail.building + leafletZoomOffset, 0.2], [16, 0.4], [17, 0.76], [19, 0.94]]);
 const footpathWidth = linear([[15, 0.5], [18, 1.35], [21, 3]]);
-// Leaflet's 256 px zoom levels are one higher than MapLibre's 512 px levels.
-const filterFootpaths = (filter?: Filter): Filter => (zoom, feature) =>
-  (feature.props.kind !== 'path' || zoom >= footpathMinZoom + 1) && (filter?.(zoom, feature) ?? true);
+const majorRoadLabelSpacing = linear([
+  [11 + leafletZoomOffset, roadLabelSpacing.major.overview],
+  [14 + leafletZoomOffset, roadLabelSpacing.major.detail],
+]);
 
-export async function createCanvasMap(theme: Theme, click: MapClick): Promise<MapView> {
+type AreaLabel = { id?: number; name: string; kind: string; drawHighlight?: (context: CanvasRenderingContext2D) => void };
+
+function canvasLabels(theme: Theme, palette: ReturnType<typeof mapPalette>, areaLabels: WeakMap<Label['draw'], AreaLabel>) {
+  const hoverColor = areaLabelHoverColor(theme);
+  const highlightedRules = labelRules({ ...palette, city_label: hoverColor }, 'en');
+  const ranked: { rule: LabelRule; priority: number; highlight?: LabelRule['symbolizer'] }[] = labelRules(palette, 'en')
+    .flatMap((rule, index) => rule.dataLayer === 'roads' ? [] : [{
+      rule, priority: rule.dataLayer === 'places' ? labelPriority.locality : labelPriority.water,
+      highlight: rule.dataLayer === 'places' ? highlightedRules[index].symbolizer : undefined,
+    }]);
+  const neighbourhoodText = (fill: string) => new CenteredTextSymbolizer({
+    labelProps: ['name'], font: (zoom) => `600 ${neighbourhoodSize(zoom)}px sans-serif`,
+    textTransform: 'uppercase', maxLineChars: 25,
+    fill, stroke: palette.subplace_label_halo, width: 1,
+  });
+  ranked.push({ priority: labelPriority.neighbourhood, highlight: neighbourhoodText(hoverColor), rule: {
+    dataLayer: 'places',
+    minzoom: mapDetail.neighbourhood + leafletZoomOffset,
+    filter: (_zoom, feature) => neighbourhoodKinds.includes(String(feature.props.kind)),
+    sort: (a, b) => Number(a.sort_key ?? a.min_zoom ?? 0) - Number(b.sort_key ?? b.min_zoom ?? 0),
+    symbolizer: neighbourhoodText(palette.subplace_label),
+  } });
+  const roadLabel = (priority: number, minzoom: number, filter: LabelRule['filter']) => {
+    const major = priority <= labelPriority.arterial;
+    ranked.push({ priority, rule: {
+      dataLayer: 'roads', minzoom: minzoom + leafletZoomOffset, filter,
+      sort: (a, b) => Number(a.min_zoom ?? 0) - Number(b.min_zoom ?? 0),
+      symbolizer: new LineLabelSymbolizer({
+        labelProps: ['name:en', 'name'], font: major ? '400 12px sans-serif' : '400 11px sans-serif',
+        fill: major ? palette.roads_label_major : palette.roads_label_minor,
+        stroke: major ? palette.roads_label_major_halo : palette.roads_label_minor_halo,
+        width: 2, repeatDistance: major ? majorRoadLabelSpacing : 325,
+      }),
+    } });
+  };
+  roadLabel(labelPriority.highway, 11, (_zoom, feature) => feature.props.kind === 'highway');
+  roadLabel(labelPriority.arterial, 11, (_zoom, feature) => feature.props.kind === 'major_road');
+  for (const [priority, band] of [
+    [labelPriority.localStreet, roadBands.local], [labelPriority.trail, roadBands.trail], [labelPriority.access, roadBands.access],
+  ] as const) {
+    roadLabel(priority, band.labelZoom, (_zoom, { props }) => localRoadBand(props.kind, props.kind_detail, props.name) === band);
+  }
+  return ranked.sort((a, b) => a.priority - b.priority).map<LabelRule>(({ rule, highlight }) => {
+    if (rule.dataLayer !== 'places') return rule;
+    return {
+      ...rule,
+      symbolizer: {
+        place(layout, geom, feature) {
+          const labels = rule.symbolizer.place(layout, geom, feature);
+          const { name, kind } = feature.props;
+          if (typeof name === 'string' && typeof kind === 'string' && (kind === 'locality' || neighbourhoodKinds.includes(kind))) {
+            // Protomaps keeps the draw callback when it indexes a visible label.
+            const id = 'id' in feature && typeof feature.id === 'number' ? feature.id : undefined;
+            labels?.forEach((label, index) => {
+              const drawHighlight = highlight &&
+                ((context: CanvasRenderingContext2D) => highlight.place(layout, geom, feature)?.[index]?.draw(context));
+              areaLabels.set(label.draw, { id, name, kind, drawHighlight });
+            });
+          }
+          return labels;
+        },
+      },
+    };
+  });
+}
+
+export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapPlaceHover): Promise<MapView> {
   if (!document.createElement('canvas').getContext('2d')) throw new Error('Canvas rendering is unavailable.');
-  const archive = asset(region.archive);
+  const archive = basemapArchive;
   await new PMTiles(archive).getHeader();
 
   const map = L.map('map', {
@@ -34,8 +104,13 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
     minZoom: 10, maxZoom: 20, zoomSnap: 0.25, maxBounds: bounds, maxBoundsViscosity: 1,
     zoomControl: false, attributionControl: false, preferCanvas: true, fadeAnimation: false,
   });
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const navigationAnimation = (durationMs = mapNavigationDurationMs) => ({ animate: !reducedMotion.matches, duration: durationMs / 1000 });
   L.control.scale({ imperial: false, maxWidth: 80 }).addTo(map);
   map.createPane('train-lines').style.zIndex = '350';
+  map.createPane('selected-area-outline').style.zIndex = '220';
+  map.createPane('basemap-labels').style.zIndex = '230';
+  map.createPane('selected-area-dim').style.zIndex = '240';
   const trains = L.geoJSON(undefined, {
     pane: 'train-lines',
     style: (feature) => ({
@@ -43,23 +118,106 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
       weight: 4, opacity: 0.9, interactive: false,
     }),
   });
+  const searchArea = L.geoJSON(undefined, {
+    interactive: false,
+    style: () => ({ color: areaLabelHoverColor(theme), weight: searchAreaStrokeWidth, dashArray: '3.2 3.2', fillOpacity: searchAreaFillOpacity }),
+  }).addTo(map);
   const outline = L.geoJSON(undefined, { style: { color: '#fff', weight: 8, interactive: false } }).addTo(map);
+  const areaOutline = L.geoJSON(undefined, {
+    pane: 'selected-area-outline', interactive: false,
+    style: { color: areaOutlineColor, weight: areaOutlineWidth, dashArray: '3.5 3.5', fill: false },
+  }).addTo(map);
+  const areaDim = L.geoJSON(undefined, {
+    pane: 'selected-area-dim', interactive: false,
+    style: { stroke: false, fillColor: '#000', fillOpacity: areaDimOpacity },
+  }).addTo(map);
+  function clearSelectedArea() {
+    areaOutline.clearLayers();
+    areaDim.clearLayers();
+  }
   const route = L.geoJSON(undefined, {
     style: (feature) => ({ color: feature?.properties.color, weight: 5, interactive: false }),
   }).addTo(map);
-  let basemap: (L.GridLayer & { labelers?: Labelers }) | undefined;
+  let basemap: L.GridLayer | undefined;
+  let basemapLabels: (L.GridLayer & { labelers?: Labelers }) | undefined;
   const container = map.getContainer();
-  const poi = poiOverlay(() => {
-    const bounds = map.getBounds();
+  let keyboardPanning = false;
+  map.on('moveend', () => { keyboardPanning = false; });
+  const removeKeyboardPan = enableKeyboardPan(container, (offset, duration, easeOut) => {
     const size = map.getSize();
+    const northwest = map.latLngToContainerPoint(bounds.getNorthWest());
+    const southeast = map.latLngToContainerPoint(bounds.getSouthEast());
+    const limited = boundedPan(offset, size.x, size.y, northwest, southeast);
+    const distance = Math.hypot(...limited);
+    if (distance < 1) return false;
+    const target = map.containerPointToLatLng(size.divideBy(2).add(L.point(limited)));
+    map.panTo(target, {
+      animate: duration > 0, duration: duration * distance / Math.hypot(...offset) / 1000,
+      easeLinearity: easeOut ? 0.5 : 1,
+    });
+    keyboardPanning = duration > 0;
+    return true;
+  }, () => { if (keyboardPanning) map.stop(); });
+  map.once('unload', removeKeyboardPan);
+  const areaLabels = new WeakMap<Label['draw'], AreaLabel>();
+  const areaHighlight = document.createElement('canvas');
+  areaHighlight.className = 'area-label-highlight';
+  areaHighlight.hidden = true;
+  map.createPane('area-label-highlight').append(areaHighlight);
+  const highlightContext = areaHighlight.getContext('2d');
+
+  function labelViewport() {
     // Protomaps indexes the labels in world pixels at the integer tile zoom.
     const zoom = map.getZoom();
     const tileZoom = Math.round(zoom);
-    const labels = basemap?.labelers?.getIndex(tileZoom);
     const origin = map.getPixelOrigin().add(map.containerPointToLayerPoint([0, 0]));
     const scale = map.getZoomScale(tileZoom, zoom);
+    return { tileZoom, labels: basemapLabels?.labelers?.getIndex(tileZoom), origin, scale };
+  }
+  function areaLabelAt(point: L.Point) {
+    const { tileZoom, labels, origin, scale } = labelViewport();
+    if (!labels) return;
+    const { x, y } = origin.add(point).multiplyBy(scale);
+    for (const label of labels.searchBbox({ minX: x, minY: y, maxX: x, maxY: y }, Infinity)) {
+      const place = areaLabels.get(label.draw);
+      if (place) {
+        const anchor = L.point(label.anchor.x, label.anchor.y);
+        return { place, label, origin, scale, point: map.unproject(anchor, tileZoom) };
+      }
+    }
+  }
+  let hoveredLabel: NonNullable<ReturnType<typeof areaLabelAt>>['label'] | undefined;
+  function highlightAreaLabel(match?: NonNullable<ReturnType<typeof areaLabelAt>>) {
+    container.classList.toggle('neighbourhood-hover', Boolean(match));
+    if (hoveredLabel === match?.label) return;
+    hoveredLabel = match?.label;
+    const draw = match?.place.drawHighlight;
+    areaHighlight.hidden = !draw;
+    if (!match || !draw || !highlightContext) return;
+
+    const { label, origin, scale } = match;
+    const margin = 3;
+    const left = Math.floor(Math.min(...label.bboxes.map(box => box.minX)) / scale) - margin;
+    const top = Math.floor(Math.min(...label.bboxes.map(box => box.minY)) / scale) - margin;
+    const width = Math.ceil(Math.max(...label.bboxes.map(box => box.maxX)) / scale) - left + margin;
+    const height = Math.ceil(Math.max(...label.bboxes.map(box => box.maxY)) / scale) - top + margin;
+    L.DomUtil.setPosition(areaHighlight, map.containerPointToLayerPoint(L.point(left, top).subtract(origin)));
+    areaHighlight.style.width = width + 'px';
+    areaHighlight.style.height = height + 'px';
+    const density = Math.min(window.devicePixelRatio || 1, 2);
+    areaHighlight.width = Math.ceil(width * density);
+    areaHighlight.height = Math.ceil(height * density);
+    highlightContext.scale(density, density);
+    highlightContext.translate(label.anchor.x / scale - left, label.anchor.y / scale - top);
+    highlightContext.scale(1 / scale, 1 / scale);
+    draw(highlightContext);
+  }
+  const poi = poiOverlay(() => {
+    const bounds = map.getBounds();
+    const size = map.getSize();
+    const { labels, origin, scale } = labelViewport();
     return {
-      zoom: zoom - 1,
+      zoom: map.getZoom() - leafletZoomOffset,
       bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
       width: size.x,
       height: size.y,
@@ -68,24 +226,32 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
         minX: (origin.x + left) * scale, minY: (origin.y + top) * scale,
         maxX: (origin.x + right) * scale, maxY: (origin.y + bottom) * scale,
       }, Infinity) ?? false,
+      areaLabelIds: () => Array.from(labels?.searchBbox({
+        minX: origin.x * scale, minY: origin.y * scale,
+        maxX: (origin.x + size.x) * scale, maxY: (origin.y + size.y) * scale,
+      }, Infinity) ?? []).flatMap((label) => {
+        const id = areaLabels.get(label.draw)?.id;
+        return id == null ? [] : [`places:${id}`];
+      }),
     };
   }, (point, button) => {
     L.DomEvent.disableClickPropagation(button);
-    const size = poiMarkerSize;
-    const icon = L.divIcon({ className: 'place-marker', html: button, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+    const icon = L.divIcon({
+      className: 'place-marker', html: button,
+      iconSize: [poiMarkerSize, poiMarkerHeight], iconAnchor: [poiMarkerSize / 2, poiMarkerHeight],
+    });
     return L.marker(latLng(point), { icon, keyboard: false }).addTo(map);
-  }, (marker) => marker.remove(), click);
+  }, (marker, point) => marker.setLatLng(latLng(point)), (marker) => marker.remove(), click, hover);
   let moving = false;
-  function settleLayout() {
-    if (!moving && !basemap?.isLoading()) poi.scheduleLayout();
-  }
   map.on('movestart', () => {
     moving = true;
-    poi.pauseLayout();
+    highlightAreaLabel();
+    hover.hide();
   });
+  map.on('move', poi.schedulePan);
   map.on('moveend', () => {
     moving = false;
-    settleLayout();
+    poi.scheduleLayout();
   });
   const mark = (color: string) => L.circleMarker(center, {
     radius: 6, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1, interactive: false,
@@ -93,6 +259,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
   const marker = mark('#bd593b');
   const start = mark('#285744');
   const finish = mark('#bd593b');
+  const stopMarkers = L.layerGroup().addTo(map);
   const vehicles = L.geoJSON(undefined, {
     pointToLayer: (feature, point) => {
       const vehicle = L.circleMarker(point, { radius: 5, color: '#fff', weight: 2, fillColor: '#245a8d', fillOpacity: 1 });
@@ -109,21 +276,11 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
   let trainData: Promise<GeoJsonObject> | undefined;
   let trainsVisible = false;
   function setTheme(value: Theme) {
+    theme = value;
+    searchArea.resetStyle();
+    highlightAreaLabel();
     const palette = mapPalette(value);
-    const labels = labelRules(palette, 'en');
-    for (const rule of labels) {
-      if (rule.dataLayer === 'roads') rule.filter = filterFootpaths(rule.filter);
-    }
-    labels.unshift({
-      dataLayer: 'places',
-      filter: (_zoom, feature) => neighbourhoodKinds.includes(String(feature.props.kind)),
-      sort: (a, b) => Number(a.sort_key ?? a.min_zoom ?? 0) - Number(b.sort_key ?? b.min_zoom ?? 0),
-      symbolizer: new CenteredTextSymbolizer({
-        labelProps: ['name'], font: (zoom) => `600 ${neighbourhoodSize(zoom)}px sans-serif`,
-        textTransform: 'uppercase', maxLineChars: 25,
-        fill: palette.subplace_label, stroke: palette.subplace_label_halo, width: 1,
-      }),
-    });
+    const labels = canvasLabels(value, palette, areaLabels);
     const paint = paintRules(palette);
     // The default Canvas rules use the same colour for every road class.
     for (const rule of paint) {
@@ -135,45 +292,88 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
           width: (_zoom, feature) => campusKinds.includes(String(feature?.props.kind)) ? 0.75 : 0,
         });
       }
+      if (rule.dataLayer === 'landuse' && symbolizer instanceof PolygonSymbolizer) {
+        if (symbolizer.fill.get(0) === palette.industrial) rule.minzoom = mapDetail.industrial + leafletZoomOffset;
+        if (symbolizer.fill.get(0) === palette.pedestrian) rule.minzoom = mapDetail.pedestrianArea + leafletZoomOffset;
+      }
       if (rule.dataLayer === 'buildings') {
-        rule.minzoom = buildingMinZoom + 1;
+        rule.minzoom = mapDetail.building + leafletZoomOffset;
+        rule.filter = (zoom, { props }) => props.kind === 'building' ||
+          (props.kind === 'building_part' && zoom >= mapDetail.buildingPart + leafletZoomOffset);
         rule.symbolizer = new PolygonSymbolizer({ fill: palette.buildings, stroke: palette.buildingEdge, width: 0.75, opacity: buildingOpacity });
+      }
+      if (rule.dataLayer === 'roads' && symbolizer instanceof LineSymbolizer && symbolizer.color.get(0) === palette.railway) {
+        rule.minzoom = mapDetail.rail + leafletZoomOffset;
       }
       if (rule.dataLayer !== 'roads' || !(symbolizer instanceof LineSymbolizer) ||
         symbolizer.color.get(0) !== palette.major) continue;
-      rule.filter = filterFootpaths(rule.filter);
+      const filter = rule.filter;
+      rule.filter = (zoom, feature) => {
+        if (!filter?.(zoom, feature)) return false;
+        const { kind, kind_detail: detail } = feature.props;
+        if (kind === 'path' && (detail === 'corridor' || detail === 'pier')) return false;
+        const band = localRoadBand(kind, detail, feature.props.name);
+        return !band || zoom >= band.zoom + leafletZoomOffset;
+      };
       rule.symbolizer = new LineSymbolizer({
-        width: (zoom, feature) => feature?.props.kind === 'path' ? footpathWidth(zoom) : symbolizer.width.get(zoom, feature),
+        width: (zoom, feature) => {
+          const { kind, kind_detail: detail } = feature?.props ?? {};
+          if (kind === 'path') return footpathWidth(zoom);
+          if (localRoadBand(kind, detail) === roadBands.access) return Math.min(4, symbolizer.width.get(zoom, feature));
+          return symbolizer.width.get(zoom, feature);
+        },
         color: (_zoom, feature) => {
           switch (feature?.props.kind) {
             case 'highway': return palette.highway;
             case 'major_road': return palette.major;
-            case 'minor_road': return palette.minor_b;
+            case 'minor_road': return feature?.props.kind_detail === 'service' ? palette.minor_service : palette.minor_b;
             case 'path': return palette.footpath;
             default: return palette.other;
           }
         },
       });
     }
-    poi.pauseLayout();
     container.style.backgroundColor = palette.background;
     basemap?.remove();
-    const layer = leafletLayer({
+    basemapLabels?.remove();
+    const tileOptions = {
       url: archive, bounds, noWrap: true, maxDataZoom: region.maxZoom, maxZoom: 20,
-      paintRules: paint, labelRules: labels,
-      backgroundColor: palette.background, devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    });
-    if (!(layer instanceof L.GridLayer)) throw new Error('The 2D tile layer did not initialize.');
-    const tileSize = layer.getTileSize();
-    layer.on('tileload', ({ tile }: L.TileEvent) => {
-      // Overlap rendered canvases by one pixel to cover fractional zoom seams.
-      tile.style.width = `${tileSize.x + 1}px`;
-      tile.style.height = `${tileSize.y + 1}px`;
-    });
-    basemap = layer.on('loading', poi.pauseLayout).on('load', settleLayout).once('load', () => showMapStatus(''));
-    basemap.addTo(map);
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    };
+    const geometry = leafletLayer({ ...tileOptions, paintRules: paint, backgroundColor: palette.background });
+    const text = leafletLayer({ ...tileOptions, pane: 'basemap-labels', labelRules: labels });
+    // Both passes use the same decoded tile cache.
+    text.views = geometry.views;
+    if (!(geometry instanceof L.GridLayer) || !(text instanceof L.GridLayer)) throw new Error('The 2D tile layers did not initialize.');
+    for (const layer of [geometry, text]) {
+      const tileSize = layer.getTileSize();
+      layer.on('tileload', ({ tile }: L.TileEvent) => {
+        // Overlap rendered canvases by one pixel to cover fractional zoom seams.
+        tile.style.width = `${tileSize.x + 1}px`;
+        tile.style.height = `${tileSize.y + 1}px`;
+      });
+    }
+    basemap = geometry.addTo(map);
+    text.on('load', () => {
+      if (!moving) poi.scheduleLayout();
+    }).once('load', () => showMapStatus('')).addTo(map);
+    basemapLabels = text;
+    poi.scheduleLayout();
   }
-  map.on('click', ({ latlng }: L.LeafletMouseEvent) => click([latlng.lng, latlng.lat]));
+  map.on('mousemove', ({ containerPoint }: L.LeafletMouseEvent) => {
+    highlightAreaLabel(moving ? undefined : areaLabelAt(containerPoint));
+  });
+  map.on('mouseout', () => highlightAreaLabel());
+  map.on('click', ({ latlng, containerPoint }: L.LeafletMouseEvent) => {
+    const coordinate: Point = [latlng.lng, latlng.lat];
+    const match = areaLabelAt(containerPoint);
+    if (!match) { click(coordinate); return; }
+    const { place, point: { lng, lat } } = match;
+    click(coordinate, {
+      id: 'places:' + (place.id ?? [place.name, lng.toFixed(5), lat.toFixed(5)].join(':')),
+      name: place.name, kind: place.kind, point: [lng, lat], source: 'map',
+    });
+  });
   setTheme(theme);
 
   return {
@@ -182,16 +382,30 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
       return [point.lng, point.lat];
     },
     browseViewport() {
-      const point = map.containerPointToLatLng(map.getSize().divideBy(2).add(L.point(mapOffset())));
-      return { center: [point.lng, point.lat], zoom: map.getZoom() - 1 };
-    },
-    fitPlaces(places) {
-      if (!places.length) return;
+      const size = map.getSize();
       const padding = mapPadding();
-      map.fitBounds(L.latLngBounds(places.map((place) => latLng(place.point))), {
+      const point = map.containerPointToLatLng(size.divideBy(2).add(L.point(mapOffset())));
+      const sw = map.containerPointToLatLng([padding.left, size.y - padding.bottom]);
+      const ne = map.containerPointToLatLng([size.x - padding.right, padding.top]);
+      return { center: [point.lng, point.lat], zoom: map.getZoom() - leafletZoomOffset, bounds: [[sw.lng, sw.lat], [ne.lng, ne.lat]] };
+    },
+    fitPoints(points, onSettled) {
+      if (!points.length) { onSettled(); return; }
+      const padding = mapPadding();
+      const options = {
         paddingTopLeft: [padding.left, padding.top], paddingBottomRight: [padding.right, padding.bottom],
-        maxZoom: Math.min(map.getZoom(), browseMaxZoom + 1), animate: false,
-      });
+        maxZoom: browseMaxZoom + leafletZoomOffset,
+        ...navigationAnimation(),
+      } satisfies L.FitBoundsOptions;
+      const bounds = L.latLngBounds(points.map(latLng));
+      if (options.animate && L.Browser.any3d) {
+        // An interrupted pan can emit moveend before the new flight starts.
+        map.once('movestart', () => map.once('moveend', onSettled));
+        map.flyToBounds(bounds, options);
+      } else {
+        map.fitBounds(bounds, { ...options, animate: false });
+        onSettled();
+      }
     },
     zoomIn() { map.zoomIn(); },
     zoomOut() { map.zoomOut(); },
@@ -217,15 +431,43 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
     },
     setVehicles(data) { vehicles.clearLayers().addData(data); },
     setResultPins: poi.setResults,
+    setSearchArea(area) {
+      searchArea.clearLayers();
+      if (area) searchArea.addData(area);
+    },
     mark(point, fly = true, place) {
+      clearSelectedArea();
       const location = latLng(point);
       marker.remove();
       poi.select(place);
       if (!place) marker.setLatLng(location).addTo(map);
       if (fly) {
-        const zoom = Math.max(map.getZoom(), 15.5);
-        map.setView(map.unproject(map.project(location, zoom).subtract(L.point(mapOffset())), zoom), zoom);
+        const currentZoom = map.getZoom();
+        const zoom = Math.max(currentZoom, 15.5);
+        const target = map.unproject(map.project(location, zoom).subtract(L.point(mapOffset())), zoom);
+        if (zoom === currentZoom) map.panTo(target, navigationAnimation(mapPanDurationMs));
+        else map.flyTo(target, zoom, navigationAnimation());
       }
+    },
+    showArea(area, fly = true) {
+      marker.remove();
+      poi.select();
+      clearSelectedArea();
+      areaOutline.addData(area);
+      areaDim.addData(areaDimGeometry(area));
+      if (!fly) return;
+      const [sw, ne] = areaBounds(area);
+      const padding = mapPadding(22);
+      map.flyToBounds(L.latLngBounds(latLng(sw), latLng(ne)), {
+        maxZoom: 15 + leafletZoomOffset,
+        paddingTopLeft: [padding.left, padding.top], paddingBottomRight: [padding.right, padding.bottom],
+        ...navigationAnimation(),
+      });
+    },
+    clearMark() {
+      clearSelectedArea();
+      marker.remove();
+      poi.select();
     },
     setRoute(journey) {
       const data = routeLines(journey);
@@ -233,13 +475,22 @@ export async function createCanvasMap(theme: Theme, click: MapClick): Promise<Ma
       route.clearLayers().addData(data);
       start.remove();
       finish.remove();
+      stopMarkers.clearLayers();
       if (!data.features.length) return;
+      clearSelectedArea();
       marker.remove();
       poi.select();
       start.setLatLng(latLng(data.features[0].geometry.coordinates[0])).addTo(map);
       finish.setLatLng(latLng(data.features.at(-1)!.geometry.coordinates.at(-1)!)).addTo(map);
+      const routeBounds = route.getBounds();
+      for (const stop of journey?.stops ?? []) {
+        const point = latLng(stop.point);
+        routeBounds.extend(point);
+        const icon = L.divIcon({ className: '', html: routeStopMarker(stop), iconSize: [23, 23] });
+        L.marker(point, { icon, interactive: false, keyboard: false }).addTo(stopMarkers);
+      }
       const padding = mapPadding();
-      map.fitBounds(route.getBounds(), {
+      map.fitBounds(routeBounds, {
         paddingTopLeft: [padding.left, padding.top],
         paddingBottomRight: [padding.right, padding.bottom], maxZoom: 17,
       });

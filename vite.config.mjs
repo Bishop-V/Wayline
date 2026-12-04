@@ -1,20 +1,27 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { readFile, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import region from './config/region.json' with { type: 'json' };
 import { defineConfig } from 'vite';
+import { weatherForecast } from './scripts/weather.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const api = {
   '/api/v1/geocode': { target: motis, changeOrigin: true },
+  '/api/v1/reverse-geocode': { target: motis, changeOrigin: true },
   '/api/v6/plan': { target: motis, changeOrigin: true },
   '/api/v6/stoptimes': { target: motis, changeOrigin: true },
 };
 
-function vehicles(server) {
+function transitSnapshots(server) {
   server.middlewares.use(async (request, response, next) => {
-    if (request.url !== '/api/vehicles' || request.method !== 'GET') { next(); return; }
+    const vehicles = request.url === '/api/vehicles';
+    if ((!vehicles && request.url !== '/api/transit-alerts') || request.method !== 'GET') { next(); return; }
     response.setHeader('Cache-Control', 'no-store');
     try {
-      const data = await readFile('.data/realtime/vehicles.geojson');
-      response.setHeader('Content-Type', 'application/geo+json');
+      const data = await readFile(vehicles ? '.data/realtime/vehicles.geojson' : '.data/realtime/alerts.json');
+      response.setHeader('Content-Type', vehicles ? 'application/geo+json' : 'application/json');
       response.end(data);
     } catch {
       response.statusCode = 404;
@@ -23,9 +30,32 @@ function vehicles(server) {
   });
 }
 
-export default defineConfig({
-  base: './',
-  plugins: [{ name: 'wayline-live-vehicles', configureServer: vehicles, configurePreviewServer: vehicles }],
-  server: { proxy: api },
-  preview: { proxy: api },
+export default defineConfig(async ({ command }) => {
+  const source = join('maps', region.archive);
+  let archiveName = region.archive;
+  if (command === 'build') {
+    const digest = createHash('sha256');
+    try {
+      for await (const chunk of createReadStream(join('public', source))) digest.update(chunk);
+      archiveName = region.archive.replace(/\.pmtiles$/, '.' + digest.digest('hex') + '.pmtiles');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  return {
+    base: './',
+    define: { 'import.meta.env.WAYLINE_ARCHIVE': JSON.stringify(archiveName) },
+    plugins: [
+      {
+        name: 'wayline-versioned-archive',
+        async writeBundle({ dir }) {
+          if (archiveName !== region.archive) await rename(join(dir, source), join(dir, 'maps', archiveName));
+        },
+      },
+      { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
+      { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
+    ],
+    server: { proxy: api },
+    preview: { proxy: api },
+  };
 });

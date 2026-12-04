@@ -13,7 +13,24 @@ http://127.0.0.1:8088 {
 		file_server
 	}
 
-	@journeys path /api/v1/geocode /api/v6/plan /api/v6/stoptimes
+	handle /api/transit-alerts {
+		root * .data/realtime
+		rewrite * /alerts.json
+		header Cache-Control "no-store"
+		file_server
+	}
+
+	handle /api/weather {
+		rewrite * /weatherapi/locationforecast/2.0/compact?lat={query.lat}&lon={query.lon}
+		reverse_proxy https://api.met.no {
+			header_up -*
+			header_up Host {upstream_hostport}
+			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
+			header_up Accept application/json
+		}
+	}
+
+	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/plan /api/v6/stoptimes
 	handle @journeys {
 		header Cache-Control "no-store"
 		reverse_proxy 127.0.0.1:8097 {

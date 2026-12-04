@@ -19,7 +19,7 @@ type Review = {
 type ReviewIndex = Record<string, Review[]>;
 let index: Promise<ReviewIndex> | undefined;
 
-export async function placeReviews(place: Place) {
+function loadReviews() {
   index ??= fetch(asset('place-reviews.json')).then(async (response) => {
     if (!response.ok) throw new Error('Local review data is unavailable.');
     return await response.json() as ReviewIndex;
@@ -27,9 +27,28 @@ export async function placeReviews(place: Place) {
     index = undefined;
     throw error;
   });
-  const reviews = await index;
+  return index;
+}
+
+function reviewsFor(reviews: ReviewIndex, place: Place) {
   const osm = osmFeature(place);
   return (osm ? reviews[osm] : undefined) ?? reviews[place.id] ?? [];
+}
+
+export async function placeReviews(place: Place) {
+  return reviewsFor(await loadReviews(), place);
+}
+
+export async function placeRatings() {
+  const reviews = await loadReviews().catch(() => ({}));
+  return (place: Place) => {
+    const scores = reviewsFor(reviews, place).flatMap(({ rating }) =>
+      typeof rating === 'number' && rating >= 0 && rating <= 100 ? [rating] : []);
+    if (scores.length) return {
+      score: Number((scores.reduce((total, rating) => total + rating, 0) / scores.length / 20).toFixed(1)),
+      count: scores.length,
+    };
+  };
 }
 
 export function reviewPlaceUrl(place: Place) {

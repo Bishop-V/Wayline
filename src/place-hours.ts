@@ -1,9 +1,9 @@
-import region from '../config/region.json';
+import { regionalDateFormat } from './region-time';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const dayCodes = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const localClock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: region.timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+const localClock = regionalDateFormat('en-GB', {
+  weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const dayMinutes = 24 * 60;
 type Period = { start: number; end: number };
@@ -57,13 +57,30 @@ function formatTime(minutes: number) {
   return clock + (hour < 12 ? ' a.m.' : ' p.m.');
 }
 
-export function placeHours(value: string, now = new Date()) {
-  const week = parseWeeklyHours(value);
-  if (!week) return;
+function localWeekTime(now: Date) {
   const parts = localClock.formatToParts(now.getTime());
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? '';
   const today = weekdays.indexOf(part('weekday'));
   const minute = Number(part('hour')) * 60 + Number(part('minute'));
+  return { today, minute };
+}
+
+export function openingStatusAt(now = new Date()) {
+  const { today, minute } = localWeekTime(now);
+  return (value?: string): boolean | undefined => {
+    if (!value?.trim()) return;
+    if (value.trim() === '24/7') return true;
+    const week = parseWeeklyHours(value);
+    if (!week) return;
+    return week[today].some(({ start, end }) => start <= minute && minute < end)
+      || week[(today + 6) % 7].some(({ end }) => minute + dayMinutes < end);
+  };
+}
+
+export function placeHours(value: string, now = new Date()) {
+  const week = parseWeeklyHours(value);
+  if (!week) return;
+  const { today, minute } = localWeekTime(now);
   const periods: Period[] = [];
   for (let offset = -1; offset <= 7; offset++) {
     for (const { start, end } of week[(today + offset + 7) % 7]) {

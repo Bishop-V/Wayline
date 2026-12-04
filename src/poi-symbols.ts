@@ -1,12 +1,15 @@
 import {
-  BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, Coffee, Cross, GraduationCap, Landmark,
-  MapPin, Plane, ShoppingBag, SquareParking, TramFront, Trees, Utensils, createElement,
+  Banknote, Beef, BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, CarFront, Circle, Coffee, Croissant,
+  Droplets, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, PawPrint,
+  Pill, Plane, Plus, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa, Sparkles,
+  TramFront, Trees, Utensils, WashingMachine, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
 import type { Place } from './places';
 
 type SymbolStyle = { glyph: IconNode; color: string; zoom: number; landmarkZoom?: number };
 const styles = new Map<string, SymbolStyle>();
+const parkingSign: IconNode = [['path', { d: 'M8 20V4h5a4.5 4.5 0 0 1 0 9H8' }]];
 
 function category(glyph: IconNode, color: string, zoom: number, kinds: string[], landmarkZoom?: number) {
   const style = { glyph, color, zoom, landmarkZoom };
@@ -14,9 +17,12 @@ function category(glyph: IconNode, color: string, zoom: number, kinds: string[],
 }
 
 category(BedDouble, '#76509a', 14, ['hotel', 'motel', 'hostel', 'guest_house', 'resort']);
-category(Utensils, '#ad501e', 15, ['restaurant', 'fast_food', 'food_court']);
-category(Beer, '#ad501e', 15, ['bar', 'pub', 'biergarten']);
-category(Coffee, '#ad501e', 15, ['cafe', 'coffee_shop', 'bakery', 'ice_cream', 'tea']);
+category(Utensils, '#ad501e', 14.5, ['restaurant']);
+category(Utensils, '#ad501e', 15, ['fast_food', 'food_court']);
+category(Beer, '#ad501e', 14.75, ['bar', 'pub', 'biergarten']);
+category(Coffee, '#ad501e', 14.5, ['cafe', 'coffee_shop', 'tea']);
+category(Croissant, '#ad501e', 14.5, ['bakery']);
+category(IceCreamCone, '#ad501e', 14.5, ['ice_cream']);
 category(Trees, '#327452', 13.25, ['park'], 11.5);
 category(Trees, '#327452', 12.5, ['nature_reserve', 'national_park'], 10.75);
 category(Trees, '#327452', 14, ['golf_course', 'camp_site', 'garden']);
@@ -28,13 +34,37 @@ category(Plane, '#355f80', 12.75, ['aerodrome', 'airport'], 10.5);
 category(Plane, '#355f80', 14, ['terminal']);
 category(ShoppingBag, '#285f87', 13.25, ['mall'], 12);
 category(ShoppingBag, '#285f87', 14, ['marketplace']);
-category(ShoppingBag, '#285f87', 14.5, ['supermarket', 'department_store']);
-category(ShoppingBag, '#285f87', 15, ['convenience', 'clothes', 'books', 'furniture', 'interior_decoration',
-  'cannabis', 'chemist', 'butcher', 'variety_store', 'alcohol', 'sports']);
-category(Cross, '#a93d49', 12.5, ['hospital'], 11.5);
-category(Cross, '#a93d49', 14, ['clinic', 'pharmacy', 'doctors', 'dentist']);
+category(ShoppingBag, '#285f87', 14, ['department_store']);
+category(ShoppingCart, '#285f87', 14, ['supermarket']);
+category(ShoppingCart, '#285f87', 15, ['convenience']);
+category(ShoppingBag, '#285f87', 15, ['cannabis', 'variety_store', 'sports']);
+category(Shirt, '#285f87', 15, ['clothes']);
+category(BookOpen, '#285f87', 15, ['books']);
+category(Sofa, '#285f87', 15, ['furniture', 'interior_decoration']);
+category(Beef, '#285f87', 15, ['butcher']);
+category(Wine, '#285f87', 15, ['alcohol']);
+category(Glasses, '#285f87', 17.5, ['optician']);
+category(Flower2, '#285f87', 17.5, ['florist', 'garden_centre']);
+category(Scissors, '#285f87', 17.5, ['hairdresser', 'tailor']);
+category(Footprints, '#285f87', 17.5, ['shoes', 'shoe_repair']);
+category(Sparkles, '#285f87', 17.5, ['beauty', 'cosmetics']);
+category(Gem, '#285f87', 17.5, ['jewelry']);
+category(Gift, '#285f87', 17.5, ['gift']);
+category(PawPrint, '#285f87', 17.5, ['pet', 'pet_grooming']);
+category(Smartphone, '#285f87', 17.5, ['mobile_phone', 'electronics']);
+category(Hammer, '#285f87', 17.5, ['hardware', 'doityourself']);
+category(WashingMachine, '#285f87', 17.5, ['laundry', 'dry_cleaning']);
+category(Fuel, '#63636b', 17.5, ['fuel']);
+category(CarFront, '#63636b', 17.5, ['car', 'car_rental']);
+category(Wrench, '#63636b', 17.5, ['car_repair', 'car_parts', 'tyres']);
+category(Droplets, '#63636b', 17.5, ['car_wash']);
+category(Plus, '#a04270', 12.5, ['hospital'], 11.5);
+category(Plus, '#a04270', 14.5, ['clinic']);
+category(Plus, '#a04270', 15, ['doctors', 'dentist']);
+category(Pill, '#a04270', 15, ['pharmacy', 'chemist']);
 category(BookOpen, '#3d687d', 14, ['library', 'community_centre']);
-category(Camera, '#70569b', 12, ['zoo', 'aquarium', 'theme_park'], 10.75);
+category(PawPrint, '#70569b', 12, ['zoo'], 10.75);
+category(Camera, '#70569b', 12, ['aquarium', 'theme_park'], 10.75);
 category(Camera, '#70569b', 13.5, ['attraction'], 11.75);
 category(Camera, '#70569b', 14.5, ['viewpoint', 'artwork']);
 category(Landmark, '#70569b', 13.25, ['museum', 'stadium'], 12);
@@ -43,10 +73,11 @@ category(GraduationCap, '#446c76', 12.75, ['university'], 11.25);
 category(GraduationCap, '#446c76', 13.5, ['college']);
 category(GraduationCap, '#5052a0', 14.5, ['school', 'kindergarten']);
 category(Bike, '#327452', 15, ['sports_centre', 'fitness_centre', 'bicycle_rental']);
-category(Building2, '#63636b', 16, ['building', 'office', 'bank', 'post_office']);
-category(SquareParking, '#50678c', 17.5, ['parking']);
+category(Building2, '#63636b', 16, ['building', 'office', 'post_office']);
+category(Banknote, '#63636b', 16, ['bank']);
+category(parkingSign, '#50678c', 17.5, ['parking']);
 
-const generic: SymbolStyle = { glyph: MapPin, color: '#53646c', zoom: 17.5 };
+const generic: SymbolStyle = { glyph: Circle, color: '#53646c', zoom: 17.5 };
 const campusBuilding: SymbolStyle = { glyph: GraduationCap, color: '#5a7381', zoom: 15.75 };
 
 export function poiStyle(kind: string, campus?: true) {
@@ -65,6 +96,21 @@ export function poiMinZoom(place: Place) {
   }
   // Use an existing Wikidata link as a prominence signal for eligible landmark categories.
   return place.wikidata ? style.landmarkZoom ?? style.zoom : style.zoom;
+}
+
+export function poiPriority(place: Place, minZoom: number) {
+  if (minZoom < 14) return 0;
+  if (place.campus) return 1;
+  if (minZoom < 15) return 2;
+  return 3;
+}
+
+const transitKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail', 'bus_station',
+  'bus_stop', 'platform', 'stop', 'stop_position']);
+
+export function poiLabelKey(place: Place) {
+  const kind = transitKinds.has(place.kind) ? 'transit' : place.kind;
+  return `${kind}:${place.name.toLowerCase()}`;
 }
 
 export function poiIcon(kind: string, campus?: true) {

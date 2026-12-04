@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { downloadWikimedia, queryWikimedia } from './wikimedia.mjs';
 
 const galleryLimit = 6;
+const linkedPhoto = 0;
+const wikidataPhoto = 1;
+const categoryPhoto = 2;
 
 function chunks(items, size) {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
@@ -28,7 +31,7 @@ function commonsFile(value) {
 }
 
 function key(title) {
-  return title.replaceAll('_', ' ').toLowerCase();
+  return title.replaceAll('_', ' ').trim();
 }
 
 function commonsCategory(value) {
@@ -54,17 +57,32 @@ function captureDate(value) {
   if (Number.isFinite(+date) && date.toISOString().startsWith(iso)) return [year, month, day].filter(Boolean).join('-');
 }
 
-async function localPhoto(page, directory) {
+function eligiblePhoto(page) {
   const image = page.imageinfo?.[0];
   const metadata = image?.extmetadata;
   const license = metadata?.LicenseShortName?.value ?? '';
   if (!image?.thumburl || !/^(CC0|CC BY(?:-SA)? |Public domain|PDM)/i.test(license)) return;
-  const url = new URL(image.thumburl);
-  if (url.protocol !== 'https:' || !['upload.wikimedia.org', 'thumb.wikimedia.org'].includes(url.hostname)) return;
   const author = text(metadata?.Attribution?.value || metadata?.Artist?.value);
   if (/^CC BY/i.test(license) && !author) return;
   const source = image.descriptionurl;
-  if (!source || new URL(source).origin !== 'https://commons.wikimedia.org') return;
+  let url;
+  try {
+    url = new URL(image.thumburl);
+    if (url.protocol !== 'https:' || !['upload.wikimedia.org', 'thumb.wikimedia.org'].includes(url.hostname)) return;
+    if (!source || new URL(source).origin !== 'https://commons.wikimedia.org') return;
+  } catch { return; }
+  const licenseUrl = metadata?.LicenseUrl?.value;
+  const taken = captureDate(metadata?.DateTimeOriginal?.value)
+    ?? captureDate(image.commonmetadata?.find((item) => item.name === 'DateTimeOriginal')?.value);
+  return {
+    title: page.title,
+    url,
+    pixels: (image.thumbwidth || 0) * (image.thumbheight || 0),
+    attribution: { source, author, license, taken, licenseUrl: licenseUrl?.startsWith('https://creativecommons.org/') ? licenseUrl : undefined },
+  };
+}
+
+async function localPhoto({ url, attribution }, directory) {
   const id = createHash('sha256').update(url.pathname).digest('hex').slice(0, 20);
   const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
   let name;
@@ -81,10 +99,29 @@ async function localPhoto(page, directory) {
     await writeFile(path + '.part', new Uint8Array(await response.arrayBuffer()));
     await rename(path + '.part', path);
   }
-  const licenseUrl = metadata?.LicenseUrl?.value;
-  const taken = captureDate(metadata?.DateTimeOriginal?.value)
-    ?? captureDate(image.commonmetadata?.find((item) => item.name === 'DateTimeOriginal')?.value);
-  return { file: name, source, author, license, taken, licenseUrl: licenseUrl?.startsWith('https://creativecommons.org/') ? licenseUrl : undefined };
+  return { file: name, ...attribution };
+}
+
+async function listCategoryFiles(category) {
+  const files = [];
+  let continuation;
+  do {
+    const response = await queryWikimedia('https://commons.wikimedia.org', {
+      action: 'query', list: 'categorymembers', cmtitle: category, cmtype: 'file', cmlimit: 'max', ...continuation,
+    });
+    for (const { title } of response.query?.categorymembers ?? []) {
+      if (/\.(?:jpe?g|png|webp)$/i.test(title)) files.push(title);
+    }
+    continuation = response.continue;
+  } while (continuation);
+  return files;
+}
+
+function comparePhotos(a, b) {
+  return a.priority - b.priority
+    || (b.attribution.taken ?? '').localeCompare(a.attribution.taken ?? '')
+    || b.pixels - a.pixels
+    || (a.title < b.title ? -1 : Number(a.title > b.title));
 }
 
 export async function preparePlacePhotos(catalog, output, directory) {
@@ -94,67 +131,96 @@ export async function preparePlacePhotos(catalog, output, directory) {
   for (const batch of chunks(ids, 40)) {
     const response = await queryWikimedia('https://www.wikidata.org', { action: 'wbgetentities', ids: batch.join('|'), props: 'claims|sitelinks', sitefilter: 'commonswiki' });
     for (const [id, entity] of Object.entries(response.entities)) {
-      const files = wikidataValues(entity.claims?.P18).map((name) => commonsFile('File:' + name)).filter(Boolean);
-      const category = commonsCategory(entity.sitelinks?.commonswiki?.title)
-        ?? wikidataValues(entity.claims?.P373).map((name) => commonsCategory('Category:' + name)).find(Boolean);
-      wikidata.set(id, { files, category });
+      const files = wikidataClaims(entity.claims?.P18).flatMap(({ rank, mainsnak }) => {
+        const title = commonsFile('File:' + mainsnak.datavalue.value);
+        return title ? [{ title, priority: rank === 'preferred' ? linkedPhoto : wikidataPhoto }] : [];
+      });
+      const categories = [commonsCategory(entity.sitelinks?.commonswiki?.title),
+        ...wikidataClaims(entity.claims?.P373).map(({ mainsnak }) => commonsCategory('Category:' + mainsnak.datavalue.value))];
+      wikidata.set(id, { files, categories });
     }
   }
   const referenced = catalog.map((place) => {
     const entity = wikidata.get(place.wikidata);
-    const files = [commonsFile(place.commons), commonsFile(place.image), ...(entity?.files ?? [])].filter(Boolean);
-    return { osm: place.osm, files, category: commonsCategory(place.commons) ?? entity?.category };
-  }).filter(({ files, category }) => files.length || category);
+    const direct = [commonsFile(place.commons), commonsFile(place.image)].filter(Boolean).map((title) => ({ title, priority: linkedPhoto }));
+    const categories = [...new Set([commonsCategory(place.commons), ...(entity?.categories ?? [])].filter(Boolean).map(key))];
+    return { osm: place.osm, files: [...direct, ...(entity?.files ?? [])], categories };
+  }).filter(({ files, categories }) => files.length || categories.length);
 
   const categories = new Map();
-  for (const batch of chunks([...new Set(referenced.map(({ category }) => category).filter(Boolean))], 3)) {
+  for (const batch of chunks([...new Set(referenced.flatMap((place) => place.categories))], 3)) {
     await Promise.all(batch.map(async (category) => {
-      const response = await queryWikimedia('https://commons.wikimedia.org', {
-        action: 'query', list: 'categorymembers', cmtitle: category, cmtype: 'file', cmlimit: '18',
-      });
-      const files = (response.query?.categorymembers ?? []).map(({ title }) => title)
-        .filter((title) => /\.(?:jpe?g|png|webp)$/i.test(title));
-      categories.set(category, files);
+      categories.set(category, await listCategoryFiles(category));
     }));
   }
   for (const place of referenced) {
-    const files = [...place.files, ...(categories.get(place.category) ?? [])];
-    place.files = [...new Map(files.map((file) => [key(file), file])).values()].slice(0, galleryLimit);
+    for (const category of place.categories) {
+      for (const title of categories.get(category)) place.files.push({ title, priority: categoryPhoto });
+    }
   }
-  const files = [...new Set(referenced.flatMap((place) => place.files))];
+  const files = [...new Set(referenced.flatMap((place) => place.files.map(({ title }) => key(title))))];
   console.log(`Checking ${files.length.toLocaleString()} Wikimedia Commons photos for place galleries`);
   const photos = new Map();
-  for (const batch of chunks(files, 12)) {
+  const aliases = new Map();
+  for (const batch of chunks(files, 30)) {
     const response = await queryWikimedia('https://commons.wikimedia.org', {
       action: 'query', titles: batch.join('|'), redirects: '1', prop: 'imageinfo',
       iiprop: 'url|extmetadata|commonmetadata', iiurlwidth: '640', iiextmetadatafilter: 'Attribution|Artist|LicenseShortName|LicenseUrl|DateTimeOriginal',
     });
-    for (const part of chunks(response.query?.pages ?? [], 2)) {
-      await Promise.all(part.map(async (page) => {
-        try {
-          const photo = await localPhoto(page, directory);
-          if (photo) photos.set(key(page.title), photo);
-        } catch (error) {
-          console.warn('Photo unavailable for ' + page.title + ': ' + error.message);
-        }
-      }));
+    for (const page of response.query?.pages ?? []) {
+      const photo = eligiblePhoto(page);
+      if (photo) photos.set(key(page.title), photo);
     }
-    for (const alias of [...(response.query?.redirects ?? []), ...(response.query?.normalized ?? [])].reverse()) {
-      const photo = photos.get(key(alias.to));
-      if (photo) photos.set(key(alias.from), photo);
+    for (const { from, to } of [...(response.query?.normalized ?? []), ...(response.query?.redirects ?? [])]) {
+      if (key(from) !== key(to)) aliases.set(key(from), key(to));
     }
   }
-  const index = Object.fromEntries(referenced.flatMap(({ osm, files }) => {
-    const gallery = [...new Set(files.map((file) => photos.get(key(file))).filter(Boolean))];
-    return gallery.length ? [[osm, gallery]] : [];
-  }));
+
+  function canonicalTitle(title) {
+    let canonical = key(title);
+    const seen = new Set();
+    while (aliases.has(canonical) && !seen.has(canonical)) {
+      seen.add(canonical);
+      canonical = aliases.get(canonical);
+    }
+    return canonical;
+  }
+
+  const downloads = new Map();
+  const entries = [];
+  for (const batch of chunks(referenced, 3)) {
+    const galleries = await Promise.all(batch.map(async ({ osm, files }) => {
+      const candidates = new Map();
+      for (const { title, priority } of files) {
+        const canonical = canonicalTitle(title);
+        const photo = photos.get(canonical);
+        if (photo && priority < (candidates.get(canonical)?.priority ?? Infinity)) {
+          candidates.set(canonical, { ...photo, priority });
+        }
+      }
+      const gallery = [];
+      for (const photo of [...candidates.values()].sort(comparePhotos)) {
+        let download = downloads.get(photo.title);
+        if (!download) {
+          download = localPhoto(photo, directory).catch((error) => {
+            console.warn('Photo unavailable for ' + photo.title + ': ' + error.message);
+          });
+          downloads.set(photo.title, download);
+        }
+        const saved = await download;
+        if (saved) gallery.push(saved);
+        if (gallery.length === galleryLimit) break;
+      }
+      return [osm, gallery];
+    }));
+    entries.push(...galleries.filter(([, gallery]) => gallery.length));
+  }
+  const index = Object.fromEntries(entries);
   await writeFile(output + '.part', JSON.stringify(index) + '\n');
   await rename(output + '.part', output);
   console.log(`Prepared licensed photographs for ${Object.keys(index).length} places`);
 }
 
-function wikidataValues(claims = []) {
-  const accepted = claims.filter((claim) => claim.rank !== 'deprecated' && typeof claim.mainsnak?.datavalue?.value === 'string');
-  return [...accepted.filter((claim) => claim.rank === 'preferred'), ...accepted.filter((claim) => claim.rank !== 'preferred')]
-    .map((claim) => claim.mainsnak.datavalue.value);
+function wikidataClaims(claims = []) {
+  return claims.filter((claim) => claim.rank !== 'deprecated' && typeof claim.mainsnak?.datavalue?.value === 'string');
 }

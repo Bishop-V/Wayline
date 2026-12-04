@@ -3,6 +3,7 @@
   "name": "Calgary",
   "area": "Calgary, Airdrie, Chestermere, Cochrane and Okotoks",
   "timeZone": "America/Edmonton",
+  "fixedTimeZone": { "from": "2026-11-01T08:00:00Z", "id": "Etc/GMT+6" },
   "center": [-114.074, 51.051],
   "bounds": [-114.62, 50.66, -113.71, 51.39],
   "archive": "calgary.pmtiles",

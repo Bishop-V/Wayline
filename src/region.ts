@@ -5,6 +5,7 @@ const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const [west, south, east, north] = region.bounds;
 
 export const asset = (file: string) => new URL('maps/' + file, base).href;
+export const basemapArchive = asset(import.meta.env.WAYLINE_ARCHIVE ?? region.archive);
 export const photoAsset = (file: string) => new URL('place-photos/' + file, base).href;
 
 export function supportedPoint([lon, lat]: Point) {

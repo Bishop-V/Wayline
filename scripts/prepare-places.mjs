@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import polylabel from 'polylabel';
 
+export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'college', 'university'];
+
 function run(osmium, args) {
   const result = spawnSync(osmium, args, { stdio: 'inherit' });
   if (result.status !== 0) {
@@ -57,10 +59,12 @@ function placeRecord(feature, localityKind) {
     tags['addr:city'], [tags['addr:province'], tags['addr:postcode']].filter(Boolean).join(' '),
   ].filter(Boolean).join(', ');
   const wikidata = /^Q\d+$/.test(tags.wikidata ?? '') ? tags.wikidata : undefined;
+  const aliases = [...new Set([tags.short_name, tags.alt_name, tags['short_name:en'], tags['alt_name:en']]
+    .flatMap((value) => value?.split(';') ?? []).map((value) => value.trim()).filter((value) => value && value !== name))];
   const { geometry } = feature;
   const point = placePoint(geometry).map((coordinate) => +coordinate.toFixed(6));
   let areaM2;
-  if (geometry.type !== 'Point' && ['park', 'nature_reserve', 'national_park', 'college', 'university'].includes(kind)) {
+  if (geometry.type !== 'Point' && namedAreaKinds.includes(kind)) {
     const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
     const doubleArea = polygons.reduce((sum, [outer, ...holes]) =>
       sum + area(outer) - holes.reduce((inner, ring) => inner + area(ring), 0), 0);
@@ -74,6 +78,11 @@ function placeRecord(feature, localityKind) {
     point,
     areaM2,
     address: address || undefined,
+    street: street ? tags['addr:street'] : undefined,
+    houseNumber: street ? tags['addr:housenumber'] : undefined,
+    aliases: aliases.length ? aliases : undefined,
+    cuisine: tags.cuisine,
+    isShop: tags.shop && !['no', 'vacant', 'disused', 'abandoned'].includes(tags.shop) ? true : undefined,
     phone: tags['contact:phone'] || tags.phone,
     website: tags['contact:website'] || tags.website,
     description: tags['description:en'] || tags.description,

@@ -1,19 +1,86 @@
 import { DARK, LIGHT, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { StyleSpecification } from 'maplibre-gl';
-import region from '../config/region.json';
-import { asset } from './region';
+import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, sidewalkKinds, trailKinds } from './map-detail';
+import { asset, basemapArchive } from './region';
+import { neighbourhoodKinds } from './areas';
 
 export type Theme = 'light' | 'dark';
 
-export const buildingMinZoom = 15;
-export const footpathMinZoom = 16;
 export const campusKinds = ['college', 'university'];
-export const neighbourhoodKinds = ['suburb', 'neighbourhood', 'quarter', 'macrohood'];
-const footpathLayers = new Set([
-  'roads_other', 'roads_tunnels_other', 'roads_tunnels_other_casing',
-  'roads_bridges_other', 'roads_bridges_other_casing', 'roads_labels_minor',
-]);
+const localRoadLayer = /^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/;
+const otherRoadLayer = /^roads_(?:(?:tunnels|bridges)_)?other(?:_casing)?$/;
+const accessRoadLayer = /^roads_minor_service(?:_casing)?$/;
+const localRoad: LegacyFilterSpecification = ['all', ['==', 'kind', 'minor_road'], ['!=', 'kind_detail', 'service']];
+const accessRoad: LegacyFilterSpecification = ['any', ['==', 'kind', 'other'],
+  ['all', ['==', 'kind', 'minor_road'], ['==', 'kind_detail', 'service']]];
+const publicPath: LegacyFilterSpecification = ['all', ['==', 'kind', 'path'], ['!in', 'kind_detail', ...hiddenTrailKinds]];
+const trailDetail: LegacyFilterSpecification = ['any', ['in', 'kind_detail', ...trailKinds],
+  ['all', ['!=', 'kind_detail', 'steps'], ['has', 'name'], ['!=', 'name', '']]];
+const trail: LegacyFilterSpecification = ['all', publicPath, trailDetail];
+const walkway: LegacyFilterSpecification = ['all', publicPath, ['none', trailDetail]];
+const sidewalk: LegacyFilterSpecification = ['all', ['==', 'kind', 'path'], ['in', 'kind_detail', ...sidewalkKinds]];
+
+function roadLayers(layer: LayerSpecification): LayerSpecification[] {
+  if (layer.type !== 'line' && layer.type !== 'symbol') return [layer];
+  const { id } = layer;
+  const filter = layer.filter as LegacyFilterSpecification;
+  function band(suffix: string, zoom: number, membership: LegacyFilterSpecification, base = filter): LayerSpecification {
+    return { ...layer, id: id + suffix, minzoom: Math.max(layer.minzoom ?? 0, zoom),
+      filter: ['all', base, membership] } as LayerSpecification;
+  }
+  if (id === 'roads_oneway') {
+    const oneway: LegacyFilterSpecification = ['==', 'oneway', 'yes'];
+    return [
+      band('', 16, ['in', 'kind', ...mainRoadKinds], oneway),
+      band('_local', roadBands.local.arrowZoom, localRoad, oneway),
+      band('_access', roadBands.access.arrowZoom, accessRoad, oneway),
+    ];
+  }
+  if (id === 'roads_labels_minor') return [
+    band('', roadBands.local.labelZoom, localRoad),
+    band('_trail', roadBands.trail.labelZoom, trail),
+    band('_access', roadBands.access.labelZoom, accessRoad),
+  ];
+  if (id === 'roads_labels_major') return [
+    band('', 11, ['==', 'kind', 'major_road']),
+    band('_highway', 11, ['==', 'kind', 'highway']),
+  ];
+  if (accessRoadLayer.test(id) && layer.type === 'line') return [{
+    ...layer, minzoom: roadBands.access.zoom,
+    paint: { ...layer.paint, 'line-opacity': 0.72,
+      ...(id.endsWith('_casing') ? { 'line-gap-width': 3 } : { 'line-width': 3 }) },
+  }];
+  if (localRoadLayer.test(id)) return [
+    band('', roadBands.local.zoom, localRoad),
+    ...(id === 'roads_minor' || id === 'roads_minor_casing' ? [] : [band('_access', roadBands.access.zoom, accessRoad)]),
+  ];
+  if (otherRoadLayer.test(id)) return [
+    band('', roadBands.access.zoom, accessRoad),
+    band('_path', roadBands.trail.zoom, trail),
+    band('_walkway', roadBands.walkway.zoom, walkway),
+    band('_sidewalk', roadBands.sidewalk.zoom, sidewalk),
+  ];
+  return [layer];
+}
+
+const symbolPriority: Record<string, number> = {
+  places_country: labelPriority.locality,
+  places_region: labelPriority.locality,
+  places_locality: labelPriority.locality,
+  roads_shields: labelPriority.highway,
+  roads_labels_major_highway: labelPriority.highway,
+  places_subplace: labelPriority.neighbourhood,
+  roads_labels_major: labelPriority.arterial,
+  pois: labelPriority.landmark,
+  roads_labels_minor: labelPriority.localStreet,
+  roads_labels_minor_trail: labelPriority.trail,
+  roads_labels_minor_access: labelPriority.access,
+  address_label: labelPriority.address,
+  roads_oneway: labelPriority.arrow,
+  roads_oneway_local: labelPriority.arrow,
+  roads_oneway_access: labelPriority.arrow,
+};
 
 const day = {
   ...LIGHT,
@@ -40,9 +107,9 @@ const day = {
   minor_casing: '#dfe4e9',
   link: '#f3f6f9',
   link_casing: '#cfd7e0',
-  major: '#f9fafc',
-  major_casing_early: '#cbd4de',
-  major_casing_late: '#cbd4de',
+  major: '#dfe7ef',
+  major_casing_early: '#b8c6d5',
+  major_casing_late: '#b8c6d5',
   highway: '#d0dbe7',
   highway_casing_early: '#aab8c8',
   highway_casing_late: '#aab8c8',
@@ -50,8 +117,8 @@ const day = {
   bridges_minor_casing: '#dfe4e9',
   bridges_link: '#f3f6f9',
   bridges_link_casing: '#cfd7e0',
-  bridges_major: '#f9fafc',
-  bridges_major_casing: '#cbd4de',
+  bridges_major: '#dfe7ef',
+  bridges_major_casing: '#b8c6d5',
   bridges_highway: '#d0dbe7',
   bridges_highway_casing: '#aab8c8',
   roads_label_major: '#465160',
@@ -84,10 +151,10 @@ const night = {
   scrub_a: '#2d382e',
   scrub_b: '#2d382e',
   school: '#24232b',
-  campus: '#2c2d2b',
-  campusEdge: '#484b43',
-  buildings: '#252625',
-  buildingEdge: '#535951',
+  campus: '#1d1e1d',
+  campusEdge: '#2d302d',
+  buildings: '#353735',
+  buildingEdge: '#555855',
   footpath: '#64776a',
   other: '#282825',
   minor_service: '#292926',
@@ -127,11 +194,21 @@ const night = {
 };
 
 export const mapPalette = (theme: Theme) => theme === 'dark' ? night : day;
+export const areaLabelHoverColor = (theme: Theme) => theme === 'dark' ? '#82baff' : '#075cc7';
+
+const featureZoom: Record<string, number> = {
+  roads_rail: mapDetail.rail,
+  landuse_industrial: mapDetail.industrial,
+  landuse_pedestrian: mapDetail.pedestrianArea,
+  places_subplace: mapDetail.neighbourhood,
+  address_label: mapDetail.address,
+};
 
 export function mapStyle(theme: Theme): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: 'en' });
   for (const layer of basemapLayers) {
+    if (featureZoom[layer.id] !== undefined) layer.minzoom = featureZoom[layer.id];
     if (layer.id === 'landuse_school' && layer.type === 'fill') {
       layer.paint = {
         'fill-color': ['match', ['get', 'kind'], campusKinds, palette.campus, palette.school],
@@ -139,11 +216,11 @@ export function mapStyle(theme: Theme): StyleSpecification {
       };
     }
     if (layer.id === 'buildings' && layer.type === 'fill') {
-      layer.minzoom = buildingMinZoom;
+      layer.minzoom = mapDetail.building;
       layer.paint = {
         'fill-color': palette.buildings,
         'fill-outline-color': palette.buildingEdge,
-        'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0.4, 16, 0.76, 18, 0.94],
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'], mapDetail.building, 0.2, 15, 0.4, 16, 0.76, 18, 0.94],
       };
     }
     if (layer.id === 'roads_other' && layer.type === 'line') {
@@ -155,11 +232,24 @@ export function mapStyle(theme: Theme): StyleSpecification {
     }
     if (layer.type !== 'symbol' || !layer.layout?.['text-font']) continue;
     layer.layout['text-font'] = ['Noto Sans Regular'];
+    if (layer.id === 'roads_shields') layer.layout['symbol-spacing'] = [
+      'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail,
+    ];
     if (layer.id === 'roads_labels_minor') {
+      layer.minzoom = roadBands.local.labelZoom;
       layer.layout['text-size'] = 11;
-      layer.layout['symbol-spacing'] = 300;
+      layer.layout['symbol-spacing'] = 325;
     }
-    if (layer.id === 'roads_labels_major') layer.layout['symbol-spacing'] = 325;
+    if (layer.id === 'roads_labels_major') layer.layout['symbol-spacing'] = [
+      'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.major.overview, 14, roadLabelSpacing.major.detail,
+    ];
+    if (layer.id === 'places_locality' || layer.id === 'places_subplace') {
+      const labelColor = layer.id === 'places_locality' ? palette.city_label : palette.subplace_label;
+      layer.paint = {
+        ...layer.paint,
+        'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], areaLabelHoverColor(theme), labelColor],
+      };
+    }
     if (layer.id === 'places_subplace') {
       layer.filter = ['all', ['in', ['get', 'kind'], ['literal', neighbourhoodKinds]], ['has', 'name']];
       layer.layout['text-field'] = ['get', 'name'];
@@ -169,19 +259,23 @@ export function mapStyle(theme: Theme): StyleSpecification {
       layer.layout['text-padding'] = 4;
     }
   }
+  const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
+    if (layer.id === 'buildings' && layer.type === 'fill') return [
+      { ...layer, filter: ['==', 'kind', 'building'] },
+      { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart, filter: ['==', 'kind', 'building_part'] },
+    ];
+    return roadLayers(layer);
+  });
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
     sprite: asset('sprites/' + theme),
-    sources: { basemap: { type: 'vector', url: 'pmtiles://' + asset(region.archive) } },
-    layers: basemapLayers.flatMap((layer): StyleSpecification['layers'] => {
-      if ((layer.type !== 'line' && layer.type !== 'symbol') || !layer.filter || !footpathLayers.has(layer.id)) return [layer];
-      // Protomaps defines these road filters using legacy property comparisons.
-      const filter = layer.filter as LegacyFilterSpecification;
-      return [
-        { ...layer, filter: ['all', filter, ['!=', 'kind', 'path']] },
-        { ...layer, id: `${layer.id}_path`, minzoom: footpathMinZoom, filter: ['all', filter, ['==', 'kind', 'path']] },
-      ];
-    }),
+    sources: { basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive } },
+    layers: [
+      ...styled.filter(layer => layer.type !== 'symbol'),
+      // MapLibre places symbols from the top of the style stack first.
+      ...styled.filter(layer => layer.type === 'symbol').sort((a, b) =>
+        (symbolPriority[b.id] ?? labelPriority.water) - (symbolPriority[a.id] ?? labelPriority.water)),
+    ],
   };
 }

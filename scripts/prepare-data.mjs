@@ -6,6 +6,7 @@ import Pbf from 'pbf';
 import { PMTiles } from 'pmtiles';
 import { dataDir, routingDirectory, toolPath } from './tool-path.mjs';
 import { preparePlaceCatalog } from './prepare-places.mjs';
+import { prepareAreas } from './prepare-areas.mjs';
 import { preparePoiAssets } from './prepare-poi-assets.mjs';
 import { preparePlacePhotos } from './prepare-photos.mjs';
 import { preparePlaceOverviews } from './prepare-overviews.mjs';
@@ -17,6 +18,7 @@ const assetBase = 'https://protomaps.github.io/basemaps-assets';
 const routing = process.argv.includes('--routing');
 const metro = process.argv.includes('--metro-routing');
 const preparePois = process.argv.includes('--pois');
+const refreshAreas = process.argv.includes('--areas');
 const preparePhotos = process.argv.includes('--photos');
 const prepareOverviews = process.argv.includes('--overviews');
 const prepareReviews = process.argv.includes('--reviews');
@@ -211,17 +213,18 @@ if (routing) {
 }
 
 const catalogPath = join(publicDir, 'poi-catalog.json');
-if (preparePois || metro || ((preparePhotos || prepareOverviews) && !await readFile(catalogPath, 'utf8')
-  .then((data) => JSON.parse(data).length > 0, () => false))) {
+const rebuildCatalog = preparePois || metro || ((preparePhotos || prepareOverviews) && !await readFile(catalogPath, 'utf8')
+  .then((data) => JSON.parse(data).length > 0, () => false));
+if (rebuildCatalog || refreshAreas) {
   await mkdir(dataDir, { recursive: true });
   const regional = join(dataDir, 'calgary-metro.osm.pbf');
   const extract = await exists(regional) ? regional : join(dataDir, 'calgary.osm.pbf');
   if (extract !== regional) await download(region.osmSource, extract);
-  await preparePlaceCatalog({
-    osmium: toolPath('osmium', process.env.OSMIUM_BIN),
-    extract, dataDir, output: catalogPath, baseIndex: index, bounds: region.bounds,
-  });
-} else if (!await exists(catalogPath)) {
+  const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: region.bounds };
+  if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath });
+  await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
+}
+if (!await exists(catalogPath)) {
   await writeFile(catalogPath, '[]\n');
 }
 await preparePoiAssets(publicDir);

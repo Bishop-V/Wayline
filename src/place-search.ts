@@ -1,0 +1,202 @@
+import { normalizeAddress, oneEdit } from './place-index-fields';
+import { cuisineTerms, nameCandidates, normalize, osmFeature, placeDetails, proximityTo, searchPlaceIndex, withinPlaceBounds } from './places';
+import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceBounds, Point } from './places';
+
+const browseCategories = new Map<string, Category>([
+  ['restaurant', 'food'], ['restaurants', 'food'], ['fast food', 'food'],
+  ['hotel', 'hotels'], ['hotels', 'hotels'], ['motel', 'hotels'], ['motels', 'hotels'],
+  ['bar', 'bars'], ['bars', 'bars'], ['pub', 'bars'], ['pubs', 'bars'], ['bars and pubs', 'bars'],
+  ['cafe', 'coffee'], ['cafes', 'coffee'], ['coffee', 'coffee'], ['coffee shop', 'coffee'], ['coffee shops', 'coffee'],
+  ['park', 'parks'], ['parks', 'parks'], ['transit', 'transit'],
+]);
+
+type BrowseTerm = Pick<BrowseQuery, 'category' | 'kind' | 'cuisine'>;
+const browseTerms = new Map<string, BrowseTerm>([...browseCategories].map(([name, category]) => [name, { category }]));
+for (const [kind, names] of Object.entries({
+  fuel: ['gas', 'gas station', 'gas stations', 'petrol station'],
+  supermarket: ['groceries', 'grocery store', 'grocery stores'],
+  books: ['bookstore', 'bookstores', 'book shop', 'book shops'],
+  charging_station: ['ev charging', 'ev charger', 'ev chargers'],
+  fitness_centre: ['gym', 'gyms', 'fitness center', 'fitness centers'],
+  veterinary: ['vet', 'vets'],
+  parking: ['car park', 'car parks', 'parkade', 'parkades'],
+})) {
+  for (const name of names) browseTerms.set(name, { kind });
+}
+browseTerms.set('pizza', { category: 'food', cuisine: 'pizza' });
+
+function plural(value: string) {
+  if (/[^aeiou]y$/.test(value)) return value.slice(0, -1) + 'ies';
+  if (/(?:ch|sh|ss|x|z)$/.test(value)) return value + 'es';
+  return value.endsWith('s') ? value : value + 's';
+}
+
+let indexedTerms: Promise<Map<string, BrowseTerm>> | undefined;
+export function loadBrowseTerms() {
+  indexedTerms ??= searchPlaceIndex().then((places) => {
+    const terms = new Map(browseTerms);
+    for (const kind of new Set(places.map((place) => place.kind))) {
+      const name = normalize(kind);
+      if (name.length < 3 || ['yes', 'no', 'other', 'unknown', 'vacant'].includes(name)) continue;
+      for (const term of [name, plural(name)]) if (!terms.has(term)) terms.set(term, { kind });
+    }
+    for (const cuisine of new Set(places.flatMap((place) => cuisineTerms(place.cuisine)))) {
+      for (const term of [cuisine, cuisine + ' food', cuisine + ' restaurant', cuisine + ' restaurants']) {
+        if (!terms.has(term)) terms.set(term, { cuisine });
+      }
+    }
+    return terms;
+  }).catch(() => {
+    indexedTerms = undefined;
+    return browseTerms;
+  });
+  return indexedTerms;
+}
+
+function similarTerm(query: string, terms: Map<string, BrowseTerm>) {
+  let match: BrowseTerm | undefined;
+  for (const [term, candidate] of terms) {
+    if (!oneEdit(query, term)) continue;
+    if (match && (match.category !== candidate.category || match.kind !== candidate.kind || match.cuisine !== candidate.cuisine)) return;
+    match = candidate;
+  }
+  return match;
+}
+
+export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuery | undefined {
+  const openNow = /\bopen now\b/.test(normalize(input));
+  const nearMe = /\bnear me\b/.test(normalize(input));
+  const query = input.replace(/\b(?:open\s+now|near\s+me)\b/gi, ' ').trim();
+  const location = /^(?:(.*?\S)\s+)?(?:near|in)\s+(.+)$/i.exec(query);
+  const near = location && normalize(location[2]) ? location[2].trim() : undefined;
+  const remaining = normalize(location ? location[1] ?? '' : query);
+  const name = remaining.replace(/^open | open$/g, '');
+  const term = terms.get(name) ?? similarTerm(name, terms);
+  if (remaining && !term) return;
+  if (!term && !openNow && !nearMe) return;
+  return { ...term, nearMe: nearMe && !near, openNow: openNow || remaining !== name, ...(near ? { near } : {}) };
+}
+
+const railKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail']);
+const busKinds = new Set(['stop', 'bus_stop', 'bus_station', 'platform', 'stop_position']);
+const explicitIntents = [
+  { words: /\b(?:station|stn|ctrain|lrt)\b/, keyword: 'station', kinds: railKinds },
+  { words: /\b(?:parking|parkade)\b/, keyword: 'parking', kinds: new Set(['parking']) },
+  { words: /\b(?:bookstore|book shop|bookshop)\b/, keyword: 'bookstore', kinds: new Set(['books']) },
+  { words: /\b(?:bus|stop|platform)\b/, keyword: 'stop', kinds: busKinds },
+];
+
+type Field = { value: string; words: string[] };
+const field = (value: string): Field => ({ value, words: value.split(' ') });
+type SearchFields = { names: Field[]; address: Field[] };
+const fields = new WeakMap<Place, SearchFields>();
+
+function searchFields(place: Place) {
+  let cached = fields.get(place);
+  if (cached) return cached;
+  const names = [place.name, ...(place.aliases ?? [])].map((name) => field(normalize(name)));
+  const address = [];
+  if (place.houseNumber && place.street) {
+    const street = normalizeAddress(place.street);
+    const full = `${normalize(place.houseNumber)} ${street}`;
+    address.push(field(full), field(`${street} ${normalize(place.houseNumber)}`));
+    if (place.area) address.push(field(`${full} ${normalize(place.area)}`));
+  } else if (place.address) address.push(field(normalizeAddress(place.address)));
+  cached = { names, address };
+  fields.set(place, cached);
+  return cached;
+}
+
+// Every query word must match. Weaker rules only decide ties within a text tier.
+function matchTier(query: Field, candidate: Field) {
+  if (candidate.value === query.value) return 0;
+  if (query.words.every((word) => candidate.words.includes(word))) return 1;
+  if (query.words.every((word) => candidate.words.some((token) => token.startsWith(word)))) return 2;
+  if (query.words.every((word) => candidate.value.includes(word))) return 3;
+  const misspelled = query.words.filter((word) => !candidate.words.includes(word));
+  if (misspelled.length === 1 && candidate.words.some((token) => oneEdit(misspelled[0], token))) return 4;
+  return Infinity;
+}
+
+function importance(place: Place) {
+  if (['college', 'university', 'locality', 'city', 'town'].includes(place.kind)) return 0;
+  if (railKinds.has(place.kind) || ['hospital', 'mall', 'airport', 'aerodrome'].includes(place.kind)) return 1;
+  if (place.campus || ['school', 'library', 'park', 'museum'].includes(place.kind)) return 2;
+  if (busKinds.has(place.kind) || place.kind === 'building') return 4;
+  return 3;
+}
+
+type Ranked = { place: Place; tier: number; intent: number; prominence: number; distance: number };
+const compare = (a: Ranked, b: Ranked) => a.tier - b.tier || a.intent - b.intent || a.prominence - b.prominence || a.distance - b.distance
+  || a.place.name.localeCompare(b.place.name, 'en') || a.place.id.localeCompare(b.place.id, 'en');
+
+function mergeDuplicates(a: Place, b: Place) {
+  const [preferred, other] = a.source === 'motis' && b.source !== 'motis' ? [b, a] : [a, b];
+  return {
+    ...other, ...preferred,
+    street: preferred.street ?? other.street,
+    houseNumber: preferred.houseNumber ?? other.houseNumber,
+    address: preferred.address ?? other.address,
+    area: preferred.area ?? other.area,
+    aliases: [...new Set([...(preferred.aliases ?? []), ...(other.aliases ?? [])])],
+    stopIds: [...new Set([...(preferred.stopIds ?? []), ...(other.stopIds ?? [])])],
+  };
+}
+
+function rankPlaces(input: string, center: Point, places: Place[], limit: number) {
+  const query = field(normalize(input));
+  if (!query.value) return [];
+  const intent = explicitIntents.find(({ words }) => words.test(query.value));
+  const distanceTo = proximityTo(center);
+  const addressQuery = /^\d+[a-z]? .+/.test(query.value) ? field(normalizeAddress(input)) : undefined;
+  const ranked = new Map<string, Ranked>();
+  for (const place of places) {
+    const osm = osmFeature(place);
+    const { names, address } = searchFields(place);
+    const matchesIntent = intent?.kinds.has(place.kind);
+    let tier = Math.min(...names.map((name) => matchTier(query, name)));
+    if (intent && matchesIntent && tier > 1) {
+      tier = Math.min(tier, ...names.map((name) => matchTier(query, field(`${name.value} ${intent.keyword}`))));
+    }
+    if (addressQuery) {
+      if (place.kind === 'address' && place.houseNumber && normalize(place.houseNumber) !== addressQuery.words[0]) continue;
+      tier = Math.min(tier, ...address.map((value) => matchTier(addressQuery, value)));
+    }
+    if (!Number.isFinite(tier)) continue;
+    const intentPenalty = addressQuery ? Number(place.kind !== 'address') : Number(Boolean(intent && !matchesIntent));
+    const result = { place, tier, intent: intentPenalty, prominence: importance(place), distance: distanceTo(place.point) };
+    const key = osm ?? place.id;
+    const existing = ranked.get(key);
+    if (existing) {
+      const best = compare(result, existing) < 0 ? result : existing;
+      ranked.set(key, { ...best, place: mergeDuplicates(best.place, best === result ? existing.place : result.place) });
+    } else ranked.set(key, result);
+  }
+  return [...ranked.values()].sort(compare).slice(0, limit).map(({ place }) => place);
+}
+
+const longestWord = (value: string) => value.split(' ').reduce((best, word) => word.length > best.length ? word : best, '');
+
+export async function searchPlaces(query: string, center: Point, remote: Place[] = [], limit = 12, area?: PlaceBounds | NearbySearchArea) {
+  const normalized = normalize(query);
+  if (!normalized) return [];
+  const address = /^\d+[a-z]? .+/.test(normalized);
+  const anchor = longestWord(normalized);
+  const addressAnchor = address && longestWord(normalizeAddress(query));
+  const intent = explicitIntents.find(({ words }) => words.test(normalized));
+  // An intent can append a synthetic keyword. Use another token as the anchor when possible.
+  const nameAnchor = intent ? longestWord(normalized.split(' ').filter((word) =>
+    !intent.keyword.includes(word) && !oneEdit(word, intent.keyword)).join(' ')) : anchor;
+  const anchors = nameAnchor ? [...new Set(addressAnchor ? [nameAnchor, addressAnchor] : [nameAnchor])] : [];
+  const [local, enriched] = await Promise.all([
+    nameCandidates(anchors).catch(() => []),
+    Promise.all(remote.map(async (place) => {
+      const known = await placeDetails(place, false);
+      return known.name === place.name ? known : { ...known, aliases: [...(known.aliases ?? []), place.name] };
+    })),
+  ]);
+  const candidates = enriched.length ? [...local, ...enriched] : local;
+  const relevant = area ? candidates.filter(({ point }) =>
+    Array.isArray(area) ? withinPlaceBounds(point, area) : area.contains(point)) : candidates;
+  return rankPlaces(query, center, relevant, limit);
+}
