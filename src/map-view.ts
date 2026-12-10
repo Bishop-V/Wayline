@@ -6,7 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
 import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style';
-import { asset, showMapStatus } from './region';
+import { asset, mapBounds, mapMinZoom, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, otherRouteLines, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
@@ -20,7 +20,7 @@ import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 
 const center: Point = [region.center[0], region.center[1]];
-const [west, south, east, north] = region.bounds;
+const [west, south, east, north] = mapBounds;
 const archiveBounds = new LngLatBounds([west, south], [east, north]);
 const routeId = 'active-route';
 const areaId = 'selected-area-outline';
@@ -42,7 +42,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     style: mapStyle(theme),
     center,
     zoom: 12.4,
-    minZoom: 9.1,
+    minZoom: mapMinZoom,
     maxZoom: 19,
     maxBounds: archiveBounds,
     attributionControl: false,
