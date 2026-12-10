@@ -6,11 +6,11 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | --- | --- | --- |
 | Coverage areas ([#2](https://github.com/Bishop-V/Wayline/pull/2)) | Nothing new to run. `config/region.json` now has `mapBounds` and a `coverage` list. | [architecture](architecture.md) |
 | Turn-by-turn navigation ([#1](https://github.com/Bishop-V/Wayline/pull/1)) | A Valhalla service on `127.0.0.1:8002`, run with Docker. | [navigation](navigation.md) |
-| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5)) | A trip-plan gateway on `127.0.0.1:8098` in front of MOTIS. It runs in local mode for now, with Transitous on hold. | [README](../README.md#transit-trip-planning) |
+| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [README](../README.md#transit-trip-planning) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3)) | An OpenStreetMap OAuth app and a rebuilt place catalog. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 
-Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 9, which can run on its own after everything else is live.
+Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
 
 ## Before you start
 
@@ -21,10 +21,10 @@ Do the steps in order. Each one ends with a check, and the site keeps working be
 | Node.js 20.19+ or 22.12+ | Building with Vite 8 | `npm test` runs TypeScript tests directly, which needs Node 22.18 or newer. |
 | Docker with the Compose plugin | Valhalla | The `valhalla-scripted` image is a few GB (not measured). |
 | Osmium and the tools from `npm run tools:install` | Rebuilding the place catalog | Already installed if the pilot was built on this server. |
-| Disk for Valhalla, Alberta test | Step 8 | The Alberta extract is 337 MB; tiles add a few hundred MB more. Minutes to build. |
-| Disk for Valhalla, North America | Step 9 | The extract is 18.2 GB. Plan on 60–70 GB free in total for the extract, tiles and working space. |
-| Memory for Valhalla, North America | Step 9 | About 16 GB during the tile build. Serving afterwards needs much less. |
-| Time for Valhalla, North America | Step 9 | Several hours, plus the download. |
+| Disk for Valhalla, Alberta test | Step 7 | The Alberta extract is 337 MB; tiles add a few hundred MB more. Minutes to build. |
+| Disk for Valhalla, North America | Step 8 | The extract is 18.2 GB. Plan on 60–70 GB free in total for the extract, tiles and working space. |
+| Memory for Valhalla, North America | Step 8 | About 16 GB during the tile build. Serving afterwards needs much less. |
+| Time for Valhalla, North America | Step 8 | Several hours, plus the download. |
 | Disk for backups | Step 1 | Tens of MB for `dist` and `public/maps` (the Calgary offline pack is about 64 MB). |
 
 The extract sizes come from Geofabrik's download pages (December 2026). The disk, memory and time figures for North America are estimates and haven't been measured on a real build. Check `du -sh .data/valhalla` and the build's peak memory the first time, and lower `VALHALLA_THREADS` if the build is killed for running out of memory.
@@ -33,7 +33,7 @@ The extract sizes come from Geofabrik's download pages (December 2026). The disk
 
 The repository's [Caddyfile](../config/Caddyfile) serves `dist` on `127.0.0.1:8088` and forwards the APIs to local services. The public address `https://phobos-station.uk/wayline/` is expected to sit in front of it and pass requests through with the `/wayline` prefix removed. The app uses relative addresses, so the prefix doesn't matter to it.
 
-If your public Caddy has its own copy of the `handle` blocks instead of passing everything to `127.0.0.1:8088`, copy the new blocks from `config/Caddyfile` into it in step 7. All commands below run from the Wayline folder on the server.
+If your public Caddy has its own copy of the `handle` blocks instead of passing everything to `127.0.0.1:8088`, copy the new blocks from `config/Caddyfile` into it in step 6. All commands below run from the Wayline folder on the server.
 
 ## 1. Back up
 
@@ -65,47 +65,7 @@ If `git pull` stops because of local edits, stash them (`git stash`) and reapply
 
 **Check:** `npm run check` prints no errors, and `npm test` reports every test as passing.
 
-## 3. Start the trip-plan gateway in local mode
-
-Trip plans now go through a small gateway that can pick local MOTIS or [Transitous](https://transitous.org/). The new Caddyfile sends every `/api/v6/plan` request to it, so start it **before** restarting Caddy in step 7. Without it, every trip plan, including walking and driving routes from MOTIS, would fail.
-
-Transitous is on hold for now, so run the gateway with `WAYLINE_TRANSIT=local`. It then passes every plan to MOTIS, as before, and nothing leaves the server. Turning Transitous on later is described in [Adding Transitous later](#adding-transitous-later).
-
-Run it the same way you run MOTIS today (a systemd service, a terminal multiplexer, or similar), from the Wayline folder:
-
-```sh
-WAYLINE_TRANSIT=local npm run transit:gateway
-```
-
-A systemd unit could look like this. Adjust the user, folder and path to `npm`:
-
-```ini
-[Unit]
-Description=Wayline trip-plan gateway
-After=network-online.target
-
-[Service]
-WorkingDirectory=/path/to/wayline
-Environment=WAYLINE_TRANSIT=local
-ExecStart=/usr/bin/npm run transit:gateway
-Restart=on-failure
-User=wayline
-
-[Install]
-WantedBy=multi-user.target
-```
-
-The gateway's default mode is `hybrid`, which does call Transitous, so make sure `WAYLINE_TRANSIT=local` is set wherever it runs. The same applies on a development machine: `npm run dev` and `npm start` run the gateway inside Vite, so set `WAYLINE_TRANSIT=local` there too.
-
-**Check**, straight against the gateway:
-
-```sh
-curl -s -D - -o /dev/null 'http://127.0.0.1:8098/api/v6/plan?fromPlace=51.044700,-114.071900&toPlace=51.078200,-114.130000&transitModes=TRANSIT'
-```
-
-It should answer `200` with `X-Wayline-Transit-Source: local`, and the log line should read `Transit gateway (local) on http://127.0.0.1:8098`.
-
-## 4. Rebuild the place catalog
+## 3. Rebuild the place catalog
 
 Place pages now show when a place was last checked and may ask whether it is still open. Those dates come from the place catalog, so rebuild it:
 
@@ -123,7 +83,7 @@ node -e 'const c=require("./public/maps/poi-catalog.json");console.log(c.length,
 
 Most places should have an edit date. If none do, the extract the server uses carries no timestamps. Places then show no "last checked" line or "still open" question, and everything else works; switching `osmSource` in `config/region.json` to an extract with timestamps fixes it.
 
-## 5. Register the sign-in apps
+## 4. Register the sign-in apps
 
 Both apps need your own accounts, and both client IDs are public, so they can live in the build. Neither needs a client secret; don't put one anywhere.
 
@@ -149,26 +109,26 @@ VITE_WIKIMEDIA_CLIENT_ID=<Wikimedia client application key>
 
 You can put them in the config files instead: `clientId` in `config/contributions.json` (OpenStreetMap) and `wikimedia.clientId` in `config/contribute.json` (Wikimedia). The two file names differ by three letters, so check which one you're editing. Those edits then show up in `git status`.
 
-You can skip this step and come back to it. Without the IDs, the sign-in buttons stay hidden; Notes, "last checked" and live photos work anyway. Rebuild (step 6) after adding them.
+You can skip this step and come back to it. Without the IDs, the sign-in buttons stay hidden; Notes, "last checked" and live photos work anyway. Rebuild (step 5) after adding them.
 
 **Check:** `cat .env.local` shows the IDs you copied.
 
-## 6. Build the site
+## 5. Build the site
 
 ```sh
 npm run build
 ```
 
-`npm run build` writes `dist` in place, so the site serves the new version as soon as it finishes. The new app already works with the old Caddy setup: it finds no Valhalla and uses MOTIS, and its trip plans still reach MOTIS directly.
+`npm run build` writes `dist` in place, so the site serves the new version as soon as it finishes. The new app already works with the old Caddy setup: it finds no Valhalla and uses MOTIS for every route.
 
 **Check:** `ls dist` shows `index.html`, `osm-login.html` and `offline-assets.json`. Open the site, search for a place and plan a walking route.
 
-## 7. Update Caddy
+## 6. Update Caddy
 
 The new [Caddyfile](../config/Caddyfile) adds:
 
 - `/api/valhalla/route` and `/api/valhalla/status` to Valhalla on `127.0.0.1:8002`;
-- `/api/v6/plan` to the trip-plan gateway on `127.0.0.1:8098`, with geocoding and departures still going to MOTIS on `127.0.0.1:8097`;
+- a commented-out route for the Transitous gateway, left off for now (trip plans, geocoding and departures still go to MOTIS on `127.0.0.1:8097`);
 - `POST /api/wikimedia/oauth2/access_token` to Meta-Wiki for the Wikimedia sign-in.
 
 Restart the Caddy process that serves this file so it picks up the change. The Caddyfile turns Caddy's admin API off (`admin off`), so `caddy reload` can't reach it: restart the service instead (for example `systemctl restart caddy`), or stop it and run `caddy run --config config/Caddyfile` again. Expect a second or two without the site. Carry over any blocks you added yourself.
@@ -176,7 +136,7 @@ Restart the Caddy process that serves this file so it picks up the change. The C
 **Check:**
 
 ```sh
-curl -s -D - -o /dev/null 'http://127.0.0.1:8088/api/v6/plan?fromPlace=51.044700,-114.071900&toPlace=51.078200,-114.130000&transitModes=TRANSIT' | grep -i -e '^HTTP' -e transit-source
+curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:8088/api/v6/plan?fromPlace=51.044700,-114.071900&toPlace=51.078200,-114.130000&transitModes=TRANSIT'   # 200
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/api/valhalla/status   # 502 until Valhalla runs
 ```
 
@@ -187,7 +147,7 @@ Then, on the public site:
 - With the OpenStreetMap client ID set, **Sign in with OpenStreetMap** should open a popup and return you signed in. To test an edit without touching real data, use the OSM development server described in [contributions](contributions.md#setting-up-openstreetmap-sign-in).
 - With the Wikimedia ID set, **Add photo** should appear on a place's Overview, and sign-in should come back to the site.
 
-## 8. Valhalla: Alberta test
+## 7. Valhalla: Alberta test
 
 ```sh
 VALHALLA_PBF_URL=https://download.geofabrik.de/north-america/canada/alberta-latest.osm.pbf \
@@ -208,7 +168,7 @@ curl -s -X POST http://127.0.0.1:8088/api/valhalla/route -H 'Content-Type: appli
 
 The first two return JSON, and the third returns a route. Reload the site, plan a driving route in Calgary, and press **Start**. On a desktop, add `?simulate=1` to the address to drive along the route without location access.
 
-## 9. Valhalla: North America
+## 8. Valhalla: North America
 
 Check free disk (`df -h .`) and memory first: see [What the server needs](#what-the-server-needs). Routing keeps working during the build, because the app falls back to MOTIS and hides the Start button while Valhalla is down.
 
@@ -221,7 +181,7 @@ docker compose -f config/valhalla/compose.yml logs -f
 
 Leave `VALHALLA_PBF_URL` unset; the default is the North America extract.
 
-**Check:** the same three commands as step 8, then a long route, such as Calgary to Vancouver, on the site. Once it works:
+**Check:** the same three commands as step 7, then a long route, such as Calgary to Vancouver, on the site. Once it works:
 
 - delete `.data/valhalla-alberta`;
 - restart without `VALHALLA_REBUILD` from then on, so a restart reuses the tiles;
@@ -234,7 +194,6 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 
 - **Valhalla:** rebuild with `VALHALLA_REBUILD=True` every week or two for fresh OpenStreetMap edits. Expect Valhalla to stop serving while it rebuilds, so routes fall back to MOTIS and the Start button is hidden until it finishes.
 - **Place catalog:** run `npm run data:prepare -- --pois` after refreshing the extract, then `npm run build`.
-- **Trip-plan gateway:** keep it running with `WAYLINE_TRANSIT=local` alongside MOTIS.
 - **Live vehicles:** `npm run transit:vehicles` is unchanged.
 
 ## Rolling back
@@ -248,25 +207,36 @@ To go back to the previous version entirely:
 
 ```sh
 cp ../wayline-Caddyfile-before-migration config/Caddyfile   # or restore your public Caddy config
-# then restart Caddy as in step 7
+# then restart Caddy as in step 6
 rm -rf dist && cp -a ../wayline-dist-before-migration dist
 rm -rf public/maps && cp -a ../wayline-maps-before-migration public/maps
 git switch --detach "$(cat ../wayline-before-migration.txt)"
 ```
 
-The old Caddyfile sends trip plans straight to MOTIS, so the gateway and Valhalla can stay stopped. Run `npm ci` again if you need to rebuild on the old commit.
+Valhalla can stay stopped with the old version. Run `npm ci` again if you need to rebuild on the old commit.
 
 ## Adding Transitous later
 
-When development is far enough along to use Transitous:
+Transitous is off by default, so trip plans stay on the server. When development is far enough along to use it:
 
-1. Restart the gateway with `WAYLINE_TRANSIT=hybrid` (local MOTIS first, Transitous when MOTIS finds no trips), `WAYLINE_CONTACT` set to your website or a `mailto:` address for the `User-Agent` that Transitous asks for, and `WAYLINE_VERSION` set to your release.
-2. Leave `TRANSITOUS_DAILY_LIMIT` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers.
-3. Check with a trip outside the local timetables, for example within Edmonton: the response should carry `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
+1. Run the gateway beside MOTIS, the same way you run MOTIS (a systemd service or similar), from the Wayline folder:
 
-```sh
-curl -s -D - -o /dev/null 'http://127.0.0.1:8098/api/v6/plan?fromPlace=53.544400,-113.490900&toPlace=53.523200,-113.526300&transitModes=TRANSIT'
-```
+   ```sh
+   WAYLINE_TRANSIT=hybrid \
+   WAYLINE_CONTACT=https://phobos-station.uk/wayline/ \
+   WAYLINE_VERSION=2026.12 \
+   npm run transit:gateway
+   ```
+
+   `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. `WAYLINE_CONTACT` goes into the `User-Agent` that Transitous asks for; use your website or a `mailto:` address. Leave `TRANSITOUS_DAILY_LIMIT` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers.
+2. In `config/Caddyfile`, remove `/api/v6/plan` from the `@journeys` line and uncomment the gateway block above it. Start the gateway **before** restarting Caddy, because every trip plan, walking and driving included, then goes through it.
+3. Check a trip outside the local timetables, for example within Edmonton:
+
+   ```sh
+   curl -s -D - -o /dev/null 'http://127.0.0.1:8088/api/v6/plan?fromPlace=53.544400,-113.490900&toPlace=53.523200,-113.526300&transitModes=TRANSIT'
+   ```
+
+   It should answer `200` with `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
 
 Other settings are in the [README](../README.md#transit-trip-planning).
 
