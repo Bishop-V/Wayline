@@ -18,6 +18,7 @@ import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours } from './place-hours';
 import { setPlacePhoto } from './place-photos';
+import { renderPlaceMedia } from './place-media';
 import { appendWheelchairAccess, localitySubtitle, placeRating, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow } from './place-results';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
@@ -1054,6 +1055,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   preview.hidden = full.hidden = true;
   overviewPanel.append(actions, preview);
   if (contactInfo.childElementCount) overviewPanel.append(contactInfo);
+  renderPlaceMedia(overviewPanel, place, photos, (list, index, trigger) => gallery.open(place, list, trigger, index));
   aboutPanel.append(full);
   if (aboutInfo.childElementCount) aboutPanel.append(aboutInfo);
   aboutPanel.append(links);

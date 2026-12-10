@@ -57,6 +57,25 @@ http://127.0.0.1:8088 {
 		}
 	}
 
+	# Wikimedia sign-in for Commons photo uploads: passes the browser's OAuth 2 code exchange
+	# to Meta-Wiki. Wayline's client is non-confidential, so no secret is stored here.
+	@wikimediaToken {
+		method POST
+		path /api/wikimedia/oauth2/access_token
+	}
+	handle @wikimediaToken {
+		rewrite * /w/rest.php/oauth2/access_token
+		header Cache-Control "no-store"
+		reverse_proxy https://meta.wikimedia.org {
+			header_up -*
+			header_up Host {upstream_hostport}
+			header_up Content-Type {http.request.header.Content-Type}
+			header_up Accept application/json
+			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
+			header_down -Set-Cookie
+		}
+	}
+
 	@archive path *.pmtiles
 	handle @archive {
 		file_server

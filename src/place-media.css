@@ -1,0 +1,45 @@
+.place-media { padding: 0.75rem var(--detail-gutter, 1.15rem) 0.9rem; border-top: 1px solid var(--border); }
+.place-media[hidden] { display: none; }
+.place-media-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.place-media h3 { margin: 0; font-size: 1rem; }
+.place-media h4 { margin: 0.85rem 0 0.45rem; font-size: 0.875rem; }
+.place-media-add .lucide { width: 18px; height: 18px; }
+.place-media-strip, .place-media-street-list { display: flex; gap: 0.45rem; margin: 0.6rem 0 0; padding: 0 0 0.25rem; list-style: none; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.place-media-strip[hidden] { display: none; }
+.place-media-strip li, .place-media-street-list li { flex: 0 0 auto; scroll-snap-align: start; }
+.place-media-photo { display: block; padding: 0; border: 0; border-radius: 8px; background: var(--soft); overflow: hidden; }
+.place-media-photo img, .place-media-street-list img { display: block; width: 7.5rem; aspect-ratio: 4 / 3; object-fit: cover; }
+.place-media-street-list a { display: block; border-radius: 8px; overflow: hidden; background: var(--soft); }
+.place-media-street-list img { width: 9rem; }
+.place-media-credit { display: block; max-width: 9rem; margin-top: 0.25rem; color: var(--muted); font-size: 0.75rem; line-height: 1.3; overflow-wrap: anywhere; }
+.place-media-empty, .place-media-source { margin: 0.45rem 0 0; font-size: 0.8125rem; }
+.place-media-street[hidden], .place-media-empty[hidden] { display: none; }
+
+.commons-upload { width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.commons-upload h2 { margin: 0; font-size: 1.125rem; line-height: 1.3; }
+.commons-upload .icon-button .lucide { width: 20px; height: 20px; }
+.commons-upload-body > .primary-button { margin-top: 1rem; }
+.commons-rules { margin: 0.75rem 0 0; padding-inline-start: 1.15rem; line-height: 1.45; font-size: 0.875rem; }
+.commons-rules li + li { margin-top: 0.35rem; }
+.commons-rules-more { font-size: 0.8125rem; }
+.commons-rules-details { margin-top: 0.85rem; font-size: 0.875rem; }
+.commons-rules-details summary { color: var(--detail-icon); font-weight: 650; cursor: pointer; }
+.commons-form { display: grid; gap: 0.8rem; margin-top: 0.85rem; }
+.commons-form[inert] { opacity: 0.7; }
+.commons-field { display: grid; gap: 0.3rem; font-size: 0.875rem; }
+.commons-field-label { font-weight: 650; }
+.commons-field-hint { font-size: 0.8125rem; }
+.commons-field :is(input[type="text"], input[type="date"], textarea) { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; }
+.commons-field textarea { resize: vertical; }
+.commons-preview { width: 100%; max-height: 14rem; object-fit: contain; border-radius: 8px; background: var(--soft); }
+.commons-preview[hidden] { display: none; }
+.commons-own { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.875rem; line-height: 1.4; }
+.commons-own input { margin-top: 0.2rem; }
+.commons-form > .primary-button { justify-self: start; }
+.commons-account { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; font-size: 0.8125rem; }
+.commons-account .lucide { width: 16px; height: 16px; }
+.commons-status { margin: 0.75rem 0 0; font-size: 0.875rem; }
+.commons-status:empty { display: none; }
+.commons-status[data-tone="error"] { color: var(--closed-status); }
+.commons-status[data-tone="done"] { color: var(--open-status); }
+.commons-done-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
