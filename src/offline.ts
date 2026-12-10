@@ -1,3 +1,5 @@
+import region from '../config/region.json';
+
 type Pack = { key: string; size: number };
 type Reply = { pack?: Pack; progress?: number; total?: number; error?: string };
 type Command = 'status' | 'download' | 'remove';
@@ -11,9 +13,9 @@ export function setupOffline() {
   const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 
   function show(pack?: Pack) {
-    status.textContent = pack ? 'Calgary is available offline in this browser.'
+    status.textContent = pack ? region.name + ' is available offline in this browser.'
       : 'Download the basemap, CTrain lines, and named places. Directions require the local server.';
-    save.textContent = pack ? 'Update download' : 'Download Calgary';
+    save.textContent = pack ? 'Update download' : 'Download ' + region.name;
     remove.hidden = !pack;
   }
 
@@ -27,7 +29,7 @@ export function setupOffline() {
       const channel = new MessageChannel();
       channel.port1.onmessage = (event: MessageEvent<Reply>) => {
         const { progress, total, error, pack } = event.data;
-        if (progress) { status.textContent = 'Downloading Calgary… ' + progress + ' of ' + total; return; }
+        if (progress) { status.textContent = 'Downloading ' + region.name + '… ' + progress + ' of ' + total; return; }
         channel.port1.close();
         if (error) reject(new Error(error));
         else resolve(pack);

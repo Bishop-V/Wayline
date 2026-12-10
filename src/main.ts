@@ -25,7 +25,7 @@ import {
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
-import { asset, showMapStatus, supportedPoint } from './region';
+import { asset, coverageAt, coverageNames, onMap, showMapStatus } from './region';
 import { regionalDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail } from './route-presentation';
@@ -358,7 +358,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
 }, { passive: true });
 function syncResultPins() {
   const places = view === 'explore' ? explorePins : view === 'saved' ? saved : [];
-  mapView?.setResultPins(places.filter((place) => supportedPoint(place.point)), view === 'explore' && activeBrowse?.category === 'food');
+  mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
   if (draftingSearch) updateBrowse();
@@ -1184,8 +1184,8 @@ async function openSharedPlace() {
   finishPlaceLoading = finish;
   try {
     const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference) : undefined;
-    const place = match && supportedPoint(match.point) ? match : fallback;
-    if (request !== shareRequest || previousView !== view || !place || !supportedPoint(place.point)) return;
+    const place = match && onMap(match.point) ? match : fallback;
+    if (request !== shareRequest || previousView !== view || !place || !onMap(place.point)) return;
     if (view !== 'explore') switchView('explore');
     await selectPlace(place, true, undefined, false);
   } finally {
@@ -1371,7 +1371,7 @@ function deviceLocation(): Promise<Point | undefined> {
   if (!navigator.geolocation) return Promise.resolve(undefined);
   return new Promise((resolve) => navigator.geolocation.getCurrentPosition(({ coords }) => {
     const point: Point = [coords.longitude, coords.latitude];
-    resolve(supportedPoint(point) ? point : undefined);
+    resolve(onMap(point) ? point : undefined);
   }, () => resolve(undefined), { timeout: 5000, maximumAge: 60_000 }));
 }
 
@@ -1390,8 +1390,8 @@ function rememberRoutePlace(place: Place) {
 }
 
 function chooseRoutePlace(side: Endpoint, place: Place) {
-  if (!supportedPoint(place.point)) {
-    routeStatus.textContent = 'Choose a point within the Calgary map.';
+  if (!onMap(place.point)) {
+    routeStatus.textContent = 'Choose a point on the map.';
     return;
   }
   resetRoute();
@@ -1428,7 +1428,7 @@ function showRouteSuggestions(side: Endpoint) {
     if (signal.aborted) return;
     const matches: Place[] = [];
     for (const place of [...matchingRecents, ...places]) {
-      if (place.kind !== 'Coordinates' && !supportedPoint(place.point)) continue;
+      if (place.kind !== 'Coordinates' && !onMap(place.point)) continue;
       if (!matches.some((item) => samePlace(item, place))) matches.push(place);
     }
     const suggestions = matches.slice(0, 8);
@@ -1545,7 +1545,7 @@ function frameBrowseResults(places: Place[]) {
   const frame = Symbol();
   categoryFrame = frame;
   const points = nearbySearchArea?.bounds
-    ?? places.slice(0, resultsPageSize).map(({ point }) => point).filter(supportedPoint);
+    ?? places.slice(0, resultsPageSize).map(({ point }) => point).filter(onMap);
   renderer.fitPoints(points, () => {
     if (categoryFrame !== frame) return;
     categoryFrame = undefined;
@@ -1624,7 +1624,7 @@ async function loadSearchSuggestions(query: string) {
   const controller = new AbortController();
   currentSearch = controller;
   const coordinates = parseCoordinates(query);
-  const result = coordinates ? (supportedPoint(coordinates.point) ? [coordinates] : [])
+  const result = coordinates ? (onMap(coordinates.point) ? [coordinates] : [])
     : await searchPlaces(query, biasPoint(), [], liveMatchLimit).catch(() => []);
   if (!controller.signal.aborted && draftingSearch) displayLiveMatches(result);
 }
@@ -1680,10 +1680,10 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         if (controller.signal.aborted) return;
         const anchor = local ?? (submit ? (await geocode(browse.near, bias, controller.signal).catch(() => []))[0] : undefined);
         if (controller.signal.aborted) return;
-        if (!anchor || !supportedPoint(anchor.point)) {
+        if (!anchor || !onMap(anchor.point)) {
           byId('place-heading').hidden = true;
           displayBrowseResults([]);
-          exploreStatus.textContent = 'Could not find ' + browse.near + ' on the Calgary map.';
+          exploreStatus.textContent = 'Could not find ' + browse.near + ' on the map.';
           return;
         }
         setBrowseLocation({ point: anchor.point, name: anchor.name });
@@ -1733,12 +1733,12 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     const coordinates = parseCoordinates(query);
     if (coordinates) {
       if (!submit) {
-        displayLiveMatches(supportedPoint(coordinates.point) ? [coordinates] : []);
+        displayLiveMatches(onMap(coordinates.point) ? [coordinates] : []);
         return;
       }
-      if (!supportedPoint(coordinates.point)) {
+      if (!onMap(coordinates.point)) {
         displayPlaces('Search results', []);
-        exploreStatus.textContent = 'These coordinates are outside the Calgary map.';
+        exploreStatus.textContent = 'These coordinates are outside the map.';
         return;
       }
       displayPlaces('Search results', [coordinates]);
@@ -1952,29 +1952,29 @@ const time = (value: string) => clock.format(Date.parse(value));
 const zonedDate = regionalDateFormat('sv-SE', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 });
-const calgaryDateTime = (utc: number) => zonedDate.format(utc).replace(' ', 'T');
+const regionDateTime = (utc: number) => zonedDate.format(utc).replace(' ', 'T');
 function syncRouteTiming() {
   const scheduled = routeTiming.value !== 'now';
   byId('route-date-field').hidden = !scheduled;
   routeDate.disabled = !scheduled;
   routeDate.required = scheduled;
-  if (scheduled && !routeDate.value) routeDate.value = calgaryDateTime(Date.now());
+  if (scheduled && !routeDate.value) routeDate.value = regionDateTime(Date.now());
 }
 function routeInstant(value: string) {
   const desired = Date.parse(value + ':00Z');
-  if (!Number.isFinite(desired)) throw new Error('Choose a Calgary date and time.');
+  if (!Number.isFinite(desired)) throw new Error('Choose a date and time.');
   let instant = desired;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const local = calgaryDateTime(instant);
+    const local = regionDateTime(instant);
     if (local === value) return new Date(instant).toISOString();
     instant += desired - Date.parse(local + ':00Z');
   }
-  throw new Error('Choose a valid Calgary date and time.');
+  throw new Error('Choose a valid date and time.');
 }
 function journeyTimeRange(startTime: string, endTime: string) {
   const start = Date.parse(startTime);
   const end = Date.parse(endTime);
-  if (calgaryDateTime(start).slice(0, 10) !== calgaryDateTime(end).slice(0, 10)) {
+  if (regionDateTime(start).slice(0, 10) !== regionDateTime(end).slice(0, 10)) {
     return datedClock.format(start) + ' – ' + datedClock.format(end);
   }
   return time(startTime) + ' – ' + time(endTime);
@@ -2069,8 +2069,8 @@ function saveJourney(journey: Journey, currentMode: Mode) {
   const file = new Blob([
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="Wayline" xmlns="http://www.topografix.com/GPX/1/1">',
-    '<metadata><name>Calgary route</name><desc>Map data from OpenStreetMap contributors. Transit shapes from the City of Calgary.</desc></metadata>',
-    '<trk><name>Wayline Calgary route</name>' + segments.join('') + '</trk></gpx>',
+    '<metadata><name>Wayline route</name><desc>Map data from OpenStreetMap contributors. Transit shapes from the City of Calgary.</desc></metadata>',
+    '<trk><name>Wayline route</name>' + segments.join('') + '</trk></gpx>',
   ], { type: 'application/gpx+xml' });
   const url = URL.createObjectURL(file);
   const link = element('a');
@@ -2130,7 +2130,11 @@ async function runDirections() {
     const sides = routeSides();
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
-    if (!places.every((place) => supportedPoint(place.point))) throw new Error('All route points must be within the Calgary map.');
+    const areas = places.map((place) => coverageAt(place.point, 'routing'));
+    if (areas.some((area) => !area)) {
+      throw new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.');
+    }
+    if (new Set(areas).size > 1) throw new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.');
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
       rememberRoutePlace(place);
@@ -2628,7 +2632,7 @@ routeLocation.addEventListener('click', async () => {
     const point = await deviceLocation();
     if (signal.aborted) return;
     if (point) chooseRoutePlace(side, pin(point, 'Your location'));
-    else routeSuggestionStatus.textContent = 'Could not find your location within the Calgary map.';
+    else routeSuggestionStatus.textContent = 'Could not find your location on the map.';
   } finally {
     if (!signal.aborted) routeLocation.disabled = false;
   }
@@ -2688,7 +2692,7 @@ byId('locate').addEventListener('click', () => {
   if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.'); return; }
   navigator.geolocation.getCurrentPosition(({ coords }) => {
     const point: Point = [coords.longitude, coords.latitude];
-    if (!supportedPoint(point)) { showMapStatus('Your location is outside the Calgary map.'); return; }
+    if (!onMap(point)) { showMapStatus('Your location is outside the map.'); return; }
     showMapStatus('');
     if (view === 'route') {
       chooseRoutePlace(routeSuggestionSide ?? 'from', pin(point, 'Your location'));
@@ -2748,7 +2752,7 @@ window.addEventListener('keydown', (event) => {
 
 async function startMap() {
   const finish = beginSearchLoading();
-  showMapStatus('Loading the Calgary map…');
+  showMapStatus('Loading the map…');
   void loadAreas();
   const container = byId('map');
   const hover = createPlaceHover({

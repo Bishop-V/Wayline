@@ -15,10 +15,10 @@ import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import type { Place, Point } from './places';
-import { asset, basemapArchive, showMapStatus } from './region';
+import { asset, basemapArchive, mapBounds, mapMinZoom, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 
-const [west, south, east, north] = region.bounds;
+const [west, south, east, north] = mapBounds;
 const bounds = L.latLngBounds([south, west], [north, east]);
 const center: L.LatLngTuple = [region.center[1], region.center[0]];
 const defaultZoom = 13.4;
@@ -109,7 +109,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
 
   const map = L.map('map', {
     center, zoom: defaultZoom,
-    minZoom: 10, maxZoom: 20, zoomSnap: 0.25, maxBounds: bounds, maxBoundsViscosity: 1,
+    minZoom: Math.floor(mapMinZoom + leafletZoomOffset), maxZoom: 20, zoomSnap: 0.25, maxBounds: bounds, maxBoundsViscosity: 1,
     zoomControl: false, attributionControl: false, preferCanvas: true, fadeAnimation: false,
   });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');

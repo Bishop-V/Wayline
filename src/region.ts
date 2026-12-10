@@ -1,15 +1,41 @@
 import region from '../config/region.json';
 import type { Point } from './places';
 
+/** West, south, east, north in degrees. */
+export type Bounds = readonly [number, number, number, number];
+/** A capability that a deployment provides only in some areas. */
+export type Service = 'search' | 'routing' | 'transit';
+export type CoverageArea = { id: string; name: string; bounds: Bounds; services: readonly Service[] };
+
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
-const [west, south, east, north] = region.bounds;
 
 export const asset = (file: string) => new URL('maps/' + file, base).href;
 export const basemapArchive = asset(import.meta.env.WAYLINE_ARCHIVE ?? region.archive);
 export const photoAsset = (file: string) => new URL('place-photos/' + file, base).href;
 
-export function supportedPoint([lon, lat]: Point) {
-  return lon >= west && lon <= east && lat >= south && lat <= north;
+/** Where the basemap draws. The camera, pins, shared links and dropped pins use this extent. */
+export const mapBounds = region.mapBounds as unknown as Bounds;
+export const mapMinZoom = region.minZoom;
+/** Where search, routing and transit services are available, independently of the map extent. */
+export const coverage = region.coverage as unknown as readonly CoverageArea[];
+
+const within = ([west, south, east, north]: Bounds, [lon, lat]: Point) =>
+  lon >= west && lon <= east && lat >= south && lat <= north;
+
+/** True when the basemap covers the point. */
+export function onMap(point: Point) {
+  return within(mapBounds, point);
+}
+
+/** The coverage area that provides a service at the point, if any. */
+export function coverageAt(point: Point, service: Service) {
+  return coverage.find((area) => area.services.includes(service) && within(area.bounds, point));
+}
+
+/** The names of the areas that provide a service, for messages such as "within Calgary and Edmonton". */
+export function coverageNames(service: Service) {
+  const names = coverage.filter((area) => area.services.includes(service)).map((area) => area.name);
+  return new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 }
 
 export function showMapStatus(text: string) {

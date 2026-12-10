@@ -2,7 +2,7 @@ import type { Theme } from './map-style';
 import { setPlacePhoto, photoAttribution } from './place-photos';
 import type { Place, PlacePhoto, Point } from './places';
 import { createPhotoZoom } from './photo-zoom';
-import { supportedPoint } from './region';
+import { onMap } from './region';
 import { byId, drawIcons, element, icon, setControlLabel } from './ui';
 
 type PhotoViewerOptions = {
@@ -73,7 +73,7 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
   }
 
   function drawInset() {
-    if (!gallery || !dialog.open || !insetFits.matches || !supportedPoint(gallery.point)) return;
+    if (!gallery || !dialog.open || !insetFits.matches || !onMap(gallery.point)) return;
     const theme = options.theme();
     if (insetRequest?.gallery === gallery && insetRequest.theme === theme) return;
     const request = { gallery, theme };

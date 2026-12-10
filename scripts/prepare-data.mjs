@@ -16,6 +16,10 @@ import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
+// The basemap covers mapBounds. Search, routing and place data cover the union of the coverage areas.
+const serviceBounds = region.coverage.map((area) => area.bounds).reduce((all, [west, south, east, north]) => [
+  Math.min(all[0], west), Math.min(all[1], south), Math.max(all[2], east), Math.max(all[3], north),
+]);
 const publicDir = resolve('public/maps');
 const assetBase = 'https://protomaps.github.io/basemaps-assets';
 const routing = process.argv.includes('--routing');
@@ -92,7 +96,7 @@ async function openArchive(path) {
 async function indexPlaces(path, output) {
   const { archive, file } = await openArchive(path);
   const places = new Map();
-  const [west, south, east, north] = region.bounds;
+  const [west, south, east, north] = region.mapBounds;
   const zoom = region.maxZoom;
   const [left, top] = tileAt(west, north, zoom);
   const [right, bottom] = tileAt(east, south, zoom);
@@ -126,7 +130,7 @@ async function indexPlaces(path, output) {
   if (!places.size) throw new Error('The basemap yielded no named places');
   await writeFile(output + '.part', JSON.stringify([...places.values()]) + '\n');
   await rename(output + '.part', output);
-  console.log(`Indexed ${places.size.toLocaleString()} named Calgary-area places`);
+  console.log(`Indexed ${places.size.toLocaleString()} named places in the ${region.name} map`);
 }
 
 async function extractArchive(archive) {
@@ -134,7 +138,7 @@ async function extractArchive(archive) {
   for (const source of sources) {
     const result = spawnSync(toolPath('pmtiles', process.env.PMTILES_BIN), [
       'extract', source, archive + '.part',
-      '--bbox=' + region.bounds.join(','), '--maxzoom=' + region.maxZoom,
+      '--bbox=' + region.mapBounds.join(','), '--maxzoom=' + region.maxZoom,
     ], { stdio: 'inherit' });
     if (result.status === 0) {
       await rename(archive + '.part', archive);
@@ -151,7 +155,7 @@ async function prepareRegionalGraph() {
   const output = join(dataDir, 'calgary-metro.osm.pbf');
   if (!refreshRouting && await exists(output)) return;
   await download(region.regionalOsmSource, input, refreshRouting);
-  const [west, south, east, north] = region.bounds;
+  const [west, south, east, north] = serviceBounds;
   const buffer = 0.08;
   const result = spawnSync(toolPath('osmium', process.env.OSMIUM_BIN), [
     'extract', '--strategy=smart',
@@ -168,7 +172,7 @@ async function prepareRegionalGraph() {
 async function downloadElevation() {
   const directory = join(dataDir, 'elevation');
   await mkdir(directory, { recursive: true });
-  const [west, south, east, north] = region.bounds;
+  const [west, south, east, north] = serviceBounds;
   for (let lat = Math.floor(south); lat < Math.ceil(north); lat++) {
     const latitude = (lat < 0 ? 'S' : 'N') + String(Math.abs(lat)).padStart(2, '0');
     for (let lon = Math.floor(west); lon < Math.ceil(east); lon++) {
@@ -196,7 +200,8 @@ const index = join(publicDir, 'places.json');
 const highlights = join(publicDir, 'featured.json');
 const regionRevision = join(publicDir, 'region.json');
 const provenance = join(publicDir, 'provenance.json');
-const mapConfig = JSON.stringify({ bounds: region.bounds, maxZoom: region.maxZoom }) + '\n';
+// Keep the key named bounds so existing builds are not re-extracted.
+const mapConfig = JSON.stringify({ bounds: region.mapBounds, maxZoom: region.maxZoom }) + '\n';
 const lastConfig = await readFile(regionRevision, 'utf8').catch(() => '');
 const rebuildMap = refresh || lastConfig !== mapConfig || !await exists(archive);
 if (rebuildMap) {
@@ -270,7 +275,7 @@ if (rebuildCatalog || refreshAreas) {
   const regional = join(dataDir, 'calgary-metro.osm.pbf');
   const extract = await exists(regional) ? regional : join(dataDir, 'calgary.osm.pbf');
   if (extract !== regional) await download(region.osmSource, extract);
-  const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: region.bounds };
+  const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: serviceBounds };
   if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath, indoorOutput: join(publicDir, 'indoor.geojson') });
   await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
 }
@@ -292,7 +297,7 @@ if (prepareOverviews) {
 const reviewsPath = join(publicDir, 'place-reviews.json');
 if (prepareReviews || rebuildMap || preparePois || metro || !await exists(reviewsPath)) {
   try {
-    await preparePlaceReviews({ baseIndex: index, catalogPath, bounds: region.bounds, output: reviewsPath });
+    await preparePlaceReviews({ baseIndex: index, catalogPath, bounds: serviceBounds, output: reviewsPath });
   } catch (error) {
     if (prepareReviews) throw error;
     console.warn('Could not refresh Mangrove reviews: ' + error.message);
