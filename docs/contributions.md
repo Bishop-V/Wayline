@@ -27,6 +27,16 @@ Each place is added by a person who reviews it one at a time, so these are not a
 
 Adding places is off on the live map (`addPlaces: false`) until it has been tried on OpenStreetMap's test server, as below.
 
+## Moving a place's pin
+
+"Fix where it is on the map" in a place's Suggest an edit dialog uses the same fixed pin. It starts on the place, with a marker left where the place is now, and the card says how far and which way the pin has moved. The confirm step says it in words ("Move Old Bean 31 m north-east"), asks the person to tick that they've seen where it is, and uploads the moved point in a changeset of its own, with the version that was loaded so a clash with someone else's edit is refused.
+
+- Moves under 2 m change nothing.
+- Moves over 50 m get a warning that it might be another branch or a place that moved.
+- Moves over 500 m, places drawn as outlines (buildings and areas), and people who aren't signed in send a Note at the new spot instead.
+
+Moving is off on the live map (`movePlaces: false`) until it has been tried on the test server.
+
 ## Trying edits on the test server
 
 Opening Wayline with `?osm=test` sends every OpenStreetMap request in that browser to the development server at `https://master.apis.dev.openstreetmap.org`, where edits are thrown away, and turns on the features still being tried there. A banner in the editor says so. `?osm=live` switches that browser back.
@@ -37,7 +47,7 @@ The test server has its own accounts and applications:
 2. Register an OAuth 2 application there exactly as in the steps below, with the same redirect URIs.
 3. Put its client ID in `testClientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_TEST_CLIENT_ID`.
 
-When an edit looks right on the test server, set `addPlaces` to `true` and rebuild to turn it on for everyone.
+When an edit looks right on the test server, set `addPlaces` or `movePlaces` to `true` and rebuild to turn it on for everyone.
 
 ## Where answers go
 
@@ -77,7 +87,7 @@ To test against OpenStreetMap's development server, register an application at `
 - `clientId`: the OAuth 2 client ID. Empty keeps sign-in hidden.
 - `staleAfterDays`: when to ask whether a place is still open.
 - `addPlaces`: shows "Add a missing place" on the live map. Off until tried on the test server.
-- `movePlaces`: reserved for moving a place's pin (coming next).
+- `movePlaces`: shows "Fix where it is on the map" on the live map. Off until tried on the test server.
 - `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data
