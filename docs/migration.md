@@ -7,7 +7,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Coverage areas ([#2](https://github.com/Bishop-V/Wayline/pull/2)) | Nothing new to run. `config/region.json` now has `mapBounds` and a `coverage` list. | [architecture](architecture.md) |
 | Turn-by-turn navigation ([#1](https://github.com/Bishop-V/Wayline/pull/1)) | A Valhalla service on `127.0.0.1:8002`, run with Docker. | [navigation](navigation.md) |
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [README](../README.md#transit-trip-planning) |
-| Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3)) | An OpenStreetMap OAuth app and a rebuilt place catalog. | [contributions](contributions.md) |
+| Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -85,33 +85,30 @@ Most places should have an edit date. If none do, the extract the server uses ca
 
 ## 4. Register the sign-in apps
 
-Both apps need your own accounts, and both client IDs are public, so they can live in the build. Neither needs a client secret; don't put one anywhere.
+Both client IDs are public, so they can live in the build. Neither app needs a client secret; don't put one anywhere.
 
-**OpenStreetMap** (editing from place pages). Follow [contributions](contributions.md#setting-up-openstreetmap-sign-in):
+**OpenStreetMap** (editing from place pages). Already done: the app is registered and its client ID is in `config/contributions.json` on main ([#10](https://github.com/Bishop-V/Wayline/pull/10)), so the build picks it up with no extra step. The registration steps are in [contributions](contributions.md#setting-up-openstreetmap-sign-in) if a new site address ever needs one.
 
-- Register at `https://www.openstreetmap.org/oauth2/applications/new`.
-- Redirect URIs: `https://phobos-station.uk/wayline/osm-login.html`, plus `http://127.0.0.1:5173/osm-login.html` and `http://127.0.0.1:4173/osm-login.html` for local testing.
-- Not confidential. Permissions `read_prefs`, `write_api`, `write_notes`.
+The newer editing features, "Add a missing place", moving a place's pin and the questions that fit the kind of place, are off on the live map (`addPlaces`, `movePlaces` and `placeQuestions` in `config/contributions.json`). They can be tried with `?osm=test`, which needs a separate account and app on OpenStreetMap's test server; see [Trying edits on the test server](contributions.md#trying-edits-on-the-test-server). None of that is needed for this migration.
 
-**Wikimedia** (Commons photo uploads). Follow [place photos](commons-photos.md#registering-the-sign-in-app-owner-step):
+**Wikimedia** (Commons photo uploads). Needs your own Wikimedia account. Follow [place photos](commons-photos.md#registering-the-sign-in-app-owner-step):
 
 - Propose an OAuth 2.0 client at `Special:OAuthConsumerRegistration/propose/oauth2` on meta.wikimedia.org.
 - Callback URL `https://phobos-station.uk/wayline/`, exactly, with the trailing slash.
 - Not confidential, authorization code only, project `commonswiki`, grants Basic rights, Upload new files and Edit existing pages.
 - Until a Wikimedia OAuth administrator approves it, usually within a few days, only your account can sign in.
 
-**Where the IDs go.** Put both in `.env.local` in the Wayline folder. Vite reads it at build time, and git ignores it, so `git pull` stays clean:
+**Where the Wikimedia ID goes.** Put it in `.env.local` in the Wayline folder. Vite reads it at build time, and git ignores it, so `git pull` stays clean:
 
 ```sh
-VITE_OSM_CLIENT_ID=<OpenStreetMap client ID>
 VITE_WIKIMEDIA_CLIENT_ID=<Wikimedia client application key>
 ```
 
-You can put them in the config files instead: `clientId` in `config/contributions.json` (OpenStreetMap) and `wikimedia.clientId` in `config/contribute.json` (Wikimedia). The two file names differ by three letters, so check which one you're editing. Those edits then show up in `git status`.
+Or put it in `wikimedia.clientId` in `config/contribute.json`. That file name differs from the OpenStreetMap one, `contributions.json`, by three letters, so check which one you're editing.
 
-You can skip this step and come back to it. Without the IDs, the sign-in buttons stay hidden; Notes, "last checked" and live photos work anyway. Rebuild (step 5) after adding them.
+You can skip the Wikimedia app and come back to it. Without its ID, the **Add photo** button stays hidden; live photos work anyway. Rebuild (step 5) after adding it.
 
-**Check:** `cat .env.local` shows the IDs you copied.
+**Check:** `grep clientId config/contributions.json` shows the OpenStreetMap ID, and `cat .env.local` shows the Wikimedia ID if you added it.
 
 ## 5. Build the site
 
@@ -201,7 +198,8 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 Each piece can be turned off on its own:
 
 - **Valhalla:** `docker compose -f config/valhalla/compose.yml down`. The site falls back to MOTIS.
-- **Sign-in buttons:** remove the IDs from `.env.local` and rebuild.
+- **Wikimedia uploads:** remove the ID from `.env.local` and rebuild.
+- **OpenStreetMap sign-in:** set `clientId` in `config/contributions.json` to `""` and rebuild.
 
 To go back to the previous version entirely:
 
