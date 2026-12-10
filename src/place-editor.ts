@@ -3,10 +3,11 @@
 // Then they pick what it is in everyday words, answer a few questions, check it isn't already on the map,
 // and review exactly what will be saved. People who aren't signed in can send it as a public Note instead.
 import {
-  addPlacesEnabled, contributionError, createNote, createPlace, featuresNear, loginAvailable, notesEnabled, OsmError,
-  onSessionChange, signedInUser, signIn, signOut, testServer,
+  addPlacesEnabled, contributionError, createNote, createPlace, featuresNear, featureUrl, loadElement, loginAvailable,
+  metresBetween, movePlace, movePlacesEnabled, nodePoint, notesEnabled, OsmError, onSessionChange, signedInUser, signIn,
+  signOut, testServer,
 } from './osm-api';
-import type { NearbyFeature, Point } from './osm-api';
+import type { LoadedElement, NearbyFeature, Point } from './osm-api';
 import { hoursEditor } from './hours-editor';
 import { mapOffset } from './map-renderer';
 import {
@@ -17,7 +18,9 @@ import { drawIcons, element, externalLink, icon, iconAction } from './ui';
 
 export type MapPicker = {
   viewport(): { center: Point; zoom: number };
-  focus(point: Point): void;
+  /** Centres the map on a point. keepMarker leaves a marker there, such as where a place to move is now. */
+  focus(point: Point, keepMarker?: boolean): void;
+  clearMarker(): void;
   zoomIn(): void;
   onMoveEnd(callback: () => void): void;
 };
@@ -32,6 +35,12 @@ export type EditorHooks = {
 /** Close enough that one screen pixel is about a metre, so the pin lands on the right building. */
 export const placeZoom = 17;
 const duplicateMetres = 60;
+/** Smaller moves than this are the same spot. */
+const moveMinimumMetres = 2;
+/** Moves longer than this get a warning that it might be a different branch. */
+export const moveWarnMetres = 50;
+/** Moves longer than this go to local mappers as a note instead. */
+export const moveLimitMetres = 500;
 const inPersonRule = 'Only add what you have seen in person. Please don’t copy details from other maps or websites.';
 const stepFree: [string, string][] = [['', 'Not sure'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']];
 
@@ -55,22 +64,34 @@ function button(text: string, click: () => void, className = 'text-button') {
   return control;
 }
 
-/** Shows the fixed pin and the "Use this spot" card. Moving the map moves the place under the pin. */
-export function startAddPlace(hooks: EditorHooks, near?: Point) {
+type PickerOptions = {
+  title: string;
+  /** What to do once zoomed in close, such as "Move the map so the pin sits on the place's entrance". */
+  hint: string;
+  start?: Point;
+  /** Leaves a marker on the starting point while the pin moves, to show where the place is now. */
+  markStart?: boolean;
+  /** An extra line under the hint for the spot under the pin, such as how far it is from where the place is now. */
+  describe?(point: Point): string;
+  pick(point: Point): void;
+};
+
+/** Shows the fixed pin and the "Use this spot" card. Moving the map moves the spot under the pin. */
+function startPicker(hooks: EditorHooks, options: PickerOptions) {
   const map = hooks.map();
   const mapElement = document.getElementById('map');
   const stage = mapElement?.parentElement;
-  if (!addPlacesEnabled || !map || !mapElement || !stage) return;
+  if (!map || !mapElement || !stage) return;
   stopPicking();
   hooks.beforeStart?.();
-  if (near) map.focus(near);
+  if (options.start) map.focus(options.start, options.markStart);
 
   const target = element('div', 'place-picker-target');
   target.setAttribute('aria-hidden', 'true');
   target.append(icon('map-pin'));
   const card = element('section', 'place-picker');
   card.setAttribute('aria-labelledby', 'place-picker-title');
-  const title = element('h2', '', 'Add a missing place');
+  const title = element('h2', '', options.title);
   title.id = 'place-picker-title';
   title.tabIndex = -1;
   const hint = element('p', 'place-picker-hint');
@@ -81,7 +102,7 @@ export function startAddPlace(hooks: EditorHooks, near?: Point) {
     const { center, zoom: level } = map.viewport();
     if (level < placeZoom - 0.01) return;
     stopPicking();
-    openAddDialog(hooks, center);
+    options.pick(center);
   }, 'primary-button');
   const cancel = button('Cancel', () => stopPicking());
   const actions = element('div', 'place-picker-actions');
@@ -100,12 +121,13 @@ export function startAddPlace(hooks: EditorHooks, near?: Point) {
   };
   const update = () => {
     place();
-    const close = map.viewport().zoom >= placeZoom - 0.01;
+    const { center, zoom: level } = map.viewport();
+    const close = level >= placeZoom - 0.01;
     use.disabled = !close;
     zoom.hidden = close;
-    hint.textContent = close
-      ? 'Move the map so the pin sits on the place’s entrance, then choose Use this spot.'
-      : 'Zoom in close to the place, then move the map so the pin sits on its entrance.';
+    const extra = close && options.describe ? ' ' + options.describe(center) : '';
+    hint.textContent = (close ? options.hint + ', then choose Use this spot.'
+      : 'Zoom in close to the place, then move the map so the pin sits on its entrance.') + extra;
   };
   const keys = (event: KeyboardEvent) => {
     if (event.key === 'Escape') stopPicking();
@@ -123,10 +145,51 @@ export function startAddPlace(hooks: EditorHooks, near?: Point) {
       document.removeEventListener('keydown', keys);
       target.remove();
       card.remove();
+      if (options.markStart) map.clearMarker();
     },
   };
   update();
   title.focus({ preventScroll: true });
+}
+
+/** "Add a missing place": choose the spot, then the guided steps. */
+export function startAddPlace(hooks: EditorHooks, near?: Point) {
+  if (!addPlacesEnabled) return;
+  startPicker(hooks, {
+    title: 'Add a missing place',
+    hint: 'Move the map so the pin sits on the place’s entrance',
+    start: near,
+    pick: (point) => openAddDialog(hooks, point),
+  });
+}
+
+export type PlaceToMove = { feature: string; name: string; point: Point };
+
+/** "Fix where it is": the pin starts on the place, and the person moves the map until it sits on the real spot. */
+export function startMovePlace(hooks: EditorHooks, place: PlaceToMove) {
+  if (!movePlacesEnabled) return;
+  startPicker(hooks, {
+    title: 'Move ' + place.name,
+    hint: 'Move the map so the pin sits on the entrance of ' + place.name,
+    start: place.point,
+    markStart: true,
+    describe: (point) => {
+      const metres = metresBetween(place.point, point);
+      return metres < moveMinimumMetres ? 'The pin is where the place is now.' : `That’s ${distanceText(metres)} ${direction(place.point, point)} of where it is now.`;
+    },
+    pick: (point) => openMoveDialog(hooks, place, point),
+  });
+}
+
+export function distanceText(metres: number) {
+  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+
+/** Compass direction from one point to another, in words. */
+export function direction([lon1, lat1]: Point, [lon2, lat2]: Point) {
+  const x = (lon2 - lon1) * Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
+  const angle = (Math.atan2(x, lat2 - lat1) * 180 / Math.PI + 360) % 360;
+  return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(angle / 45) % 8];
 }
 
 function labelled(label: string, control: HTMLElement, hint?: string) {
@@ -537,5 +600,141 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     chooseType();
   }, () => {
     render(element('p', '', 'Wayline couldn’t load the list of places. Check your connection and try again.'));
+  });
+}
+
+/** Confirms a move: how far and which way, a check that it was seen in person, then one upload or a note. */
+export function openMoveDialog(hooks: EditorHooks, place: PlaceToMove, point: Point) {
+  const dialog = editorDialog();
+  const head = element('div', 'dialog-head');
+  const title = element('h2', '', 'Move ' + place.name);
+  title.id = 'place-editor-title';
+  head.append(title, iconAction('x', 'Close', () => dialog.close(), 'icon-button'));
+  const banner = element('p', 'place-editor-test', 'Test server: what you save here is thrown away and never reaches the real map.');
+  const body = element('div', 'contribute-body');
+  const status = element('p', 'contribute-status');
+  status.setAttribute('role', 'status');
+  dialog.replaceChildren(head, ...(testServer ? [banner] : []), body, status);
+  const setStatus = (text: string, link?: [string, string]) => {
+    status.replaceChildren(text);
+    if (link) status.append(' ', externalLink(link[0], link[1]));
+  };
+  const render = (...children: HTMLElement[]) => {
+    body.replaceChildren(...children);
+    drawIcons(dialog);
+  };
+  const row = (...controls: HTMLElement[]) => {
+    const line = element('div', 'contribute-actions');
+    line.append(...controls);
+    return line;
+  };
+  const again = () => {
+    dialog.close();
+    startMovePlace(hooks, place);
+  };
+  let loaded: LoadedElement | undefined;
+  let finished = false;
+
+  function sendNote(from: Point, metres: number, control: HTMLButtonElement) {
+    control.disabled = true;
+    setStatus('Sending your note…');
+    const text = `${place.name} is here, ${distanceText(metres)} ${direction(from, point)} of where the map shows it `
+      + `(${featureUrl(place.feature)}). Seen in person by a visitor. Sent from Wayline.`;
+    createNote(point, text).then(({ url }) => {
+      finished = true;
+      render(element('p', '', 'Thanks. Your note is on OpenStreetMap, where local mappers can move the place.'));
+      setStatus('', url ? ['View your note', url] : undefined);
+    }, (error: unknown) => {
+      control.disabled = false;
+      setStatus(error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()
+        ? 'OpenStreetMap needs you to sign in to leave notes.' : contributionError(error));
+    });
+  }
+
+  function confirm() {
+    if (finished) return;
+    const from = (loaded && nodePoint(loaded)) ?? place.point;
+    const metres = metresBetween(from, point);
+    if (metres < moveMinimumMetres) {
+      render(element('p', '', `The pin is where ${place.name} already is, so there’s nothing to move.`),
+        row(button('Choose another spot', again, 'primary-button'), button('Close', () => dialog.close())));
+      return;
+    }
+    const user = signedInUser();
+    const movable = loaded !== undefined && nodePoint(loaded) !== undefined;
+    const tooFar = metres > moveLimitMetres;
+    const intro = element('p', '', `Move ${place.name} ${distanceText(metres)} ${direction(from, point)}, to where you put the pin?`);
+    const notices: HTMLElement[] = [];
+    if (tooFar) {
+      notices.push(element('p', 'place-editor-warning',
+        `That’s further than Wayline moves places. Send a note and a local mapper will check whether it moved or is a different ${place.name}.`));
+    } else if (metres > moveWarnMetres) {
+      notices.push(element('p', 'place-editor-warning',
+        'That’s a long way. Make sure it’s the same place and not another branch, or a place that moved to a new address.'));
+    }
+    if (!movable && !tooFar) {
+      notices.push(element('p', 'muted', `${place.name} is drawn as an outline on OpenStreetMap, so a local mapper needs to move it. Send a note with the right spot.`));
+    }
+    const survey = element('input');
+    survey.type = 'checkbox';
+    const surveyLabel = element('label', 'contribute-check');
+    surveyLabel.append(survey, ' I’ve been there and seen where it is');
+    const comment = element('input');
+    comment.maxLength = 255;
+    comment.value = `Move ${place.name} to its entrance`;
+    const controls: HTMLElement[] = [];
+    if (user && movable && !tooFar) {
+      const save = button('Save to OpenStreetMap', () => {
+        if (!survey.checked) return setStatus('Wayline only moves places that you have seen yourself.');
+        save.disabled = true;
+        setStatus('Saving to OpenStreetMap…');
+        movePlace(loaded!, point, comment.value.trim() || `Move ${place.name}`, true).then((result) => {
+          finished = true;
+          const where = testServer ? 'It’s moved on the OpenStreetMap test server.' : 'OpenStreetMap has the new spot now, and Wayline shows it after its next map update.';
+          render(element('p', '', `Thanks for fixing ${place.name}. ${where}`));
+          setStatus('', ['View your change', result.url]);
+        }, (error: unknown) => {
+          save.disabled = false;
+          setStatus(contributionError(error));
+        });
+      }, 'primary-button');
+      controls.push(save);
+    } else if (!user && movable && !tooFar && loginAvailable) {
+      controls.push(button('Sign in with OpenStreetMap', () => {
+        signIn().catch((error: unknown) => setStatus(contributionError(error)));
+        setStatus('Finish signing in in the OpenStreetMap window.');
+      }, 'primary-button'));
+    }
+    if (notesEnabled && (!user || !movable || tooFar)) {
+      const note = button('Send a note instead', () => {
+        if (!survey.checked) return setStatus('Wayline only reports places that you have seen yourself.');
+        sendNote(from, metres, note);
+      }, controls.length ? 'text-button' : 'primary-button');
+      controls.push(note);
+    }
+    controls.push(button('Choose another spot', again));
+    const showComment = user && movable && !tooFar;
+    render(intro, ...notices, surveyLabel,
+      ...(showComment ? [labelled('Describe your change', comment, 'Other mappers see this with your edit.')] : []),
+      element('p', 'muted', showComment ? `It will be saved publicly under your OpenStreetMap account, ${user.name}.`
+        : 'Notes are public. Local mappers read them and fix the map.'),
+      row(...controls));
+  }
+
+  stopListening?.();
+  stopListening = onSessionChange((message) => {
+    if (message.type === 'failed') setStatus(message.error ?? 'Sign-in did not finish.');
+    else {
+      setStatus('');
+      confirm();
+    }
+  });
+  render(element('p', 'muted', 'Loading the place from OpenStreetMap…'));
+  if (!dialog.open) dialog.showModal();
+  loadElement(place.feature).then((result) => {
+    loaded = result;
+    confirm();
+  }, (error: unknown) => {
+    render(element('p', '', contributionError(error)), row(button('Close', () => dialog.close())));
   });
 }

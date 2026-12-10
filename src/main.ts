@@ -3,7 +3,8 @@ import './style.css';
 import region from '../config/region.json';
 import { areaAt, areaByReference, areaForPlace, isLocality, isPopulatedPlace, loadAreas } from './areas';
 import type { MapArea } from './areas';
-import { renderPlaceContribution } from './contribute';
+import { onMovePlace, renderPlaceContribution } from './contribute';
+import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled } from './osm-api';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
@@ -593,17 +594,18 @@ function dismissDroppedPin(restoreFocus = false) {
   if (restoreFocus && wasFocused) focusMap();
 }
 
-/** Starts "Add a missing place", with the editor loaded only when someone uses it. */
-function addMissingPlace(near?: Point) {
-  void import('./place-editor').then(({ startAddPlace }) => startAddPlace({
+/** The map and app hooks the place editor needs. The editor itself loads only when someone uses it. */
+function placeEditorHooks(): EditorHooks {
+  return {
     map: () => {
       const map = mapView;
       return map && {
         viewport: () => map.browseViewport(),
-        focus: (point) => {
+        focus: (point, keepMarker) => {
           map.mark(point, true);
-          map.clearMark();
+          if (!keepMarker) map.clearMark();
         },
+        clearMarker: () => map.clearMark(),
         zoomIn: () => map.zoomIn(),
         onMoveEnd: (callback) => map.onMoveEnd(callback),
       };
@@ -616,8 +618,17 @@ function addMissingPlace(near?: Point) {
       if (mapMenu.open) closeMapMenu();
       dismissDroppedPin();
     },
-  }, near));
+  };
 }
+
+function addMissingPlace(near?: Point) {
+  void import('./place-editor').then(({ startAddPlace }) => startAddPlace(placeEditorHooks(), near));
+}
+
+onMovePlace((place, feature) => {
+  void import('./place-editor').then(({ startMovePlace }) => startMovePlace(placeEditorHooks(),
+    { feature, name: place.name, point: place.point }));
+});
 
 function showDroppedPin(place: Place, fly: boolean) {
   cancelPlaceSelection();

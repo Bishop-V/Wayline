@@ -1,8 +1,8 @@
 // Place page contributions: when a place was last checked, "Suggest an edit", and one quiet question.
 // Everything goes to OpenStreetMap: tag edits for signed-in people, public Notes for everyone else.
 import {
-  contributionError, contributionsEnabled, createNote, editorUrl, featureUrl, loadElement, loginAvailable, noteFormUrl,
-  notesEnabled, OsmError, onSessionChange, saveTags, signedInUser, signIn, signOut, staleAfterDays, tagDifferences,
+  contributionError, contributionsEnabled, createNote, editorUrl, featureUrl, loadElement, loginAvailable, movePlacesEnabled,
+  noteFormUrl, notesEnabled, OsmError, onSessionChange, saveTags, signedInUser, signIn, signOut, staleAfterDays, tagDifferences,
 } from './osm-api';
 import type { LoadedElement, TagChanges, TagDifference } from './osm-api';
 import { hoursEditor } from './hours-editor';
@@ -15,6 +15,12 @@ type Question = { id: string; text: string; choices: [label: string, run: () => 
 type Field = { label: string; keys: string[]; type?: string; hint?: string; options?: [string, string][] };
 
 const answersKey = 'wayline-place-questions';
+let moveHandler: ((place: Place, feature: string) => void) | undefined;
+
+/** Lets the app offer "Fix where it is on the map", which needs the map to move the pin. */
+export function onMovePlace(handler: (place: Place, feature: string) => void) {
+  moveHandler = handler;
+}
 const fields: Field[] = [
   { label: 'Name', keys: ['name'] },
   { label: 'Opening hours', keys: ['opening_hours'] },
@@ -239,6 +245,12 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     const intro = element('p', '', 'Wayline’s place details come from OpenStreetMap, the map anyone can edit. What you add is public.');
     const choices = element('div', 'contribute-choices');
     if (signedInUser()) choices.append(action('Edit details', 'pencil', () => show('edit')));
+    if (movePlacesEnabled && moveHandler) {
+      choices.append(action('Fix where it is on the map', 'map-pin', () => {
+        modal.close();
+        moveHandler?.(place, feature!);
+      }));
+    }
     if (notesEnabled) choices.append(action('Report a problem', 'message-square-warning', () => show('note')));
     const editor = externalLink('Open in the OpenStreetMap editor', editorUrl(feature!));
     editor.className = 'osm-link';

@@ -365,6 +365,28 @@ export async function createPlace(point: Point, tags: Record<string, string>, co
   return { changeset: result.changeset, url: result.url, feature, featureUrl: feature ? featureUrl(feature) : undefined };
 }
 
+/** The point a loaded node sits on now. Ways and relations have no single point to move. */
+export function nodePoint(loaded: LoadedElement): Point | undefined {
+  if (!loaded.feature.startsWith('node/')) return;
+  const lon = Number(loaded.element.getAttribute('lon'));
+  const lat = Number(loaded.element.getAttribute('lat'));
+  return Number.isFinite(lon) && Number.isFinite(lat) ? [lon, lat] : undefined;
+}
+
+/** The osmChange document that moves one node, keeping its tags and the version that was loaded. */
+export function movedNodeXml(loaded: LoadedElement, [lon, lat]: Point, changeset: number) {
+  const element = modifiedElement(loaded, [], changeset);
+  element.setAttribute('lat', coordinate(lat));
+  element.setAttribute('lon', coordinate(lon));
+  return osmChangeXml(element);
+}
+
+/** Moves a place that is a single point, in a changeset of its own, under the signed-in account. */
+export async function movePlace(loaded: LoadedElement, point: Point, comment: string, survey: boolean) {
+  if (!nodePoint(loaded)) throw new Error('Only places drawn as a single point can be moved here.');
+  return uploadChange({ comment, survey }, (id) => movedNodeXml(loaded, point, id));
+}
+
 export type NearbyFeature = { feature: string; point: Point; tags: Record<string, string>; distance: number };
 type MapElement = { type: 'node' | 'way' | 'relation'; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
 

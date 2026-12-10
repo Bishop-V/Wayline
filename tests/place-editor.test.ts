@@ -237,3 +237,84 @@ test('choosing a place that is already there opens it instead of adding a second
   assert.equal(opened, 'node/11');
   assert.ok(!requests.some(({ method }) => method !== 'GET'), 'nothing was saved');
 });
+
+const nodeXml = (lat: number, lon: number) => `<osm version="0.6"><node id="11" visible="true" version="4" changeset="9" timestamp="2026-01-01T00:00:00Z" user="someone" uid="3" lat="${lat}" lon="${lon}"><tag k="amenity" v="cafe"/><tag k="name" v="Old Bean"/></node></osm>`;
+const oldBean = { feature: 'node/11', name: 'Old Bean', point: [-114.0719, 51.0447] as [number, number] };
+// About 30 m north-east of Old Bean.
+const nearSpot: [number, number] = [-114.07160, 51.04489];
+
+test('directions and distances read naturally', () => {
+  assert.equal(editor.direction([0, 0], [0, 1]), 'north');
+  assert.equal(editor.direction([0, 0], [1, 1]), 'north-east');
+  assert.equal(editor.direction([0, 0], [-1, 0]), 'west');
+  assert.equal(editor.distanceText(31.4), '31 m');
+  assert.equal(editor.distanceText(1530), '1.5 km');
+});
+
+test('moving a node keeps its tags and loaded version and changes only its position', () => {
+  const doc = new DOMParser().parseFromString(nodeXml(51.0447, -114.0719), 'application/xml');
+  const loaded = { feature: 'node/11', element: doc.querySelector('node')!, tags: { amenity: 'cafe', name: 'Old Bean' }, version: 4 };
+  assert.deepEqual(api.nodePoint(loaded), [-114.0719, 51.0447]);
+  const moved = new DOMParser().parseFromString(api.movedNodeXml(loaded, nearSpot, 77), 'application/xml').querySelector('modify > node')!;
+  assert.deepEqual(moved.getAttributeNames().sort(), ['changeset', 'id', 'lat', 'lon', 'version']);
+  assert.equal(moved.getAttribute('version'), '4');
+  assert.equal(moved.getAttribute('lat'), '51.0448900');
+  assert.equal(moved.getAttribute('lon'), '-114.0716000');
+  assert.equal(moved.querySelectorAll('tag').length, 2);
+  assert.equal(api.nodePoint({ ...loaded, feature: 'way/11' }), undefined);
+});
+
+test('moving a pin a short way saves one changed node after an in-person check', async () => {
+  signIn();
+  routes = [
+    [/^GET .*\/api\/0\.6\/node\/11$/, () => new Response(nodeXml(51.0447, -114.0719))],
+    [/^PUT .*\/changeset\/create$/, () => new Response('556')],
+    [/^POST .*\/changeset\/556\/upload$/, () => new Response('<diffResult><node old_id="11" new_id="11" new_version="5"/></diffResult>')],
+    [/^PUT .*\/changeset\/556\/close$/, () => new Response('')],
+  ];
+  editor.openMoveDialog({ map: () => undefined, openFeature: () => {} }, oldBean, nearSpot);
+  await until(() => Boolean(buttonNamed('Save to OpenStreetMap')), 'the move confirmation');
+  assert.match(document.body.textContent ?? '', /Move Old Bean 3\d m north-east/);
+  assert.equal(document.querySelector('.place-editor-warning'), null);
+  buttonNamed('Save to OpenStreetMap')!.click();
+  assert.ok(!requests.some(({ method }) => method !== 'GET'), 'nothing is saved before the in-person box is ticked');
+  document.querySelector<HTMLInputElement>('.place-editor-dialog input[type="checkbox"]')!.checked = true;
+  buttonNamed('Save to OpenStreetMap')!.click();
+  await until(() => /Thanks for fixing Old Bean/.test(document.body.textContent ?? ''), 'the thank-you');
+  const create = requests.find(({ url }) => url.endsWith('/changeset/create'))!;
+  assert.match(create.body, /k="comment" v="Move Old Bean to its entrance"/);
+  const upload = requests.find(({ url }) => url.endsWith('/changeset/556/upload'))!;
+  assert.match(upload.body, /<modify><node id="11" version="4" lat="51.0448900" lon="-114.0716000" changeset="556">/);
+  localStorage.clear();
+});
+
+test('a move longer than the limit can only be sent as a note', async () => {
+  signIn();
+  routes = [
+    [/^GET .*\/api\/0\.6\/node\/11$/, () => new Response(nodeXml(51.0447, -114.0719))],
+    [/^POST .*\/notes\.json$/, () => Response.json({ properties: { id: 78 } })],
+  ];
+  editor.openMoveDialog({ map: () => undefined, openFeature: () => {} }, oldBean, [-114.0719, 51.0547]);
+  await until(() => Boolean(buttonNamed('Send a note instead')), 'the note offer');
+  assert.equal(buttonNamed('Save to OpenStreetMap'), undefined);
+  assert.match(document.querySelector('.place-editor-warning')!.textContent!, /further than Wayline moves places/);
+  document.querySelector<HTMLInputElement>('.place-editor-dialog input[type="checkbox"]')!.checked = true;
+  buttonNamed('Send a note instead')!.click();
+  await until(() => /local mappers can move the place/.test(document.body.textContent ?? ''), 'the note thank-you');
+  const params = new URLSearchParams(requests.find(({ url }) => url.endsWith('/notes.json'))!.body);
+  assert.match(params.get('text')!, /Old Bean is here, 1\.1 km north of where the map shows it/);
+  assert.equal(params.get('lat'), '51.0547000');
+  localStorage.clear();
+});
+
+test('a place drawn as an outline goes to a note, and a pin left in place changes nothing', async () => {
+  signIn();
+  routes = [[/^GET .*\/api\/0\.6\/way\/5$/, () => new Response('<osm><way id="5" visible="true" version="2"><nd ref="1"/><tag k="shop" v="bakery"/></way></osm>')]];
+  editor.openMoveDialog({ map: () => undefined, openFeature: () => {} }, { feature: 'way/5', name: 'Crumbs', point: oldBean.point }, nearSpot);
+  await until(() => Boolean(buttonNamed('Send a note instead')), 'the note offer');
+  assert.equal(buttonNamed('Save to OpenStreetMap'), undefined);
+  routes = [[/^GET .*\/api\/0\.6\/node\/11$/, () => new Response(nodeXml(51.0447, -114.0719))]];
+  editor.openMoveDialog({ map: () => undefined, openFeature: () => {} }, oldBean, [-114.07190001, 51.04470001]);
+  await until(() => /nothing to move/.test(document.body.textContent ?? ''), 'the nothing-to-move message');
+  localStorage.clear();
+});
