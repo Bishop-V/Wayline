@@ -39,8 +39,8 @@ Category and cuisine searches use the offline place index. Rating filters use im
 
 Transit trip plans go through a small gateway that chooses where each plan comes from. Walking, cycling, and driving routes always use the local MOTIS service. Set `WAYLINE_TRANSIT` before you run `npm run dev`, `npm start`, or `npm run transit:gateway`:
 
-- `hybrid` (default): ask the local MOTIS service first. If it finds no trips, for example because the trip is outside the area it has timetables for, ask [Transitous](https://transitous.org/).
-- `local`: use only the local MOTIS service. No trip details leave your server.
+- `local` (default): use only the local MOTIS service. No trip details leave your server.
+- `hybrid`: ask the local MOTIS service first. If it finds no trips, for example because the trip is outside the area it has timetables for, ask [Transitous](https://transitous.org/).
 - `transitous`: send every transit plan to Transitous.
 
 Transitous is a community-run, non-commercial service. Its [usage policy](https://transitous.org/api/) asks apps to send a `User-Agent` with a contact, to link to its [data sources](https://transitous.org/sources/), and to talk to its maintainers before sending more than 720 trip plans a day. The gateway follows that policy:
