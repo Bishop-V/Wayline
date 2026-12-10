@@ -1,11 +1,14 @@
-import { DARK, LIGHT, layers } from '@protomaps/basemaps';
+import { layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, sidewalkKinds, trailKinds } from './map-detail';
 import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
+import { areaLabelHoverColor, mapPalette } from './map-palette';
+import type { Theme } from './map-palette';
 
-export type Theme = 'light' | 'dark';
+export type { Theme };
+export { areaLabelHoverColor, mapPalette };
 
 export const campusKinds = ['college', 'university'];
 export const neighbourhoodFilter = [
@@ -85,119 +88,6 @@ const symbolPriority: Record<string, number> = {
   roads_oneway_access: labelPriority.arrow,
 };
 
-const day = {
-  ...LIGHT,
-  background: '#edf0f2',
-  earth: '#edf0f2',
-  water: '#a1d5ef',
-  park_a: '#d8efdd',
-  park_b: '#c3e7ce',
-  wood_a: '#cde8d7',
-  wood_b: '#b1d9c0',
-  scrub_a: '#e3eee0',
-  scrub_b: '#d2e8d7',
-  pedestrian: '#e8ecf0',
-  school: '#e9e3f3',
-  campus: '#f1eee6',
-  campusEdge: '#c9c5b6',
-  hospital: '#f1e2e3',
-  industrial: '#e1e6ec',
-  buildings: '#d5dbe2',
-  buildingEdge: '#b7c1cc',
-  footpath: '#779688',
-  minor_a: '#f7f9fa',
-  minor_b: '#ffffff',
-  minor_casing: '#dfe4e9',
-  link: '#f3f6f9',
-  link_casing: '#cfd7e0',
-  major: '#dfe7ef',
-  major_casing_early: '#b8c6d5',
-  major_casing_late: '#b8c6d5',
-  highway: '#d0dbe7',
-  highway_casing_early: '#aab8c8',
-  highway_casing_late: '#aab8c8',
-  bridges_minor: '#ffffff',
-  bridges_minor_casing: '#dfe4e9',
-  bridges_link: '#f3f6f9',
-  bridges_link_casing: '#cfd7e0',
-  bridges_major: '#dfe7ef',
-  bridges_major_casing: '#b8c6d5',
-  bridges_highway: '#d0dbe7',
-  bridges_highway_casing: '#aab8c8',
-  roads_label_major: '#465160',
-  roads_label_minor: '#5b6673',
-  ocean_label: '#346a88',
-  city_label: '#2c3742',
-  city_label_halo: '#f5f7f9',
-  subplace_label: '#4f5b67',
-  subplace_label_halo: '#edf0f2',
-  landcover: {
-    grassland: '#d9eddb',
-    barren: '#f0ede5',
-    urban_area: '#edf0f2',
-    farmland: '#e0edd9',
-    glacier: '#f7fafc',
-    scrub: '#dcebdd',
-    forest: '#c1dfcd',
-  },
-};
-
-const night = {
-  ...DARK,
-  background: '#191a19',
-  earth: '#191a19',
-  water: '#0f2f5e',
-  park_a: '#334034',
-  park_b: '#334034',
-  wood_a: '#29342a',
-  wood_b: '#29342a',
-  scrub_a: '#2d382e',
-  scrub_b: '#2d382e',
-  school: '#24232b',
-  campus: '#1d1e1d',
-  campusEdge: '#2d302d',
-  buildings: '#353735',
-  buildingEdge: '#555855',
-  footpath: '#64776a',
-  other: '#282825',
-  minor_service: '#292926',
-  minor_a: '#333330',
-  minor_b: '#2e2e2b',
-  bridges_other: '#282825',
-  bridges_minor: '#2e2e2b',
-  link: '#4d3b2c',
-  major: '#4d3b2c',
-  highway: '#5b4533',
-  major_casing_early: '#34291f',
-  major_casing_late: '#34291f',
-  highway_casing_early: '#382b21',
-  highway_casing_late: '#382b21',
-  bridges_link: '#4d3b2c',
-  bridges_major: '#4d3b2c',
-  bridges_highway: '#5b4533',
-  railway: '#373640',
-  boundaries: '#53544e',
-  roads_label_minor: '#a5a39f',
-  roads_label_major: '#c0bcb5',
-  ocean_label: '#95adc8',
-  subplace_label: '#c0bfbc',
-  subplace_label_halo: '#191a19',
-  city_label: '#deddd8',
-  state_label: '#a5a39f',
-  address_label: '#999893',
-  landcover: {
-    grassland: '#334034',
-    barren: '#262624',
-    urban_area: '#191a19',
-    farmland: '#282d24',
-    glacier: '#2b2b2b',
-    scrub: '#2d382e',
-    forest: '#29342a',
-  },
-};
-
-export const mapPalette = (theme: Theme) => theme === 'dark' ? night : day;
-export const areaLabelHoverColor = (theme: Theme) => theme === 'dark' ? '#82baff' : '#075cc7';
 
 const featureZoom: Record<string, number> = {
   roads_rail: mapDetail.rail,
@@ -256,10 +146,11 @@ export function mapStyle(theme: Theme): StyleSpecification {
     if (layer.id === 'places_subplace') {
       layer.filter = neighbourhoodFilter;
       layer.layout['text-field'] = ['get', 'name'];
-      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 13, 15, 14, 18, 15];
-      layer.layout['text-letter-spacing'] = 0.025;
+      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 10, 13, 12, 15, 13, 18, 14];
+      layer.layout['text-letter-spacing'] = 0.04;
       layer.layout['text-max-width'] = 16;
-      layer.layout['text-padding'] = 4;
+      // Extra room around district names keeps them sparse, so streets and places stay readable.
+      layer.layout['text-padding'] = 12;
     }
   }
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {

@@ -12,74 +12,96 @@ const styles = new Map<string, SymbolStyle>();
 const parkingSign: IconNode = [['path', { d: 'M8 20V4h5a4.5 4.5 0 0 1 0 9H8' }]];
 const hospitalSign: IconNode = [['path', { d: 'M6 4v16M18 4v16M6 12h12' }]];
 
+// Category colours, brighter than the basemap so places stand out the way people expect from a street map.
+// Each family shares one colour: food is orange, shops are blue, nature is green, health is red.
+const colors = {
+  food: '#d9650b',
+  shopping: '#2f6bd3',
+  lodging: '#c2457c',
+  nature: '#23874a',
+  transit: '#3a5fb0',
+  airport: '#4a6fa8',
+  hospital: '#d0352c',
+  health: '#d2465a',
+  sights: '#0f8581',
+  civic: '#4d6f8c',
+  education: '#6656b8',
+  school: '#6656b8',
+  services: '#5f6b78',
+  parking: '#4a6aa6',
+  worship: '#6a6f78',
+  generic: '#68757d',
+};
+
 function category(glyph: IconNode, color: string, zoom: number, kinds: string[], landmarkZoom?: number) {
   const style = { glyph, color, zoom, landmarkZoom };
   for (const kind of kinds) styles.set(kind, style);
 }
 
-category(BedDouble, '#76509a', 14, ['hotel', 'motel', 'hostel', 'guest_house', 'resort']);
-category(Utensils, '#ad501e', 14.5, ['restaurant']);
-category(Utensils, '#ad501e', 15, ['fast_food', 'food_court']);
-category(Beer, '#ad501e', 14.75, ['bar', 'pub', 'biergarten']);
-category(Coffee, '#ad501e', 14.5, ['cafe', 'coffee_shop', 'tea']);
-category(Croissant, '#ad501e', 14.5, ['bakery']);
-category(IceCreamCone, '#ad501e', 14.5, ['ice_cream']);
-category(Trees, '#327452', 13.25, ['park'], 11.5);
-category(Trees, '#327452', 12.5, ['nature_reserve', 'national_park'], 10.75);
-category(Trees, '#327452', 14, ['golf_course', 'camp_site', 'garden']);
-category(Trees, '#327452', 15, ['playground']);
-category(TramFront, '#265c95', 12.75, ['station', 'railway_station', 'ferry_terminal'], 12.25);
-category(TramFront, '#265c95', 13.5, ['tram_stop', 'light_rail']);
-category(BusFront, '#265c95', 16, ['bus_station', 'bus_stop', 'platform', 'stop', 'stop_position']);
-category(Plane, '#355f80', 12.75, ['aerodrome', 'airport'], 10.5);
-category(Plane, '#355f80', 14, ['terminal']);
-category(ShoppingBag, '#285f87', 13.25, ['mall'], 12);
-category(ShoppingBag, '#285f87', 14, ['marketplace']);
-category(ShoppingBag, '#285f87', 14, ['department_store']);
-category(ShoppingCart, '#285f87', 14, ['supermarket']);
-category(ShoppingCart, '#285f87', 15, ['convenience']);
-category(ShoppingBag, '#285f87', 15, ['cannabis', 'variety_store', 'sports']);
-category(Shirt, '#285f87', 15, ['clothes']);
-category(BookOpen, '#285f87', 15, ['books']);
-category(Sofa, '#285f87', 15, ['furniture', 'interior_decoration']);
-category(Beef, '#285f87', 15, ['butcher']);
-category(Wine, '#285f87', 15, ['alcohol']);
-category(Glasses, '#285f87', 17.5, ['optician']);
-category(Flower2, '#285f87', 17.5, ['florist', 'garden_centre']);
-category(Scissors, '#285f87', 17.5, ['hairdresser', 'tailor']);
-category(Footprints, '#285f87', 17.5, ['shoes', 'shoe_repair']);
-category(Sparkles, '#285f87', 17.5, ['beauty', 'cosmetics']);
-category(Gem, '#285f87', 17.5, ['jewelry']);
-category(Gift, '#285f87', 17.5, ['gift']);
-category(PawPrint, '#285f87', 17.5, ['pet', 'pet_grooming']);
-category(Smartphone, '#285f87', 17.5, ['mobile_phone', 'electronics']);
-category(Hammer, '#285f87', 17.5, ['hardware', 'doityourself']);
-category(WashingMachine, '#285f87', 17.5, ['laundry', 'dry_cleaning']);
-category(Fuel, '#63636b', 17.5, ['fuel']);
-category(CarFront, '#63636b', 17.5, ['car', 'car_rental']);
-category(Wrench, '#63636b', 17.5, ['car_repair', 'car_parts', 'tyres']);
-category(Droplets, '#63636b', 17.5, ['car_wash']);
-category(hospitalSign, '#b63549', 12.5, ['hospital'], 11.5);
-category(Plus, '#a04270', 14.5, ['clinic']);
-category(Plus, '#a04270', 15, ['doctors', 'dentist']);
-category(Pill, '#a04270', 15, ['pharmacy', 'chemist']);
-category(BookOpen, '#3d687d', 14, ['library', 'community_centre']);
-category(PawPrint, '#70569b', 12, ['zoo'], 10.75);
-category(Camera, '#70569b', 12, ['aquarium', 'theme_park'], 10.75);
-category(Camera, '#70569b', 13.5, ['attraction'], 11.75);
-category(Camera, '#70569b', 14.5, ['viewpoint', 'artwork']);
-category(Landmark, '#70569b', 13.25, ['museum', 'stadium'], 12);
-category(Landmark, '#70569b', 14, ['gallery', 'theatre', 'cinema', 'arts_centre', 'memorial', 'monument', 'place_of_worship']);
-category(GraduationCap, '#446c76', 12.75, ['university'], 11.25);
-category(GraduationCap, '#446c76', 13.5, ['college']);
-category(GraduationCap, '#5052a0', 14.5, ['school', 'kindergarten']);
-category(Bike, '#327452', 15, ['sports_centre', 'fitness_centre', 'bicycle_rental']);
-category(Building2, '#63636b', 16, ['building', 'office', 'post_office']);
-category(Banknote, '#63636b', 16, ['bank']);
-category(parkingSign, '#50678c', 17.5, ['parking']);
+category(BedDouble, colors.lodging, 14, ['hotel', 'motel', 'hostel', 'guest_house', 'resort']);
+category(Utensils, colors.food, 14.5, ['restaurant']);
+category(Utensils, colors.food, 15, ['fast_food', 'food_court']);
+category(Beer, colors.food, 14.75, ['bar', 'pub', 'biergarten']);
+category(Coffee, colors.food, 14.5, ['cafe', 'coffee_shop', 'tea']);
+category(Croissant, colors.food, 14.5, ['bakery']);
+category(IceCreamCone, colors.food, 14.5, ['ice_cream']);
+category(Trees, colors.nature, 13.25, ['park'], 11.5);
+category(Trees, colors.nature, 12.5, ['nature_reserve', 'national_park'], 10.75);
+category(Trees, colors.nature, 14, ['golf_course', 'camp_site', 'garden']);
+category(Trees, colors.nature, 15, ['playground']);
+category(TramFront, colors.transit, 12.75, ['station', 'railway_station', 'ferry_terminal'], 12.25);
+category(TramFront, colors.transit, 13.5, ['tram_stop', 'light_rail']);
+category(BusFront, colors.transit, 16, ['bus_station', 'bus_stop', 'platform', 'stop', 'stop_position']);
+category(Plane, colors.airport, 12.75, ['aerodrome', 'airport'], 10.5);
+category(Plane, colors.airport, 14, ['terminal']);
+category(ShoppingBag, colors.shopping, 13.25, ['mall'], 12);
+category(ShoppingBag, colors.shopping, 14, ['marketplace']);
+category(ShoppingBag, colors.shopping, 14, ['department_store']);
+category(ShoppingCart, colors.shopping, 14, ['supermarket']);
+category(ShoppingCart, colors.shopping, 15, ['convenience']);
+category(ShoppingBag, colors.shopping, 15, ['cannabis', 'variety_store', 'sports']);
+category(Shirt, colors.shopping, 15, ['clothes']);
+category(BookOpen, colors.shopping, 15, ['books']);
+category(Sofa, colors.shopping, 15, ['furniture', 'interior_decoration']);
+category(Beef, colors.shopping, 15, ['butcher']);
+category(Wine, colors.shopping, 15, ['alcohol']);
+category(Glasses, colors.shopping, 17.5, ['optician']);
+category(Flower2, colors.shopping, 17.5, ['florist', 'garden_centre']);
+category(Scissors, colors.shopping, 17.5, ['hairdresser', 'tailor']);
+category(Footprints, colors.shopping, 17.5, ['shoes', 'shoe_repair']);
+category(Sparkles, colors.shopping, 17.5, ['beauty', 'cosmetics']);
+category(Gem, colors.shopping, 17.5, ['jewelry']);
+category(Gift, colors.shopping, 17.5, ['gift']);
+category(PawPrint, colors.shopping, 17.5, ['pet', 'pet_grooming']);
+category(Smartphone, colors.shopping, 17.5, ['mobile_phone', 'electronics']);
+category(Hammer, colors.shopping, 17.5, ['hardware', 'doityourself']);
+category(WashingMachine, colors.shopping, 17.5, ['laundry', 'dry_cleaning']);
+category(Fuel, colors.services, 17.5, ['fuel']);
+category(CarFront, colors.services, 17.5, ['car', 'car_rental']);
+category(Wrench, colors.services, 17.5, ['car_repair', 'car_parts', 'tyres']);
+category(Droplets, colors.services, 17.5, ['car_wash']);
+category(hospitalSign, colors.hospital, 12.5, ['hospital'], 11.5);
+category(Plus, colors.health, 14.5, ['clinic']);
+category(Plus, colors.health, 15, ['doctors', 'dentist']);
+category(Pill, colors.health, 15, ['pharmacy', 'chemist']);
+category(BookOpen, colors.civic, 14, ['library', 'community_centre']);
+category(PawPrint, colors.sights, 12, ['zoo'], 10.75);
+category(Camera, colors.sights, 12, ['aquarium', 'theme_park'], 10.75);
+category(Camera, colors.sights, 13.5, ['attraction'], 11.75);
+category(Camera, colors.sights, 14.5, ['viewpoint', 'artwork']);
+category(Landmark, colors.sights, 13.25, ['museum', 'stadium'], 12);
+category(Landmark, colors.sights, 14, ['gallery', 'theatre', 'cinema', 'arts_centre', 'memorial', 'monument']);
+category(Landmark, colors.worship, 14, ['place_of_worship']);
+category(GraduationCap, colors.education, 12.75, ['university'], 11.25);
+category(GraduationCap, colors.education, 13.5, ['college']);
+category(GraduationCap, colors.school, 14.5, ['school', 'kindergarten']);
+category(Bike, colors.nature, 15, ['sports_centre', 'fitness_centre', 'bicycle_rental']);
+category(Building2, colors.services, 16, ['building', 'office', 'post_office']);
+category(Banknote, colors.services, 16, ['bank']);
+category(parkingSign, colors.parking, 17.5, ['parking']);
 
-const generic: SymbolStyle = { glyph: Circle, color: '#53646c', zoom: 17.5 };
-const campusBuilding: SymbolStyle = { glyph: GraduationCap, color: '#5a7381', zoom: 15.75 };
+const generic: SymbolStyle = { glyph: Circle, color: colors.generic, zoom: 17.5 };
+const campusBuilding: SymbolStyle = { glyph: GraduationCap, color: colors.education, zoom: 15.75 };
 const worshipIcons = new Map<string, IconNode>([
   ['christian', [['path', { d: 'M12 3v18M6 9h12' }]]],
   ['muslim', MoonStar],

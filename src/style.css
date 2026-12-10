@@ -784,7 +784,7 @@
 .leaflet-pane.leaflet-area-label-highlight-pane { z-index: 250; pointer-events: none; }
 .area-label-highlight { position: absolute; }
 .picking .maplibregl-canvas, .picking #map.leaflet-container { cursor: crosshair; }
-.poi-map-pin { width: var(--poi-pin-width); height: var(--poi-pin-height); display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; position: relative; font-family: var(--ui-font); }
+.poi-map-pin { width: var(--poi-pin-width); height: var(--poi-pin-height); display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; position: relative; font-family: var(--ui-font); contain: layout style; }
 #map .maplibregl-marker.poi-map-pin { position: absolute; }
 .map-pin-symbol { position: absolute; inset: 0; display: block; color: #fff; }
 .map-pin-symbol > svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -805,7 +805,7 @@
 .map-pin-symbol .lucide { width: 16px; height: 16px; stroke-width: 2.25; }
 .result-map-pin { z-index: 1; }
 .place-marker:has(> .result-map-pin) { z-index: 99999 !important; }
-#map:has(.highlighted-result-map-pin) .poi-map-pin:where(:not(.result-map-pin, .selected-map-pin, :focus-visible)) { filter: opacity(0.45); }
+#map:has(.highlighted-result-map-pin) .poi-map-pin:where(:not(.result-map-pin, .selected-map-pin, :focus-visible)) { opacity: 0.45; }
 .poi-map-pin:is(:hover, :focus-visible, .selected-map-pin, .preview-map-pin) { z-index: 2; }
 .place-marker:has(> .poi-map-pin:is(:hover, :focus-visible, .selected-map-pin, .preview-map-pin)) { z-index: 100000 !important; }
 .map-pin-label {
