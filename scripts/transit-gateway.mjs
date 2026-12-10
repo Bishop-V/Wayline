@@ -7,7 +7,7 @@ const sources = ['local', 'hybrid', 'transitous'];
 const hour = 60 * 60_000;
 
 export function transitSettings(env = process.env) {
-  const source = (env.WAYLINE_TRANSIT || 'hybrid').trim().toLowerCase();
+  const source = (env.WAYLINE_TRANSIT || 'local').trim().toLowerCase();
   if (!sources.includes(source)) throw new Error('WAYLINE_TRANSIT must be one of: ' + sources.join(', ') + '.');
   const number = (value, fallback) => {
     const parsed = Number(value ?? fallback);

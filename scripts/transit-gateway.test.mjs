@@ -18,7 +18,7 @@ function fakeFetch({ local, transitous }) {
 }
 
 function settings(env = {}) {
-  return transitSettings({ TRANSITOUS_ORIGIN: 'https://transitous.test', ...env });
+  return transitSettings({ TRANSITOUS_ORIGIN: 'https://transitous.test', WAYLINE_TRANSIT: 'hybrid', ...env });
 }
 
 async function call(gateway, query, address = '203.0.113.5') {
@@ -94,6 +94,10 @@ test('a Transitous failure returns the local answer', async () => {
   const result = await call(createTransitGateway(settings(), fetch), transit);
   assert.equal(result.status, 200);
   assert.equal(result.source, 'local');
+});
+
+test('transit stays local unless a source is chosen', () => {
+  assert.equal(transitSettings({}).source, 'local');
 });
 
 test('an unknown source setting is rejected', () => {
