@@ -1,3 +1,4 @@
+import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
 
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
@@ -9,7 +10,11 @@ export type RouteOptions = {
 type Match = { id: string; name: string; lat: number; lon: number; type: string; category?: string; areas?: { name: string }[];
   street?: string; houseNumber?: string; modes?: string[] };
 type EncodedLine = { points: string; precision: number; length: number };
-export type Step = { relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number };
+export type Step = {
+  relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number;
+  /** Written instruction from the street router, when it provides one. */
+  instruction?: string;
+};
 type Stop = { name: string; lat: number; lon: number; stopCode?: string; arrival?: string; departure?: string };
 export type Leg = {
   mode: string;
@@ -29,8 +34,13 @@ export type Leg = {
   legGeometry: EncodedLine;
   steps?: Step[];
 };
-type RouteStop = { number: number; name: string; point: Point; afterLeg: number };
-export type Journey = { duration: number; startTime: string; endTime: string; legs: Leg[]; transfers?: number; stops?: RouteStop[] };
+export type RouteStop = { number: number; name: string; point: Point; afterLeg: number };
+export type Journey = {
+  duration: number; startTime: string; endTime: string; legs: Leg[]; transfers?: number; stops?: RouteStop[];
+  /** Present when the route came from Valhalla and can be followed with turn-by-turn guidance. */
+  navigation?: NavigableRoute;
+};
+export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
 export type Departure = {
   mode: string;
   routeId?: string;

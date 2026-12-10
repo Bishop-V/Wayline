@@ -7,7 +7,11 @@ import { defineConfig } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
+const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
 const api = {
+  '^/api/valhalla/(route|status)$': {
+    target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),
+  },
   '/api/v1/geocode': { target: motis, changeOrigin: true },
   '/api/v1/reverse-geocode': { target: motis, changeOrigin: true },
   '/api/v6/plan': { target: motis, changeOrigin: true },

@@ -32,3 +32,7 @@ Category and cuisine searches use the offline place index. Rating filters use im
 ## Transit departures
 
 Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep Calgary Transit vehicle positions and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+
+## Turn-by-turn navigation
+
+Driving, cycling and walking routes come from Valhalla when the server runs it, with spoken turn-by-turn guidance in the browser. Without Valhalla, these routes use MOTIS and show no Start button. Add `?simulate=1` to the address to try guidance on a desktop. See the [navigation guide](docs/navigation.md) for setup and limits.

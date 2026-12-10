@@ -1,6 +1,7 @@
 @import './ui.css';
 @import './directions.css';
 @import './map-place-preview.css';
+@import './navigation.css';
 
 .control-tooltip {
   position: fixed;

@@ -30,6 +30,16 @@ http://127.0.0.1:8088 {
 		}
 	}
 
+	# Valhalla street routing for turn-by-turn guidance. Only the route and status endpoints are exposed.
+	@valhalla path /api/valhalla/route /api/valhalla/status
+	handle @valhalla {
+		uri strip_prefix /api/valhalla
+		header Cache-Control "no-store"
+		reverse_proxy 127.0.0.1:8002 {
+			header_down -Access-Control-Allow-Origin
+		}
+	}
+
 	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/plan /api/v6/stoptimes
 	handle @journeys {
 		header Cache-Control "no-store"

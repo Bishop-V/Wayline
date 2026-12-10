@@ -10,7 +10,8 @@ import { renderLocalityRecommendations, renderLocalityWeather } from './locality
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapView } from './map-renderer';
 import type { Theme } from './map-style';
-import { decodeLine, geocode, hasRouteElevation, nearbyAddress, planRoute } from './motis';
+import { decodeLine, geocode, hasRouteElevation, nearbyAddress } from './motis';
+import { planRoute } from './routing';
 import type { Journey, Mode, RouteOptions } from './motis';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
@@ -29,6 +30,7 @@ import { asset, coverageAt, coverageNames, onMap, showMapStatus } from './region
 import { regionalDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail } from './route-presentation';
+import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
 import { action, byId, drawIcons, element, externalLink, icon, iconAction, message, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell } from './weather';
@@ -2027,6 +2029,7 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
       destination: routeInputs[routeStops.at(-1)!].value,
       back: () => returnToJourneys?.(),
       download: () => saveJourney(journey, currentMode),
+      start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
     });
     panelContent.scrollTop = 0;
     detail.querySelector('button')?.focus({ preventScroll: true });
@@ -2053,12 +2056,21 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     const { card, button, preview } = createJourneyCard(journey, {
       currentMode, scheduled, number: index + 1, routeTime,
       choose: (showDetails) => chooseJourney?.(journey, showDetails),
+      start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
     });
     cards.set(journey, { card, button, preview });
     list.append(card);
   });
   chooseJourney(journeys[0], false);
   drawIcons();
+}
+
+function beginNavigation(journey: Journey) {
+  startNavigation(journey, {
+    map: () => mapView,
+    time,
+    ended: () => { if (view === 'route' && activeJourney) drawJourneyOnMap(); },
+  });
 }
 
 function saveJourney(journey: Journey, currentMode: Mode) {
@@ -2091,6 +2103,7 @@ async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
   return match;
 }
 function resetRoute() {
+  stopNavigation();
   currentRoute?.abort();
   currentRoute = undefined;
   activeJourney = undefined;

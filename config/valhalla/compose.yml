@@ -1,0 +1,29 @@
+# Valhalla street routing for Wayline: driving, cycling and walking routes with spoken instructions.
+# See docs/navigation.md. Start it from the repository root:
+#   docker compose -f config/valhalla/compose.yml up -d
+# The first start downloads the extract and builds the routing tiles, which takes hours for North America.
+services:
+  valhalla:
+    image: ${VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla-scripted:latest}
+    restart: unless-stopped
+    # Only Caddy on the same machine needs to reach it.
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - ${VALHALLA_DATA:-../../.data/valhalla}:/custom_files
+    environment:
+      # Space-separated list of OpenStreetMap extracts. Try a small one first, such as
+      # https://download.geofabrik.de/north-america/canada/alberta-latest.osm.pbf
+      tile_urls: ${VALHALLA_PBF_URL:-https://download.geofabrik.de/north-america-latest.osm.pbf}
+      # Reuse built tiles on restart. Set force_rebuild to True to rebuild from a fresh extract.
+      use_tiles_ignore_pbf: "True"
+      force_rebuild: ${VALHALLA_REBUILD:-False}
+      build_tar: "True"
+      # Driving side, border crossings and local time for each road.
+      build_admins: "True"
+      build_time_zones: "True"
+      # Elevation adds hill-aware cycling but needs a lot more disk. Left off for now.
+      build_elevation: "False"
+      # Lower this if the build is killed for running out of memory.
+      server_threads: ${VALHALLA_THREADS:-4}
+      serve_tiles: "True"

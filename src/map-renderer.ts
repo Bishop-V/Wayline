@@ -20,6 +20,8 @@ export type MapPlaceHover = {
   hide(): void;
 };
 export type Vehicles = FeatureCollection<GeoJSONPoint>;
+/** The traveller's position during turn-by-turn guidance. */
+export type NavigationMarker = { point: Point; bearing: number; follow: boolean };
 
 export interface MapView {
   center(): Point;
@@ -38,6 +40,7 @@ export interface MapView {
   showArea(area: MapArea, fly?: boolean): void;
   clearMark(): void;
   setRoute(journey?: Journey, choices?: Journey[], select?: (journey: Journey) => void): void;
+  setNavigation(marker?: NavigationMarker): void;
   whenReady(callback: () => void): void;
   onMoveEnd(callback: () => void): void;
 }
@@ -706,4 +709,13 @@ export function routeChoiceBadges(choices: Journey[], active: Journey | undefine
     });
     return [{ point, button }];
   });
+}
+
+export function navigationPuck() {
+  const puck = document.createElement('div');
+  puck.className = 'nav-puck';
+  puck.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M16 6.5 23 24l-7-3.6L9 24Z"/></svg>';
+  puck.setAttribute('role', 'img');
+  puck.setAttribute('aria-label', 'Your position');
+  return puck;
 }
