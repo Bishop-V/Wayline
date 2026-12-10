@@ -50,6 +50,14 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     dragRotate: false,
     pitchWithRotate: false,
     renderWorldCopies: false,
+    // Phones with 3x screens draw over twice the pixels of 2x for no visible gain at map scale.
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    // Labels settle quickly after a pan or zoom instead of cross-fading for 300 ms.
+    fadeDuration: 150,
+    // The style is built in code and checked by tests, so skip validating it again on every load and theme switch.
+    validateStyle: false,
+    // Local PMTiles archives never expire; don't re-request tiles that are already cached.
+    refreshExpiredTiles: false,
   });
   const canvas = map.getCanvas();
   let keyboardPanning = false;
