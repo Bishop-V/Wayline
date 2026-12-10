@@ -689,8 +689,10 @@
 .osm-links { display: flex; flex-wrap: wrap; gap: 0.4rem 0.85rem; padding: 0.85rem var(--detail-gutter); border-top: 1px solid var(--border); }
 .osm-link .lucide { width: 13px; height: 13px; margin-left: 0.3rem; }
 .place-checked { color: var(--muted); }
-.place-suggest-edit { display: inline-flex; align-items: center; gap: 0.75rem; margin: -0.6rem calc(-1 * var(--detail-gutter)); padding: 0.6rem var(--detail-gutter); width: calc(100% + 2 * var(--detail-gutter)); border: 0; background: transparent; color: var(--detail-icon); font-weight: 600; text-align: start; }
-.place-suggest-edit:is(:hover, :focus-visible) { background: var(--soft); }
+.place-suggest-row { justify-content: center; }
+.place-suggest-edit { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 40px; padding: 0.5rem 1.1rem; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--detail-icon) 14%, transparent); color: var(--ink); font-weight: 600; }
+.place-suggest-edit .lucide { width: 18px; height: 18px; color: var(--detail-icon); }
+.place-suggest-edit:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--detail-icon) 24%, transparent); }
 .place-question { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; margin: 0; padding: 0.55rem var(--detail-gutter) 0.8rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.8125rem; line-height: 1.4; }
 .place-question-text { margin-inline-end: 0.15rem; }
 .place-question-choice { min-height: 28px; padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--ink); font-size: 0.8125rem; font-weight: 600; }
@@ -708,6 +710,23 @@
 .contribute-field small { margin: 0; font-weight: 400; }
 .contribute-field :is(input, select, textarea) { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; }
 .contribute-field textarea { resize: vertical; }
+.hours-editor { min-width: 0; margin: 0; padding: 0; border: 0; }
+.hours-editor legend { padding: 0; margin-bottom: 0.3rem; }
+.hours-body { display: grid; gap: 0.5rem; justify-items: start; }
+.hours-body > input { width: 100%; }
+.hours-days { display: grid; width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+.hours-day { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: 0.35rem 0.6rem; padding: 0.5rem 0.6rem; }
+.hours-day + .hours-day { border-top: 1px solid var(--border); }
+.hours-day-name { font-weight: 600; }
+.contribute-field .hours-day select { padding: 0.35rem 0.45rem; }
+.hours-ranges { grid-column: 2; display: grid; gap: 0.35rem; justify-items: start; }
+.hours-range { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.contribute-field .hours-range select { width: auto; }
+.hours-dash { color: var(--muted); }
+.hours-next-day { font-weight: 400; }
+.hours-remove { min-width: 32px; min-height: 32px; background: transparent; }
+.hours-remove .lucide { width: 15px; height: 15px; }
+.hours-editor .text-button { font-weight: 600; }
 .contribute-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
 .contribute-check input { accent-color: var(--detail-icon); width: 1.05rem; height: 1.05rem; }
 .contribute-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

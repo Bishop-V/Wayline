@@ -8,7 +8,7 @@ const localClock = regionalDateFormat('en-GB', {
 const dayMinutes = 24 * 60;
 type Period = { start: number; end: number };
 
-function parseWeeklyHours(value: string) {
+export function parseWeeklyHours(value: string) {
   const week: Period[][] = weekdays.map(() => []);
   for (const rule of value.split(/\s*;\s*/)) {
     const match = /^(?:([A-Za-z,-]+)\s+)?(off|closed|\d{1,2}:\d{2}.*)$/.exec(rule.trim());
@@ -50,7 +50,7 @@ function mergePeriods(periods: Period[]) {
   return merged;
 }
 
-function formatTime(minutes: number, clock24h: boolean) {
+export function formatTime(minutes: number, clock24h: boolean) {
   const hour = Math.floor(minutes / 60) % 24;
   const minute = minutes % 60;
   if (clock24h) return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
