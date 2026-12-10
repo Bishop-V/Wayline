@@ -6,7 +6,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | --- | --- | --- |
 | Coverage areas ([#2](https://github.com/Bishop-V/Wayline/pull/2)) | Nothing new to run. `config/region.json` now has `mapBounds` and a `coverage` list. | [architecture](architecture.md) |
 | Turn-by-turn navigation ([#1](https://github.com/Bishop-V/Wayline/pull/1)) | A Valhalla service on `127.0.0.1:8002`, run with Docker. | [navigation](navigation.md) |
-| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5)) | A transit gateway on `127.0.0.1:8098` in front of MOTIS. | [README](../README.md#transit-trip-planning) |
+| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5)) | A trip-plan gateway on `127.0.0.1:8098` in front of MOTIS. It runs in local mode for now, with Transitous on hold. | [README](../README.md#transit-trip-planning) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3)) | An OpenStreetMap OAuth app and a rebuilt place catalog. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 
@@ -65,39 +65,28 @@ If `git pull` stops because of local edits, stash them (`git stash`) and reapply
 
 **Check:** `npm run check` prints no errors, and `npm test` reports every test as passing.
 
-## 3. Start the transit gateway
+## 3. Start the trip-plan gateway in local mode
 
-From now on, trip plans go through a small gateway that picks local MOTIS or [Transitous](https://transitous.org/). The new Caddyfile sends `/api/v6/plan` to it, so start it **before** restarting Caddy in step 7. Without it, every trip plan, including walking and driving routes from MOTIS, would fail.
+Trip plans now go through a small gateway that can pick local MOTIS or [Transitous](https://transitous.org/). The new Caddyfile sends every `/api/v6/plan` request to it, so start it **before** restarting Caddy in step 7. Without it, every trip plan, including walking and driving routes from MOTIS, would fail.
 
-Choose the mode with `WAYLINE_TRANSIT`:
-
-- `hybrid` (default): local MOTIS first, Transitous when MOTIS finds no trips.
-- `local`: MOTIS only. Nothing leaves the server.
-- `transitous`: every transit plan goes to Transitous.
+Transitous is on hold for now, so run the gateway with `WAYLINE_TRANSIT=local`. It then passes every plan to MOTIS, as before, and nothing leaves the server. Turning Transitous on later is described in [Adding Transitous later](#adding-transitous-later).
 
 Run it the same way you run MOTIS today (a systemd service, a terminal multiplexer, or similar), from the Wayline folder:
 
 ```sh
-WAYLINE_TRANSIT=hybrid \
-WAYLINE_CONTACT=https://phobos-station.uk/wayline/ \
-WAYLINE_VERSION=2026.12 \
-npm run transit:gateway
+WAYLINE_TRANSIT=local npm run transit:gateway
 ```
-
-`WAYLINE_CONTACT` goes into the `User-Agent` that Transitous asks for; use your website or a `mailto:` address. The daily cap (`TRANSITOUS_DAILY_LIMIT`, default 700) keeps Wayline under the 720 plans a day that Transitous asks to be told about. Leave it there unless you have agreed a higher figure with the Transitous maintainers. Other settings are in the [README](../README.md#transit-trip-planning).
 
 A systemd unit could look like this. Adjust the user, folder and path to `npm`:
 
 ```ini
 [Unit]
-Description=Wayline transit gateway
+Description=Wayline trip-plan gateway
 After=network-online.target
 
 [Service]
 WorkingDirectory=/path/to/wayline
-Environment=WAYLINE_TRANSIT=hybrid
-Environment=WAYLINE_CONTACT=https://phobos-station.uk/wayline/
-Environment=WAYLINE_VERSION=2026.12
+Environment=WAYLINE_TRANSIT=local
 ExecStart=/usr/bin/npm run transit:gateway
 Restart=on-failure
 User=wayline
@@ -106,16 +95,15 @@ User=wayline
 WantedBy=multi-user.target
 ```
 
+The gateway's default mode is `hybrid`, which does call Transitous, so make sure `WAYLINE_TRANSIT=local` is set wherever it runs. The same applies on a development machine: `npm run dev` and `npm start` run the gateway inside Vite, so set `WAYLINE_TRANSIT=local` there too.
+
 **Check**, straight against the gateway:
 
 ```sh
-# Calgary trip: should come from local MOTIS
 curl -s -D - -o /dev/null 'http://127.0.0.1:8098/api/v6/plan?fromPlace=51.044700,-114.071900&toPlace=51.078200,-114.130000&transitModes=TRANSIT'
-# Edmonton trip, outside the local timetables: in hybrid mode it should come from Transitous
-curl -s -D - -o /dev/null 'http://127.0.0.1:8098/api/v6/plan?fromPlace=53.544400,-113.490900&toPlace=53.523200,-113.526300&transitModes=TRANSIT'
 ```
 
-Both should answer `200` with `X-Wayline-Transit-Source: local` for the first and `transitous` for the second. The log line `Transit gateway (hybrid) on http://127.0.0.1:8098` confirms the mode.
+It should answer `200` with `X-Wayline-Transit-Source: local`, and the log line should read `Transit gateway (local) on http://127.0.0.1:8098`.
 
 ## 4. Rebuild the place catalog
 
@@ -180,7 +168,7 @@ npm run build
 The new [Caddyfile](../config/Caddyfile) adds:
 
 - `/api/valhalla/route` and `/api/valhalla/status` to Valhalla on `127.0.0.1:8002`;
-- `/api/v6/plan` to the transit gateway on `127.0.0.1:8098`, with geocoding and departures still going to MOTIS on `127.0.0.1:8097`;
+- `/api/v6/plan` to the trip-plan gateway on `127.0.0.1:8098`, with geocoding and departures still going to MOTIS on `127.0.0.1:8097`;
 - `POST /api/wikimedia/oauth2/access_token` to Meta-Wiki for the Wikimedia sign-in.
 
 Restart the Caddy process that serves this file so it picks up the change. The Caddyfile turns Caddy's admin API off (`admin off`), so `caddy reload` can't reach it: restart the service instead (for example `systemctl restart caddy`), or stop it and run `caddy run --config config/Caddyfile` again. Expect a second or two without the site. Carry over any blocks you added yourself.
@@ -194,7 +182,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/api/valhalla/stat
 
 Then, on the public site:
 
-- Plan a transit trip in Calgary and one outside it, such as within Edmonton. The second should show a credit line linking to Transitous's data sources.
+- Plan a transit trip and a walking route in Calgary. Both should work as before.
 - Open a business's place page. It should show "Last checked" or "Last edited", and **Suggest an edit**.
 - With the OpenStreetMap client ID set, **Sign in with OpenStreetMap** should open a popup and return you signed in. To test an edit without touching real data, use the OSM development server described in [contributions](contributions.md#setting-up-openstreetmap-sign-in).
 - With the Wikimedia ID set, **Add photo** should appear on a place's Overview, and sign-in should come back to the site.
@@ -246,7 +234,7 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 
 - **Valhalla:** rebuild with `VALHALLA_REBUILD=True` every week or two for fresh OpenStreetMap edits. Expect Valhalla to stop serving while it rebuilds, so routes fall back to MOTIS and the Start button is hidden until it finishes.
 - **Place catalog:** run `npm run data:prepare -- --pois` after refreshing the extract, then `npm run build`.
-- **Transitous:** if the gateway log shows the daily limit being reached, either set `WAYLINE_TRANSIT=local` or ask the Transitous maintainers about a higher limit.
+- **Trip-plan gateway:** keep it running with `WAYLINE_TRANSIT=local` alongside MOTIS.
 - **Live vehicles:** `npm run transit:vehicles` is unchanged.
 
 ## Rolling back
@@ -254,7 +242,6 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 Each piece can be turned off on its own:
 
 - **Valhalla:** `docker compose -f config/valhalla/compose.yml down`. The site falls back to MOTIS.
-- **Transitous:** restart the gateway with `WAYLINE_TRANSIT=local`.
 - **Sign-in buttons:** remove the IDs from `.env.local` and rebuild.
 
 To go back to the previous version entirely:
@@ -268,6 +255,20 @@ git switch --detach "$(cat ../wayline-before-migration.txt)"
 ```
 
 The old Caddyfile sends trip plans straight to MOTIS, so the gateway and Valhalla can stay stopped. Run `npm ci` again if you need to rebuild on the old commit.
+
+## Adding Transitous later
+
+When development is far enough along to use Transitous:
+
+1. Restart the gateway with `WAYLINE_TRANSIT=hybrid` (local MOTIS first, Transitous when MOTIS finds no trips), `WAYLINE_CONTACT` set to your website or a `mailto:` address for the `User-Agent` that Transitous asks for, and `WAYLINE_VERSION` set to your release.
+2. Leave `TRANSITOUS_DAILY_LIMIT` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers.
+3. Check with a trip outside the local timetables, for example within Edmonton: the response should carry `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
+
+```sh
+curl -s -D - -o /dev/null 'http://127.0.0.1:8098/api/v6/plan?fromPlace=53.544400,-113.490900&toPlace=53.523200,-113.526300&transitModes=TRANSIT'
+```
+
+Other settings are in the [README](../README.md#transit-trip-planning).
 
 ## Not covered here
 
