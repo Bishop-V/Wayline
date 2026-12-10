@@ -1,0 +1,307 @@
+// OpenStreetMap sign-in, Notes and small tag edits, run entirely in the browser.
+// Sign-in uses OAuth 2.0 with PKCE, so Wayline never sees a password and needs no server secret.
+import settings from '../config/contributions.json';
+
+export type Point = [number, number];
+export type OsmUser = { id: number; name: string };
+export type TagChanges = Record<string, string | null>;
+export type TagDifference = { key: string; from?: string; to?: string };
+export type LoadedElement = { feature: string; element: Element; tags: Record<string, string>; version: number };
+type Session = { token: string; user: OsmUser; server: string };
+type PendingLogin = { state: string; verifier: string; returnTo: string; popup: boolean; server: string; expires: number };
+export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?: string };
+
+const env = import.meta.env as Record<string, string | undefined>;
+const base = new URL(import.meta.env.BASE_URL, document.baseURI);
+const trim = (value: string) => value.trim().replace(/\/+$/, '');
+export const osmWebsite = trim(env.VITE_OSM_WEBSITE || settings.osmWebsite);
+export const osmApi = trim(env.VITE_OSM_API || settings.osmApi);
+const clientId = (env.VITE_OSM_CLIENT_ID || settings.clientId).trim();
+export const contributionsEnabled = settings.enabled !== false;
+export const notesEnabled = contributionsEnabled && settings.notes !== false;
+export const loginAvailable = contributionsEnabled && clientId !== '';
+export const staleAfterDays = settings.staleAfterDays || 365;
+export const redirectUri = new URL('osm-login.html', base).href;
+const scope = 'read_prefs write_api write_notes';
+const sessionKey = 'wayline-osm-session';
+const pendingKey = 'wayline-osm-login';
+const channelName = 'wayline-osm-login';
+const osmReference = /^(node|way|relation)\/(\d+)$/;
+
+export class OsmError extends Error {
+  constructor(readonly status: number, text: string) {
+    super(text);
+  }
+}
+
+function readJson<T>(storage: Storage, key: string): T | undefined {
+  try {
+    const value = storage.getItem(key);
+    return value ? JSON.parse(value) as T : undefined;
+  } catch { return; }
+}
+
+function readSession() {
+  const session = readJson<Session>(localStorage, sessionKey);
+  return session?.server === osmApi && session.token ? session : undefined;
+}
+
+export function signedInUser() {
+  return loginAvailable ? readSession()?.user : undefined;
+}
+
+function broadcast(message: LoginMessage) {
+  try {
+    const channel = new BroadcastChannel(channelName);
+    channel.postMessage(message);
+    channel.close();
+  } catch { /* Older browsers still get the storage event. */ }
+}
+
+export function onSessionChange(listener: (message: LoginMessage) => void) {
+  let channel: BroadcastChannel | undefined;
+  try {
+    channel = new BroadcastChannel(channelName);
+    channel.onmessage = (event: MessageEvent<LoginMessage>) => listener(event.data);
+  } catch { channel = undefined; }
+  const storage = (event: StorageEvent) => {
+    if (!channel && event.key === sessionKey) listener({ type: event.newValue ? 'signed-in' : 'signed-out' });
+  };
+  window.addEventListener('storage', storage);
+  return () => {
+    channel?.close();
+    window.removeEventListener('storage', storage);
+  };
+}
+
+function base64Url(bytes: Uint8Array) {
+  let text = '';
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function codeChallenge(verifier: string) {
+  return base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+}
+
+/** Starts sign-in. Call it straight from a click so the browser allows the sign-in window. */
+export function signIn(returnTo = location.href) {
+  if (!loginAvailable) throw new Error('OpenStreetMap sign-in is not set up on this server.');
+  const popup = window.open('', 'wayline-osm-login', 'popup,width=560,height=720');
+  const state = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const pending: PendingLogin = { state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000 };
+  localStorage.setItem(pendingKey, JSON.stringify(pending));
+  return codeChallenge(verifier).then((challenge) => {
+    const authorize = new URL(osmWebsite + '/oauth2/authorize');
+    authorize.search = new URLSearchParams({
+      response_type: 'code', client_id: clientId, redirect_uri: redirectUri, scope, state,
+      code_challenge: challenge, code_challenge_method: 'S256',
+    }).toString();
+    if (popup) popup.location.href = authorize.href;
+    else location.assign(authorize.href);
+  }, (error: unknown) => {
+    popup?.close();
+    throw error;
+  });
+}
+
+/** Runs on osm-login.html after OpenStreetMap sends the person back. */
+export async function completeSignIn(url = new URL(location.href)) {
+  const pending = readJson<PendingLogin>(localStorage, pendingKey);
+  localStorage.removeItem(pendingKey);
+  const params = url.searchParams;
+  const fail = (error: string) => {
+    broadcast({ type: 'failed', error });
+    return { ok: false as const, error, popup: pending?.popup ?? false, returnTo: pending?.returnTo };
+  };
+  if (params.get('error')) {
+    return fail(params.get('error') === 'access_denied' ? 'Sign-in was cancelled.' : 'OpenStreetMap could not sign you in.');
+  }
+  const code = params.get('code');
+  if (!pending || !code || pending.state !== params.get('state') || pending.expires < Date.now() || pending.server !== osmApi) {
+    return fail('This sign-in link has expired. Start again from Wayline.');
+  }
+  try {
+    const response = await fetch(osmWebsite + '/oauth2/token', {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: clientId, code_verifier: pending.verifier,
+      }),
+    });
+    if (!response.ok) throw new OsmError(response.status, 'The sign-in could not be completed.');
+    const { access_token: token } = await response.json() as { access_token?: string };
+    if (!token) throw new Error('The sign-in could not be completed.');
+    const details = await fetch(osmApi + '/api/0.6/user/details.json', { headers: { Authorization: 'Bearer ' + token } });
+    if (!details.ok) throw new OsmError(details.status, 'Your OpenStreetMap account details are unavailable.');
+    const { user } = await details.json() as { user: { id: number; display_name: string } };
+    const session: Session = { token, user: { id: user.id, name: user.display_name }, server: osmApi };
+    localStorage.setItem(sessionKey, JSON.stringify(session));
+    broadcast({ type: 'signed-in' });
+    return { ok: true as const, user: session.user, popup: pending.popup, returnTo: pending.returnTo };
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'The sign-in could not be completed.');
+  }
+}
+
+export async function signOut() {
+  const session = readSession();
+  localStorage.removeItem(sessionKey);
+  broadcast({ type: 'signed-out' });
+  if (!session) return;
+  await fetch(osmWebsite + '/oauth2/revoke', {
+    method: 'POST', body: new URLSearchParams({ token: session.token, client_id: clientId }),
+  }).catch(() => undefined);
+}
+
+async function request(path: string, init: RequestInit = {}, signedIn = true) {
+  const headers = new Headers(init.headers);
+  const session = signedIn && loginAvailable ? readSession() : undefined;
+  if (signedIn && !session) throw new OsmError(401, 'Sign in to OpenStreetMap first.');
+  if (session) headers.set('Authorization', 'Bearer ' + session.token);
+  const response = await fetch(osmApi + path, { ...init, headers });
+  if (response.status === 401 && session) {
+    localStorage.removeItem(sessionKey);
+    broadcast({ type: 'signed-out' });
+  }
+  if (!response.ok) throw new OsmError(response.status, (await response.text().catch(() => '')).slice(0, 300));
+  return response;
+}
+
+/** Leaves a public OpenStreetMap Note. Notes from people who are not signed in are anonymous. */
+export async function createNote([lon, lat]: Point, text: string) {
+  const body = new URLSearchParams({ lat: lat.toFixed(7), lon: lon.toFixed(7), text });
+  const response = await request('/api/0.6/notes.json', { method: 'POST', body }, Boolean(signedInUser()));
+  const data = await response.json() as { properties?: { id?: number } };
+  const id = data.properties?.id;
+  return { id, url: id ? osmWebsite + '/note/' + id : undefined };
+}
+
+export function noteFormUrl([lon, lat]: Point) {
+  return osmWebsite + '/note/new#map=19/' + lat + '/' + lon;
+}
+
+export function editorUrl(feature: string) {
+  const match = osmReference.exec(feature);
+  const url = new URL(osmWebsite + '/edit');
+  if (match) url.searchParams.set(match[1], match[2]);
+  return url.href;
+}
+
+export function featureUrl(feature: string) {
+  return osmWebsite + '/' + feature;
+}
+
+function tagsOf(element: Element) {
+  const tags: Record<string, string> = {};
+  for (const tag of element.querySelectorAll(':scope > tag')) tags[tag.getAttribute('k') ?? ''] = tag.getAttribute('v') ?? '';
+  return tags;
+}
+
+/** Reads the current version of a feature, so edits start from what is on OpenStreetMap now. */
+export async function loadElement(feature: string): Promise<LoadedElement> {
+  const match = osmReference.exec(feature);
+  if (!match) throw new Error('This place is not linked to OpenStreetMap.');
+  const response = await request('/api/0.6/' + feature, {}, false).catch((error: unknown) => {
+    if (error instanceof OsmError && error.status === 410) throw new Error('This place was removed from OpenStreetMap.');
+    throw error;
+  });
+  const xml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+  const element = xml.querySelector(`osm > ${match[1]}[id="${match[2]}"]`);
+  if (!element || element.getAttribute('visible') === 'false') throw new Error('This place was removed from OpenStreetMap.');
+  return { feature, element, tags: tagsOf(element), version: Number(element.getAttribute('version')) };
+}
+
+/** Lists the tag changes that would actually alter the feature. Empty values remove a tag. */
+export function tagDifferences(current: Record<string, string>, changes: TagChanges): TagDifference[] {
+  const differences: TagDifference[] = [];
+  for (const [key, raw] of Object.entries(changes)) {
+    const value = raw?.trim() || undefined;
+    const from = Object.hasOwn(current, key) ? current[key] : undefined;
+    if (value !== from) differences.push({ key, from, to: value });
+  }
+  return differences;
+}
+
+const keptAttributes = new Set(['id', 'version', 'lat', 'lon']);
+
+export function modifiedElement(loaded: LoadedElement, differences: TagDifference[], changeset: number) {
+  const element = loaded.element.cloneNode(true) as Element;
+  for (const name of element.getAttributeNames()) {
+    if (!keptAttributes.has(name)) element.removeAttribute(name);
+  }
+  element.setAttribute('changeset', String(changeset));
+  const keys = new Set(differences.map(({ key }) => key));
+  for (const tag of [...element.querySelectorAll(':scope > tag')]) {
+    if (keys.has(tag.getAttribute('k') ?? '')) tag.remove();
+  }
+  for (const { key, to } of differences) {
+    if (to === undefined) continue;
+    const tag = element.ownerDocument.createElementNS(null, 'tag');
+    tag.setAttribute('k', key);
+    tag.setAttribute('v', to);
+    element.append(tag);
+  }
+  return element;
+}
+
+const xmlDocument = (source: string) => new DOMParser().parseFromString(source, 'application/xml');
+
+function changesetXml(tags: Record<string, string>) {
+  const xml = xmlDocument('<osm/>');
+  const changeset = xml.createElementNS(null, 'changeset');
+  for (const [k, v] of Object.entries(tags)) {
+    const tag = xml.createElementNS(null, 'tag');
+    tag.setAttribute('k', k);
+    tag.setAttribute('v', v);
+    changeset.append(tag);
+  }
+  xml.documentElement.append(changeset);
+  return new XMLSerializer().serializeToString(xml);
+}
+
+function osmChangeXml(element: Element) {
+  const xml = xmlDocument('<osmChange version="0.6" generator="Wayline"/>');
+  const modify = xml.createElementNS(null, 'modify');
+  modify.append(xml.importNode(element, true));
+  xml.documentElement.append(modify);
+  return new XMLSerializer().serializeToString(xml);
+}
+
+/** Uploads one feature's tag changes in a changeset of its own, under the signed-in account. */
+export async function saveTags(loaded: LoadedElement, changes: TagChanges, comment: string, survey: boolean) {
+  const differences = tagDifferences(loaded.tags, changes);
+  if (!differences.length) return { changed: false as const };
+  const tags: Record<string, string> = { created_by: 'Wayline', comment: comment.trim().slice(0, 255) };
+  if (survey) tags.source = 'survey';
+  if (navigator.language) tags.locale = navigator.language;
+  const xmlHeaders = { 'Content-Type': 'text/xml; charset=utf-8' };
+  const id = Number(await (await request('/api/0.6/changeset/create', {
+    method: 'PUT', headers: xmlHeaders, body: changesetXml(tags),
+  })).text());
+  if (!Number.isSafeInteger(id)) throw new Error('OpenStreetMap did not open a changeset.');
+  try {
+    await request('/api/0.6/changeset/' + id + '/upload', {
+      method: 'POST', headers: xmlHeaders, body: osmChangeXml(modifiedElement(loaded, differences, id)),
+    }).catch((error: unknown) => {
+      if (error instanceof OsmError && error.status === 409) {
+        throw new Error('Someone changed this place on OpenStreetMap a moment ago. Open it again to see the new details.');
+      }
+      throw error;
+    });
+  } finally {
+    await request('/api/0.6/changeset/' + id + '/close', { method: 'PUT' }).catch(() => undefined);
+  }
+  return { changed: true as const, changeset: id, url: osmWebsite + '/changeset/' + id, differences };
+}
+
+export function contributionError(error: unknown) {
+  if (error instanceof OsmError) {
+    if (error.status === 401 || error.status === 403) return 'OpenStreetMap needs you to sign in again.';
+    if (error.status === 429) return 'OpenStreetMap is limiting requests right now. Try again in a few minutes.';
+    if (error.status >= 500) return 'OpenStreetMap is unavailable right now. Try again later.';
+    return error.message || 'OpenStreetMap did not accept the change.';
+  }
+  if (error instanceof TypeError) return 'OpenStreetMap could not be reached. Check your connection.';
+  return error instanceof Error ? error.message : 'Something went wrong.';
+}

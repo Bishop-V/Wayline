@@ -1,0 +1,413 @@
+// Place page contributions: when a place was last checked, "Suggest an edit", and one quiet question.
+// Everything goes to OpenStreetMap: tag edits for signed-in people, public Notes for everyone else.
+import {
+  contributionError, contributionsEnabled, createNote, editorUrl, featureUrl, loadElement, loginAvailable, noteFormUrl,
+  notesEnabled, OsmError, onSessionChange, saveTags, signedInUser, signIn, signOut, staleAfterDays, tagDifferences,
+} from './osm-api';
+import type { LoadedElement, TagChanges, TagDifference } from './osm-api';
+import { isBusiness, osmFeature } from './places';
+import type { Place } from './places';
+import { action, drawIcons, element, externalLink, icon, iconAction } from './ui';
+
+type Answer = 'dismissed' | 'answered';
+type Question = { id: string; text: string; choices: [label: string, run: () => void][] };
+type Field = { label: string; keys: string[]; type?: string; hint?: string; options?: [string, string][] };
+
+const answersKey = 'wayline-place-questions';
+const fields: Field[] = [
+  { label: 'Name', keys: ['name'] },
+  { label: 'Opening hours', keys: ['opening_hours'], hint: 'For example: Mo-Fr 09:00-17:00; Sa 10:00-14:00' },
+  { label: 'Phone', keys: ['contact:phone', 'phone'], type: 'tel' },
+  { label: 'Website', keys: ['contact:website', 'website'], type: 'url' },
+  { label: 'Step-free entry', keys: ['wheelchair'], options: [['', 'Not known'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']] },
+];
+const keyLabels: Record<string, string> = { check_date: 'Last checked in person' };
+for (const field of fields) for (const key of field.keys) keyLabels[key] = field.label;
+const accessLabels: Record<string, string> = { yes: 'step-free entry', limited: 'partly step-free entry', no: 'no step-free entry' };
+const inPersonRule = 'Only add what you have seen in person. Please don’t copy details from other maps or websites.';
+
+export function today(now = new Date()) {
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+}
+
+function parseDate(value?: string) {
+  const match = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(value ?? '');
+  return match ? { time: Date.UTC(+match[1], +match[2] - 1, match[3] ? +match[3] : 1), day: Boolean(match[3]) } : undefined;
+}
+
+export function formatPlaceDate(value: string) {
+  const date = parseDate(value);
+  if (!date) return value;
+  return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: date.day ? 'numeric' : undefined, timeZone: 'UTC' })
+    .format(date.time);
+}
+
+/** The newest sign that someone looked at the place: a check date, or failing that the last edit. */
+export function freshness(place: Pick<Place, 'checkDate' | 'lastEdited'>) {
+  const dates = [place.checkDate, place.lastEdited].map(parseDate).filter((date) => date !== undefined);
+  return dates.length ? Math.max(...dates.map(({ time }) => time)) : undefined;
+}
+
+export function isStale(place: Pick<Place, 'checkDate' | 'lastEdited'>, now = Date.now()) {
+  const time = freshness(place);
+  // Places without any date come from older data downloads, so they are not asked about.
+  return time !== undefined && now - time > staleAfterDays * 86_400_000;
+}
+
+function readAnswers(): Record<string, Answer> {
+  try { return JSON.parse(localStorage.getItem(answersKey) ?? '{}') as Record<string, Answer>; } catch { return {}; }
+}
+
+function rememberAnswer(feature: string, answer: Answer) {
+  const answers = readAnswers();
+  delete answers[feature];
+  answers[feature] = answer;
+  const entries = Object.entries(answers);
+  try { localStorage.setItem(answersKey, JSON.stringify(Object.fromEntries(entries.slice(-2000)))); } catch { /* Private mode. */ }
+}
+
+function noteText(place: Place, feature: string, report: string) {
+  return `${report.trim()}\n\nPlace: ${place.name} (${featureUrl(feature)})\nSent from Wayline by a visitor on ${today()}.`;
+}
+
+/** Picks at most one question for a place, or none once the person has answered or dismissed one there. */
+export function pickQuestion(place: Place, now = Date.now()) {
+  const feature = osmFeature(place);
+  if (!contributionsEnabled || !feature || readAnswers()[feature]) return;
+  const business = isBusiness(place);
+  if (business && isStale(place, now)) return 'open' as const;
+  if (business && !place.wheelchair) return 'wheelchair' as const;
+  if (business && !place.openingHours) return 'hours' as const;
+}
+
+function button(text: string, click: () => void, className = 'place-question-choice') {
+  const control = element('button', className, text);
+  control.type = 'button';
+  control.addEventListener('click', click);
+  return control;
+}
+
+function renderQuestion(line: HTMLElement, place: Place, feature: string, openDialog: (view: 'edit' | 'note', note?: string) => void) {
+  const kind = pickQuestion(place);
+  if (!kind) {
+    line.remove();
+    return;
+  }
+  const finish = (text: string, link?: [string, string]) => {
+    rememberAnswer(feature, 'answered');
+    line.replaceChildren(element('span', '', text));
+    if (link) line.append(' ', externalLink(link[0], link[1]));
+  };
+  const working = (text: string) => line.replaceChildren(element('span', '', text));
+  const fail = (error: unknown, retry: () => void) => {
+    line.replaceChildren(element('span', '', contributionError(error) + ' '), button('Try again', retry));
+  };
+  const confirm = (text: string, label: string, run: () => void) => {
+    line.replaceChildren(element('span', '', text + ' '), button(label, run), button('Cancel', () => renderQuestion(line, place, feature, openDialog)));
+  };
+  const sendNote = (report: string) => confirm(
+    'Leave a public note so local mappers can update OpenStreetMap?', 'Send note', function send() {
+      working('Sending your note…');
+      createNote(place.point, noteText(place, feature, report))
+        .then(({ url }) => finish('Thanks. Local mappers can now see your note.', url ? ['View note', url] : undefined))
+        .catch((error: unknown) => {
+          if (error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()) {
+            finish('OpenStreetMap needs you to sign in to leave notes.', ['Open the note form', noteFormUrl(place.point)]);
+          } else fail(error, send);
+        });
+    });
+  const saveTag = (changes: TagChanges, describe: string, comment: string, onlyIfMissing: string | undefined) => {
+    const user = signedInUser();
+    if (!user) return;
+    confirm(`Save ${describe} to OpenStreetMap as ${user.name}?`, 'Save', function save() {
+      working('Saving to OpenStreetMap…');
+      loadElement(feature).then((loaded) => {
+        if (onlyIfMissing && loaded.tags[onlyIfMissing]) return { changed: false as const };
+        return saveTags(loaded, changes, comment, true);
+      }).then((result) => finish(result.changed ? 'Thanks. Your answer is on OpenStreetMap.' : 'Someone already added this. Thanks!',
+        result.changed ? ['View change', result.url] : undefined))
+        .catch((error: unknown) => fail(error, save));
+    });
+  };
+  const offerSignIn = (text: string) => {
+    rememberAnswer(feature, 'answered');
+    line.replaceChildren(element('span', '', text + ' '));
+    if (loginAvailable) line.append(button('Sign in to OpenStreetMap', () => { void signIn().catch(() => {}); }));
+  };
+
+  const question: Question = kind === 'open' ? {
+    id: 'open',
+    text: `Is ${place.name} still open?`,
+    choices: [
+      ['Yes', () => signedInUser()
+        ? saveTag({ check_date: today() }, 'today as the last time it was checked', `Confirm ${place.name} is open`, undefined)
+        : offerSignIn(loginAvailable ? 'Thanks! Sign in to save that for everyone.' : 'Thanks!')],
+      ['No, it closed', () => notesEnabled ? sendNote(`${place.name} has closed.`) : finish('Thanks!')],
+    ],
+  } : kind === 'wheelchair' ? {
+    id: 'wheelchair',
+    text: `Can you get into ${place.name} without steps?`,
+    choices: (['yes', 'limited', 'no'] as const).map((value) => [{ yes: 'Yes', limited: 'Partly', no: 'No' }[value], () => {
+      if (signedInUser()) saveTag({ wheelchair: value }, accessLabels[value], `Add step-free access for ${place.name}`, 'wheelchair');
+      else if (notesEnabled) sendNote(`Wheelchair access: ${accessLabels[value]}.`);
+      else finish('Thanks!');
+    }]),
+  } : {
+    id: 'hours',
+    text: `Know when ${place.name} is open?`,
+    choices: [['Add hours', () => openDialog(signedInUser() ? 'edit' : 'note', 'Opening hours: ')]],
+  };
+
+  const text = element('span', 'place-question-text', question.text);
+  line.dataset.question = question.id;
+  line.replaceChildren(text, ...question.choices.map(([label, run]) => button(label, run)),
+    iconAction('x', 'Don’t ask about this place again', () => {
+      rememberAnswer(feature, 'dismissed');
+      line.remove();
+    }, 'icon-button place-question-dismiss'));
+  drawIcons(line);
+}
+
+let dialog: HTMLDialogElement | undefined;
+let stopListening: (() => void) | undefined;
+
+function contributionDialog() {
+  if (dialog) return dialog;
+  dialog = element('dialog', 'contribute-dialog');
+  dialog.setAttribute('aria-labelledby', 'contribute-title');
+  dialog.addEventListener('close', () => {
+    stopListening?.();
+    stopListening = undefined;
+  });
+  document.body.append(dialog);
+  return dialog;
+}
+
+function labelled(label: string, control: HTMLElement, hint?: string) {
+  const wrapper = element('label', 'contribute-field');
+  wrapper.append(element('span', '', label), control);
+  if (hint) wrapper.append(element('small', 'muted', hint));
+  return wrapper;
+}
+
+function differenceList(differences: TagDifference[]) {
+  const list = element('ul', 'contribute-changes');
+  for (const { key, from, to } of differences) {
+    const item = element('li');
+    item.append(element('strong', '', keyLabels[key] ?? key), element('span', '', from === undefined ? 'Added: ' + to
+      : to === undefined ? 'Removed: ' + from : `${from} → ${to}`));
+    list.append(item);
+  }
+  return list;
+}
+
+export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 'home', noteStart = '') {
+  const feature = osmFeature(place);
+  if (!contributionsEnabled || !feature) return;
+  const modal = contributionDialog();
+  const head = element('div', 'dialog-head');
+  const title = element('h2', '', 'Improve ' + place.name);
+  title.id = 'contribute-title';
+  const close = iconAction('x', 'Close', () => modal.close(), 'icon-button');
+  head.append(title, close);
+  const body = element('div', 'contribute-body');
+  const status = element('p', 'contribute-status');
+  status.setAttribute('role', 'status');
+  modal.replaceChildren(head, body, status);
+  const setStatus = (text: string, link?: [string, string]) => {
+    status.replaceChildren(text);
+    if (link) status.append(' ', externalLink(link[0], link[1]));
+  };
+
+  function account() {
+    const line = element('p', 'contribute-account');
+    const user = signedInUser();
+    if (user) {
+      line.append(`Signed in to OpenStreetMap as ${user.name}. `,
+        button('Sign out', () => { void signOut().then(() => show('home')); }, 'text-button'));
+    } else if (loginAvailable) {
+      line.append(button('Sign in with OpenStreetMap', () => {
+        signIn().catch((error: unknown) => setStatus(contributionError(error)));
+        setStatus('Finish signing in in the OpenStreetMap window.');
+      }, 'primary-button'), ' to edit details yourself.');
+    }
+    return line;
+  }
+
+  function home() {
+    const intro = element('p', '', 'Wayline’s place details come from OpenStreetMap, the map anyone can edit. What you add is public.');
+    const choices = element('div', 'contribute-choices');
+    if (signedInUser()) choices.append(action('Edit details', 'pencil', () => show('edit')));
+    if (notesEnabled) choices.append(action('Report a problem', 'message-square-warning', () => show('note')));
+    const editor = externalLink('Open in the OpenStreetMap editor', editorUrl(feature!));
+    editor.className = 'osm-link';
+    editor.append(icon('external-link'));
+    body.replaceChildren(intro, account(), choices, editor);
+  }
+
+  function note(start = '') {
+    const text = element('textarea');
+    text.rows = 4;
+    text.maxLength = 1800;
+    text.required = true;
+    text.value = start;
+    text.placeholder = 'For example: it moved next door, or it now closes at 9 PM.';
+    const user = signedInUser();
+    const privacy = element('p', 'muted', user
+      ? `Your note will be public and show your OpenStreetMap name, ${user.name}.`
+      : 'Your note will be public. It won’t include your name.');
+    const form = element('form', 'contribute-form');
+    const send = element('button', 'primary-button', 'Send note');
+    send.type = 'submit';
+    form.append(labelled('What’s wrong or missing?', text), privacy, element('p', 'muted', inPersonRule),
+      actions(send, button('Back', () => show('home'), 'text-button')));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!text.value.trim()) return;
+      send.disabled = true;
+      setStatus('Sending your note…');
+      createNote(place.point, noteText(place, feature!, text.value))
+        .then(({ url }) => {
+          rememberAnswer(feature!, 'answered');
+          body.replaceChildren(element('p', '', 'Thanks. Your note is on OpenStreetMap for local mappers to review.'));
+          setStatus('', url ? ['View your note', url] : undefined);
+        })
+        .catch((error: unknown) => {
+          send.disabled = false;
+          if (error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()) {
+            setStatus('OpenStreetMap needs you to sign in to leave notes.', ['Open the note form', noteFormUrl(place.point)]);
+          } else setStatus(contributionError(error));
+        });
+    });
+    body.replaceChildren(form);
+    text.focus();
+  }
+
+  function actions(...controls: HTMLElement[]) {
+    const row = element('div', 'contribute-actions');
+    row.append(...controls);
+    return row;
+  }
+
+  function edit() {
+    body.replaceChildren(element('p', 'muted', 'Loading the current details from OpenStreetMap…'));
+    loadElement(feature!).then((loaded) => editForm(loaded), (error: unknown) => {
+      body.replaceChildren(element('p', '', contributionError(error)), actions(button('Back', () => show('home'), 'text-button')));
+    });
+  }
+
+  function editForm(loaded: LoadedElement) {
+    const form = element('form', 'contribute-form');
+    const inputs: [key: string, control: HTMLInputElement | HTMLSelectElement][] = [];
+    for (const field of fields) {
+      const key = field.keys.find((candidate) => loaded.tags[candidate] !== undefined) ?? field.keys.at(-1)!;
+      let control: HTMLInputElement | HTMLSelectElement;
+      if (field.options) {
+        control = element('select');
+        const choices = [...field.options];
+        if (loaded.tags[key] && !choices.some(([value]) => value === loaded.tags[key])) choices.push([loaded.tags[key], loaded.tags[key]]);
+        for (const [value, label] of choices) {
+          const option = element('option', '', label);
+          option.value = value;
+          control.append(option);
+        }
+      } else {
+        control = element('input');
+        control.type = field.type ?? 'text';
+        control.maxLength = 255;
+        control.autocomplete = 'off';
+        if (key === 'name') control.required = true;
+      }
+      control.value = loaded.tags[key] ?? '';
+      inputs.push([key, control]);
+      form.append(labelled(field.label, control, field.hint));
+    }
+    const survey = element('input');
+    survey.type = 'checkbox';
+    const surveyLabel = element('label', 'contribute-check');
+    surveyLabel.append(survey, ' I checked these details in person today');
+    const comment = element('input');
+    comment.maxLength = 255;
+    comment.value = 'Update details for ' + place.name;
+    const review = element('button', 'primary-button', 'Review changes');
+    review.type = 'submit';
+    form.append(surveyLabel, labelled('Describe your change', comment), element('p', 'muted', inPersonRule),
+      actions(review, button('Back', () => show('home'), 'text-button')));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const changes: TagChanges = Object.fromEntries(inputs.map(([key, control]) => [key, control.value.trim() || null]));
+      const website = inputs.find(([key]) => key.endsWith('website'))?.[1].value.trim();
+      if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) {
+        setStatus('Enter the full website address, starting with https://');
+        return;
+      }
+      if (survey.checked) changes.check_date = today();
+      const differences = tagDifferences(loaded.tags, changes);
+      if (!differences.length) {
+        setStatus('Nothing has changed yet.');
+        return;
+      }
+      setStatus('');
+      confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, survey.checked);
+    });
+    body.replaceChildren(form);
+    inputs[0][1].focus();
+  }
+
+  function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string, survey: boolean) {
+    const save = button('Save to OpenStreetMap', () => {
+      save.disabled = true;
+      setStatus('Saving to OpenStreetMap…');
+      saveTags(loaded, changes, comment, survey).then((result) => {
+        rememberAnswer(feature!, 'answered');
+        body.replaceChildren(element('p', '', 'Saved. OpenStreetMap has your change now, and Wayline shows it after its next map update.'));
+        setStatus('', result.changed ? ['View your change', result.url] : undefined);
+      }, (error: unknown) => {
+        save.disabled = false;
+        setStatus(contributionError(error));
+      });
+    }, 'primary-button');
+    const user = signedInUser();
+    body.replaceChildren(element('p', '', `These changes will be saved publicly under your OpenStreetMap account${user ? ', ' + user.name : ''}:`),
+      differenceList(differences), actions(save, button('Back', () => editForm(loaded), 'text-button')));
+  }
+
+  function show(next: 'home' | 'edit' | 'note', start = '') {
+    setStatus('');
+    if (next === 'edit' && signedInUser()) edit();
+    else if (next === 'note' && notesEnabled) note(start);
+    else home();
+    drawIcons(modal);
+  }
+
+  stopListening?.();
+  stopListening = onSessionChange((message) => {
+    if (message.type === 'failed') setStatus(message.error ?? 'Sign-in did not finish.');
+    else show('home');
+  });
+  show(view, noteStart);
+  if (!modal.open) modal.showModal();
+}
+
+/** Adds "last checked", "Suggest an edit" and the quiet question to a place's Overview. */
+export function renderPlaceContribution(panel: HTMLElement, place: Place) {
+  const feature = osmFeature(place);
+  if (!contributionsEnabled || !feature) return;
+  const list = element('ul', 'detail-info place-contribution');
+  const checked = place.checkDate ? 'Checked in person ' + formatPlaceDate(place.checkDate)
+    : place.lastEdited ? 'Last updated on OpenStreetMap ' + formatPlaceDate(place.lastEdited) : undefined;
+  if (checked) {
+    const row = element('li', 'detail-info-row place-checked');
+    row.append(icon('history'), element('span', '', checked));
+    list.append(row);
+  }
+  const row = element('li', 'detail-info-row');
+  const suggest = button('Suggest an edit', () => openContribution(place), 'place-suggest-edit');
+  suggest.prepend(icon('pencil'));
+  row.append(suggest);
+  list.append(row);
+  panel.append(list);
+  const line = element('p', 'place-question');
+  panel.append(line);
+  renderQuestion(line, place, feature, (view, note) => openContribution(place, view, note));
+}

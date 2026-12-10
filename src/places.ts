@@ -9,7 +9,7 @@ export type PlaceBounds = [Point, Point];
 export type Place = {
   id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map';
   osm?: string; address?: string; phone?: string; website?: string;
-  description?: string; openingHours?: string; wheelchair?: string; operator?: string; network?: string;
+  description?: string; openingHours?: string; checkDate?: string; lastEdited?: string; wheelchair?: string; operator?: string; network?: string;
   religion?: string;
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
   aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;

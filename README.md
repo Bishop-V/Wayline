@@ -25,6 +25,8 @@ Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog an
 
 Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.
 
+Place pages show when each place was last checked and let people suggest edits. Reports become public OpenStreetMap Notes, and people signed in to OpenStreetMap can edit place details directly once the server's OAuth client ID is set. See [place contributions](docs/contributions.md).
+
 ## Search filters
 
 Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. To make known price tiers searchable, add a `priceLevel` from 1 to 4 under the place’s OSM type and ID in `config/search-overrides.json`. The Price control is available when matching places have price tiers.

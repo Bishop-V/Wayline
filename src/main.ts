@@ -3,6 +3,7 @@ import './style.css';
 import region from '../config/region.json';
 import { areaAt, areaByReference, areaForPlace, isLocality, isPopulatedPlace, loadAreas } from './areas';
 import type { MapArea } from './areas';
+import { renderPlaceContribution } from './contribute';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
@@ -1074,7 +1075,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
     renderLocalityRecommendations(overviewPanel, place,
       (item) => { void selectPlace(item); },
       (radius) => searchNearPlace(place, { category: 'hotels' }, radius));
-  }
+  } else renderPlaceContribution(overviewPanel, place);
   renderPlaceCover(heading, place, photos, cover);
   detail.replaceChildren(header, notice, overviewPanel, reviewsPanel, aboutPanel);
   if (transit) {

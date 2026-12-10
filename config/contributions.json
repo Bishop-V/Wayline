@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "notes": true,
+  "osmWebsite": "https://www.openstreetmap.org",
+  "osmApi": "https://api.openstreetmap.org",
+  "clientId": "",
+  "staleAfterDays": 365
+}
