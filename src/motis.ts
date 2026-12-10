@@ -39,6 +39,8 @@ export type Journey = {
   duration: number; startTime: string; endTime: string; legs: Leg[]; transfers?: number; stops?: RouteStop[];
   /** Present when the route came from Valhalla and can be followed with turn-by-turn guidance. */
   navigation?: NavigableRoute;
+  /** Set when a Transitous server planned the trip instead of this server's MOTIS. */
+  source?: 'transitous';
 };
 export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
 export type Departure = {
@@ -66,7 +68,7 @@ type TransitAlert = {
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const latLon = ([lon, lat]: Point) => [lat.toFixed(6), lon.toFixed(6)].join(',');
 
-async function get<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, params: Record<string, string>, signal?: AbortSignal) {
   const url = new URL(path, base);
   url.search = new URLSearchParams(params).toString();
   const response = await fetch(url, { signal, cache: 'no-store', headers: { Accept: 'application/json' } }).catch((error) => {
@@ -74,10 +76,18 @@ async function get<T>(path: string, params: Record<string, string>, signal?: Abo
     throw new Error('The local MOTIS service is unavailable.');
   });
   if (response.status === 400) throw new Error('The journey planner could not use these endpoints.');
+  if (response.status === 429) {
+    const reason = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    throw new Error(reason?.error || 'Transit trip planning is busy. Try again later.');
+  }
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('The local MOTIS service is unavailable.');
   }
-  return response.json() as Promise<T>;
+  return { data: await response.json() as T, source: response.headers.get('X-Wayline-Transit-Source') };
+}
+
+async function get<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  return (await request<T>(path, params, signal)).data;
 }
 
 export async function geocode(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
@@ -126,7 +136,7 @@ export function hasRouteElevation(journey: Journey) {
 async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, signal: AbortSignal, options?: RouteOptions,
   elevationCosts = options?.preference === 'climbing' ? 'LOW' : 'NONE'): Promise<Journey[]> {
   const transit = mode === 'TRANSIT';
-  const result = await get<{ direct: Journey[]; itineraries: Journey[] }>('api/v6/plan', {
+  const { data: result, source } = await request<{ direct: Journey[]; itineraries: Journey[] }>('api/v6/plan', {
     fromPlace: latLon(from), toPlace: latLon(to),
     transitModes: transit ? options?.transitServices.join(',') || 'TRANSIT' : '',
     directModes: transit ? '' : mode,
@@ -136,6 +146,7 @@ async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, sig
     ...(timing.kind !== 'now' ? { time: timing.time, arriveBy: String(timing.kind === 'arrive') } : {}),
   }, signal);
   const journeys = transit ? result.itineraries : result.direct;
+  if (source === 'transitous') for (const journey of journeys) journey.source = 'transitous';
   if (options?.preference === 'transfers') {
     journeys.sort((a, b) => (a.transfers ?? 0) - (b.transfers ?? 0));
   } else if (options?.preference === 'walking') {

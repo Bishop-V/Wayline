@@ -29,7 +29,7 @@ import { poiIcon } from './poi-symbols';
 import { asset, coverageAt, coverageNames, onMap, showMapStatus } from './region';
 import { regionalDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
-import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail } from './route-presentation';
+import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
 import { action, byId, drawIcons, element, externalLink, icon, iconAction, message, setControlLabel, websiteUrl } from './ui';
@@ -2008,6 +2008,8 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
   list.setAttribute('aria-label', 'Route choices');
   const elevation = element('div', 'journey-elevation');
   results.append(list, elevation);
+  const credit = transitCredit(journeys);
+  if (credit) results.append(credit);
   const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
   let resultsScroll = 0;
 
@@ -2144,16 +2146,23 @@ async function runDirections() {
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
     const areas = places.map((place) => coverageAt(place.point, 'routing'));
-    if (areas.some((area) => !area)) {
-      throw new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.');
-    }
-    if (new Set(areas).size > 1) throw new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.');
+    const coverageError = areas.some((area) => !area)
+      ? new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.')
+      : new Set(areas).size > 1
+        ? new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.')
+        : undefined;
+    // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
+    if (coverageError && currentMode !== 'TRANSIT') throw coverageError;
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
       rememberRoutePlace(place);
     });
-    const result = await planRoute(places, currentMode, schedule, controller.signal, options);
+    const result = await planRoute(places, currentMode, schedule, controller.signal, options).catch((error) => {
+      if (coverageError && !controller.signal.aborted) throw coverageError;
+      throw error;
+    });
     if (controller.signal.aborted) return;
+    if (coverageError && !result.length) throw coverageError;
     routeStatus.textContent = '';
     renderJourneys(result, currentMode, schedule.kind !== 'now');
   } catch (error) {

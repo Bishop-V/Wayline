@@ -191,8 +191,17 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   });
   addPoint(destination, journey.endTime, 'route-timeline-end');
   container.replaceChildren(title, overview, list);
-  if (currentMode === 'TRANSIT') container.append(element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
+  if (currentMode === 'TRANSIT') container.append(transitCredit([journey]) ?? element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
   drawIcons(container);
+}
+
+/** Transitous asks apps to link to its data sources wherever its trips appear. */
+export function transitCredit(journeys: Journey[]) {
+  if (!journeys.some((journey) => journey.source === 'transitous')) return;
+  const credit = element('p', 'journey-attribution muted');
+  credit.append('Trips planned with ', externalLink('Transitous', 'https://transitous.org/'),
+    ' using ', externalLink('open transit data', 'https://transitous.org/sources/'), '.');
+  return credit;
 }
 
 export function renderCyclingElevation(container: HTMLElement, journey: Journey) {
