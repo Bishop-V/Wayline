@@ -1,0 +1,86 @@
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// The server the app talks to. Override with -PwaylineServer=https://example.org/wayline/
+val waylineServer = providers.gradleProperty("waylineServer").getOrElse("https://phobos-station.uk/wayline/")
+
+android {
+    namespace = "io.github.bishop_v.wayline"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "io.github.bishop_v.wayline"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        buildConfigField("String", "WAYLINE_SERVER", "\"" + waylineServer.replace("\"", "") + "\"")
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    // Reproducible builds for F-Droid: no Google dependency metadata block in the APK.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+}
+
+/** Copies the web app's config/region.json into the app, so both read the same map extent and coverage. */
+abstract class SharedConfigTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val region: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val directory = output.get().asFile
+        directory.mkdirs()
+        region.get().asFile.copyTo(directory.resolve("region.json"), overwrite = true)
+    }
+}
+
+val sharedConfig = tasks.register<SharedConfigTask>("copySharedConfig") {
+    region.set(rootProject.layout.projectDirectory.file("../config/region.json"))
+}
+
+extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(sharedConfig, SharedConfigTask::output)
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.maplibre.android)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+}

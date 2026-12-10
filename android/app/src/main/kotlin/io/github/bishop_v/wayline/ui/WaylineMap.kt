@@ -1,0 +1,327 @@
+package io.github.bishop_v.wayline.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.bishop_v.wayline.core.Bounds
+import io.github.bishop_v.wayline.core.Journey
+import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.Region
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+private const val ROUTE_SOURCE = "wayline-route"
+private const val PIN_SOURCE = "wayline-pin"
+private const val PIN_IMAGE = "wayline-pin"
+private const val TAPPABLE_LABELS = "pois"
+
+/** What the rest of the app needs to ask the map. */
+class MapController internal constructor(private val map: MapLibreMap) {
+    val center: LonLat
+        get() = map.cameraPosition.target?.let { LonLat(it.longitude, it.latitude) } ?: LonLat(0.0, 0.0)
+
+    fun followLocation() {
+        runCatching {
+            val component = map.locationComponent
+            if (component.isLocationComponentActivated) {
+                component.cameraMode = CameraMode.TRACKING
+                component.zoomWhileTracking(15.0)
+            }
+        }
+    }
+}
+
+/** Space the map should keep clear when it frames a place or a route, in pixels. */
+data class MapInsets(val top: Int, val bottom: Int, val side: Int)
+
+@Composable
+fun WaylineMap(
+    region: Region,
+    styleJson: String?,
+    selected: Place?,
+    journeys: List<Journey>,
+    selectedJourney: Int,
+    locationGranted: Boolean,
+    insets: MapInsets,
+    onReady: (MapController) -> Unit,
+    onLongPress: (LonLat) -> Unit,
+    onLabelTap: (Place) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<Style?>(null) }
+    var locationActive by remember { mutableStateOf(false) }
+    val longPress by rememberUpdatedState(onLongPress)
+    val labelTap by rememberUpdatedState(onLabelTap)
+    val ready by rememberUpdatedState(onReady)
+    val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary.toArgb()
+
+    DisposableEffect(lifecycle, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(mapView) {
+        mapView.getMapAsync { loaded ->
+            val bounds = region.mapBounds
+            loaded.setLatLngBoundsForCameraTarget(bounds.toLatLngBounds())
+            loaded.setMinZoomPreference(region.config.minZoom)
+            loaded.cameraPosition = CameraPosition.Builder().target(region.center.toLatLng()).zoom(11.0).build()
+            loaded.uiSettings.isLogoEnabled = false
+            loaded.uiSettings.isAttributionEnabled = false
+            loaded.uiSettings.isCompassEnabled = true
+            loaded.addOnMapLongClickListener { point ->
+                longPress(LonLat(point.longitude, point.latitude))
+                true
+            }
+            loaded.addOnMapClickListener { point ->
+                val screen = loaded.projection.toScreenLocation(point)
+                val slop = 12 * context.resources.displayMetrics.density
+                val hit = loaded.queryRenderedFeatures(
+                    RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop), TAPPABLE_LABELS,
+                ).firstNotNullOfOrNull { it.toPlace() }
+                if (hit != null) labelTap(hit)
+                hit != null
+            }
+            map = loaded
+            ready(MapController(loaded))
+        }
+    }
+
+    LaunchedEffect(map, styleJson) {
+        val loaded = map ?: return@LaunchedEffect
+        val json = styleJson ?: return@LaunchedEffect
+        style = null
+        loaded.setStyle(Style.Builder().fromJson(json)) { loadedStyle ->
+            addWaylineLayers(context, loadedStyle, primary)
+            style = loadedStyle
+        }
+    }
+
+    LaunchedEffect(style, locationGranted) {
+        val loadedStyle = style ?: return@LaunchedEffect
+        val loaded = map ?: return@LaunchedEffect
+        if (locationGranted && !locationActive) {
+            enableLocation(context, loaded, loadedStyle)
+            locationActive = true
+        }
+    }
+
+    LaunchedEffect(style, selected) {
+        val source = style?.getSourceAs<GeoJsonSource>(PIN_SOURCE) ?: return@LaunchedEffect
+        val features = listOfNotNull(selected?.let { Feature.fromGeometry(it.point.toGeoPoint()) })
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    LaunchedEffect(style, journeys, selectedJourney) {
+        val source = style?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE) ?: return@LaunchedEffect
+        source.setGeoJson(routeFeatures(journeys, selectedJourney))
+    }
+
+    LaunchedEffect(map, insets) {
+        map?.uiSettings?.setCompassMargins(0, insets.top, insets.side, 0)
+    }
+
+    // Frame the selected place, unless it is already in view.
+    LaunchedEffect(map, selected?.id) {
+        val loaded = map ?: return@LaunchedEffect
+        val place = selected ?: return@LaunchedEffect
+        if (journeys.isNotEmpty()) return@LaunchedEffect
+        val visible = loaded.projection.visibleRegion.latLngBounds
+        val zoom = loaded.cameraPosition.zoom
+        if (visible.contains(place.point.toLatLng()) && zoom >= 13) return@LaunchedEffect
+        loaded.easeCamera(CameraUpdateFactory.newLatLngZoom(place.point.toLatLng(), maxOf(zoom, 15.0)), 600)
+    }
+
+    // Frame the chosen route above the sheet.
+    LaunchedEffect(map, journeys, selectedJourney, insets) {
+        val loaded = map ?: return@LaunchedEffect
+        val bounds = journeys.getOrNull(selectedJourney)?.bounds ?: return@LaunchedEffect
+        val padding = with(insets) { intArrayOf(side, top, side, bottom) }
+        loaded.easeCamera(
+            CameraUpdateFactory.newLatLngBounds(bounds.toLatLngBounds(), padding[0], padding[1], padding[2], padding[3]),
+            600,
+        )
+    }
+
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+private fun LonLat.toLatLng() = LatLng(lat, lon)
+private fun LonLat.toGeoPoint(): Point = Point.fromLngLat(lon, lat)
+private fun Bounds.toLatLngBounds(): LatLngBounds =
+    if (west == east || south == north) {
+        LatLngBounds.from(north + 0.002, east + 0.002, south - 0.002, west - 0.002)
+    } else {
+        LatLngBounds.from(north, east, south, west)
+    }
+
+private fun Feature.toPlace(): Place? {
+    val name = (if (hasProperty("name:en")) getStringProperty("name:en") else null)
+        ?: (if (hasProperty("name")) getStringProperty("name") else null)
+        ?: return null
+    val point = geometry() as? Point ?: return null
+    val kind = if (hasProperty("kind")) getStringProperty("kind") else "place"
+    return Place(
+        id = "map:" + (id() ?: "$name:${point.longitude()}:${point.latitude()}"),
+        name = name,
+        point = LonLat(point.longitude(), point.latitude()),
+        kind = kind,
+    )
+}
+
+private fun routeColor(mode: String, routeColor: String?): Int {
+    val hex = routeColor?.trim()?.removePrefix("#")
+    if (hex != null && hex.length == 6 && hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+        return (0xFF000000 or hex.toLong(16)).toInt()
+    }
+    return when (mode) {
+        "WALK" -> WaylineColors.walk
+        "BIKE", "BIKE_RENTAL" -> WaylineColors.bike
+        "CAR", "CAR_PARKING" -> WaylineColors.car
+        else -> WaylineColors.transit
+    }.toArgb()
+}
+
+private fun colorHex(color: Int) = String.format("#%06X", 0xFFFFFF and color)
+
+/** Every leg of every journey; the chosen one is marked so it draws on top in colour. */
+private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollection {
+    val features = journeys.withIndex().sortedBy { it.index == selected }.flatMap { (index, journey) ->
+        journey.legs.mapNotNull { leg ->
+            val line = runCatching { leg.line }.getOrNull()?.takeIf { it.size >= 2 } ?: return@mapNotNull null
+            Feature.fromGeometry(LineString.fromLngLats(line.map { it.toGeoPoint() })).apply {
+                addBooleanProperty("selected", index == selected)
+                addStringProperty("color", colorHex(routeColor(leg.mode, leg.routeColor)))
+            }
+        }
+    }
+    return FeatureCollection.fromFeatures(features)
+}
+
+private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is SymbolLayer }?.id
+
+private fun addWaylineLayers(context: Context, style: Style, accent: Int) {
+    style.addImage(PIN_IMAGE, pinBitmap(context, accent))
+    style.addSource(GeoJsonSource(ROUTE_SOURCE))
+    style.addSource(GeoJsonSource(PIN_SOURCE))
+    val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
+    val other = Expression.eq(Expression.get("selected"), Expression.literal(false))
+    val routeLayers = listOf(
+        LineLayer("wayline-route-other", ROUTE_SOURCE).withFilter(other).withProperties(
+            PropertyFactory.lineColor("#78849D"), PropertyFactory.lineWidth(6f), PropertyFactory.lineOpacity(0.8f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ),
+        LineLayer("wayline-route-casing", ROUTE_SOURCE).withFilter(selected).withProperties(
+            PropertyFactory.lineColor("#FFFFFF"), PropertyFactory.lineWidth(9f), PropertyFactory.lineOpacity(0.92f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ),
+        LineLayer("wayline-route", ROUTE_SOURCE).withFilter(selected).withProperties(
+            PropertyFactory.lineColor(Expression.get("color")), PropertyFactory.lineWidth(5f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ),
+    )
+    // Routes draw under the labels, so street names stay readable.
+    val below = firstLabelLayer(style)
+    for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    style.addLayer(
+        SymbolLayer("wayline-pin", PIN_SOURCE).withProperties(
+            PropertyFactory.iconImage(PIN_IMAGE),
+            PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+        ),
+    )
+}
+
+/** A map pin in Wayline's accent colour with a white centre. */
+private fun pinBitmap(context: Context, color: Int): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val width = (28 * density).toInt()
+    val height = (38 * density).toInt()
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val radius = width / 2f - density
+    val cx = width / 2f
+    val cy = radius + density
+    val path = Path().apply {
+        addCircle(cx, cy, radius, Path.Direction.CW)
+        moveTo(cx - radius * 0.62f, cy + radius * 0.78f)
+        lineTo(cx, height - density)
+        lineTo(cx + radius * 0.62f, cy + radius * 0.78f)
+        close()
+    }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
+    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x40000000; style = Paint.Style.STROKE; strokeWidth = density }
+    canvas.drawPath(path, fill)
+    canvas.drawPath(path, edge)
+    canvas.drawCircle(cx, cy, radius * 0.38f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE })
+    return bitmap
+}
+
+@SuppressLint("MissingPermission") // Called only after the person grants location access.
+private fun enableLocation(context: Context, map: MapLibreMap, style: Style) {
+    val component = map.locationComponent
+    if (!component.isLocationComponentActivated) {
+        component.activateLocationComponent(
+            LocationComponentActivationOptions.builder(context, style).useDefaultLocationEngine(true).build(),
+        )
+    }
+    component.isLocationComponentEnabled = true
+    component.renderMode = RenderMode.COMPASS
+}

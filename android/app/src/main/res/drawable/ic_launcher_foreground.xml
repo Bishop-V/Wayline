@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web app's Wayline mark (public/icons/wayline.svg), centred in the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.875"
+        android:scaleY="1.875"
+        android:translateX="24"
+        android:translateY="24">
+        <path
+            android:pathData="M3,19V5Q3,3 4.2,4.7L10.3,13.5 16,5.5l5.7,8 6.1,-8.8Q29,3 29,5v14l-6.5,9 -6.5,-9 -6.5,9Z M10.3,13.5l-0.8,1.15V28m12.2,-14.5 0.8,1.15V28"
+            android:strokeWidth="2"
+            android:strokeColor="#20272A"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
