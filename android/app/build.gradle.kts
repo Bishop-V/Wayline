@@ -10,7 +10,7 @@ val waylineServer = providers.gradleProperty("waylineServer").getOrElse("https:/
 
 android {
     namespace = "io.github.bishop_v.wayline"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.github.bishop_v.wayline"

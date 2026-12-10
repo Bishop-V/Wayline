@@ -156,7 +156,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             searchTarget = SearchTarget.PLACE
             query = selected?.name ?: ""
             results = emptyList()
-            directions?.let { setDirections(it.copy(origin = Origin.Chosen(place))) }
+            directions?.let { planTrip(it.copy(origin = Origin.Chosen(place))) }
             return
         }
         query = place.name
@@ -168,7 +168,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         searchOpen = false
         searchTarget = SearchTarget.PLACE
         query = selected?.name ?: ""
-        directions?.let { setDirections(it.copy(origin = Origin.MyLocation)) }
+        directions?.let { planTrip(it.copy(origin = Origin.MyLocation)) }
     }
 
     /** A place someone tapped on the map, such as a shop label. */
@@ -212,11 +212,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             directions = start.copy(error = "Choose a starting point, or turn on location.")
             return
         }
-        setDirections(start)
+        planTrip(start)
     }
 
     fun setMode(mode: TravelMode) {
-        directions?.let { if (it.mode != mode) setDirections(it.copy(mode = mode)) }
+        directions?.let { if (it.mode != mode) planTrip(it.copy(mode = mode)) }
     }
 
     fun selectJourney(index: Int) {
@@ -229,20 +229,20 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryDirections() {
-        directions?.let { setDirections(it) }
+        directions?.let { planTrip(it) }
     }
 
     /** Location has its first fix, so a trip waiting for a start can go ahead. */
     private fun locationAvailable() {
         val current = directions ?: return
-        if (current.origin == Origin.MyLocation && current.journeys.isEmpty() && !current.loading) setDirections(current)
+        if (current.origin == Origin.MyLocation && current.journeys.isEmpty() && !current.loading) planTrip(current)
     }
 
     fun messageShown() {
         message = null
     }
 
-    private fun setDirections(next: Directions) {
+    private fun planTrip(next: Directions) {
         routeJob?.cancel()
         val from = when (val origin = next.origin) {
             Origin.MyLocation -> currentLocation()
