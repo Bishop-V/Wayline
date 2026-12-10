@@ -40,7 +40,16 @@ http://127.0.0.1:8088 {
 		}
 	}
 
-	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/plan /api/v6/stoptimes
+	# Trip plans go through the transit gateway (npm run transit:gateway), which
+	# picks local MOTIS or Transitous. See WAYLINE_TRANSIT in the README.
+	handle /api/v6/plan {
+		header Cache-Control "no-store"
+		reverse_proxy 127.0.0.1:8098 {
+			header_down -Access-Control-Allow-Origin
+		}
+	}
+
+	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/stoptimes
 	handle @journeys {
 		header Cache-Control "no-store"
 		reverse_proxy 127.0.0.1:8097 {

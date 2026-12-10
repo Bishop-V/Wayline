@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
 import { defineConfig } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
+import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
@@ -17,6 +18,14 @@ const api = {
   '/api/v6/plan': { target: motis, changeOrigin: true },
   '/api/v6/stoptimes': { target: motis, changeOrigin: true },
 };
+
+let gateway;
+function transitPlans(server) {
+  gateway ??= createTransitGateway();
+  server.middlewares.use((request, response, next) => {
+    gateway(request, response, next).catch(next);
+  });
+}
 
 function transitSnapshots(server) {
   server.middlewares.use(async (request, response, next) => {
@@ -56,6 +65,7 @@ export default defineConfig(async ({ command }) => {
           if (archiveName !== region.archive) await rename(join(dir, source), join(dir, 'maps', archiveName));
         },
       },
+      { name: 'wayline-transit-plans', configureServer: transitPlans, configurePreviewServer: transitPlans },
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
     ],

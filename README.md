@@ -29,6 +29,28 @@ Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreet
 
 Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. To make known price tiers searchable, add a `priceLevel` from 1 to 4 under the place’s OSM type and ID in `config/search-overrides.json`. The Price control is available when matching places have price tiers.
 
+## Transit trip planning
+
+Transit trip plans go through a small gateway that chooses where each plan comes from. Walking, cycling, and driving routes always use the local MOTIS service. Set `WAYLINE_TRANSIT` before you run `npm run dev`, `npm start`, or `npm run transit:gateway`:
+
+- `hybrid` (default): ask the local MOTIS service first. If it finds no trips, for example because the trip is outside the area it has timetables for, ask [Transitous](https://transitous.org/).
+- `local`: use only the local MOTIS service. No trip details leave your server.
+- `transitous`: send every transit plan to Transitous.
+
+Transitous is a community-run, non-commercial service. Its [usage policy](https://transitous.org/api/) asks apps to send a `User-Agent` with a contact, to link to its [data sources](https://transitous.org/sources/), and to talk to its maintainers before sending more than 720 trip plans a day. The gateway follows that policy:
+
+- Requests carry `Wayline/<version> (+<contact>)`. Set `WAYLINE_CONTACT` to your own website or `mailto:` address and `WAYLINE_VERSION` to your release.
+- `TRANSITOUS_DAILY_LIMIT` (default 700) caps plans sent each UTC day, and `TRANSITOUS_CLIENT_LIMIT` (default 30) caps plans per visitor each hour. Raise the daily limit only after agreeing a higher one with the Transitous maintainers.
+- Identical requests are cached for a minute ("Leave now") or ten minutes (a chosen time), and at most four requests run at once.
+- The route panel credits Transitous and links to its sources whenever a trip came from it.
+- The gateway sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
+
+In development and `npm start`, Vite runs the gateway for you. Behind Caddy, run `npm run transit:gateway` beside MOTIS; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one.
+
+### Hosting Transitous data yourself
+
+To plan trips across North America without depending on the public Transitous API, run your own MOTIS with the feeds Transitous has already cleaned up. Transitous publishes its processed GTFS files at <https://api.transitous.org/gtfs/> and lists every feed, with its licence, in the [`feeds` folder](https://github.com/public-transport/transitous/tree/main/feeds) of its repository (`ca.json` and `us-*.json` for North America). Its [local instance guide](https://transitous.org/doc/) generates a MOTIS configuration for the feeds you download. Import it with a matching OpenStreetMap extract, serve it on the port in `MOTIS_ORIGIN`, and set `WAYLINE_TRANSIT=local`. Keep each feed's attribution visible, as the Transitous sources page does. A continent-wide import needs far more memory and disk than the Calgary graph, so try one province or state first.
+
 ## Transit departures
 
 Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep Calgary Transit vehicle positions and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.

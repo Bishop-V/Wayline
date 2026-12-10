@@ -29,7 +29,7 @@ import { poiIcon } from './poi-symbols';
 import { asset, coverageAt, coverageNames, onMap, showMapStatus } from './region';
 import { regionalDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
-import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail } from './route-presentation';
+import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
 import { action, byId, drawIcons, element, externalLink, icon, iconAction, message, setControlLabel, websiteUrl } from './ui';
@@ -2008,6 +2008,8 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
   list.setAttribute('aria-label', 'Route choices');
   const elevation = element('div', 'journey-elevation');
   results.append(list, elevation);
+  const credit = transitCredit(journeys);
+  if (credit) results.append(credit);
   const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
   let resultsScroll = 0;
 
