@@ -5,6 +5,7 @@ import {
   notesEnabled, OsmError, onSessionChange, saveTags, signedInUser, signIn, signOut, staleAfterDays, tagDifferences,
 } from './osm-api';
 import type { LoadedElement, TagChanges, TagDifference } from './osm-api';
+import { hoursEditor } from './hours-editor';
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
 import { action, drawIcons, element, externalLink, icon, iconAction } from './ui';
@@ -16,7 +17,7 @@ type Field = { label: string; keys: string[]; type?: string; hint?: string; opti
 const answersKey = 'wayline-place-questions';
 const fields: Field[] = [
   { label: 'Name', keys: ['name'] },
-  { label: 'Opening hours', keys: ['opening_hours'], hint: 'For example: Mo-Fr 09:00-17:00; Sa 10:00-14:00' },
+  { label: 'Opening hours', keys: ['opening_hours'] },
   { label: 'Phone', keys: ['contact:phone', 'phone'], type: 'tel' },
   { label: 'Website', keys: ['contact:website', 'website'], type: 'url' },
   { label: 'Step-free entry', keys: ['wheelchair'], options: [['', 'Not known'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']] },
@@ -298,9 +299,18 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
 
   function editForm(loaded: LoadedElement) {
     const form = element('form', 'contribute-form');
-    const inputs: [key: string, control: HTMLInputElement | HTMLSelectElement][] = [];
+    const inputs: [key: string, read: () => string][] = [];
+    let first: HTMLElement | undefined;
+    let hours: ReturnType<typeof hoursEditor> | undefined;
     for (const field of fields) {
       const key = field.keys.find((candidate) => loaded.tags[candidate] !== undefined) ?? field.keys.at(-1)!;
+      if (key === 'opening_hours') {
+        const editor = hoursEditor(loaded.tags[key] ?? '');
+        hours = editor;
+        inputs.push([key, editor.value]);
+        form.append(editor.element);
+        continue;
+      }
       let control: HTMLInputElement | HTMLSelectElement;
       if (field.options) {
         control = element('select');
@@ -319,7 +329,9 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         if (key === 'name') control.required = true;
       }
       control.value = loaded.tags[key] ?? '';
-      inputs.push([key, control]);
+      const input = control;
+      inputs.push([key, () => input.value]);
+      first ??= control;
       form.append(labelled(field.label, control, field.hint));
     }
     const survey = element('input');
@@ -335,8 +347,13 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       actions(review, button('Back', () => show('home'), 'text-button')));
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      const changes: TagChanges = Object.fromEntries(inputs.map(([key, control]) => [key, control.value.trim() || null]));
-      const website = inputs.find(([key]) => key.endsWith('website'))?.[1].value.trim();
+      const problem = hours?.problem();
+      if (problem) {
+        setStatus(problem);
+        return;
+      }
+      const changes: TagChanges = Object.fromEntries(inputs.map(([key, read]) => [key, read().trim() || null]));
+      const website = inputs.find(([key]) => key.endsWith('website'))?.[1]().trim();
       if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) {
         setStatus('Enter the full website address, starting with https://');
         return;
@@ -351,7 +368,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, survey.checked);
     });
     body.replaceChildren(form);
-    inputs[0][1].focus();
+    first?.focus();
   }
 
   function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string, survey: boolean) {
@@ -401,7 +418,7 @@ export function renderPlaceContribution(panel: HTMLElement, place: Place) {
     row.append(icon('history'), element('span', '', checked));
     list.append(row);
   }
-  const row = element('li', 'detail-info-row');
+  const row = element('li', 'detail-info-row place-suggest-row');
   const suggest = button('Suggest an edit', () => openContribution(place), 'place-suggest-edit');
   suggest.prepend(icon('pencil'));
   row.append(suggest);
