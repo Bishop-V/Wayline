@@ -10,7 +10,7 @@ import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, 
 import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
 import { areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
@@ -103,6 +103,7 @@ function canvasLabels(
 }
 
 export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapPlaceHover): Promise<MapView> {
+  let navigationMarker: L.Marker | undefined;
   if (!document.createElement('canvas').getContext('2d')) throw new Error('Canvas rendering is unavailable.');
   const archive = basemapArchive;
   const [, neighbourhoods] = await Promise.all([new PMTiles(archive).getHeader(), centredNeighbourhoods()]);
@@ -569,6 +570,23 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         paddingTopLeft: [padding.left, padding.top],
         paddingBottomRight: [padding.right, padding.bottom], maxZoom: 17,
       });
+    },
+    setNavigation(next) {
+      if (!next) {
+        navigationMarker?.remove();
+        navigationMarker = undefined;
+        return;
+      }
+      if (!navigationMarker) {
+        const puck = navigationPuck();
+        navigationMarker = L.marker(latLng(next.point), {
+          icon: L.divIcon({ className: 'nav-puck-leaflet', html: puck, iconSize: [32, 32] }),
+          interactive: false, keyboard: false, zIndexOffset: 1000,
+        }).addTo(map);
+      }
+      navigationMarker.setLatLng(latLng(next.point));
+      navigationMarker.getElement()?.querySelector<HTMLElement>('.nav-puck')?.style.setProperty('rotate', next.bearing + 'deg');
+      if (next.follow) map.setView(latLng(next.point), Math.max(map.getZoom(), 16 + leafletZoomOffset), { animate: true });
     },
   };
 }

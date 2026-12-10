@@ -56,9 +56,11 @@ type JourneyCardOptions = {
   number: number;
   routeTime: RenderTime;
   choose: (showDetails: boolean) => void;
+  /** Starts turn-by-turn guidance, when this route supports it. */
+  start?: () => void;
 };
 
-export function createJourneyCard(journey: Journey, { currentMode, scheduled, number, routeTime, choose }: JourneyCardOptions) {
+export function createJourneyCard(journey: Journey, { currentMode, scheduled, number, routeTime, choose, start }: JourneyCardOptions) {
   const card = element('li', 'journey-card');
   const button = element('button', 'journey');
   button.type = 'button';
@@ -79,6 +81,7 @@ export function createJourneyCard(journey: Journey, { currentMode, scheduled, nu
     const walk = walkingDuration(journey);
     if (walk) preview.append(element('p', 'muted', minutes(walk) + ' walking'));
   }
+  if (start) preview.append(action('Start', 'navigation', start, 'journey-action journey-start'));
   preview.append(action('Details', 'corner-up-right', () => choose(true), 'journey-action'));
   card.append(button, preview);
   return { card, button, preview };
@@ -88,7 +91,7 @@ function mergeRouteSteps(steps: Step[]) {
   const merged: Step[] = [];
   for (const step of steps) {
     const previous = merged.at(-1);
-    if (previous && step.relativeDirection === 'CONTINUE' && previous.streetName === step.streetName) {
+    if (previous && step.relativeDirection === 'CONTINUE' && !step.instruction && previous.streetName === step.streetName) {
       previous.distance += step.distance;
     } else {
       merged.push({ ...step });
@@ -105,10 +108,11 @@ type JourneyDetailOptions = {
   routeTime: RenderTime;
   back: () => void;
   download: () => void;
+  start?: () => void;
 };
 
 export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
-  currentMode, scheduled, origin, destination, routeTime, back, download,
+  currentMode, scheduled, origin, destination, routeTime, back, download, start,
 }: JourneyDetailOptions) {
   const title = element('header', 'journey-detail-header');
   const backButton = iconAction('arrow-left', 'Back to route choices', back, 'icon-button');
@@ -119,6 +123,7 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   const overview = element('section', 'journey-overview');
   overview.append(routeSummary(journey, currentMode, scheduled, routeTime), element('strong', 'journey-duration', minutes(journey.duration)));
   if (currentMode !== 'TRANSIT') overview.append(element('span', 'muted', routeChoiceDistance(journey)));
+  if (start) overview.append(action('Start', 'navigation', start, 'journey-export journey-start'));
   overview.append(action('Download GPX', 'download', download, 'journey-export'));
   const list = element('ol', 'route-legs');
   const addPoint = (label: string, datetime: string, kind = '') => {
@@ -147,8 +152,8 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
       if (leg.steps?.length) {
         const steps = element('ol', 'steps');
         for (const step of mergeRouteSteps(leg.steps)) {
-          let direction = step.relativeDirection.toLowerCase().replaceAll('_', ' ');
-          if (step.streetName) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
+          let direction = step.instruction ?? step.relativeDirection.toLowerCase().replaceAll('_', ' ');
+          if (step.streetName && !step.instruction) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
           steps.append(element('li', '', direction + (step.distance ? ' · ' + formatDistance(step.distance) : '')));
         }
         details.append(steps);

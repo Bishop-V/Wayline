@@ -57,6 +57,8 @@ With the map focused, holding an arrow key pans continuously in both renderers. 
 
 **Directions choices and details.** Directions shows route summaries in the panel and on the map. Selecting a route highlights it. The detail view expands street instructions and intermediate transit stops, and Back restores the route choices and the selected route. [Itinerary rendering](../src/route-presentation.ts), [directions styles](../src/directions.css), [route markers](../src/map-renderer.ts)
 
+**Turn-by-turn guidance.** Valhalla plans driving, cycling and walking routes with banner and spoken instructions in the OSRM shape that Ferrostar reads, and MOTIS keeps transit. The web prototype follows the device location, speaks each instruction, and reroutes after a missed turn. [Navigation guide](navigation.md), [Valhalla client](../src/valhalla.ts), [guidance logic](../src/navigation-core.ts)
+
 **Route endpoints.** The reverse button sits between the starting point and destination on two-stop routes. Suggestions open below both fields so they stay aligned. With additional stops, suggestions follow the active field and the reverse button stays beside the starting point. [Directions panel](../src/main.ts), [route styles](../src/style.css)
 
 **Cycling elevation.** Add `--elevation` to a `data:prepare -- --routing` import to enable elevation for that MOTIS routing graph. Use `--metro-routing` as well if you serve the metro graph. The profile uses MOTIS's measured ascent and descent. Other elevation-cost routes appear when they follow distinct paths. [MOTIS setup](https://github.com/motis-project/motis/blob/v2.11.4/docs/setup.md), [Mapzen terrain data](https://registry.opendata.aws/terrain-tiles/), [import](../scripts/prepare-data.mjs)

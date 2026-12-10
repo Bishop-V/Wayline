@@ -9,7 +9,7 @@ import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style'
 import { asset, mapBounds, mapMinZoom, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, otherRouteLines, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, Vehicles } from './map-renderer';
 import type { Place, Point } from './places';
@@ -34,6 +34,7 @@ const centredNeighbourhoodLayer = 'neighbourhood-centres';
 const areaLabelLayers = [centredNeighbourhoodLayer, neighbourhoodLayer, 'places_locality'];
 
 export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): MapView {
+  let navigationMarker: Marker | undefined;
   setWorkerUrl(workerUrl);
   const protocol = new Protocol();
   addProtocol('pmtiles', protocol.tile);
@@ -429,6 +430,24 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
         return new Marker({ element: routeStopMarker(stop) }).setLngLat(stop.point).addTo(map);
       });
       if (fit) map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 16 });
+    },
+    setNavigation(next) {
+      if (!next) {
+        if (!navigationMarker) return;
+        navigationMarker.remove();
+        navigationMarker = undefined;
+        map.easeTo({ bearing: 0, pitch: 0, duration: mapNavigationDurationMs });
+        return;
+      }
+      navigationMarker ??= new Marker({ element: navigationPuck(), rotationAlignment: 'map', pitchAlignment: 'map' })
+        .setLngLat(next.point).addTo(map);
+      navigationMarker.setLngLat(next.point).setRotation(next.bearing);
+      if (!next.follow) return;
+      // Heading-up view with the traveller in the lower third, leaving room to see the road ahead.
+      map.easeTo({
+        center: next.point, bearing: next.bearing, pitch: 45, zoom: Math.max(map.getZoom(), 16.5),
+        offset: [0, canvas.clientHeight * 0.22], duration: 900, easing: (t) => t,
+      });
     },
   };
 }
