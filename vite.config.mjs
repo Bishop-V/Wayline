@@ -69,6 +69,7 @@ export default defineConfig(async ({ command }) => {
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
     ],
+    build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html' } } },
     server: { proxy: api },
     preview: { proxy: api },
   };

@@ -44,6 +44,19 @@ export function placePoint(geometry) {
 
 const indoorKinds = ['room', 'area', 'corridor'];
 
+const datePattern = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
+
+// The most recent date someone confirmed the place in person, from check_date and its older spellings.
+export function placeCheckDate(tags) {
+  return ['check_date', 'check_date:opening_hours', 'survey:date', 'survey_date']
+    .flatMap((key) => tags[key]?.split(';') ?? []).map((value) => value.trim())
+    .filter((value) => datePattern.test(value)).sort().at(-1);
+}
+
+function placeEditDate(timestamp) {
+  return typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(timestamp) ? timestamp.slice(0, 10) : undefined;
+}
+
 function indoorLevels(value = '') {
   const levels = new Set();
   for (const token of value.split(/[;,]/)) {
@@ -129,6 +142,8 @@ function placeRecord(feature, localityKind) {
     website: tags['contact:website'] || tags.website,
     description: tags['description:en'] || tags.description,
     openingHours: tags.opening_hours,
+    checkDate: placeCheckDate(tags),
+    lastEdited: placeEditDate(tags['@timestamp']),
     wheelchair: tags.wheelchair,
     operator: tags.operator,
     network: tags.network,
@@ -154,7 +169,7 @@ export async function preparePlaceCatalog({ osmium, extract, dataDir, output, ba
   try {
     const indoorFilter = indoorOutput ? ['wr/indoor=' + indoorKinds.join(',')] : [];
     run(osmium, ['tags-filter', extract, 'nwr/name', 'nwr/name:en', ...indoorFilter, '-o', filtered]);
-    run(osmium, ['export', filtered, '--geometry-types=point,polygon', '-a', 'type,id',
+    run(osmium, ['export', filtered, '--geometry-types=point,polygon', '-a', 'type,id,timestamp',
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
     const known = new Map();
     for (const [id, , , , kind] of JSON.parse(await readFile(baseIndex, 'utf8'))) {
