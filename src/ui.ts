@@ -4,6 +4,7 @@ import {
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X, createIcons,
   BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
+  MapPinPlus, ZoomIn,
 } from 'lucide';
 
 const Nearby: typeof MapPin = [
@@ -17,6 +18,7 @@ const icons = {
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X,
   BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
+  MapPinPlus, ZoomIn,
 };
 export function drawIcons(root?: HTMLElement) {
   createIcons({ icons, root });

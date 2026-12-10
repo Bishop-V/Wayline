@@ -29,7 +29,7 @@ Place pages show Wikimedia Commons photos and nearby Panoramax street-level pict
 
 Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.
 
-Place pages show when each place was last checked and let people suggest edits. Reports become public OpenStreetMap Notes, and people signed in to OpenStreetMap can edit place details directly once the server's OAuth client ID is set. See [place contributions](docs/contributions.md).
+Place pages show when each place was last checked and let people suggest edits. Reports become public OpenStreetMap Notes, and people signed in to OpenStreetMap can edit place details directly once the server's OAuth client ID is set. "Add a missing place" walks newcomers through adding a place in plain language; it is tried on OpenStreetMap's test server (`?osm=test`) before it is turned on. See [place contributions](docs/contributions.md).
 
 ## Search filters
 

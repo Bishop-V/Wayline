@@ -4,6 +4,7 @@ import region from '../config/region.json';
 import { areaAt, areaByReference, areaForPlace, isLocality, isPopulatedPlace, loadAreas } from './areas';
 import type { MapArea } from './areas';
 import { renderPlaceContribution } from './contribute';
+import { addPlacesEnabled } from './osm-api';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
@@ -592,6 +593,32 @@ function dismissDroppedPin(restoreFocus = false) {
   if (restoreFocus && wasFocused) focusMap();
 }
 
+/** Starts "Add a missing place", with the editor loaded only when someone uses it. */
+function addMissingPlace(near?: Point) {
+  void import('./place-editor').then(({ startAddPlace }) => startAddPlace({
+    map: () => {
+      const map = mapView;
+      return map && {
+        viewport: () => map.browseViewport(),
+        focus: (point) => {
+          map.mark(point, true);
+          map.clearMark();
+        },
+        zoomIn: () => map.zoomIn(),
+        onMoveEnd: (callback) => map.onMoveEnd(callback),
+      };
+    },
+    openFeature: (feature, point, name) => {
+      void findPlaceByReference(feature).catch(() => undefined).then((match) => selectPlace(match
+        ?? { id: 'osm:' + feature, osm: feature, name: name ?? 'Place', point, kind: '' }));
+    },
+    beforeStart: () => {
+      if (mapMenu.open) closeMapMenu();
+      dismissDroppedPin();
+    },
+  }, near));
+}
+
 function showDroppedPin(place: Place, fly: boolean) {
   cancelPlaceSelection();
   clearAreaTrail();
@@ -616,7 +643,10 @@ function showDroppedPin(place: Place, fly: boolean) {
   const copy = action('', 'share-2', () => { void share(place, copy); });
   copy.setAttribute('aria-label', 'Share dropped pin');
   copy.dataset.tooltip = 'Share';
-  droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, copy);
+  const add = addPlacesEnabled ? action('', 'map-pin-plus', () => addMissingPlace(place.point)) : undefined;
+  add?.setAttribute('aria-label', 'Add a missing place here');
+  if (add) add.dataset.tooltip = 'Add a missing place';
+  droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, ...(add ? [add] : []), copy);
   droppedPin.hidden = false;
   drawIcons();
   mapView?.mark(place.point, fly);
@@ -2671,6 +2701,9 @@ byId('swap-route').addEventListener('click', () => {
 });
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
+const addPlaceButton = byId<HTMLButtonElement>('add-place');
+addPlaceButton.hidden = !addPlacesEnabled;
+addPlaceButton.addEventListener('click', () => addMissingPlace());
 byId('reset-map').addEventListener('click', () => {
   closeMapMenu();
   dismissDroppedPin();

@@ -1,0 +1,541 @@
+// "Add a missing place": a simple, guided way for someone who has never edited OpenStreetMap to add a place.
+// The pin stays in the middle of the map while the person moves the map under it, as in Every Door and Google Maps.
+// Then they pick what it is in everyday words, answer a few questions, check it isn't already on the map,
+// and review exactly what will be saved. People who aren't signed in can send it as a public Note instead.
+import {
+  addPlacesEnabled, contributionError, createNote, createPlace, featuresNear, loginAvailable, notesEnabled, OsmError,
+  onSessionChange, signedInUser, signIn, signOut, testServer,
+} from './osm-api';
+import type { NearbyFeature, Point } from './osm-api';
+import { hoursEditor } from './hours-editor';
+import { mapOffset } from './map-renderer';
+import {
+  answerLabel, loadPlaceTypes, looksLikeDuplicate, nameWarnings, newPlaceTags, searchPlaceTypes, typeForTags,
+} from './place-types';
+import type { Answers, PlaceType, PlaceTypes, TypeQuestion } from './place-types';
+import { drawIcons, element, externalLink, icon, iconAction } from './ui';
+
+export type MapPicker = {
+  viewport(): { center: Point; zoom: number };
+  focus(point: Point): void;
+  zoomIn(): void;
+  onMoveEnd(callback: () => void): void;
+};
+export type EditorHooks = {
+  map(): MapPicker | undefined;
+  /** Opens a place that is already on OpenStreetMap, when the person finds it was there all along. */
+  openFeature(feature: string, point: Point, name?: string): void;
+  /** Clears whatever the app shows over the map before the pin appears. */
+  beforeStart?(): void;
+};
+
+/** Close enough that one screen pixel is about a metre, so the pin lands on the right building. */
+export const placeZoom = 17;
+const duplicateMetres = 60;
+const inPersonRule = 'Only add what you have seen in person. Please don’t copy details from other maps or websites.';
+const stepFree: [string, string][] = [['', 'Not sure'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']];
+
+type Picking = { stop(): void; update(): void };
+let picking: Picking | undefined;
+let listening = false;
+
+export function isPicking() {
+  return picking !== undefined;
+}
+
+export function stopPicking() {
+  picking?.stop();
+  picking = undefined;
+}
+
+function button(text: string, click: () => void, className = 'text-button') {
+  const control = element('button', className, text);
+  control.type = 'button';
+  control.addEventListener('click', click);
+  return control;
+}
+
+/** Shows the fixed pin and the "Use this spot" card. Moving the map moves the place under the pin. */
+export function startAddPlace(hooks: EditorHooks, near?: Point) {
+  const map = hooks.map();
+  const mapElement = document.getElementById('map');
+  const stage = mapElement?.parentElement;
+  if (!addPlacesEnabled || !map || !mapElement || !stage) return;
+  stopPicking();
+  hooks.beforeStart?.();
+  if (near) map.focus(near);
+
+  const target = element('div', 'place-picker-target');
+  target.setAttribute('aria-hidden', 'true');
+  target.append(icon('map-pin'));
+  const card = element('section', 'place-picker');
+  card.setAttribute('aria-labelledby', 'place-picker-title');
+  const title = element('h2', '', 'Add a missing place');
+  title.id = 'place-picker-title';
+  title.tabIndex = -1;
+  const hint = element('p', 'place-picker-hint');
+  hint.setAttribute('aria-live', 'polite');
+  const zoom = button('Zoom in', () => map.zoomIn(), 'place-picker-zoom');
+  zoom.prepend(icon('zoom-in'));
+  const use = button('Use this spot', () => {
+    const { center, zoom: level } = map.viewport();
+    if (level < placeZoom - 0.01) return;
+    stopPicking();
+    openAddDialog(hooks, center);
+  }, 'primary-button');
+  const cancel = button('Cancel', () => stopPicking());
+  const actions = element('div', 'place-picker-actions');
+  actions.append(zoom, use, cancel);
+  card.append(title, hint, actions);
+  stage.append(target, card);
+  drawIcons(card);
+  drawIcons(target);
+
+  const place = () => {
+    const box = mapElement.getBoundingClientRect();
+    const frame = stage.getBoundingClientRect();
+    const [x, y] = mapOffset();
+    target.style.left = `${box.left - frame.left + box.width / 2 + x}px`;
+    target.style.top = `${box.top - frame.top + box.height / 2 + y}px`;
+  };
+  const update = () => {
+    place();
+    const close = map.viewport().zoom >= placeZoom - 0.01;
+    use.disabled = !close;
+    zoom.hidden = close;
+    hint.textContent = close
+      ? 'Move the map so the pin sits on the place’s entrance, then choose Use this spot.'
+      : 'Zoom in close to the place, then move the map so the pin sits on its entrance.';
+  };
+  const keys = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') stopPicking();
+  };
+  window.addEventListener('resize', place);
+  document.addEventListener('keydown', keys);
+  if (!listening) {
+    listening = true;
+    map.onMoveEnd(() => picking?.update());
+  }
+  picking = {
+    update,
+    stop() {
+      window.removeEventListener('resize', place);
+      document.removeEventListener('keydown', keys);
+      target.remove();
+      card.remove();
+    },
+  };
+  update();
+  title.focus({ preventScroll: true });
+}
+
+function labelled(label: string, control: HTMLElement, hint?: string) {
+  const wrapper = element('label', 'contribute-field');
+  wrapper.append(element('span', '', label), control);
+  if (hint) wrapper.append(element('small', 'muted', hint));
+  return wrapper;
+}
+
+function select(options: [string, string][], value = '') {
+  const control = element('select');
+  for (const [optionValue, label] of options) {
+    const option = element('option', '', label);
+    option.value = optionValue;
+    control.append(option);
+  }
+  control.value = value;
+  return control;
+}
+
+/** One type question as a plain form control, with "Not sure" as the starting answer. */
+function questionControl(question: TypeQuestion, answer: Answers[string]): [HTMLElement, () => Answers[string]] {
+  if (question.type === 'check' || question.type === 'choice') {
+    const options: [string, string][] = question.type === 'check' ? [['yes', 'Yes'], ['no', 'No']] : question.options ?? [];
+    const control = select([['', 'Not sure'], ...options], typeof answer === 'string' ? answer : '');
+    return [labelled(question.label, control), () => control.value || undefined];
+  }
+  const set = element('fieldset', 'contribute-field place-editor-options');
+  set.append(element('legend', '', question.label));
+  const chosen = new Set(Array.isArray(answer) ? answer : []);
+  const boxes: [string, HTMLInputElement][] = [];
+  for (const [value, label] of question.options ?? []) {
+    const row = element('label', 'contribute-check');
+    const box = element('input');
+    box.type = 'checkbox';
+    box.checked = chosen.has(value);
+    row.append(box, ' ' + label);
+    set.append(row);
+    boxes.push([value, box]);
+  }
+  return [set, () => boxes.filter(([, box]) => box.checked).map(([value]) => value)];
+}
+
+/** Answers already implied by the kind of place, such as "Coffee Shop" for a coffeehouse's cuisine. */
+export function startingAnswers(types: PlaceTypes, type: PlaceType): Answers {
+  const answers: Answers = {};
+  const tags = { ...type.tags, ...type.add };
+  for (const id of type.fields ?? []) {
+    const question = types.fields[id];
+    const value = question && tags[question.key];
+    if (!value) continue;
+    answers[id] = question.type === 'list' ? value.split(';') : value;
+  }
+  return answers;
+}
+
+type Draft = {
+  type?: PlaceType;
+  name: string;
+  answers: Answers;
+  hours: string;
+  phone: string;
+  website: string;
+  wheelchair: string;
+  survey: boolean;
+  comment?: string;
+};
+
+/** The extra tags asked of places people visit. */
+function visitTags(draft: Draft) {
+  return { opening_hours: draft.hours, phone: draft.phone, website: draft.website, wheelchair: draft.wheelchair };
+}
+
+/** Plain-language lines describing a new place, for the review screen and for Notes. */
+export function describeDraft(types: PlaceTypes, draft: Draft & { type: PlaceType }) {
+  const lines: [string, string][] = [['What it is', draft.type.name]];
+  if (draft.name.trim()) lines.push(['Name', draft.name.trim()]);
+  for (const id of draft.type.fields ?? []) {
+    const question = types.fields[id];
+    const answer = draft.answers[id];
+    if (!question || answer === undefined || answer === '' || (Array.isArray(answer) && !answer.length)) continue;
+    const values = Array.isArray(answer) ? answer : [answer];
+    lines.push([question.label, values.map((value) => answerLabel(question, value)).join(', ')]);
+  }
+  if (draft.hours.trim()) lines.push(['Opening hours', draft.hours.trim()]);
+  if (draft.phone.trim()) lines.push(['Phone', draft.phone.trim()]);
+  if (draft.website.trim()) lines.push(['Website', draft.website.trim()]);
+  const access = stepFree.find(([value]) => value && value === draft.wheelchair);
+  if (access) lines.push(['Step-free entry', access[1]]);
+  return lines;
+}
+
+export function defaultComment(type: PlaceType, name: string) {
+  const kind = type.name.toLowerCase();
+  return name.trim() ? `Add ${kind} ${name.trim()}` : `Add ${kind}`;
+}
+
+function noteText(types: PlaceTypes, draft: Draft & { type: PlaceType }) {
+  const details = describeDraft(types, draft).map(([label, value]) => `${label}: ${value}`).join('\n');
+  return `Missing place, seen in person by a visitor:\n${details}\n\nThe note is at the place’s location. Sent from Wayline.`;
+}
+
+let modal: HTMLDialogElement | undefined;
+let stopListening: (() => void) | undefined;
+
+function editorDialog() {
+  if (modal?.isConnected) return modal;
+  modal = element('dialog', 'contribute-dialog place-editor-dialog');
+  modal.setAttribute('aria-labelledby', 'place-editor-title');
+  modal.addEventListener('close', () => {
+    stopListening?.();
+    stopListening = undefined;
+  });
+  document.body.append(modal);
+  return modal;
+}
+
+/** The guided steps after the spot is chosen: what it is, a few details, a duplicate check and a review. */
+export function openAddDialog(hooks: EditorHooks, point: Point) {
+  const dialog = editorDialog();
+  const head = element('div', 'dialog-head');
+  const title = element('h2', '', 'Add a missing place');
+  title.id = 'place-editor-title';
+  head.append(title, iconAction('x', 'Close', () => dialog.close(), 'icon-button'));
+  const banner = element('p', 'place-editor-test');
+  banner.textContent = 'Test server: what you save here is thrown away and never reaches the real map.';
+  const body = element('div', 'contribute-body');
+  const status = element('p', 'contribute-status');
+  status.setAttribute('role', 'status');
+  dialog.replaceChildren(head, ...(testServer ? [banner] : []), body, status);
+  const setStatus = (text: string, link?: [string, string]) => {
+    status.replaceChildren(text);
+    if (link) status.append(' ', externalLink(link[0], link[1]));
+  };
+  const draft: Draft = { name: '', answers: {}, hours: '', phone: '', website: '', wheelchair: '', survey: false };
+  let types: PlaceTypes | undefined;
+  let nearby: Promise<NearbyFeature[]> | undefined;
+  let step: 'type' | 'details' | 'nearby' | 'review' | 'done' = 'type';
+
+  const actions = (...controls: HTMLElement[]) => {
+    const row = element('div', 'contribute-actions');
+    row.append(...controls);
+    return row;
+  };
+  const render = (...children: HTMLElement[]) => {
+    body.replaceChildren(...children);
+    drawIcons(dialog);
+  };
+
+  function chooseType() {
+    step = 'type';
+    if (!types) return;
+    const loaded = types;
+    const search = element('input', 'place-editor-search');
+    search.type = 'search';
+    search.autocomplete = 'off';
+    search.placeholder = 'For example: coffee, dentist, bench';
+    search.setAttribute('aria-controls', 'place-editor-types');
+    const list = element('ul', 'place-editor-types');
+    list.id = 'place-editor-types';
+    const fill = () => {
+      const found = searchPlaceTypes(loaded, search.value);
+      list.replaceChildren(...found.map((type) => {
+        const item = element('li');
+        item.append(button(type.name, () => {
+          if (draft.type !== type) draft.answers = startingAnswers(loaded, type);
+          draft.type = type;
+          details();
+        }, 'place-editor-type'));
+        return item;
+      }));
+      if (!found.length) list.append(element('li', 'muted', 'Nothing matches yet. Try another word, or describe it in a note.'));
+    };
+    search.addEventListener('input', fill);
+    search.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      list.querySelector('button')?.click();
+    });
+    fill();
+    const other = notesEnabled ? button('Can’t find it? Describe it in a note', () => describeInNote()) : undefined;
+    render(labelled('What is it?', search), list, ...(other ? [other] : []));
+    search.value = draft.type?.name ?? '';
+    if (search.value) fill();
+    search.focus();
+  }
+
+  function describeInNote(start = '') {
+    const text = element('textarea');
+    text.rows = 4;
+    text.maxLength = 1800;
+    text.required = true;
+    text.value = start;
+    text.placeholder = 'What is it called, and what kind of place is it?';
+    const form = element('form', 'contribute-form');
+    const send = element('button', 'primary-button', 'Send note');
+    send.type = 'submit';
+    const user = signedInUser();
+    form.append(labelled('Describe the missing place', text), element('p', 'muted', user
+      ? `Your note will be public and show your OpenStreetMap name, ${user.name}. Local mappers will add the place.`
+      : 'Your note will be public. It won’t include your name. Local mappers will add the place.'),
+    element('p', 'muted', inPersonRule), actions(send, button('Back', () => chooseType())));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!text.value.trim()) return;
+      sendNote(text.value.trim() + '\n\nMissing place, sent from Wayline. The note is at the place’s location.', send);
+    });
+    render(form);
+    text.focus();
+  }
+
+  function sendNote(text: string, control: HTMLButtonElement) {
+    control.disabled = true;
+    setStatus('Sending your note…');
+    createNote(point, text).then(({ url }) => {
+      step = 'done';
+      render(element('p', '', 'Thanks. Your note is on OpenStreetMap, where local mappers can add the place.'));
+      setStatus('', url ? ['View your note', url] : undefined);
+    }, (error: unknown) => {
+      control.disabled = false;
+      if (error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()) {
+        setStatus('OpenStreetMap needs you to sign in to leave notes.');
+      } else setStatus(contributionError(error));
+    });
+  }
+
+  function details() {
+    step = 'details';
+    const type = draft.type;
+    if (!types || !type) return chooseType();
+    const loaded = types;
+    nearby ??= featuresNear(point, duplicateMetres);
+    nearby.catch(() => undefined);
+    const form = element('form', 'contribute-form');
+    const kind = element('p', 'place-editor-kind');
+    kind.append(element('strong', '', type.name), ' ', button('Change', () => chooseType()));
+    const name = element('input');
+    name.maxLength = 255;
+    name.autocomplete = 'off';
+    name.value = draft.name;
+    form.append(kind, labelled('Name', name, 'As written on its sign. Leave it empty if it has none.'));
+    const reads: (() => void)[] = [() => { draft.name = name.value; }];
+    for (const id of type.fields ?? []) {
+      const question = loaded.fields[id];
+      if (!question) continue;
+      const [control, read] = questionControl(question, draft.answers[id]);
+      form.append(control);
+      reads.push(() => { draft.answers[id] = read(); });
+    }
+    let hours: ReturnType<typeof hoursEditor> | undefined;
+    if (type.visit) {
+      hours = hoursEditor(draft.hours);
+      const phone = element('input');
+      phone.type = 'tel';
+      phone.maxLength = 255;
+      phone.value = draft.phone;
+      const website = element('input');
+      website.type = 'url';
+      website.maxLength = 255;
+      website.value = draft.website;
+      website.placeholder = 'https://';
+      const access = select(stepFree, draft.wheelchair);
+      form.append(hours.element, labelled('Phone', phone), labelled('Website', website), labelled('Step-free entry', access));
+      const editor = hours;
+      reads.push(() => {
+        draft.hours = editor.value();
+        draft.phone = phone.value;
+        draft.website = website.value;
+        draft.wheelchair = access.value;
+      });
+    }
+    const survey = element('input');
+    survey.type = 'checkbox';
+    survey.required = true;
+    survey.checked = draft.survey;
+    const surveyLabel = element('label', 'contribute-check');
+    surveyLabel.append(survey, ' I’ve been here and seen it myself');
+    const next = element('button', 'primary-button', 'Next');
+    next.type = 'submit';
+    form.append(surveyLabel, element('p', 'muted', inPersonRule), actions(next, button('Back', () => chooseType())));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      for (const read of reads) read();
+      draft.survey = survey.checked;
+      const problem = hours?.problem();
+      if (problem) return setStatus(problem);
+      if (draft.website.trim() && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(draft.website.trim())) {
+        return setStatus('Enter the full website address, starting with https://');
+      }
+      if (!draft.survey) return setStatus('Wayline only adds places that you have seen yourself.');
+      setStatus('');
+      checkNearby();
+    });
+    render(form);
+    name.focus();
+  }
+
+  function checkNearby() {
+    step = 'nearby';
+    const type = draft.type;
+    if (!types || !type) return chooseType();
+    const loaded = types;
+    render(element('p', 'muted', 'Checking OpenStreetMap for places nearby…'));
+    (nearby ??= featuresNear(point, duplicateMetres)).then((features) => {
+      if (step !== 'nearby') return;
+      const matches = features.filter(({ tags }) => looksLikeDuplicate(tags, type, draft.name)).slice(0, 5);
+      if (!matches.length) return review();
+      const list = element('ul', 'place-editor-nearby');
+      for (const match of matches) {
+        const kind = typeForTags(loaded, match.tags)?.name;
+        const label = match.tags.name ?? kind ?? 'Unnamed place';
+        const item = element('li');
+        const pick = button('', () => {
+          dialog.close();
+          hooks.openFeature(match.feature, match.point, match.tags.name);
+        }, 'place-editor-match');
+        pick.append(element('strong', '', label), element('span', 'muted',
+          `${kind && kind !== label ? kind + ' · ' : ''}${Math.round(match.distance)} m from your pin`));
+        item.append(pick);
+        list.append(item);
+      }
+      render(element('p', '', 'Is it one of these? It may already be on the map.'), list,
+        actions(button('No, it’s a new place', () => review(), 'primary-button'), button('Back', () => details())));
+    }, () => {
+      if (step === 'nearby') review('Wayline couldn’t check OpenStreetMap for places nearby. Look around the map first so you don’t add it twice.');
+    });
+  }
+
+  function review(warning?: string) {
+    step = 'review';
+    const type = draft.type;
+    if (!types || !type) return chooseType();
+    const loaded = types;
+    const full = { ...draft, type };
+    const tags = newPlaceTags(loaded, type, draft.name, draft.answers, visitTags(draft));
+    const summary = element('ul', 'contribute-changes');
+    for (const [label, value] of describeDraft(loaded, full)) {
+      const item = element('li');
+      item.append(element('strong', '', label), element('span', '', value));
+      summary.append(item);
+    }
+    const location = element('li');
+    location.append(element('strong', '', 'Where'), element('span', '', `At your pin, ${point[1].toFixed(5)}, ${point[0].toFixed(5)}`));
+    summary.append(location);
+    const raw = element('details', 'place-editor-tags');
+    raw.append(element('summary', '', 'Show the OpenStreetMap tags'),
+      element('pre', '', Object.entries(tags).map(([key, value]) => `${key}=${value}`).join('\n')));
+    const warnings = [...(warning ? [warning] : []), ...nameWarnings(draft.name, type)];
+    const notices = warnings.map((text) => element('p', 'place-editor-warning', text));
+    const comment = element('input');
+    comment.maxLength = 255;
+    comment.value = draft.comment ?? defaultComment(type, draft.name);
+    comment.addEventListener('input', () => { draft.comment = comment.value; });
+    const user = signedInUser();
+    const controls: HTMLElement[] = [];
+    if (user) {
+      const save = button('Save to OpenStreetMap', () => {
+        const text = comment.value.trim() || defaultComment(type, draft.name);
+        save.disabled = true;
+        setStatus('Saving to OpenStreetMap…');
+        createPlace(point, tags, text, true).then((result) => {
+          step = 'done';
+          const where = testServer ? 'It’s on the OpenStreetMap test server now.' : 'It’s on OpenStreetMap now, and Wayline shows it after its next map update.';
+          render(element('p', '', `Thanks for adding ${draft.name.trim() || 'this ' + type.name.toLowerCase()}. ${where}`));
+          setStatus('', ['View it on OpenStreetMap', result.featureUrl ?? result.url]);
+        }, (error: unknown) => {
+          save.disabled = false;
+          setStatus(contributionError(error));
+        });
+      }, 'primary-button');
+      controls.push(save);
+    } else if (loginAvailable) {
+      controls.push(button('Sign in with OpenStreetMap', () => {
+        signIn().catch((error: unknown) => setStatus(contributionError(error)));
+        setStatus('Finish signing in in the OpenStreetMap window.');
+      }, 'primary-button'));
+    }
+    if (!user && notesEnabled) {
+      const note = button('Send as a note instead', () => sendNote(noteText(loaded, full), note));
+      controls.push(note);
+    }
+    controls.push(button('Back', () => details()));
+    const account = element('p', 'muted');
+    if (user) {
+      account.append(`It will be saved publicly under your OpenStreetMap account, ${user.name}. `,
+        button('Sign out', () => { void signOut().then(() => review(warning)); }));
+    } else {
+      account.textContent = loginAvailable
+        ? 'Sign in with OpenStreetMap to add it yourself, or send it as a public note for local mappers to add.'
+        : 'Send it as a public note, and local mappers will add it to the map.';
+    }
+    render(element('p', '', 'Here’s what you’re adding:'), summary, ...notices, raw,
+      ...(user ? [labelled('Describe your change', comment, 'Other mappers see this with your edit.')] : []), account, actions(...controls));
+  }
+
+  stopListening?.();
+  stopListening = onSessionChange((message) => {
+    if (message.type === 'failed') setStatus(message.error ?? 'Sign-in did not finish.');
+    else if (step === 'review') {
+      setStatus('');
+      review();
+    }
+  });
+  render(element('p', 'muted', 'Loading…'));
+  if (!dialog.open) dialog.showModal();
+  loadPlaceTypes().then((loaded) => {
+    types = loaded;
+    chooseType();
+  }, () => {
+    render(element('p', '', 'Wayline couldn’t load the list of places. Check your connection and try again.'));
+  });
+}

@@ -4,5 +4,10 @@
   "osmWebsite": "https://www.openstreetmap.org",
   "osmApi": "https://api.openstreetmap.org",
   "clientId": "BKzHB3GHDMNfGfZXmBCN3GnwpG7stv3VK3T3RcdTeUY",
-  "staleAfterDays": 365
+  "staleAfterDays": 365,
+  "addPlaces": false,
+  "movePlaces": false,
+  "testWebsite": "https://master.apis.dev.openstreetmap.org",
+  "testApi": "https://master.apis.dev.openstreetmap.org",
+  "testClientId": ""
 }

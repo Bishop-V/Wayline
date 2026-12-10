@@ -14,10 +14,33 @@ export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?
 const env = import.meta.env as Record<string, string | undefined>;
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const trim = (value: string) => value.trim().replace(/\/+$/, '');
-export const osmWebsite = trim(env.VITE_OSM_WEBSITE || settings.osmWebsite);
-export const osmApi = trim(env.VITE_OSM_API || settings.osmApi);
-const clientId = (env.VITE_OSM_CLIENT_ID || settings.clientId).trim();
+type Settings = typeof settings & { testWebsite?: string; testApi?: string; testClientId?: string; addPlaces?: boolean; movePlaces?: boolean };
+const config: Settings = settings;
+const testServerKey = 'wayline-osm-server';
+
+/**
+ * Opening Wayline with ?osm=test sends every OpenStreetMap request in that browser to the development server
+ * (master.apis.dev.openstreetmap.org), where edits are thrown away. ?osm=live switches back.
+ */
+function chooseTestServer() {
+  try {
+    const choice = new URLSearchParams(location.search).get('osm');
+    if (choice === 'test' || choice === 'dev') localStorage.setItem(testServerKey, 'test');
+    else if (choice === 'live') localStorage.removeItem(testServerKey);
+    return localStorage.getItem(testServerKey) === 'test';
+  } catch { return false; }
+}
+
+export const testServer = chooseTestServer();
+export const osmWebsite = trim(testServer ? config.testWebsite || 'https://master.apis.dev.openstreetmap.org'
+  : env.VITE_OSM_WEBSITE || settings.osmWebsite);
+export const osmApi = trim(testServer ? config.testApi || 'https://master.apis.dev.openstreetmap.org'
+  : env.VITE_OSM_API || settings.osmApi);
+const clientId = (testServer ? env.VITE_OSM_TEST_CLIENT_ID || config.testClientId || '' : env.VITE_OSM_CLIENT_ID || settings.clientId).trim();
 export const contributionsEnabled = settings.enabled !== false;
+/** Adding and moving places stay off on the live map until they have been tried on the test server. */
+export const addPlacesEnabled = contributionsEnabled && (testServer || config.addPlaces === true);
+export const movePlacesEnabled = contributionsEnabled && (testServer || config.movePlaces === true);
 export const notesEnabled = contributionsEnabled && settings.notes !== false;
 export const loginAvailable = contributionsEnabled && clientId !== '';
 export const staleAfterDays = settings.staleAfterDays || 365;
@@ -268,10 +291,10 @@ function osmChangeXml(element: Element) {
   return new XMLSerializer().serializeToString(xml);
 }
 
-/** Uploads one feature's tag changes in a changeset of its own, under the signed-in account. */
-export async function saveTags(loaded: LoadedElement, changes: TagChanges, comment: string, survey: boolean) {
-  const differences = tagDifferences(loaded.tags, changes);
-  if (!differences.length) return { changed: false as const };
+type ChangesetTags = { comment: string; survey: boolean };
+
+/** Opens a changeset of its own, uploads one change and closes it, all under the signed-in account. */
+async function uploadChange({ comment, survey }: ChangesetTags, change: (changeset: number) => string) {
   const tags: Record<string, string> = { created_by: 'Wayline', comment: comment.trim().slice(0, 255) };
   if (survey) tags.source = 'survey';
   if (navigator.language) tags.locale = navigator.language;
@@ -281,18 +304,104 @@ export async function saveTags(loaded: LoadedElement, changes: TagChanges, comme
   })).text());
   if (!Number.isSafeInteger(id)) throw new Error('OpenStreetMap did not open a changeset.');
   try {
-    await request('/api/0.6/changeset/' + id + '/upload', {
-      method: 'POST', headers: xmlHeaders, body: osmChangeXml(modifiedElement(loaded, differences, id)),
+    const response = await request('/api/0.6/changeset/' + id + '/upload', {
+      method: 'POST', headers: xmlHeaders, body: change(id),
     }).catch((error: unknown) => {
       if (error instanceof OsmError && error.status === 409) {
         throw new Error('Someone changed this place on OpenStreetMap a moment ago. Open it again to see the new details.');
       }
       throw error;
     });
+    return { changeset: id, url: osmWebsite + '/changeset/' + id, diff: await response.text().catch(() => '') };
   } finally {
     await request('/api/0.6/changeset/' + id + '/close', { method: 'PUT' }).catch(() => undefined);
   }
-  return { changed: true as const, changeset: id, url: osmWebsite + '/changeset/' + id, differences };
+}
+
+/** Uploads one feature's tag changes in a changeset of its own, under the signed-in account. */
+export async function saveTags(loaded: LoadedElement, changes: TagChanges, comment: string, survey: boolean) {
+  const differences = tagDifferences(loaded.tags, changes);
+  if (!differences.length) return { changed: false as const };
+  const result = await uploadChange({ comment, survey }, (id) => osmChangeXml(modifiedElement(loaded, differences, id)));
+  return { changed: true as const, changeset: result.changeset, url: result.url, differences };
+}
+
+const coordinate = (value: number) => value.toFixed(7);
+
+/** The osmChange document that creates one tagged point. */
+export function newNodeXml([lon, lat]: Point, tags: Record<string, string>, changeset: number) {
+  const xml = xmlDocument('<osmChange version="0.6" generator="Wayline"/>');
+  const create = xml.createElementNS(null, 'create');
+  const node = xml.createElementNS(null, 'node');
+  node.setAttribute('id', '-1');
+  node.setAttribute('lat', coordinate(lat));
+  node.setAttribute('lon', coordinate(lon));
+  node.setAttribute('changeset', String(changeset));
+  for (const [k, v] of Object.entries(tags)) {
+    const value = v.trim();
+    if (!k || !value) continue;
+    const tag = xml.createElementNS(null, 'tag');
+    tag.setAttribute('k', k);
+    tag.setAttribute('v', value.slice(0, 255));
+    node.append(tag);
+  }
+  create.append(node);
+  xml.documentElement.append(create);
+  return new XMLSerializer().serializeToString(xml);
+}
+
+/** Reads the id OpenStreetMap gave a new feature from the upload's diff result. */
+export function createdFeature(diff: string) {
+  const result = new DOMParser().parseFromString(diff, 'application/xml');
+  const node = result.querySelector('diffResult > node[old_id="-1"]');
+  const id = node?.getAttribute('new_id');
+  return id && /^\d+$/.test(id) ? 'node/' + id : undefined;
+}
+
+/** Adds a new place as a single point, in a changeset of its own, under the signed-in account. */
+export async function createPlace(point: Point, tags: Record<string, string>, comment: string, survey: boolean) {
+  const result = await uploadChange({ comment, survey }, (id) => newNodeXml(point, tags, id));
+  const feature = createdFeature(result.diff);
+  return { changeset: result.changeset, url: result.url, feature, featureUrl: feature ? featureUrl(feature) : undefined };
+}
+
+export type NearbyFeature = { feature: string; point: Point; tags: Record<string, string>; distance: number };
+type MapElement = { type: 'node' | 'way' | 'relation'; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
+
+/** Distance in metres between two points, close enough for a few hundred metres. */
+export function metresBetween([lon1, lat1]: Point, [lon2, lat2]: Point) {
+  const x = (lon2 - lon1) * Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
+  return Math.hypot(x, lat2 - lat1) * 111_320;
+}
+
+/** Tagged features from an OpenStreetMap map download, with ways placed at the middle of their points. */
+export function taggedFeatures(elements: MapElement[], center: Point, metres: number) {
+  const nodes = new Map<number, Point>();
+  for (const item of elements) if (item.type === 'node' && item.lat !== undefined && item.lon !== undefined) nodes.set(item.id, [item.lon, item.lat]);
+  const found: NearbyFeature[] = [];
+  for (const item of elements) {
+    if (!item.tags || item.type === 'relation') continue;
+    let point: Point | undefined;
+    if (item.type === 'node') point = nodes.get(item.id);
+    else {
+      const corners = (item.nodes ?? []).map((id) => nodes.get(id)).filter((corner) => corner !== undefined);
+      if (corners.length) point = [corners.reduce((sum, [x]) => sum + x, 0) / corners.length, corners.reduce((sum, [, y]) => sum + y, 0) / corners.length];
+    }
+    if (!point) continue;
+    const distance = metresBetween(center, point);
+    if (distance <= metres) found.push({ feature: item.type + '/' + item.id, point, tags: item.tags, distance });
+  }
+  return found.sort((a, b) => a.distance - b.distance);
+}
+
+/** Reads what OpenStreetMap has right now within a short distance of a point, to spot duplicates. */
+export async function featuresNear([lon, lat]: Point, metres = 60) {
+  const dLat = metres / 111_320;
+  const dLon = dLat / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const bbox = [lon - dLon, lat - dLat, lon + dLon, lat + dLat].map(coordinate).join(',');
+  const response = await request('/api/0.6/map.json?bbox=' + bbox, {}, false);
+  const { elements } = await response.json() as { elements?: MapElement[] };
+  return taggedFeatures(elements ?? [], [lon, lat], metres);
 }
 
 export function contributionError(error: unknown) {

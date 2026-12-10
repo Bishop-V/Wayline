@@ -13,6 +13,32 @@ Place pages let people fix what Wayline shows. Every change goes to OpenStreetMa
 
   Dismissing or answering hides questions for that place in that browser for good.
 
+## Adding a missing place
+
+"Add a missing place" is in the menu and on a dropped pin's card. It is built for people who have never edited OpenStreetMap:
+
+1. **Put the pin on it.** The pin stays in the middle of the map and the person moves the map under it, as in Every Door and Google Maps. "Use this spot" only works when the map is zoomed in close (zoom 17), so the pin lands on the right building.
+2. **What is it?** A search box that understands everyday words ("coffee", "teeth", "haircut"), with common kinds of place listed before anything is typed. The list comes from iD's tagging schema, the presets that iD and Go Map!! use, cut down to points of interest by `scripts/build-place-types.mjs`. Nothing that's hard to find has to be forced into a type: "Can't find it? Describe it in a note" sends a Note instead.
+3. **A few questions.** The name, up to five plain questions for that kind of place (cuisine, outdoor seating, wifi and so on, all starting at "Not sure"), and for places people visit: opening hours, phone, website and step-free entry. Raw tags are never typed. The person must tick "I've been here and seen it myself".
+4. **Is it already on the map?** Wayline downloads what OpenStreetMap has within 60 m of the pin. Places of the same kind, or with a similar name, are listed; choosing one opens it instead of adding a second copy.
+5. **Review.** A plain-language summary, the exact tags behind a "Show the OpenStreetMap tags" toggle, gentle name checks (all capitals, a name that is just the kind of place, a web address in the name) and an editable change description such as "Add cafe Moonbeam". Signed-in people save it as one new point in a changeset of its own; everyone else can send it as a public Note.
+
+Each place is added by a person who reviews it one at a time, so these are not automated or mass edits under OpenStreetMap's [Automated Edits code of conduct](https://wiki.openstreetmap.org/wiki/Automated_Edits_code_of_conduct). Changesets carry `created_by=Wayline`, the person's comment and `source=survey`.
+
+Adding places is off on the live map (`addPlaces: false`) until it has been tried on OpenStreetMap's test server, as below.
+
+## Trying edits on the test server
+
+Opening Wayline with `?osm=test` sends every OpenStreetMap request in that browser to the development server at `https://master.apis.dev.openstreetmap.org`, where edits are thrown away, and turns on the features still being tried there. A banner in the editor says so. `?osm=live` switches that browser back.
+
+The test server has its own accounts and applications:
+
+1. Create an account at `https://master.apis.dev.openstreetmap.org` (it is separate from openstreetmap.org).
+2. Register an OAuth 2 application there exactly as in the steps below, with the same redirect URIs.
+3. Put its client ID in `testClientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_TEST_CLIENT_ID`.
+
+When an edit looks right on the test server, set `addPlaces` to `true` and rebuild to turn it on for everyone.
+
 ## Where answers go
 
 | Answer | Signed in | Not signed in |
@@ -50,6 +76,9 @@ To test against OpenStreetMap's development server, register an application at `
 - `osmWebsite`, `osmApi`: the OpenStreetMap server to use.
 - `clientId`: the OAuth 2 client ID. Empty keeps sign-in hidden.
 - `staleAfterDays`: when to ask whether a place is still open.
+- `addPlaces`: shows "Add a missing place" on the live map. Off until tried on the test server.
+- `movePlaces`: reserved for moving a place's pin (coming next).
+- `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data
 
@@ -57,4 +86,4 @@ To test against OpenStreetMap's development server, register an application at `
 
 Sign-in tokens stay in the browser's local storage and are sent only to the OpenStreetMap server. Signing out revokes the token.
 
-Code: [OpenStreetMap API and sign-in](../src/osm-api.ts), [place page contributions](../src/contribute.ts), [sign-in return page](../osm-login.html).
+Code: [OpenStreetMap API and sign-in](../src/osm-api.ts), [place page contributions](../src/contribute.ts), [adding a place](../src/place-editor.ts), [kinds of place](../src/place-types.ts), [sign-in return page](../osm-login.html).
