@@ -37,6 +37,12 @@ Adding places is off on the live map (`addPlaces: false`) until it has been trie
 
 Moving is off on the live map (`movePlaces: false`) until it has been tried on the test server.
 
+## Questions that fit the place
+
+Suggest an edit also asks up to five plain questions that fit the kind of place, the same ones "Add a missing place" asks: a café gets cuisines, outdoor seating, wifi, delivery and dietary options, a bench gets backrest and material. Wayline finds the kind of place from its tags using iD's presets and starts each question from what OpenStreetMap already has. "Not sure" leaves a tag as it is, values that the question doesn't list (such as a rare cuisine) are kept, and only unticking a box removes something. The review lists the changes in words ("Cuisines: Coffee Shop → Coffee Shop, Sandwich").
+
+These questions are off on the live map (`placeQuestions: false`) until tried on the test server.
+
 ## Trying edits on the test server
 
 Opening Wayline with `?osm=test` sends every OpenStreetMap request in that browser to the development server at `https://master.apis.dev.openstreetmap.org`, where edits are thrown away, and turns on the features still being tried there. A banner in the editor says so. `?osm=live` switches that browser back.
@@ -47,7 +53,7 @@ The test server has its own accounts and applications:
 2. Register an OAuth 2 application there exactly as in the steps below, with the same redirect URIs.
 3. Put its client ID in `testClientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_TEST_CLIENT_ID`.
 
-When an edit looks right on the test server, set `addPlaces` or `movePlaces` to `true` and rebuild to turn it on for everyone.
+When an edit looks right on the test server, set `addPlaces`, `movePlaces` or `placeQuestions` to `true` and rebuild to turn it on for everyone.
 
 ## Where answers go
 
@@ -88,6 +94,7 @@ To test against OpenStreetMap's development server, register an application at `
 - `staleAfterDays`: when to ask whether a place is still open.
 - `addPlaces`: shows "Add a missing place" on the live map. Off until tried on the test server.
 - `movePlaces`: shows "Fix where it is on the map" on the live map. Off until tried on the test server.
+- `placeQuestions`: adds questions that fit the kind of place to Suggest an edit. Off until tried on the test server.
 - `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data

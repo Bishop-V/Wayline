@@ -14,6 +14,7 @@ import {
   answerLabel, loadPlaceTypes, looksLikeDuplicate, nameWarnings, newPlaceTags, searchPlaceTypes, typeForTags,
 } from './place-types';
 import type { Answers, PlaceType, PlaceTypes, TypeQuestion } from './place-types';
+import { labelled, questionControl, select } from './type-questions';
 import { drawIcons, element, externalLink, icon, iconAction } from './ui';
 
 export type MapPicker = {
@@ -190,47 +191,6 @@ export function direction([lon1, lat1]: Point, [lon2, lat2]: Point) {
   const x = (lon2 - lon1) * Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
   const angle = (Math.atan2(x, lat2 - lat1) * 180 / Math.PI + 360) % 360;
   return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(angle / 45) % 8];
-}
-
-function labelled(label: string, control: HTMLElement, hint?: string) {
-  const wrapper = element('label', 'contribute-field');
-  wrapper.append(element('span', '', label), control);
-  if (hint) wrapper.append(element('small', 'muted', hint));
-  return wrapper;
-}
-
-function select(options: [string, string][], value = '') {
-  const control = element('select');
-  for (const [optionValue, label] of options) {
-    const option = element('option', '', label);
-    option.value = optionValue;
-    control.append(option);
-  }
-  control.value = value;
-  return control;
-}
-
-/** One type question as a plain form control, with "Not sure" as the starting answer. */
-function questionControl(question: TypeQuestion, answer: Answers[string]): [HTMLElement, () => Answers[string]] {
-  if (question.type === 'check' || question.type === 'choice') {
-    const options: [string, string][] = question.type === 'check' ? [['yes', 'Yes'], ['no', 'No']] : question.options ?? [];
-    const control = select([['', 'Not sure'], ...options], typeof answer === 'string' ? answer : '');
-    return [labelled(question.label, control), () => control.value || undefined];
-  }
-  const set = element('fieldset', 'contribute-field place-editor-options');
-  set.append(element('legend', '', question.label));
-  const chosen = new Set(Array.isArray(answer) ? answer : []);
-  const boxes: [string, HTMLInputElement][] = [];
-  for (const [value, label] of question.options ?? []) {
-    const row = element('label', 'contribute-check');
-    const box = element('input');
-    box.type = 'checkbox';
-    box.checked = chosen.has(value);
-    row.append(box, ' ' + label);
-    set.append(row);
-    boxes.push([value, box]);
-  }
-  return [set, () => boxes.filter(([, box]) => box.checked).map(([value]) => value)];
 }
 
 /** Answers already implied by the kind of place, such as "Coffee Shop" for a coffeehouse's cuisine. */

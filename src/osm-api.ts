@@ -14,7 +14,9 @@ export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?
 const env = import.meta.env as Record<string, string | undefined>;
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const trim = (value: string) => value.trim().replace(/\/+$/, '');
-type Settings = typeof settings & { testWebsite?: string; testApi?: string; testClientId?: string; addPlaces?: boolean; movePlaces?: boolean };
+type Settings = typeof settings & {
+  testWebsite?: string; testApi?: string; testClientId?: string; addPlaces?: boolean; movePlaces?: boolean; placeQuestions?: boolean;
+};
 const config: Settings = settings;
 const testServerKey = 'wayline-osm-server';
 
@@ -41,6 +43,8 @@ export const contributionsEnabled = settings.enabled !== false;
 /** Adding and moving places stay off on the live map until they have been tried on the test server. */
 export const addPlacesEnabled = contributionsEnabled && (testServer || config.addPlaces === true);
 export const movePlacesEnabled = contributionsEnabled && (testServer || config.movePlaces === true);
+/** Questions that fit the kind of place (cuisine, outdoor seating) in Suggest an edit. */
+export const placeQuestionsEnabled = contributionsEnabled && (testServer || config.placeQuestions === true);
 export const notesEnabled = contributionsEnabled && settings.notes !== false;
 export const loginAvailable = contributionsEnabled && clientId !== '';
 export const staleAfterDays = settings.staleAfterDays || 365;

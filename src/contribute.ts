@@ -2,10 +2,14 @@
 // Everything goes to OpenStreetMap: tag edits for signed-in people, public Notes for everyone else.
 import {
   contributionError, contributionsEnabled, createNote, editorUrl, featureUrl, loadElement, loginAvailable, movePlacesEnabled,
-  noteFormUrl, notesEnabled, OsmError, onSessionChange, saveTags, signedInUser, signIn, signOut, staleAfterDays, tagDifferences,
+  noteFormUrl, notesEnabled, OsmError, onSessionChange, placeQuestionsEnabled, saveTags, signedInUser, signIn, signOut, staleAfterDays,
+  tagDifferences,
 } from './osm-api';
 import type { LoadedElement, TagChanges, TagDifference } from './osm-api';
 import { hoursEditor } from './hours-editor';
+import { loadPlaceTypes, typeForTags } from './place-types';
+import type { PlaceTypes } from './place-types';
+import { currentAnswers, questionChanges, questionControl, questionLabels, questionValueText } from './type-questions';
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
 import { action, drawIcons, element, externalLink, icon, iconAction } from './ui';
@@ -197,12 +201,15 @@ function labelled(label: string, control: HTMLElement, hint?: string) {
   return wrapper;
 }
 
-function differenceList(differences: TagDifference[]) {
+function differenceList(differences: TagDifference[], labels: Record<string, string> = keyLabels,
+  text: (key: string, value: string) => string = (_key, value) => value) {
   const list = element('ul', 'contribute-changes');
   for (const { key, from, to } of differences) {
     const item = element('li');
-    item.append(element('strong', '', keyLabels[key] ?? key), element('span', '', from === undefined ? 'Added: ' + to
-      : to === undefined ? 'Removed: ' + from : `${from} → ${to}`));
+    const before = from === undefined ? undefined : text(key, from);
+    const after = to === undefined ? undefined : text(key, to);
+    item.append(element('strong', '', labels[key] ?? keyLabels[key] ?? key), element('span', '', before === undefined ? 'Added: ' + after
+      : after === undefined ? 'Removed: ' + before : `${before} → ${after}`));
     list.append(item);
   }
   return list;
@@ -304,13 +311,17 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
 
   function edit() {
     body.replaceChildren(element('p', 'muted', 'Loading the current details from OpenStreetMap…'));
-    loadElement(feature!).then((loaded) => editForm(loaded), (error: unknown) => {
+    const types = placeQuestionsEnabled ? loadPlaceTypes().catch(() => undefined) : Promise.resolve(undefined);
+    Promise.all([loadElement(feature!), types]).then(([loaded, placeTypes]) => editForm(loaded, placeTypes), (error: unknown) => {
       body.replaceChildren(element('p', '', contributionError(error)), actions(button('Back', () => show('home'), 'text-button')));
     });
   }
 
-  function editForm(loaded: LoadedElement) {
+  function editForm(loaded: LoadedElement, placeTypes?: PlaceTypes) {
     const form = element('form', 'contribute-form');
+    const type = placeTypes && typeForTags(placeTypes, loaded.tags);
+    const questions = placeTypes && type ? (type.fields ?? []).map((id) => placeTypes.fields[id]).filter((question) => question !== undefined) : [];
+    const labels = placeTypes && type ? { ...keyLabels, ...questionLabels(placeTypes, type) } : keyLabels;
     const inputs: [key: string, read: () => string][] = [];
     let first: HTMLElement | undefined;
     let hours: ReturnType<typeof hoursEditor> | undefined;
@@ -346,6 +357,18 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       first ??= control;
       form.append(labelled(field.label, control, field.hint));
     }
+    const answerReads: (() => TagChanges)[] = [];
+    if (placeTypes && type && questions.length) {
+      const answers = currentAnswers(placeTypes, type, loaded.tags);
+      form.append(element('p', 'place-editor-kind', 'More about this ' + type.name.toLowerCase()));
+      for (const id of type.fields ?? []) {
+        const question = placeTypes.fields[id];
+        if (!question) continue;
+        const [control, read] = questionControl(question, answers[id]);
+        form.append(control);
+        answerReads.push(() => questionChanges(question, read(), loaded.tags));
+      }
+    }
     const survey = element('input');
     survey.type = 'checkbox';
     const surveyLabel = element('label', 'contribute-check');
@@ -365,6 +388,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         return;
       }
       const changes: TagChanges = Object.fromEntries(inputs.map(([key, read]) => [key, read().trim() || null]));
+      for (const read of answerReads) Object.assign(changes, read());
       const website = inputs.find(([key]) => key.endsWith('website'))?.[1]().trim();
       if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) {
         setStatus('Enter the full website address, starting with https://');
@@ -377,13 +401,16 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         return;
       }
       setStatus('');
-      confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, survey.checked);
+      confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, survey.checked, labels, placeTypes);
     });
     body.replaceChildren(form);
     first?.focus();
   }
 
-  function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string, survey: boolean) {
+  function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string, survey: boolean,
+    labels: Record<string, string>, placeTypes?: PlaceTypes) {
+    const type = placeTypes && typeForTags(placeTypes, loaded.tags);
+    const valueText = placeTypes && type ? questionValueText(placeTypes, type) : undefined;
     const save = button('Save to OpenStreetMap', () => {
       save.disabled = true;
       setStatus('Saving to OpenStreetMap…');
@@ -398,7 +425,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     }, 'primary-button');
     const user = signedInUser();
     body.replaceChildren(element('p', '', `These changes will be saved publicly under your OpenStreetMap account${user ? ', ' + user.name : ''}:`),
-      differenceList(differences), actions(save, button('Back', () => editForm(loaded), 'text-button')));
+      differenceList(differences, labels, valueText), actions(save, button('Back', () => editForm(loaded, placeTypes), 'text-button')));
   }
 
   function show(next: 'home' | 'edit' | 'note', start = '') {
