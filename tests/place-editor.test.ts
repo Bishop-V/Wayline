@@ -14,6 +14,8 @@ let routes: [RegExp, (request: Request) => Response][] = [];
 let api: typeof import('../src/osm-api.ts');
 let types: typeof import('../src/place-types.ts');
 let editor: typeof import('../src/place-editor.ts');
+let questions: typeof import('../src/type-questions.ts');
+let contribute: typeof import('../src/contribute.ts');
 
 function install(target: Record<string, unknown>) {
   const globals = globalThis as Record<string, unknown>;
@@ -41,6 +43,8 @@ before(async () => {
   api = await server.ssrLoadModule('/src/osm-api.ts') as typeof api;
   types = await server.ssrLoadModule('/src/place-types.ts') as typeof types;
   editor = await server.ssrLoadModule('/src/place-editor.ts') as typeof editor;
+  questions = await server.ssrLoadModule('/src/type-questions.ts') as typeof questions;
+  contribute = await server.ssrLoadModule('/src/contribute.ts') as typeof contribute;
 });
 after(async () => {
   for (const dialog of document.querySelectorAll('dialog')) dialog.close();
@@ -316,5 +320,54 @@ test('a place drawn as an outline goes to a note, and a pin left in place change
   routes = [[/^GET .*\/api\/0\.6\/node\/11$/, () => new Response(nodeXml(51.0447, -114.0719))]];
   editor.openMoveDialog({ map: () => undefined, openFeature: () => {} }, oldBean, [-114.07190001, 51.04470001]);
   await until(() => /nothing to move/.test(document.body.textContent ?? ''), 'the nothing-to-move message');
+  localStorage.clear();
+});
+
+test('answers on a place already on the map keep values the questions do not list', async () => {
+  const loaded = await types.loadPlaceTypes();
+  const cafe = loaded.types.find(({ id }) => id === 'amenity/cafe')!;
+  const field = (id: string) => loaded.fields[id];
+  const tags = { amenity: 'cafe', cuisine: 'coffee_shop;local_speciality', 'diet:vegan': 'yes', 'diet:halal': 'only' };
+  const answers = questions.currentAnswers(loaded, cafe, tags);
+  assert.deepEqual(answers.cuisine, ['coffee_shop', 'local_speciality']);
+  assert.deepEqual(answers.diet_multi, ['vegan']);
+  // Ticking sandwich keeps the unlisted value; unticking coffee shop drops only that.
+  assert.deepEqual(questions.questionChanges(field('cuisine'), ['sandwich'], tags), { cuisine: 'local_speciality;sandwich' });
+  assert.deepEqual(questions.questionChanges(field('cuisine'), ['coffee_shop', 'local_speciality'], tags), {});
+  // An unticked box removes only a "yes"; diet:halal=only is left alone.
+  assert.deepEqual(questions.questionChanges(field('diet_multi'), [], tags), { 'diet:vegan': null });
+  assert.deepEqual(questions.questionChanges(field('outdoor_seating'), undefined, tags), {});
+  assert.deepEqual(questions.questionChanges(field('outdoor_seating'), 'yes', tags), { outdoor_seating: 'yes' });
+});
+
+test('Suggest an edit asks questions that fit the kind of place and shows the changes in words', async () => {
+  signIn();
+  const xml = '<osm><node id="12" visible="true" version="3" lat="51.0447" lon="-114.0719"><tag k="amenity" v="cafe"/>'
+    + '<tag k="name" v="Moonbeam"/><tag k="cuisine" v="coffee_shop"/></node></osm>';
+  routes = [
+    [/^GET .*\/api\/0\.6\/node\/12$/, () => new Response(xml)],
+    [/^PUT .*\/changeset\/create$/, () => new Response('557')],
+    [/^POST .*\/changeset\/557\/upload$/, () => new Response('<diffResult/>')],
+    [/^PUT .*\/changeset\/557\/close$/, () => new Response('')],
+  ];
+  const place = { id: 'osm:node/12', osm: 'node/12', name: 'Moonbeam', point: [-114.0719, 51.0447] as [number, number], kind: 'cafe' };
+  contribute.openContribution(place, 'edit');
+  await until(() => /More about this coffeehouse/.test(document.body.textContent ?? ''), 'the cafe questions');
+  const form = document.querySelector<HTMLFormElement>('.contribute-dialog form')!;
+  const seating = [...form.querySelectorAll('label')].find((label) => label.textContent?.startsWith('Outdoor Seating'))!.querySelector('select')!;
+  seating.value = 'yes';
+  const sandwich = [...form.querySelectorAll('label')].find((label) => label.textContent?.trim() === 'Sandwich')!.querySelector('input')!;
+  sandwich.checked = true;
+  form.requestSubmit();
+  await until(() => Boolean(buttonNamed('Save to OpenStreetMap')), 'the review');
+  const review = document.querySelector('.contribute-changes')!.textContent!;
+  assert.match(review, /Outdoor SeatingAdded: Yes/);
+  assert.match(review, /CuisinesCoffee Shop → Coffee Shop, Sandwich/);
+  buttonNamed('Save to OpenStreetMap')!.click();
+  await until(() => requests.some(({ url }) => url.endsWith('/changeset/557/close')), 'the upload');
+  const upload = requests.find(({ url }) => url.endsWith('/changeset/557/upload'))!;
+  assert.match(upload.body, /<tag k="cuisine" v="coffee_shop;sandwich"\/>/);
+  assert.match(upload.body, /<tag k="outdoor_seating" v="yes"\/>/);
+  assert.match(upload.body, /<tag k="name" v="Moonbeam"\/>/);
   localStorage.clear();
 });

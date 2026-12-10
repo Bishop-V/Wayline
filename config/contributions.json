@@ -7,6 +7,7 @@
   "staleAfterDays": 365,
   "addPlaces": false,
   "movePlaces": false,
+  "placeQuestions": false,
   "testWebsite": "https://master.apis.dev.openstreetmap.org",
   "testApi": "https://master.apis.dev.openstreetmap.org",
   "testClientId": ""
