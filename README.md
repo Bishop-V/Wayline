@@ -21,6 +21,10 @@ See the [architecture guide](docs/architecture.md) for how Wayline builds its da
 
 Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
 
+## Place photos and contributions
+
+Place pages show Wikimedia Commons photos and nearby Panoramax street-level pictures. Once a Wikimedia sign-in app is registered, visitors can upload their own photos of a place to Commons with their own account. See [place photos](docs/commons-photos.md) for setup, privacy, and the registration steps.
+
 ## Area outlines
 
 Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.

@@ -17,6 +17,17 @@ const api = {
   '/api/v1/reverse-geocode': { target: motis, changeOrigin: true },
   '/api/v6/plan': { target: motis, changeOrigin: true },
   '/api/v6/stoptimes': { target: motis, changeOrigin: true },
+  '/api/wikimedia/oauth2/access_token': {
+    target: 'https://meta.wikimedia.org',
+    changeOrigin: true,
+    rewrite: () => '/w/rest.php/oauth2/access_token',
+    headers: { 'User-Agent': 'Wayline/1.0 https://github.com/Bishop-V/Wayline' },
+    configure(proxy) {
+      proxy.on('proxyReq', (request) => {
+        for (const name of ['cookie', 'origin', 'referer', 'x-forwarded-for']) request.removeHeader(name);
+      });
+    },
+  },
 };
 
 let gateway;

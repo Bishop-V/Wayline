@@ -102,7 +102,7 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
     drawIcons(galleryToggle);
   }
 
-  function open({ name, point }: Place, photos: PlacePhoto[], trigger: HTMLButtonElement) {
+  function open({ name, point }: Place, photos: PlacePhoto[], trigger: HTMLButtonElement, start = 0) {
     if (!photos.length) return;
     gallery = { name, point, photos, index: 0 };
     resetInset();
@@ -122,7 +122,7 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
       button.append(thumbnail);
       return button;
     }));
-    showPhoto(0);
+    showPhoto(Math.min(Math.max(0, start), photos.length - 1));
     trigger.focus({ preventScroll: true });
     dialog.showModal();
     drawInset();
