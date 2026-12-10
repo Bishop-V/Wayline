@@ -51,7 +51,7 @@ Transitous is a community-run, non-commercial service. Its [usage policy](https:
 - The route panel credits Transitous and links to its sources whenever a trip came from it.
 - The gateway sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
 
-In development and `npm start`, Vite runs the gateway for you. Behind Caddy, run `npm run transit:gateway` beside MOTIS; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one.
+In development and `npm start`, Vite runs the gateway for you. Behind Caddy, trip plans go straight to MOTIS by default, so no gateway is needed. To use Transitous there, run `npm run transit:gateway` beside MOTIS with `WAYLINE_TRANSIT=hybrid`; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Then send `/api/v6/plan` to it with the commented block in [config/Caddyfile](config/Caddyfile). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one.
 
 ### Hosting Transitous data yourself
 
