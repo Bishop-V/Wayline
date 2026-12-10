@@ -64,3 +64,7 @@ Station departure boards use the local MOTIS service. Run `npm run transit:vehic
 ## Turn-by-turn navigation
 
 Driving, cycling and walking routes come from Valhalla when the server runs it, with spoken turn-by-turn guidance in the browser. Without Valhalla, these routes use MOTIS and show no Start button. Add `?simulate=1` to the address to try guidance on a desktop. See the [navigation guide](docs/navigation.md) for setup and limits.
+
+## Moving an existing server
+
+To move a server running the Calgary pilot to the current setup, with Valhalla, the transit gateway, the OpenStreetMap and Wikimedia sign-in apps and a rebuilt place catalog, follow the [migration runbook](docs/migration.md).
