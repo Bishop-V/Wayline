@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, rename } from 'node:fs/promises';
+import { link, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
+import northAmerica from './config/basemaps/north-america.json' with { type: 'json' };
 import { defineConfig } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
 
@@ -31,31 +32,56 @@ function transitSnapshots(server) {
 }
 
 export default defineConfig(async ({ command }) => {
+  const onlineBasemap = command === 'build' && process.env.WAYLINE_BASEMAP === 'north-america' ? northAmerica : null;
+  const onlineArchive = onlineBasemap && join('.data', 'basemaps', onlineBasemap.archive);
   const source = join('maps', region.archive);
-  let archiveName = region.archive;
+  let archiveName = onlineBasemap?.archive ?? region.archive;
   if (command === 'build') {
-    const digest = createHash('sha256');
-    try {
-      for await (const chunk of createReadStream(join('public', source))) digest.update(chunk);
-      archiveName = region.archive.replace(/\.pmtiles$/, '.' + digest.digest('hex') + '.pmtiles');
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+    if (onlineArchive) {
+      const file = await stat(onlineArchive).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        throw new Error('Prepare the North America archive at ' + onlineArchive + ' before building.');
+      });
+      if (!file.isFile() || file.size < 127) throw new Error('Invalid basemap archive at ' + onlineArchive);
+    } else {
+      const digest = createHash('sha256');
+      try {
+        for await (const chunk of createReadStream(join('public', source))) digest.update(chunk);
+        archiveName = region.archive.replace(/\.pmtiles$/, '.' + digest.digest('hex') + '.pmtiles');
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
     }
   }
   return {
     base: './',
-    define: { 'import.meta.env.WAYLINE_ARCHIVE': JSON.stringify(archiveName) },
+    appType: 'mpa',
+    define: {
+      'import.meta.env.WAYLINE_ARCHIVE': JSON.stringify(archiveName),
+      'import.meta.env.WAYLINE_ONLINE_BASEMAP': JSON.stringify(onlineBasemap),
+    },
     plugins: [
       {
         name: 'wayline-versioned-archive',
         async writeBundle({ dir }) {
-          if (archiveName !== region.archive) await rename(join(dir, source), join(dir, 'maps', archiveName));
+          if (onlineArchive) {
+            await link(onlineArchive, join(dir, 'maps', archiveName));
+            await rm(join(dir, source), { force: true });
+          } else if (archiveName !== region.archive) {
+            await rename(join(dir, source), join(dir, 'maps', archiveName));
+          }
         },
       },
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
     ],
     server: { proxy: api },
-    preview: { proxy: api },
+    preview: {
+      proxy: api,
+      headers: {
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    },
   };
 });

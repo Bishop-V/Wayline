@@ -77,10 +77,9 @@ async function readData<T>(file: string): Promise<T> {
 
 function catalogLookup(catalog: Catalog): CatalogLookup {
   if (catalog.lookup) return catalog.lookup;
-  const byId = new Map<string, Place>();
+  const byId = catalog.baseIds ?? new Map<string, Place>();
   const byOsm = new Map<string, Place>();
   for (const place of catalog.places) {
-    if (catalog.poiOrder && !catalog.poiOrder.has(place)) continue;
     byId.set(place.id, place);
     if (place.osm) byOsm.set(place.osm, place);
   }
@@ -96,7 +95,7 @@ function decodeCatalog(entries: CatalogEntry[], index?: Catalog['index']): Catal
     const place: Place = { id, name, point: [lon, lat], kind, osm: osm ?? undefined };
     if (order) poiOrder.set(place, order - 1);
     if (index && !order) place.source = 'map';
-    if (baseId || place.source === 'map') baseIds.set(baseId ?? id, place);
+    if (baseId) baseIds.set(baseId, place);
     if (wikidata) place.wikidata = wikidata;
     if (areaM2 != null) place.areaM2 = areaM2;
     if (campus) place.campus = true;
@@ -152,7 +151,9 @@ export async function placeDetails(place: Place, includeDetails = true) {
   const { byId, byOsm } = catalogLookup(data);
   const osm = osmFeature(place);
   const match = byId.get(place.id) ?? (osm ? byOsm.get(osm) : undefined);
-  if (!match) return place;
+  // Only tagged POI records enrich the caller's metadata. The lookup also
+  // contains tile-derived records so their original share links resolve.
+  if (!match || (data.poiOrder && !data.poiOrder.has(match))) return place;
   const metadata = includeDetails && match.osm && data.detailed?.has(match) ? await catalogDetails(match.osm) : undefined;
   return match === place && !metadata ? place : { ...place, ...match, ...metadata, id: place.id };
 }
@@ -247,11 +248,13 @@ export async function nameCandidates(anchors: string[]) {
 }
 
 export async function findPlaceByReference(reference: string) {
-  if (osmReference.test(reference)) return catalogLookup(await loadCatalog()).byOsm.get(reference);
-  if (!localPlaceId.test(reference)) return;
+  const osm = osmReference.test(reference);
+  if (!osm && !localPlaceId.test(reference)) return;
   const data = await loadCatalog();
-  const { byId } = catalogLookup(data);
-  return byId.get(reference) ?? (data.index ? data.baseIds?.get(reference) : (await loadBasePlaces()).find((place) => place.id === reference));
+  const { byId, byOsm } = catalogLookup(data);
+  const match = (osm ? byOsm : byId).get(reference);
+  if (match || data.index) return match;
+  return (await loadBasePlaces()).find((place) => (osm ? place.osm : place.id) === reference);
 }
 
 type OrderedPlace = { place: Place; order: number };

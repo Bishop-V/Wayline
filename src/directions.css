@@ -59,6 +59,7 @@
 }
 .route-endpoints:has(.route-remove[hidden]) > #swap-route { grid-row: 1 / span 2; }
 .route-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -71,37 +72,55 @@
 }
 #swap-route:is(:hover, :focus-visible) { background: var(--soft); }
 .route-form .route-reorder { cursor: grab; touch-action: none; }
+.route-row .route-reorder { opacity: 0; }
+.route-row .route-reorder:is(:hover, :focus-visible, :active) { opacity: 1; }
+.route-reorder:is(:hover, :focus-visible, :active) + .route-waypoint { visibility: hidden; }
 @media (hover: hover) {
-  .route-row :is(.route-reorder, .route-remove, .route-search) { opacity: 0; }
-  .route-row:is(:hover, :focus-within) :is(.route-reorder, .route-remove, .route-search) { opacity: 1; }
+  .route-row :is(.route-remove, .route-search) { opacity: 0; }
+  .route-row:is(:hover, :focus-within) :is(.route-remove, .route-search) { opacity: 1; }
 }
 .route-reorder:active { cursor: grabbing; }
-.route-drop-target .route-field { border-color: var(--accent); background: var(--panel); }
 .route-endpoints .route-field {
   flex: 1;
   min-width: 0;
   min-height: var(--field-height);
-  position: relative;
-  padding-inline: 1.95rem 0.2rem;
+  padding-inline: 0.45rem 0.2rem;
   gap: 0.25rem;
+  background: var(--panel);
+  border-color: var(--muted);
 }
-.route-endpoints .route-field::before {
-  content: '';
+.route-endpoints .route-field:focus-within { border-color: var(--focus); }
+.route-endpoints .route-drop-target .route-field { border-color: var(--accent); }
+.route-waypoint {
   position: absolute;
-  inset-inline-start: 0.65rem;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--detail-icon);
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  pointer-events: none;
+}
+.route-origin-marker::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
   border-radius: 50%;
 }
-.route-endpoints .route-destination::before { background: var(--detail-icon); }
-.route-endpoints .route-intermediate .route-field::before {
+.route-origin-marker::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(100% + 0.4rem);
+  height: 0.9rem;
+  border-inline-start: 2px dotted currentColor;
+}
+.route-waypoint .lucide {
+  width: 18px;
+  height: 18px;
+  color: light-dark(#ce3029, #ff7770);
+}
+.route-intermediate .route-waypoint .lucide { display: none; }
+.route-intermediate .route-waypoint::before {
   content: attr(data-number);
-  width: auto;
-  height: auto;
-  border: 0;
-  background: none;
-  color: var(--detail-icon);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -119,6 +138,7 @@
   border: 1px solid var(--border);
   background: var(--panel);
 }
+.route-suggestions:has(#route-location[hidden]):has(#route-place-list:empty):has(#route-suggestion-status:empty) { display: none; }
 #route-suggestion-status { padding-inline: 0.65rem; }
 #route-suggestion-status:empty { display: none; }
 #route-location { font-size: 0.875rem; }

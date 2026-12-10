@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { preparePoiAssets } from './prepare-poi-assets.mjs';
 
 const root = 'dist';
+const onlineOnly = process.env.WAYLINE_BASEMAP === 'north-america';
 const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
 const sourcePlaceFiles = new Set(['poi-catalog.json', 'poi-index.json', 'places.json'].map((file) => join(root, 'maps', file)));
 const hash = createHash('sha256');
@@ -24,8 +25,10 @@ try {
   await collect(join(root, 'assets'));
   await collect(join(root, 'icons'));
   await preparePoiAssets(join(root, 'maps'));
-  await collect(join(root, 'maps'));
-  if (!files.some((file) => file.endsWith('.pmtiles'))) throw new Error('Archive not found');
+  if (!onlineOnly) {
+    await collect(join(root, 'maps'));
+    if (!files.some((file) => file.endsWith('.pmtiles'))) throw new Error('Archive not found');
+  }
 } catch {
   throw new Error('Prepare the regional map with npm run data:prepare before building.');
 }
@@ -43,16 +46,18 @@ const licenses = [
 const notices = await Promise.all(licenses.map(async ([name, file]) => name + '\n\n' + (await readFile(file, 'utf8')).trim()));
 await writeFile(join(root, 'THIRD-PARTY-NOTICES.txt'), notices.join('\n\n-----\n\n') + '\n');
 
-const hashes = {};
-files.sort();
-for (const file of files) {
-  const path = join(root, file);
-  const fileSize = (await stat(path)).size;
-  size += fileSize;
-  const digest = createHash('sha256');
-  for await (const chunk of createReadStream(path)) digest.update(chunk);
-  hashes[file] = digest.digest('hex');
-  hash.update(JSON.stringify([file, hashes[file]]));
+if (!onlineOnly) {
+  const hashes = {};
+  files.sort();
+  for (const file of files) {
+    const path = join(root, file);
+    const fileSize = (await stat(path)).size;
+    size += fileSize;
+    const digest = createHash('sha256');
+    for await (const chunk of createReadStream(path)) digest.update(chunk);
+    hashes[file] = digest.digest('hex');
+    hash.update(JSON.stringify([file, hashes[file]]));
+  }
+  const manifest = { version: hash.digest('hex').slice(0, 20), size, files, hashes };
+  await writeFile(join(root, 'offline-assets.json'), JSON.stringify(manifest) + '\n');
 }
-const manifest = { version: hash.digest('hex').slice(0, 20), size, files, hashes };
-await writeFile(join(root, 'offline-assets.json'), JSON.stringify(manifest) + '\n');
