@@ -7032,66 +7032,77 @@
    "filter": [
     "all",
     [
-     "in",
+     "all",
      [
-      "get",
-      "kind"
+      "in",
+      [
+       "get",
+       "kind"
+      ],
+      [
+       "literal",
+       [
+        "beach",
+        "forest",
+        "marina",
+        "park",
+        "peak",
+        "zoo",
+        "garden",
+        "bench",
+        "aerodrome",
+        "station",
+        "bus_stop",
+        "ferry_terminal",
+        "stadium",
+        "university",
+        "library",
+        "school",
+        "animal",
+        "toilets",
+        "drinking_water",
+        "post_office",
+        "building",
+        "townhall",
+        "restaurant",
+        "fast_food",
+        "cafe",
+        "bar",
+        "supermarket",
+        "convenience",
+        "books",
+        "beauty",
+        "electronics",
+        "clothes",
+        "attraction",
+        "museum",
+        "theatre",
+        "artwork"
+       ]
+      ]
      ],
      [
-      "literal",
+      ">=",
       [
-       "beach",
-       "forest",
-       "marina",
-       "park",
-       "peak",
-       "zoo",
-       "garden",
-       "bench",
-       "aerodrome",
-       "station",
-       "bus_stop",
-       "ferry_terminal",
-       "stadium",
-       "university",
-       "library",
-       "school",
-       "animal",
-       "toilets",
-       "drinking_water",
-       "post_office",
-       "building",
-       "townhall",
-       "restaurant",
-       "fast_food",
-       "cafe",
-       "bar",
-       "supermarket",
-       "convenience",
-       "books",
-       "beauty",
-       "electronics",
-       "clothes",
-       "attraction",
-       "museum",
-       "theatre",
-       "artwork"
+       "zoom"
+      ],
+      [
+       "+",
+       [
+        "get",
+        "min_zoom"
+       ],
+       0
       ]
      ]
     ],
     [
-     ">=",
+     "!=",
      [
-      "zoom"
+      "get",
+      "kind"
      ],
-     [
-      "+",
-      [
-       "get",
-       "min_zoom"
-      ],
-      0
-     ]
+     "building"
     ]
    ],
    "layout": {
@@ -8003,6 +8014,14 @@
     "text-variable-anchor": [
      "left",
      "right"
+    ],
+    "symbol-sort-key": [
+     "number",
+     [
+      "get",
+      "min_zoom"
+     ],
+     24
     ]
    },
    "paint": {

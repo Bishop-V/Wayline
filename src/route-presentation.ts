@@ -1,6 +1,6 @@
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
-import { action, drawIcons, element, externalLink, icon, iconAction, websiteUrl } from './ui';
+import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
 
 type RenderTime = (start: string, end?: string, className?: string) => HTMLTimeElement;
 
@@ -192,7 +192,6 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   addPoint(destination, journey.endTime, 'route-timeline-end');
   container.replaceChildren(title, overview, list);
   if (currentMode === 'TRANSIT') container.append(transitCredit([journey]) ?? element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
-  drawIcons(container);
 }
 
 /** Transitous asks apps to link to its data sources wherever its trips appear. */

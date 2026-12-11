@@ -97,7 +97,8 @@ const featureZoom: Record<string, number> = {
   address_label: mapDetail.address,
 };
 
-export function mapStyle(theme: Theme): StyleSpecification {
+/** `webPins` is false for the native apps, which draw the basemap's own sprite icons for places. */
+export function mapStyle(theme: Theme, { webPins = true } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: 'en' });
   for (const layer of basemapLayers) {
@@ -125,6 +126,21 @@ export function mapStyle(theme: Theme): StyleSpecification {
     }
     if (layer.type !== 'symbol' || !layer.layout?.['text-font']) continue;
     layer.layout['text-font'] = ['Noto Sans Regular'];
+    if (layer.id === 'pois') {
+      if (layer.filter) layer.filter = ['all', layer.filter as ExpressionSpecification, ['!=', ['get', 'kind'], 'building']];
+      layer.layout['symbol-sort-key'] = ['number', ['get', 'min_zoom'], 24];
+    }
+    // The web renderer installs Wayline's pin images before assigning them to the layer.
+    // The native apps have no such step, so they keep the basemap sprite icons.
+    if (layer.id === 'pois' && webPins) {
+      delete layer.layout['icon-image'];
+      layer.layout['icon-anchor'] = 'bottom';
+      delete layer.layout['text-offset'];
+      delete layer.layout['text-variable-anchor'];
+      layer.layout['text-variable-anchor-offset'] = ['case', ['==', ['get', 'kind'], 'park'],
+        ['literal', ['center', [0, 0]]],
+        ['literal', ['left', [1.5, -1.45], 'right', [-1.5, -1.45], 'top', [0, 0.3]]]];
+    }
     if (layer.id === 'roads_shields') layer.layout['symbol-spacing'] = [
       'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail,
     ];

@@ -2,7 +2,7 @@ import { departureAlerts, departures } from './motis';
 import type { Departure } from './motis';
 import { kindLabel } from './places';
 import type { Place } from './places';
-import { drawIcons, element, externalLink, icon, message } from './ui';
+import { element, externalLink, icon, message } from './ui';
 
 function transitRouteBadge(row: Departure) {
   const badge = element('span', 'transit-route-badge', row.routeShortName);
@@ -93,7 +93,6 @@ export function stationDepartures(
         item.append(service, timing);
         return item;
       }));
-      drawIcons(panel);
       if (isCalgary || rows.some((row) => row.agencyName === 'Calgary Transit')) {
         void departureAlerts(place, rows).then((notices) => {
           if (!notices.length || opened !== boardRequest || !panel.isConnected || panel.hidden) return;

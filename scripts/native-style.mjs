@@ -40,7 +40,7 @@ export async function nativeStyles() {
   });
   try {
     const { mapStyle } = await server.ssrLoadModule('/src/map-style.ts');
-    return Object.fromEntries(themes.map((theme) => [theme + '.json', JSON.stringify(nativeStyle(mapStyle(theme)), null, 1) + '\n']));
+    return Object.fromEntries(themes.map((theme) => [theme + '.json', JSON.stringify(nativeStyle(mapStyle(theme, { webPins: false })), null, 1) + '\n']));
   } finally {
     await server.close();
     globals.document = previous;

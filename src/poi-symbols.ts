@@ -1,8 +1,8 @@
 import {
-  Banknote, Beef, BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, CarFront, Circle, Coffee, Croissant,
-  Droplets, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, MoonStar, PawPrint,
-  Pill, Plane, Plus, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa, Sparkles,
-  TramFront, Trees, Utensils, WashingMachine, Wine, Wrench, createElement,
+  Armchair, Baby, Banknote, Beef, BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, CarFront, Circle, Coffee,
+  Croissant, Droplets, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, Mail,
+  MoonStar, Mountain, PawPrint, Pill, Plane, Plus, Sailboat, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa,
+  Sparkles, Toilet, TramFront, Trees, Umbrella, Utensils, WashingMachine, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
 import type { Place } from './places';
@@ -59,7 +59,7 @@ category(ShoppingBag, colors.shopping, 14, ['marketplace']);
 category(ShoppingBag, colors.shopping, 14, ['department_store']);
 category(ShoppingCart, colors.shopping, 14, ['supermarket']);
 category(ShoppingCart, colors.shopping, 15, ['convenience']);
-category(ShoppingBag, colors.shopping, 15, ['cannabis', 'variety_store', 'sports']);
+category(ShoppingBag, colors.shopping, 15, ['cannabis', 'charity', 'e-cigarette', 'second_hand', 'sports', 'tobacco', 'variety_store']);
 category(Shirt, colors.shopping, 15, ['clothes']);
 category(BookOpen, colors.shopping, 15, ['books']);
 category(Sofa, colors.shopping, 15, ['furniture', 'interior_decoration']);
@@ -72,7 +72,7 @@ category(Footprints, colors.shopping, 17.5, ['shoes', 'shoe_repair']);
 category(Sparkles, colors.shopping, 17.5, ['beauty', 'cosmetics']);
 category(Gem, colors.shopping, 17.5, ['jewelry']);
 category(Gift, colors.shopping, 17.5, ['gift']);
-category(PawPrint, colors.shopping, 17.5, ['pet', 'pet_grooming']);
+category(PawPrint, colors.shopping, 17.5, ['pet', 'pet_grooming', 'animal_boarding']);
 category(Smartphone, colors.shopping, 17.5, ['mobile_phone', 'electronics']);
 category(Hammer, colors.shopping, 17.5, ['hardware', 'doityourself']);
 category(WashingMachine, colors.shopping, 17.5, ['laundry', 'dry_cleaning']);
@@ -95,10 +95,24 @@ category(Landmark, colors.worship, 14, ['place_of_worship']);
 category(GraduationCap, colors.education, 12.75, ['university'], 11.25);
 category(GraduationCap, colors.education, 13.5, ['college']);
 category(GraduationCap, colors.school, 14.5, ['school', 'kindergarten']);
+category(Baby, colors.school, 17.5, ['childcare']);
 category(Bike, colors.nature, 15, ['sports_centre', 'fitness_centre', 'bicycle_rental']);
 category(Building2, colors.services, 16, ['building', 'office', 'post_office']);
 category(Banknote, colors.services, 16, ['bank']);
 category(parkingSign, colors.parking, 17.5, ['parking']);
+
+const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
+  ['animal', { glyph: PawPrint, color: colors.sights }],
+  ['beach', { glyph: Umbrella, color: colors.nature }],
+  ['bench', { glyph: Armchair, color: colors.nature }],
+  ['drinking_water', { glyph: Droplets, color: colors.transit }],
+  ['forest', { glyph: Trees, color: colors.nature }],
+  ['marina', { glyph: Sailboat, color: colors.transit }],
+  ['peak', { glyph: Mountain, color: colors.nature }],
+  ['post_office', { glyph: Mail, color: colors.services }],
+  ['toilets', { glyph: Toilet, color: colors.services }],
+  ['townhall', { glyph: Landmark, color: colors.services }],
+]);
 
 const generic: SymbolStyle = { glyph: Circle, color: colors.generic, zoom: 17.5 };
 const campusBuilding: SymbolStyle = { glyph: GraduationCap, color: colors.education, zoom: 15.75 };
@@ -161,4 +175,69 @@ export function poiIcon({ kind, campus, religion }: Pick<Place, 'kind' | 'campus
     icon.append(text);
   }
   return icon;
+}
+
+const svgNamespace = 'http://www.w3.org/2000/svg';
+
+export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
+  const frame = document.createElementNS(svgNamespace, 'svg');
+  frame.setAttribute('viewBox', '0 0 30 36');
+  frame.setAttribute('aria-hidden', 'true');
+  const outline = document.createElementNS(svgNamespace, 'path');
+  outline.setAttribute('class', 'map-pin-outline');
+  outline.setAttribute('d', 'M13.8 33.7C9.6 29.8 2 21.9 2 14.5a13 13 0 1 1 26 0c0 7.4-7.6 15.3-11.8 19.2a1.7 1.7 0 0 1-2.4 0Z');
+  const center = document.createElementNS(svgNamespace, 'circle');
+  center.setAttribute('class', 'map-pin-selection-dot');
+  center.setAttribute('cx', '15');
+  center.setAttribute('cy', '14.5');
+  center.setAttribute('r', '4.5');
+  glyph.setAttribute('x', '7');
+  glyph.setAttribute('y', '6.5');
+  glyph.setAttribute('width', '16');
+  glyph.setAttribute('height', '16');
+  frame.append(outline, center, glyph);
+  if (place.kind === 'parking') {
+    const badge = document.createElementNS(svgNamespace, 'circle');
+    badge.setAttribute('class', 'parking-pin-badge');
+    badge.setAttribute('cx', '15');
+    badge.setAttribute('cy', '14.5');
+    badge.setAttribute('r', '10');
+    frame.insertBefore(badge, glyph);
+  }
+  if (place.kind === 'bus_stop') {
+    const badge = document.createElementNS(svgNamespace, 'rect');
+    badge.setAttribute('class', 'bus-stop-badge');
+    badge.setAttribute('x', '4.5');
+    badge.setAttribute('y', '4');
+    badge.setAttribute('width', '21');
+    badge.setAttribute('height', '21');
+    badge.setAttribute('rx', '5');
+    frame.insertBefore(badge, glyph);
+  }
+  return frame;
+}
+
+export const tilePoiPixelRatio = 2;
+
+export async function tilePoiImages() {
+  const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
+  return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
+    const { glyph, color } = tileOnlySymbols.get(kind) ?? poiStyle(kind);
+    const icon = createElement(glyph, { color: '#fff', 'stroke-width': 2.25 });
+    const pin = poiPinSymbol({ kind }, icon);
+    const outline = pin.querySelector('.map-pin-outline')!;
+    outline.setAttribute('fill', color);
+    outline.setAttribute('stroke', '#fff');
+    outline.setAttribute('stroke-width', '2');
+    outline.setAttribute('stroke-linejoin', 'round');
+    pin.querySelector('.map-pin-selection-dot')?.remove();
+    // Tile pins use the same silhouette for each category, anchored at the mapped point.
+    pin.querySelector('.bus-stop-badge, .parking-pin-badge')?.remove();
+    const image = new Image(44, 52);
+    pin.setAttribute('width', String(image.width));
+    pin.setAttribute('height', String(image.height));
+    image.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(pin));
+    await image.decode();
+    return { kind, id: 'wayline-poi-' + (kind || 'default'), image };
+  }));
 }

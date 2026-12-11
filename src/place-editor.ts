@@ -15,7 +15,7 @@ import {
 } from './place-types';
 import type { Answers, PlaceType, PlaceTypes, TypeQuestion } from './place-types';
 import { labelled, questionControl, select } from './type-questions';
-import { drawIcons, element, externalLink, icon, iconAction } from './ui';
+import { element, externalLink, icon, iconAction } from './ui';
 
 export type MapPicker = {
   viewport(): { center: Point; zoom: number };
@@ -110,8 +110,6 @@ function startPicker(hooks: EditorHooks, options: PickerOptions) {
   actions.append(zoom, use, cancel);
   card.append(title, hint, actions);
   stage.append(target, card);
-  drawIcons(card);
-  drawIcons(target);
 
   const place = () => {
     const box = mapElement.getBoundingClientRect();
@@ -296,7 +294,6 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
   };
   const render = (...children: HTMLElement[]) => {
     body.replaceChildren(...children);
-    drawIcons(dialog);
   };
 
   function chooseType() {
@@ -581,7 +578,6 @@ export function openMoveDialog(hooks: EditorHooks, place: PlaceToMove, point: Po
   };
   const render = (...children: HTMLElement[]) => {
     body.replaceChildren(...children);
-    drawIcons(dialog);
   };
   const row = (...controls: HTMLElement[]) => {
     const line = element('div', 'contribute-actions');

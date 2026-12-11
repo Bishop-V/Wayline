@@ -3,7 +3,7 @@ import { setPlacePhoto } from './place-photos';
 import { browseCandidates, kindLabel, nearbyAreaAt, nearbyPlaces, placeDetails, placePhotos, rankBrowsePlaces } from './places';
 import type { Place } from './places';
 import { poiIcon } from './poi-symbols';
-import { drawIcons, element, externalLink, icon } from './ui';
+import { element, externalLink, icon } from './ui';
 import { areaForecast, weatherCell } from './weather';
 
 const localityBrowseRadius = 15_000;
@@ -24,7 +24,6 @@ export function renderLocalityWeather(heading: HTMLElement, place: Place, time: 
     conditions.append(icon(glyph), label + ' · ' + temperature + '°C');
     weather.append(conditions, stamp, credit);
     weather.hidden = false;
-    drawIcons(weather);
   }).catch(() => {});
 }
 
