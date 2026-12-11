@@ -1,12 +1,13 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
+import ScreenPoint from '@mapbox/point-geometry';
 import { LngLatBounds, Map, Marker, ScaleControl, addProtocol, setWorkerUrl } from 'maplibre-gl';
-import type { FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
+import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollection, MultiPolygon, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
 import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style';
-import { asset, mapBounds, mapMinZoom, showMapStatus } from './region';
+import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
@@ -18,8 +19,9 @@ import type { MapArea } from './areas';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
+import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
 
-const center: Point = [region.center[0], region.center[1]];
+const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
 const archiveBounds = new LngLatBounds([west, south], [east, north]);
 const routeId = 'active-route';
@@ -32,6 +34,13 @@ const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
 const centredNeighbourhoodLayer = 'neighbourhood-centres';
 const areaLabelLayers = [centredNeighbourhoodLayer, neighbourhoodLayer, 'places_locality'];
+const tilePoiLayer = 'pois';
+const uncoveredPoiLayer = 'pois-outside-catalog';
+const poiLayers = [tilePoiLayer, uncoveredPoiLayer];
+const catalogArea: Polygon = {
+  type: 'Polygon',
+  coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+};
 
 export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): MapView {
   let navigationMarker: Marker | undefined;
@@ -42,14 +51,14 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     container: 'map',
     style: mapStyle(theme),
     center,
-    zoom: 12.4,
-    minZoom: mapMinZoom,
+    zoom: onlineBasemap?.zoom ?? 12.4,
+    minZoom: onlineBasemap?.minZoom ?? mapMinZoom,
     maxZoom: 19,
-    maxBounds: archiveBounds,
+    maxBounds: onlineBasemap?.wrap ? undefined : archiveBounds,
     attributionControl: false,
     dragRotate: false,
     pitchWithRotate: false,
-    renderWorldCopies: false,
+    renderWorldCopies: onlineBasemap?.wrap ?? false,
     // Phones with 3x screens draw over twice the pixels of 2x for no visible gain at map scale.
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     // Labels settle quickly after a pan or zoom instead of cross-fading for 300 ms.
@@ -63,7 +72,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   let keyboardPanning = false;
   map.on('moveend', () => { keyboardPanning = false; });
   const removeKeyboardPan = enableKeyboardPan(canvas, (offset, duration, easeOut) => {
-    const limited = map.getBearing() || map.getPitch() ? offset : boundedPan(
+    const limited = onlineBasemap?.wrap || map.getBearing() || map.getPitch() ? offset : boundedPan(
       offset, canvas.clientWidth, canvas.clientHeight,
       map.project([west, north]), map.project([east, south]),
     );
@@ -78,6 +87,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   }, () => { if (keyboardPanning) map.stop(); });
   map.once('remove', removeKeyboardPan);
   const marker = new Marker({ color: '#bd593b' });
+  const locationDot = document.createElement('div');
+  locationDot.className = 'location-marker';
+  locationDot.setAttribute('role', 'img');
+  locationDot.setAttribute('aria-label', 'Your location');
+  const locationMarker = new Marker({ element: locationDot });
   const start = new Marker({ color: '#285744', scale: 0.7 });
   const finish = new Marker({ color: '#bd593b', scale: 0.7 });
   let stopMarkers: Marker[] = [];
@@ -93,6 +107,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   let vehicles: Vehicles = { type: 'FeatureCollection', features: [] };
   let showTrains = false;
   let hasPlaceOverlay = false;
+  let poiImages: ReturnType<typeof tilePoiImages> | undefined;
   let basemapLabels: Set<string> = new Set();
   let hoveredAreaLabel: FeatureIdentifier | undefined;
   let neighbourhoods: FeatureCollection<GeoJSONPoint, { name: string; kind: string }> = emptyArea;
@@ -112,7 +127,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     if (feature?.geometry.type !== 'Point' || typeof label !== 'string') return;
     const [lon, lat] = feature.geometry.coordinates;
     return {
-      id: `${feature.layer.id === 'pois' ? 'pois' : 'places'}:${feature.id ?? [label, lon.toFixed(5), lat.toFixed(5)].join(':')}`,
+      id: `${feature.sourceLayer === 'pois' ? 'pois' : 'places'}:${feature.id ?? [label, lon.toFixed(5), lat.toFixed(5)].join(':')}`,
       name: label, point: [lon, lat], kind: String(feature.properties.kind || 'place'), source: 'map',
     };
   }
@@ -136,7 +151,18 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   });
 
   function updateBasemapPois() {
-    if (hasPlaceOverlay && map.getLayer('pois')) map.setLayerZoomRange('pois', 0, poiOverlayZoom);
+    if (!hasPlaceOverlay || map.getLayer(uncoveredPoiLayer)) return;
+    const original = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
+    if (original?.type !== 'symbol') return;
+    const outsideCatalog: ExpressionSpecification = ['!', ['within', catalogArea]];
+    map.addLayer({
+      ...original,
+      id: uncoveredPoiLayer,
+      minzoom: Math.max(original.minzoom ?? 0, poiOverlayZoom),
+      filter: original.filter ? ['all', original.filter as ExpressionSpecification, outsideCatalog] : outsideCatalog,
+    }, tilePoiLayer);
+    map.setLayerZoomRange(tilePoiLayer, original.minzoom ?? 0, poiOverlayZoom);
+    basemapLabels.add(uncoveredPoiLayer);
   }
   function setArea(next?: MapArea) {
     if (area === next) return;
@@ -148,15 +174,36 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   const poi = poiOverlay(() => {
     const bounds = map.getBounds();
     const canvas = map.getCanvas();
+    const moving = map.isMoving();
+    const placement = map.style?.placement;
     return {
       zoom: map.getZoom(),
-      moving: map.isMoving(),
+      moving,
+      canReusePanBuffer: !map.getPitch() && !map.getBearing(),
+      labelsReady: !moving && map.isStyleLoaded() === true && map.areTilesLoaded(),
       bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
       width: canvas.clientWidth,
       height: canvas.clientHeight,
       project: (point) => map.project(point),
-      labelCollides: ({ left, top, right, bottom }) => basemapLabels.size > 0 &&
-        map.queryRenderedFeatures([[left, top], [right, bottom]], { layers: basemapLabels }).length > 0,
+      labelCollides: ({ left, top, right, bottom }) => {
+        if (!basemapLabels.size) return false;
+        // MapLibre 6 uses these same screen-space hits for symbol queries. Only
+        // the layer IDs matter here, so avoid decoding features and evaluating paint.
+        if (placement?.collisionIndex?.queryRenderedSymbols && placement.retainedQueryData) {
+          const corner = new ScreenPoint(left, top);
+          const hits = placement.collisionIndex.queryRenderedSymbols([corner, new ScreenPoint(right, top),
+            new ScreenPoint(right, bottom), new ScreenPoint(left, bottom), corner]);
+          let unknownBucket = false;
+          for (const bucket in hits) {
+            const data = placement.retainedQueryData[bucket];
+            const layers = data?.featureIndex?.bucketLayerIDs?.[data.bucketIndex];
+            if (!layers) unknownBucket = true;
+            else if (layers.some((id) => basemapLabels.has(id))) return true;
+          }
+          if (!unknownBucket) return false;
+        }
+        return map.queryRenderedFeatures([[left, top], [right, bottom]], { layers: basemapLabels }).length > 0;
+      },
       areaLabelIds: () => {
         const layers = areaLabelLayers.filter((layer) => map.getLayer(layer));
         return layers.length ? map.queryRenderedFeatures({ layers }).flatMap(({ id }) =>
@@ -174,7 +221,6 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     hover.hide();
   });
   map.on('move', poi.schedulePan);
-  map.on('zoomend', () => map.once('render', poi.scheduleLayout));
   map.on('idle', poi.scheduleLayout);
 
   function updateTrainLayer() {
@@ -229,6 +275,20 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     updateTrainLayer();
   }
   map.on('style.load', () => {
+    const style = map.style;
+    poiImages ??= tilePoiImages();
+    void poiImages.then((images) => {
+      if (map.style !== style) return;
+      const matches: string[] = [];
+      for (const { kind, id, image } of images) {
+        map.addImage(id, image, { pixelRatio: tilePoiPixelRatio });
+        if (kind) matches.push(kind, id);
+      }
+      const icon: ExpressionSpecification = ['match', ['get', 'kind'], 'park', '', ...matches, 'wayline-poi-default'];
+      for (const layer of poiLayers) {
+        if (map.getLayer(layer)) map.setLayoutProperty(layer, 'icon-image', icon);
+      }
+    }).catch((error) => console.warn('Could not load Wayline POI pins', error));
     const symbols = map.getStyle().layers.filter((layer) => layer.type === 'symbol');
     const firstSymbol = symbols[0]?.id;
     basemapLabels = new Set(symbols.filter((layer) => layer.layout?.['text-field']).map((layer) => layer.id));
@@ -302,7 +362,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     hover.locality();
   });
   map.on('click', ({ lngLat, point }) => {
-    const coordinate: Point = [lngLat.lng, lngLat.lat];
+    const coordinate: Point = lngLat.wrap().toArray();
     if (selectRoute && map.getLayer('alternative-routes') && !document.documentElement.classList.contains('picking')) {
       const paths = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]], {
         layers: ['active-route-color', 'alternative-routes'],
@@ -311,25 +371,42 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       const choice = hit?.layer.id === 'alternative-routes' && routeChoices[hit.properties.index];
       if (choice) { selectRoute(choice); return; }
     }
-    const layers = ['pois', ...areaLabelLayers].filter(layer => map.getLayer(layer));
+    const layers = [...poiLayers, ...areaLabelLayers].filter(layer => map.getLayer(layer));
     const features = layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
-    const feature = features.find(feature => feature.layer.id === 'pois') ?? features[0];
+    const feature = features.find(feature => feature.sourceLayer === 'pois') ?? features[0];
     click(coordinate, featurePlace(feature));
   });
-  map.once('idle', () => showMapStatus(''));
-  map.on('error', ({ error }) => {
-    if (/pmtiles|magic number|206|range.*request/i.test(error.message)) {
+  let basemapFailed = false;
+  map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
+  map.on('error', (event) => {
+    if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
+      basemapFailed = true;
       showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');
+    }
+  });
+  map.on('sourcedata', ({ sourceId, sourceDataType, tile }) => {
+    if (basemapFailed && sourceId === 'basemap' && (sourceDataType === 'metadata' || tile?.state === 'loaded')) {
+      basemapFailed = false;
+      showMapStatus('');
     }
   });
   map.addControl(new ScaleControl({ unit: 'metric', maxWidth: 80 }), 'bottom-left');
 
+  function centerOn(point: Point) {
+    const currentZoom = map.getZoom();
+    const zoom = Math.max(currentZoom, 14.5);
+    map.easeTo({
+      center: point, zoom, offset: mapOffset(),
+      duration: zoom === currentZoom ? mapPanDurationMs : mapNavigationDurationMs,
+    });
+  }
+
   return {
-    center(): Point { return map.getCenter().toArray(); },
+    center(): Point { return map.getCenter().wrap().toArray(); },
     browseViewport() {
-      const [x, y] = mapOffset();
       const canvas = map.getCanvas();
       const padding = mapPadding();
+      const [x, y] = mapOffset(padding);
       return {
         center: map.unproject([canvas.clientWidth / 2 + x, canvas.clientHeight / 2 + y]).toArray(), zoom: map.getZoom(),
         bounds: [map.unproject([padding.left, canvas.clientHeight - padding.bottom]).toArray(),
@@ -377,19 +454,18 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       (map.getSource(indoorNamesId) as GeoJSONSource | undefined)?.setData(plan?.labels ?? emptyArea);
       poi.setIndoorRooms(plan?.placeIds);
     },
+    setLocation(point) {
+      if (!point) { locationMarker.remove(); return; }
+      locationMarker.setLngLat(point);
+      if (!locationDot.isConnected) locationMarker.addTo(map);
+    },
+    centerOn,
     mark(point: Point, fly = true, place) {
       setArea();
       marker.remove();
       poi.select(place);
       if (!place) marker.setLngLat(point).addTo(map);
-      if (fly) {
-        const currentZoom = map.getZoom();
-        const zoom = Math.max(currentZoom, 14.5);
-        map.easeTo({
-          center: point, zoom, offset: mapOffset(),
-          duration: zoom === currentZoom ? mapPanDurationMs : mapNavigationDurationMs,
-        });
-      }
+      if (fly) centerOn(point);
     },
     showArea(next, fly = true) {
       marker.remove();
@@ -425,19 +501,20 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       setArea();
       marker.remove();
       poi.select();
-      const bounds = new LngLatBounds();
-      for (const feature of [...routeData.features, ...otherRoutes.features]) {
-        for (const [lon, lat] of feature.geometry.coordinates) bounds.extend([lon, lat]);
-      }
       const first = routeData.features[0].geometry.coordinates[0];
       const last = routeData.features.at(-1)!.geometry.coordinates.at(-1)!;
       start.setLngLat([first[0], first[1]]).addTo(map);
       finish.setLngLat([last[0], last[1]]).addTo(map);
-      stopMarkers = (journey?.stops ?? []).map((stop) => {
-        bounds.extend(stop.point);
-        return new Marker({ element: routeStopMarker(stop) }).setLngLat(stop.point).addTo(map);
-      });
-      if (fit) map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 16 });
+      const stops = journey?.stops ?? [];
+      stopMarkers = stops.map((stop) => new Marker({ element: routeStopMarker(stop) }).setLngLat(stop.point).addTo(map));
+      if (fit) {
+        const bounds = new LngLatBounds();
+        for (const feature of [...routeData.features, ...otherRoutes.features]) {
+          for (const [lon, lat] of feature.geometry.coordinates) bounds.extend([lon, lat]);
+        }
+        for (const stop of stops) bounds.extend(stop.point);
+        map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 16 });
+      }
     },
     setNavigation(next) {
       if (!next) {

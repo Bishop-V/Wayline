@@ -120,7 +120,11 @@ npm run build
 
 **Check:** `ls dist` shows `index.html`, `osm-login.html` and `offline-assets.json`. Open the site, search for a place and plan a walking route.
 
+**North America basemap.** If the server shows the North America map, build with `WAYLINE_BASEMAP=north-america npm run build` instead. The archive must already be at `.data/basemaps/north-america-20261201.pmtiles` (`node scripts/prepare-north-america.mjs` makes it). A plain `npm run build` empties `dist` and serves the Calgary archive; the North America file itself stays in `.data/basemaps`. With this build `dist/maps` holds a hard link to that file and there is no `offline-assets.json`, because the online map has no offline pack.
+
 ## 6. Update Caddy
+
+If your public web server sends the site to `npm start` (vite preview on `127.0.0.1:4173`) rather than to this Caddyfile, skip the Caddy changes: the preview server already forwards Valhalla, the Wikimedia token and MOTIS. Restart the service that runs `npm start` instead, then run the checks below against `http://127.0.0.1:4173`.
 
 The new [Caddyfile](../config/Caddyfile) adds:
 

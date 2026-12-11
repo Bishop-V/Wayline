@@ -12,7 +12,7 @@ import type { PlaceTypes } from './place-types';
 import { currentAnswers, questionChanges, questionControl, questionLabels, questionValueText } from './type-questions';
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
-import { action, drawIcons, element, externalLink, icon, iconAction } from './ui';
+import { action, element, externalLink, icon, iconAction } from './ui';
 
 type Answer = 'dismissed' | 'answered';
 type Question = { id: string; text: string; choices: [label: string, run: () => void][] };
@@ -176,7 +176,6 @@ function renderQuestion(line: HTMLElement, place: Place, feature: string, openDi
       rememberAnswer(feature, 'dismissed');
       line.remove();
     }, 'icon-button place-question-dismiss'));
-  drawIcons(line);
 }
 
 let dialog: HTMLDialogElement | undefined;
@@ -433,7 +432,6 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     if (next === 'edit' && signedInUser()) edit();
     else if (next === 'note' && notesEnabled) note(start);
     else home();
-    drawIcons(modal);
   }
 
   stopListening?.();

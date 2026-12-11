@@ -5,7 +5,7 @@ import {
 } from './navigation-core';
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import type { Place } from './places';
-import { drawIcons, element, icon, iconAction, setControlLabel } from './ui';
+import { element, icon, iconAction, setControlLabel } from './ui';
 import { routeToJourney, valhallaRoutes } from './valhalla';
 import type { StreetMode } from './valhalla';
 
@@ -127,7 +127,6 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   overlay.append(banner, then, notice, spokenText, footer);
   document.body.append(overlay);
   document.documentElement.classList.add('navigating');
-  drawIcons(overlay);
   exit.focus({ preventScroll: true });
 
   const mapElement = document.getElementById('map');
@@ -144,7 +143,6 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     try { localStorage.setItem('wayline-voice-muted', value ? '1' : '0'); } catch { /* private browsing */ }
     sound.replaceChildren(icon(value ? 'volume-x' : 'volume-2'));
     setControlLabel(sound, value ? 'Unmute voice' : 'Mute voice');
-    drawIcons(sound);
     if (value) window.speechSynthesis?.cancel();
   }
 
@@ -192,7 +190,6 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     then.hidden = !instruction.then;
     arrival.textContent = host.time(new Date(Date.now() + remainingSeconds * 1000).toISOString());
     remaining.textContent = durationText(remainingSeconds) + ' · ' + distanceText(remainingMetres);
-    drawIcons(bannerIcon);
   }
 
   function arrive() {
@@ -205,7 +202,6 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     remaining.textContent = '';
     arrival.textContent = 'Arrived';
     exit.textContent = 'Done';
-    drawIcons(bannerIcon);
     showNotice('');
   }
 

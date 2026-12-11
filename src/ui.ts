@@ -1,8 +1,8 @@
 import {
   Accessibility, ArrowLeft, ArrowUpDown, ArrowUpToLine, Bookmark, BookOpen, Bike, BusFront, CarFront, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Copy, CornerUpRight, Download,
   ExternalLink, Footprints, Github, Globe, GripVertical, History, Images, Info, Languages, Layers, LocateFixed, MapPin, Menu, Minus, Moon, PanelLeftOpen, Phone, Plus,
-  RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X, createIcons,
-  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil,
+  RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X, createElement, createIcons,
+  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, ZoomIn,
 } from 'lucide';
@@ -16,12 +16,15 @@ const icons = {
   Accessibility, ArrowLeft, ArrowUpDown, ArrowUpToLine, Bookmark, BookOpen, Bike, BusFront, CarFront, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Copy, CornerUpRight, Download,
   ExternalLink, Footprints, Github, Globe, GripVertical, History, Images, Info, Languages, Layers, LocateFixed, MapPin, Menu, Minus, Moon, Nearby, PanelLeftOpen, Phone, Plus,
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X,
-  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil,
+  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, ZoomIn,
 };
-export function drawIcons(root?: HTMLElement) {
-  createIcons({ icons, root });
+const glyphs = new Map(Object.entries(icons).map(([key, glyph]) =>
+  [key.replace(/([a-z])([A-Z0-9])/g, '$1-$2').toLowerCase(), glyph]));
+
+export function initializeIcons() {
+  createIcons({ icons });
 }
 export function byId<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -34,9 +37,9 @@ export function element<T extends keyof HTMLElementTagNameMap>(tag: T, className
   return node;
 }
 export function icon(name: string) {
-  const mark = element('i');
-  mark.dataset.lucide = name;
-  return mark;
+  return createElement(glyphs.get(name) ?? [], {
+    class: 'lucide lucide-' + name, 'data-lucide': name, 'aria-hidden': 'true',
+  });
 }
 export function action(text: string, glyph: string, click: () => void, className = '') {
   const button = element('button', className);

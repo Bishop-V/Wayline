@@ -1,7 +1,7 @@
 // A day-by-day opening hours picker for "Suggest an edit", in the style of Google Maps,
 // that reads and writes OpenStreetMap's opening_hours format.
 import { formatTime, parseWeeklyHours } from './place-hours';
-import { drawIcons, element, iconAction } from './ui';
+import { element, iconAction } from './ui';
 
 export type Range = { start: number; end: number };
 export type DayHours = { mode: 'closed' | 'allDay' | 'hours'; ranges: Range[] };
@@ -206,7 +206,6 @@ export function hoursEditor(original: string) {
       });
       body.replaceChildren(days, asText);
     }
-    drawIcons(body);
   }
 
   function currentValue() {

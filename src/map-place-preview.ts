@@ -4,7 +4,7 @@ import { appendWheelchairAccess, localitySubtitle, placeRating } from './place-p
 import { kindLabel, placeDetails, placePhotos } from './places';
 import type { Place } from './places';
 import { createPreviewGallery } from './preview-gallery';
-import { drawIcons, element, iconAction } from './ui';
+import { element, iconAction } from './ui';
 
 type PlacePreviewOptions = {
   shell: HTMLElement;
@@ -136,7 +136,6 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
           hours.append(label);
           hours.hidden = false;
         }
-        if (!preview.hidden) drawIcons(preview);
         const photos = await placePhotos(record);
         if (!photos.length || !isCurrent()) return;
         const gallery = await createPreviewGallery({
@@ -144,7 +143,6 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
         });
         if (gallery && isCurrent()) {
           preview.prepend(gallery);
-          if (!preview.hidden) drawIcons(preview);
         }
       }).catch(() => {});
       const ratingReady = (locality ? Promise.resolve(undefined) : placeRating(place).catch(() => undefined)).then((summary) => {
@@ -167,7 +165,6 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
       }
       trigger?.classList.add('preview-map-pin');
       preview.hidden = false;
-      drawIcons(preview);
       position(anchorRect(), ready);
     }, 160);
   }
