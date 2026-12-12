@@ -117,6 +117,8 @@
 .map-sidebar button { display: grid; justify-items: center; align-content: center; gap: var(--sidebar-gap); min-height: var(--sidebar-item-height); padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 0.625rem; line-height: var(--sidebar-label-height); font-weight: 650; }
 .map-sidebar button:not(.sidebar-menu-button):hover, .map-sidebar button:focus-visible { background: var(--soft); color: var(--ink); }
 .map-sidebar button:focus-visible { outline-offset: -2px; }
+.map-sidebar button[aria-current="page"] { color: var(--ink); }
+.map-sidebar button[aria-current="page"] .lucide { width: 2.25rem; border-radius: 999px; background: var(--suggestion-highlight); box-shadow: 0 0 0 0.2rem var(--suggestion-highlight); color: var(--detail-icon); }
 .sidebar-menu-button {
   position: absolute;
   inset: calc(var(--edge) + (var(--search-height) - var(--search-button-size)) / 2) 0 auto;
@@ -191,14 +193,14 @@
     }
   }
 }
-#app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
+#app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #view-recents:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
   --map-controls-bottom: var(--resting-controls-bottom);
   & .results-panel { display: none; }
 }
 .sidebar-body:has(> section:not([hidden]) > .place-detail:not([hidden])) { padding: 0; }
 .sidebar-body section:has(> .place-detail:not([hidden])) > :not(.place-detail) { display: none; }
 
-#app:has(.results-panel:not([hidden]) #view-saved:not([hidden]) > #saved-detail[hidden]) {
+#app:has(.results-panel:not([hidden]) :is(#view-saved:not([hidden]) > #saved-detail[hidden], #view-recents:not([hidden]))) {
   @media (width > 600px) {
     --map-content-left: calc(var(--sidebar-offset) + var(--place-pane-width));
 
