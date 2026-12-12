@@ -105,6 +105,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             journeys = directions?.journeys.orEmpty(),
             selectedJourney = directions?.selected ?: 0,
             locationGranted = locationGranted,
+            myLocation = vm.myLocation,
             insets = MapInsets(top = topHeight + side, bottom = sheetHeight + side, side = side),
             onReady = { map ->
                 controller = map

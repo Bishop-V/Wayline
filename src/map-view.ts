@@ -23,6 +23,8 @@ import { mapDetail } from './map-detail';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
+import { locationZoom, tooFarToAnimate } from './start-view';
+import type { StartView } from './start-view';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -47,7 +49,7 @@ const catalogArea: Polygon = {
   coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
 };
 
-export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): MapView {
+export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, startView?: StartView): MapView {
   let navigationMarker: Marker | undefined;
   setWorkerUrl(workerUrl);
   const protocol = new Protocol();
@@ -55,8 +57,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   const map = new Map({
     container: 'map',
     style: mapStyle(theme),
-    center,
-    zoom: onlineBasemap?.zoom ?? 12.4,
+    center: startView?.center ?? center,
+    zoom: startView?.zoom ?? onlineBasemap?.zoom ?? 12.4,
     minZoom: onlineBasemap?.minZoom ?? mapMinZoom,
     maxZoom: 19,
     maxBounds: onlineBasemap?.wrap ? undefined : archiveBounds,
@@ -494,10 +496,15 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
 
   function centerOn(point: Point) {
     const currentZoom = map.getZoom();
-    const zoom = Math.max(currentZoom, 14.5);
+    const zoom = Math.max(currentZoom, locationZoom);
+    const canvas = map.getCanvas();
+    const from = map.project(map.getCenter());
+    const to = map.project(point);
+    // From far away, go straight there, as if the map had opened there, rather than rushing across the map.
+    const far = tooFarToAnimate(Math.hypot(to.x - from.x, to.y - from.y), Math.max(canvas.clientWidth, canvas.clientHeight), zoom - currentZoom);
     map.easeTo({
       center: point, zoom, offset: mapOffset(),
-      duration: zoom === currentZoom ? mapPanDurationMs : mapNavigationDurationMs,
+      duration: far ? 0 : zoom === currentZoom ? mapPanDurationMs : mapNavigationDurationMs,
     });
   }
 
