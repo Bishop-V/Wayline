@@ -47,6 +47,11 @@ export interface MapView {
   mark(point: Point, fly?: boolean, place?: Place): void;
   showArea(area: MapArea, fly?: boolean): void;
   clearMark(): void;
+  /**
+   * Keeps a selected city, town or neighbourhood's name on the map, as Google Maps does, after mark, showArea or
+   * clearMark (each of which takes it away). Without one the map's own label can vanish once the map zooms in.
+   */
+  selectTitle(place?: Place): void;
   setRoute(journey?: Journey, choices?: Journey[], select?: (journey: Journey) => void): void;
   setNavigation(marker?: NavigationMarker): void;
   whenReady(callback: () => void): void;
@@ -953,3 +958,8 @@ export function measurePointElement(index: number, count: number, remove: () => 
   });
   return point;
 }
+
+/** A selected locality's name: larger for a city or town than for a neighbourhood or district. */
+export const selectedTitleSize = (place: Pick<Place, 'kind'>) =>
+  ['locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind) ? 18 : 15;
+export const selectedTitleColor = { light: '#c5221f', dark: '#f28b82' } as const;
