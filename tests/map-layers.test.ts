@@ -55,3 +55,11 @@ test('travel time asks Valhalla for one area around the chosen place', () => {
   assert.deepEqual(request.locations, [{ lon: -0.1276, lat: 51.5072 }]);
   assert.equal(layers.isochroneRequest([0, 0], 'CAR', 30).costing, 'auto');
 });
+
+test('the street-level layer is called Street photos, and an old saved choice carries over', () => {
+  const choice = layers.detailChoices.find((detail) => detail.id === 'streetPhotos');
+  assert.equal(choice?.label, 'Street photos');
+  for (const detail of layers.detailChoices) assert.doesNotMatch(detail.label, /street ?view/i);
+  const old = layers.readLayerState({ streetView: true });
+  assert.equal(old.streetPhotos, choice?.available);
+});

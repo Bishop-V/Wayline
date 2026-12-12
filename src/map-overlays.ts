@@ -1,12 +1,12 @@
 // The WebGL map's side of the Layers menu: satellite, labels, globe, terrain, transit, biking,
-// Street View coverage, wildfires, air quality and the travel time area. Everything here is added on top of
+// Street photos coverage, wildfires, air quality and the travel time area. Everything here is added on top of
 // whatever style is loaded, and added again after a theme change reloads the style.
 import type { ExpressionSpecification, GeoJSONSource, LayerSpecification, Map as MapLibreMap, PointLike } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
 import type { Theme } from './map-palette';
 import { pinLayerIds } from './map-pin-layer';
 import {
-  aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetViewPicture, streetViewTiles, wildfireTiles,
+  aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink, streetPhotoTiles, wildfireTiles,
 } from './map-layers';
 import type { MapLayerState } from './map-layers';
 
@@ -21,7 +21,7 @@ export type TravelArea = FeatureCollection;
 export type MapOverlays = {
   set(state: MapLayerState): void;
   setTravelTime(area?: TravelArea): void;
-  /** True when the press landed on something a layer handles itself, like Street View coverage. */
+  /** True when the press landed on something a layer handles itself, like Street photos coverage. */
   click(point: PointLike): boolean;
 };
 
@@ -144,20 +144,20 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     }, aboveBasemap());
   }
 
-  function applyStreetView() {
-    if (!state.streetView || !streetViewTiles) { remove('street-view', ['street-view-lines', 'street-view-points']); return; }
-    if (map.getSource(id('street-view'))) return;
-    map.addSource(id('street-view'), {
-      type: 'vector', tiles: [streetViewTiles], minzoom: 0, maxzoom: 15,
+  function applyStreetPhotos() {
+    if (!state.streetPhotos || !streetPhotoTiles) { remove('street-photos', ['street-photos-lines', 'street-photos-points']); return; }
+    if (map.getSource(id('street-photos'))) return;
+    map.addSource(id('street-photos'), {
+      type: 'vector', tiles: [streetPhotoTiles], minzoom: 0, maxzoom: 15,
       attribution: '<a href="https://panoramax.fr/" target="_blank" rel="noopener noreferrer">Street-level pictures from Panoramax</a>',
     });
     map.addLayer({
-      id: id('street-view-lines'), type: 'line', source: id('street-view'), 'source-layer': 'sequences',
+      id: id('street-photos-lines'), type: 'line', source: id('street-photos'), 'source-layer': 'sequences',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#4aa3f0', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 14, 3, 18, 6] },
     });
     map.addLayer({
-      id: id('street-view-points'), type: 'circle', source: id('street-view'), 'source-layer': 'pictures', minzoom: 15,
+      id: id('street-photos-points'), type: 'circle', source: id('street-photos'), 'source-layer': 'pictures', minzoom: 15,
       paint: { 'circle-color': '#1a73e8', 'circle-radius': 4, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 },
     });
   }
@@ -243,7 +243,7 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     applySatellite();
     applyTransit();
     applyBiking();
-    applyStreetView();
+    applyStreetPhotos();
     applyWildfires();
     applyAirQuality();
     applyTravelTime();
@@ -268,13 +268,13 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
       if (map.getStyle()) applyTravelTime();
     },
     click(point) {
-      if (!state.streetView) return false;
-      const layers = [id('street-view-points'), id('street-view-lines')].filter((layer) => map.getLayer(layer));
+      if (!state.streetPhotos) return false;
+      const layers = [id('street-photos-points'), id('street-photos-lines')].filter((layer) => map.getLayer(layer));
       if (!layers.length) return false;
       const [x, y] = Array.isArray(point) ? point : [point.x, point.y];
       const hit = map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers })[0];
       if (!hit) return false;
-      const url = hit.layer.id === id('street-view-points') ? streetViewPicture(String(hit.properties.id ?? '')) : undefined;
+      const url = hit.layer.id === id('street-photos-points') ? streetPhotoLink(String(hit.properties.id ?? '')) : undefined;
       if (url) window.open(url, '_blank', 'noopener,noreferrer');
       // A line seen from further out: go closer, where each picture can be picked.
       else map.easeTo({ center: map.unproject([x, y]), zoom: Math.max(map.getZoom() + 2, 16) });
