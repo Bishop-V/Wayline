@@ -43,6 +43,29 @@ Suggest an edit also asks up to five plain questions that fit the kind of place,
 
 These questions are on for the live map (`placeQuestions: true`).
 
+## The full map editor
+
+"Edit the map" in the menu, "Edit the map here" when right-clicking the map, or an address ending in `#edit` (or `#edit=zoom/lat/lon`) opens a full-screen editor for anything on OpenStreetMap, not only places. It is a lighter take on openstreetmap.org's iD editor, written for people who have never edited OpenStreetMap, and it works in any city.
+
+- **Looking around.** The editor has its own map on top of a faded basemap. Roads, paths, buildings, parks and points are drawn from OpenStreetMap's live data, which loads for the part of the map in view once it is zoomed in close (zoom 16). Nothing changes until something is selected.
+- **Changing what's there.** Clicking any point, line or area opens it in the side panel (the bottom of the screen on a phone), with its kind ("Tertiary Road", "Playground") and the fields that fit it in plain words: the name, then the questions iD asks for that kind, then an "Add more information…" list for the rest. Fields that depend on another tag, like Tunnel name, only show once it is there. Structure picks between bridge, tunnel, embankment, cutting and ford. "Change" picks another kind and keeps the name and other details. "All tags" shows OpenStreetMap's own `key=value` text for people who know it. The panel also says which routes a road is part of and links to the feature's history.
+- **Moving and reshaping.** Selected points and corners can be dragged. Each line and area shows a small handle in the middle of each side; dragging it adds a corner there. Lines can be reversed, and split at a corner that's selected.
+- **Adding.** Point, Line and Area in the top bar. Lines and areas are drawn one click at a time; a click on an existing road or corner joins to it, and the steps show over the map ("Click the next corner, or click the first corner to finish."). Enter, a double click, or a click on the last point finishes; Backspace takes back the last point; Escape stops. Then the person picks what it is from a search that understands everyday words.
+- **Deleting.** Delete removes the selection, after which a message offers Undo.
+- **Undo and redo.** Every step can be undone (Ctrl+Z, or Cmd+Z) and redone (Ctrl+Shift+Z or Ctrl+Y), also from the buttons in the top bar.
+- **Nothing is lost.** Unsaved edits stay in the browser, so closing the editor or the tab keeps them; reopening offers them back with a way to throw them away.
+- **Checking before saving.** Save lists the changes in words ("Added a sidewalk", "Changed Birch Road", "Reshaped 3rd Avenue"), with warnings and problems:
+  - problems that stop the save: a new point with no kind, a line or area with too few corners, a line or area with no kind;
+  - warnings: very small features, a new road that doesn't join any other road, roads that cross without sharing a point (unless one is a bridge or tunnel or on another layer), a name that is only the kind of thing, and deleting something with a name.
+
+  Selecting a change or a warning shows it on the map. A suggested change description is filled in and can be edited; "I saw these in person" adds `source=survey`. Signed-in people save all of it in one changeset of their own, with `created_by=Wayline editor`.
+
+If someone else changed the same feature in the meantime, OpenStreetMap refuses the save and the editor says so, keeping the edits. As with adding places, every save is one person's own reviewed edit, so these are not automated edits.
+
+The kinds of feature and their fields come from iD's tagging schema: 1,661 kinds and 522 fields, built into `src/editor-presets.json` by `node scripts/build-editor-presets.mjs` after updating `@openstreetmap/id-tagging-schema`. They load only when the editor opens (about 120 KB compressed). The editor needs WebGL; on the canvas map the menu item is still there and the editor draws with WebGL on its own.
+
+The full editor is on for the live map (`fullEditor: true`). With `?osm=test` it is always on.
+
 ## Trying edits on the test server
 
 Opening Wayline with `?osm=test` sends every OpenStreetMap request in that browser to the development server at `https://master.apis.dev.openstreetmap.org`, where edits are thrown away, and turns on the features still being tried there. A banner in the editor says so. `?osm=live` switches that browser back.
@@ -53,7 +76,7 @@ The test server has its own accounts and applications:
 2. Register an OAuth 2 application there exactly as in the steps below, with the same redirect URIs.
 3. Put its client ID in `testClientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_TEST_CLIENT_ID`.
 
-`addPlaces`, `movePlaces` and `placeQuestions` turn each feature on or off for everyone; rebuild after changing them.
+`addPlaces`, `movePlaces`, `placeQuestions` and `fullEditor` turn each feature on or off for everyone; rebuild after changing them.
 
 ## Where answers go
 
@@ -95,6 +118,7 @@ To test against OpenStreetMap's development server, register an application at `
 - `addPlaces`: shows "Add a missing place" on the live map. On.
 - `movePlaces`: shows "Fix where it is on the map" on the live map. On.
 - `placeQuestions`: adds questions that fit the kind of place to Suggest an edit. On.
+- `fullEditor`: shows "Edit the map" in the menu and on right-click, which opens the full map editor. On.
 - `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data
@@ -103,4 +127,4 @@ To test against OpenStreetMap's development server, register an application at `
 
 Sign-in tokens stay in the browser's local storage and are sent only to the OpenStreetMap server. Signing out revokes the token.
 
-Code: [OpenStreetMap API and sign-in](../src/osm-api.ts), [place page contributions](../src/contribute.ts), [adding a place](../src/place-editor.ts), [kinds of place](../src/place-types.ts), [sign-in return page](../osm-login.html).
+Code: [OpenStreetMap API and sign-in](../src/osm-api.ts), [place page contributions](../src/contribute.ts), [adding a place](../src/place-editor.ts), [kinds of place](../src/place-types.ts), [the full map editor](../src/editor/editor.ts) with its [data and undo](../src/editor/osm-graph.ts), [edit steps](../src/editor/actions.ts), [map](../src/editor/editor-map.ts), [checks](../src/editor/validate.ts) and [upload](../src/editor/osm-change.ts), [sign-in return page](../osm-login.html).

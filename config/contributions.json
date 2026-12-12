@@ -8,6 +8,7 @@
   "addPlaces": true,
   "movePlaces": true,
   "placeQuestions": true,
+  "fullEditor": true,
   "testWebsite": "https://master.apis.dev.openstreetmap.org",
   "testApi": "https://master.apis.dev.openstreetmap.org",
   "testClientId": ""

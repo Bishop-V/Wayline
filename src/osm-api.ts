@@ -3,6 +3,7 @@
 // Wayline accounts, it finishes the sign-in so it can sign the person in to Wayline too; edits still go from the browser.
 import settings from '../config/contributions.json';
 import type { WaylineAccount } from './account-api';
+import type { JsonElement } from './editor/osm-graph';
 
 export type Point = [number, number];
 export type OsmUser = { id: number; name: string };
@@ -19,7 +20,7 @@ const env = import.meta.env as Record<string, string | undefined>;
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const trim = (value: string) => value.trim().replace(/\/+$/, '');
 type Settings = typeof settings & {
-  testWebsite?: string; testApi?: string; testClientId?: string; addPlaces?: boolean; movePlaces?: boolean; placeQuestions?: boolean;
+  testWebsite?: string; testApi?: string; testClientId?: string; addPlaces?: boolean; movePlaces?: boolean; placeQuestions?: boolean; fullEditor?: boolean;
 };
 const config: Settings = settings;
 const testServerKey = 'wayline-osm-server';
@@ -49,6 +50,8 @@ export const addPlacesEnabled = contributionsEnabled && (testServer || config.ad
 export const movePlacesEnabled = contributionsEnabled && (testServer || config.movePlaces === true);
 /** Questions that fit the kind of place (cuisine, outdoor seating) in Suggest an edit. */
 export const placeQuestionsEnabled = contributionsEnabled && (testServer || config.placeQuestions === true);
+/** The full map editor: any feature, new lines and areas, a review before saving. */
+export const fullEditorEnabled = contributionsEnabled && (testServer || config.fullEditor === true);
 export const notesEnabled = contributionsEnabled && settings.notes !== false;
 export const loginAvailable = contributionsEnabled && clientId !== '';
 export const staleAfterDays = settings.staleAfterDays || 365;
@@ -337,12 +340,15 @@ function osmChangeXml(element: Element) {
   return new XMLSerializer().serializeToString(xml);
 }
 
-type ChangesetTags = { comment: string; survey: boolean };
+type ChangesetTags = { comment: string; survey: boolean; extra?: Record<string, string>; conflict?: string };
+
+const placeConflict = 'Someone changed this place on OpenStreetMap a moment ago. Open it again to see the new details.';
 
 /** Opens a changeset of its own, uploads one change and closes it, all under the signed-in account. */
-async function uploadChange({ comment, survey }: ChangesetTags, change: (changeset: number) => string) {
+async function uploadChange({ comment, survey, extra, conflict = placeConflict }: ChangesetTags, change: (changeset: number) => string) {
   const tags: Record<string, string> = { created_by: 'Wayline', comment: comment.trim().slice(0, 255) };
   if (survey) tags.source = 'survey';
+  for (const [key, value] of Object.entries(extra ?? {})) if (value.trim()) tags[key] = value.trim().slice(0, 255);
   if (navigator.language) tags.locale = navigator.language;
   const xmlHeaders = { 'Content-Type': 'text/xml; charset=utf-8' };
   const id = Number(await (await request('/api/0.6/changeset/create', {
@@ -353,9 +359,7 @@ async function uploadChange({ comment, survey }: ChangesetTags, change: (changes
     const response = await request('/api/0.6/changeset/' + id + '/upload', {
       method: 'POST', headers: xmlHeaders, body: change(id),
     }).catch((error: unknown) => {
-      if (error instanceof OsmError && error.status === 409) {
-        throw new Error('Someone changed this place on OpenStreetMap a moment ago. Open it again to see the new details.');
-      }
+      if (error instanceof OsmError && error.status === 409) throw new Error(conflict);
       throw error;
     });
     return { changeset: id, url: osmWebsite + '/changeset/' + id, diff: await response.text().catch(() => '') };
@@ -481,4 +485,24 @@ export function contributionError(error: unknown) {
   }
   if (error instanceof TypeError) return 'OpenStreetMap could not be reached. Check your connection.';
   return error instanceof Error ? error.message : 'Something went wrong.';
+}
+
+const editorConflict = 'Someone changed part of this on OpenStreetMap while you were editing. Your edits are still here: '
+  + 'reload the map data to see their change, then save again.';
+
+/**
+ * Uploads the full editor's changes, reviewed by the person, in one changeset of their own under the signed-in
+ * account. The changeset is closed straight after, so every save is its own changeset.
+ */
+export function uploadEdits(change: (changeset: number) => string, comment: string, survey: boolean, extra: Record<string, string> = {}) {
+  return uploadChange({ comment, survey, extra, conflict: editorConflict }, change);
+}
+
+export type MapBox = [west: number, south: number, east: number, north: number];
+
+/** Everything OpenStreetMap has in a small box (points, lines, areas and the relations they belong to). */
+export async function downloadMap(box: MapBox, signal?: AbortSignal) {
+  const response = await request('/api/0.6/map.json?bbox=' + box.map(coordinate).join(','), { signal }, false);
+  const { elements } = await response.json() as { elements?: JsonElement[] };
+  return elements ?? [];
 }

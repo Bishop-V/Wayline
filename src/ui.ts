@@ -6,6 +6,7 @@ import {
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, Ruler, Tag, ZoomIn, CircleUser,
   Building2, Earth, Flame, Mountain, PersonStanding, Satellite, Timer, TrafficCone, Trash2, Wind,
+  ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
 } from 'lucide';
 
 const Nearby: typeof MapPin = [
@@ -21,6 +22,7 @@ const icons = {
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, Ruler, Tag, ZoomIn, CircleUser,
   Building2, Earth, Flame, Mountain, PersonStanding, Satellite, Timer, TrafficCone, Trash2, Wind,
+  ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
 };
 const glyphs = new Map(Object.entries(icons).map(([key, glyph]) =>
   [key.replace(/([a-z])([A-Z0-9])/g, '$1-$2').toLowerCase(), glyph]));
