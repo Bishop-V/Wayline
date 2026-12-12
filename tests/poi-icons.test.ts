@@ -9,6 +9,7 @@ import { Building2, Circle, GraduationCap, PencilRuler, Store } from 'lucide';
 let server: ViteDevServer;
 let symbols: typeof import('../src/poi-symbols.ts');
 let indoor: typeof import('../src/indoor.ts');
+let renderer: typeof import('../src/map-renderer.ts');
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
@@ -18,6 +19,7 @@ before(async () => {
   });
   symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
   indoor = await server.ssrLoadModule('/src/indoor.ts') as typeof indoor;
+  renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
 });
 after(() => server?.close());
 
@@ -51,4 +53,28 @@ test('shop units show as pins, and only unit numbers are written on the floor pl
   assert.equal(indoor.indoorRoomLabel('210', 'way/3', pinned), '210');
   assert.equal(indoor.indoorRoomLabel('211 5403', 'way/4', pinned), '211 5403');
   assert.equal(indoor.indoorRoomLabel(undefined, 'way/5', pinned), undefined);
+});
+
+test('the selected place gets a red map pin in the same frame as every other pin', () => {
+  assert.match(symbols.selectedPinPath, /^M15 34\.5/);
+  assert.equal(symbols.selectedPinColors.fill, '#ea4335');
+});
+
+test('a pin can say what kind of place it is, unless its name already does', () => {
+  assert.equal(renderer.placeDetail({ kind: 'hairdresser', name: 'Keri Gordon' }), 'Hairdresser');
+  assert.equal(renderer.placeDetail({ kind: 'florist', name: 'Luna Grace Florist' }), undefined);
+  assert.equal(renderer.placeDetail({ kind: 'cafe', name: 'Deville Coffee' }), 'Café');
+  assert.equal(renderer.placeDetail({ kind: 'bus_stop', name: '33 Ave SW' }), undefined);
+  assert.equal(renderer.placeDetail({ kind: 'building', name: 'Autumn Homes' }), undefined);
+});
+
+test('a name too long for two lines is cut short with an ellipsis instead of being left off', () => {
+  const width = (text: string) => text.length * 7;
+  const layouts = renderer.labelLayouts('Keri Gordon | Grey Blending Specialist | Hair Colour and Cutting Studio', width, 16, false);
+  const short = layouts.at(-1)!;
+  assert.equal(short.lines, 2);
+  assert.ok(short.text.endsWith('…'), short.text);
+  assert.ok(short.width <= 16 * 9.5);
+  // Short names are left whole.
+  assert.ok(renderer.labelLayouts('Deville Coffee', width, 16, false).every((layout) => !layout.text.includes('…')));
 });

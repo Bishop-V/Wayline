@@ -25,8 +25,10 @@
   --ui-font: "Aptos", "Inter", system-ui, sans-serif;
   --poi-label-halo: #fff;
   --poi-label-highlight: #007687;
-  --pin-selected: #12343a;
-  --pin-selected-ink: #ffffff;
+  --pin-selected: #ea4335;
+  --pin-selected-edge: #b31412;
+  --pin-selected-dot: #a50e0e;
+  --pin-selected-label: #c5221f;
   --edge: 1rem;
   --stack-gap: 0.375rem;
   --search-height: var(--field-height);
@@ -62,8 +64,7 @@
   --shadow: 0 3px 12px #0005;
   --poi-label-halo: #191a19;
   --poi-label-highlight: #77d0dc;
-  --pin-selected: #d8f1f3;
-  --pin-selected-ink: #12343a;
+  --pin-selected-label: #f28b82;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

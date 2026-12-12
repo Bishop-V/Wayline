@@ -79,12 +79,24 @@ test('the selected place and results draw above other pins, and others dim when 
   // A selected park shows its pin, with the name beside it.
   assert.match(parkPin.icon, /:selected:park:/);
   assert.equal(parkPin.anchor, 'left');
-  assert.equal(parkPin.ink, '#77d0dc');
+  // Its name turns red to match the red pin, as in Google Maps.
+  assert.equal(parkPin.ink, '#f28b82');
+});
+
+test('a name can carry a smaller second line saying what kind of place it is', () => {
+  const withDetail = frame();
+  withDetail.pins[0].label = { side: 'right', text: 'Luna Grace', detail: 'Florist' };
+  const [cafePin, parkTitle] = pins.pinFeatures(withDetail, 'light', () => 1).features.map(({ properties }) => properties);
+  assert.equal(cafePin.detail, '\nFlorist');
+  assert.equal(parkTitle.detail, '');
+  assert.deepEqual(pins.pinLayers('light', 16)[0].layout?.['text-field'],
+    ['format', ['get', 'name'], {}, ['get', 'detail'], { 'font-scale': 0.85 }]);
 });
 
 test('label colours match the page-element pins', () => {
   assert.equal(pins.mixColor('#000000', '#ffffff', 0.5), '#808080');
-  assert.equal(pins.pinInk('#d9650b', 'light'), pins.mixColor('#d9650b', '#171717', 0.8));
+  // Names take their category's colour, as Google Maps colours food orange and shops blue.
+  assert.equal(pins.pinInk('#d9650b', 'light'), pins.mixColor('#d9650b', '#171717', 0.92));
 });
 
 test('the place page and the map pin share one icon for each kind of place', async () => {

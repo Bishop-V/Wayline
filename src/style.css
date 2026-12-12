@@ -860,9 +860,12 @@
 .map-pin-outline { fill: var(--poi-color); stroke: #fff; stroke-width: 2px; stroke-linejoin: round; }
 .map-pin-shadow { fill: #000; fill-opacity: 0.2; }
 :root[data-theme="dark"] .map-pin-shadow { fill-opacity: 0.45; }
-.selected-map-pin .map-pin-symbol { color: var(--pin-selected-ink); }
-.selected-map-pin .map-pin-symbol > svg { transform: scale(1.15); transform-origin: 50% 100%; }
-.selected-map-pin .map-pin-outline { fill: var(--pin-selected); stroke-width: 2.25px; }
+/* The selected place swaps its pin for a red map pin in the same frame, so it changes look but never size. */
+.selected-pin-marker { display: none; }
+.selected-pin-marker path { fill: var(--pin-selected); stroke: var(--pin-selected-edge); stroke-width: 1px; stroke-linejoin: round; }
+.selected-pin-marker circle { fill: var(--pin-selected-dot); }
+.selected-map-pin .selected-pin-marker { display: inline; }
+.selected-map-pin .map-pin-symbol > svg > :is(.map-pin-outline, .lucide, svg, text, .parking-pin-badge, .bus-stop-badge) { display: none; }
 .parking-pin-badge { display: none; fill: var(--panel); stroke: var(--poi-color); stroke-width: 1.3px; }
 .parking-map-pin:not(.selected-map-pin) .map-pin-symbol { color: var(--poi-color); }
 :root[data-theme="dark"] .parking-map-pin:not(.selected-map-pin) .map-pin-symbol { color: color-mix(in srgb, var(--poi-color) 45%, white); }
@@ -882,14 +885,16 @@
   display: none;
   width: max-content;
   white-space: pre;
-  color: color-mix(in srgb, var(--poi-color) 80%, #171717);
+  color: color-mix(in srgb, var(--poi-color) 92%, #171717);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1rem;
   paint-order: stroke fill;
   -webkit-text-stroke: 3px var(--poi-label-halo);
 }
 :root[data-theme="dark"] .map-pin-label { color: color-mix(in srgb, var(--poi-color) 38%, white); }
+.map-pin-label small { display: block; font-size: 0.85em; line-height: 0.85rem; font-weight: 400; }
+.selected-map-pin .map-pin-label { color: var(--pin-selected-label); }
 .poi-map-pin[data-label]:not([data-label=""]) .map-pin-label { display: block; }
 .poi-map-pin[data-label="right"] .map-pin-label { left: calc(100% + var(--poi-label-gap)); top: var(--poi-pin-head); transform: translateY(-50%); }
 .poi-map-pin[data-label="left"] .map-pin-label { right: calc(100% + var(--poi-label-gap)); top: var(--poi-pin-head); transform: translateY(-50%); text-align: right; }
@@ -919,7 +924,7 @@
   transform: translateY(-50%);
   text-align: start;
 }
-.poi-map-pin:is(:hover, :focus-visible, [aria-current="true"], .preview-map-pin) .map-pin-label { color: var(--poi-label-highlight); }
+.poi-map-pin:is(:hover, :focus-visible, .preview-map-pin):not(.selected-map-pin) .map-pin-label { color: var(--poi-label-highlight); }
 .poi-map-pin[data-label="center"]:focus-visible { outline: none; }
 .poi-map-pin[data-label="center"]:focus-visible .map-pin-label { outline: 2px solid var(--focus); outline-offset: 3px; }
 .dropped-pin {

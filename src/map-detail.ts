@@ -8,6 +8,7 @@ export const mapDetail = {
   campusTitle: 14.5,
   indoor: 17,
   indoorNames: 17.75,
+  placeCategory: 17,
   building: 14.5,
   buildingPart: 17,
   address: 18,
