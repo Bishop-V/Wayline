@@ -90,7 +90,19 @@ test('a name can carry a smaller second line saying what kind of place it is', (
   assert.equal(cafePin.detail, '\nFlorist');
   assert.equal(parkTitle.detail, '');
   assert.deepEqual(pins.pinLayers('light', 16)[0].layout?.['text-field'],
-    ['format', ['get', 'name'], {}, ['get', 'detail'], { 'font-scale': 0.85 }]);
+    ['format', ['get', 'name'], { 'font-scale': ['get', 'scale'] }, ['get', 'detail'], { 'font-scale': 0.85 }]);
+});
+
+test('an off-leash area titled inside a park draws its name smaller than the park\'s', () => {
+  const inner = frame();
+  const dogPark = { id: 'pois:4', name: 'Off-Leash Area', point: [-114.06, 51.061] as [number, number], kind: 'dog_park' };
+  inner.pins.push({ id: 'd', place: dogPark, x: 70, y: 70, label: { side: 'center', text: 'Off-Leash Area', scale: 0.85 } });
+  const [, parkTitle, , innerTitle] = pins.pinFeatures(inner, 'light', () => 1).features.map(({ properties }) => properties);
+  assert.equal(parkTitle.scale, 1);
+  assert.equal(innerTitle.scale, 0.85);
+  // Once selected it shows its pin, and its name beside the pin goes back to the usual size.
+  const [, , , selected] = pins.pinFeatures({ ...inner, selectedKey: 'd' }, 'light', () => 1).features.map(({ properties }) => properties);
+  assert.equal(selected.scale, 1);
 });
 
 test('label colours match the page-element pins', () => {

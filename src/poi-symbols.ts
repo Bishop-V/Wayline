@@ -296,7 +296,23 @@ export function hasKindLine(kind: string) {
   return !!style && subtitleColors.has(style.color);
 }
 
+/**
+ * Areas that nearly always sit inside a bigger park or field: off-leash dog areas and playgrounds. Google Maps names
+ * the park around them first and shows these only close up, in smaller type, so a big one never takes the park's place.
+ * This goes by kind alone, so it works the same in any city.
+ */
+export const innerAreaKinds = new Set(['dog_park', 'playground']);
+/** However big an inner area is, it first shows at this zoom (MapLibre 14, Google 15). */
+export const innerAreaZoom = 14;
+/** An inner area's name, standing alone on its ground, is drawn at this fraction of a place name's size. */
+export const innerAreaLabelScale = 0.85;
+
 export function poiMinZoom(place: Place) {
+  const zoom = sizeMinZoom(place);
+  return innerAreaKinds.has(place.kind) ? Math.max(zoom, innerAreaZoom) : zoom;
+}
+
+function sizeMinZoom(place: Place) {
   const style = poiStyle(place.kind, place.campus);
   if (place.campus && place.kind === 'parking') return 16.25;
   if (place.areaM2) {
@@ -314,6 +330,8 @@ export function poiMinZoom(place: Place) {
 const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship']);
 
 export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: number) {
+  // An off-leash area or playground is placed after the park it sits in, so the park's name wins any overlap.
+  if (innerAreaKinds.has(place.kind)) return 4;
   if (minZoom < 14) return 0;
   if (place.campus) return 1;
   if (yieldingKinds.has(place.kind)) return 4;

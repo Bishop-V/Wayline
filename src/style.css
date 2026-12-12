@@ -894,9 +894,10 @@
   width: max-content;
   white-space: pre;
   color: color-mix(in srgb, var(--poi-color) 92%, #171717);
-  font-size: 0.8125rem;
+  /* --label-scale draws an inner area's name, such as an off-leash area inside a park, smaller (map-renderer.ts). */
+  font-size: calc(0.8125rem * var(--label-scale, 1));
   font-weight: 500;
-  line-height: 1rem;
+  line-height: calc(1rem * var(--label-scale, 1));
   paint-order: stroke fill;
   /* A soft glow rather than a hard outline, like the WebGL map's labels (labelGlow in map-palette.ts). */
   -webkit-text-stroke: 2px var(--poi-label-halo);
