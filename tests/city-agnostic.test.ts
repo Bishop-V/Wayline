@@ -114,10 +114,12 @@ test('outside the prepared catalog, a place page reads its details from OpenStre
   assert.ok(!requests.some(({ url }) => url.includes('/api/0.6/')));
 });
 
-test('opening hours use the place\'s own clock, and claim none where it isn\'t known', () => {
+test('opening hours use the place\'s own clock, in any city', () => {
   assert.equal(time.timeZoneAt(calgary), 'America/Edmonton');
-  assert.equal(time.timeZoneAt(vancouver), undefined);
-  assert.equal(time.timeZoneAt(london), undefined);
+  assert.equal(time.timeZoneAt(vancouver), 'America/Vancouver');
+  assert.equal(time.timeZoneAt(seattle), 'America/Los_Angeles');
+  assert.equal(time.timeZoneAt(london), 'Europe/London');
+  assert.equal(time.timeZoneAt([151.2093, -33.8688]), 'Australia/Sydney');
   // 16:30 UTC on a Wednesday is 09:30 in Vancouver: a 10:00 opening is still ahead there.
   const now = new Date('2026-07-15T16:30:00Z');
   const vancouverHours = hours.placeHours('Mo-Su 10:00-18:00', now, true, 'America/Vancouver');
@@ -125,6 +127,20 @@ test('opening hours use the place\'s own clock, and claim none where it isn\'t k
   assert.equal(vancouverHours?.transition, 'Opens 10:00');
   assert.equal(hours.placeHours('Mo-Su 10:00-18:00', now, true, null), undefined);
   assert.equal(hours.openingStatusAt(now, 'Europe/London')('Mo-Su 10:00-18:00'), true);
+});
+
+test('the week is listed from today, with Google-style times and closed days', () => {
+  // A Friday morning in Vancouver, like the cemetery on Google Maps: 8:30 a.m.–4 p.m. on weekdays.
+  const friday = new Date('2026-12-11T17:00:00Z');
+  const week = hours.placeHours('Mo-Fr 08:30-16:00; Sa,Su off', friday, false, time.timeZoneAt(vancouver));
+  assert.ok(week);
+  assert.deepEqual(week.schedule.map(({ day, hours }) => day + ' ' + hours), [
+    'Friday 8:30 a.m.–4 p.m.', 'Saturday Closed', 'Sunday Closed', 'Monday 8:30 a.m.–4 p.m.',
+    'Tuesday 8:30 a.m.–4 p.m.', 'Wednesday 8:30 a.m.–4 p.m.', 'Thursday 8:30 a.m.–4 p.m.',
+  ]);
+  assert.equal(week.schedule[0].current, true);
+  assert.equal(week.open, true);
+  assert.equal(week.transition, 'Closes 4 p.m.');
 });
 
 test('a city outside the region isn\'t labelled with the region\'s province', () => {

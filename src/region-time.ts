@@ -1,3 +1,4 @@
+import tzLookup from '@photostructure/tz-lookup';
 import region from '../config/region.json';
 
 type Point = readonly [number, number];
@@ -11,12 +12,14 @@ const within = ([west, south, east, north]: Bounds, [lon, lat]: Point) =>
   lon >= west && lon <= east && lat >= south && lat <= north;
 
 /**
- * The time zone at a point, where Wayline knows it: inside the configured region's coverage areas.
- * Elsewhere this is undefined, and callers show times without claiming a local clock.
+ * The time zone at a point, anywhere in the world, as Google Maps shows a place's hours in its own local time.
+ * Inside the configured region's coverage areas it's the region's zone, which can carry a fixed offset
+ * (see zonedDateFormat). Undefined only for a point that isn't on the globe.
  */
 export function timeZoneAt(point: Point): string | undefined {
   const area = areas.find((candidate) => within(candidate.bounds, point));
-  return area ? area.timeZone ?? region.timeZone : undefined;
+  if (area) return area.timeZone ?? region.timeZone;
+  try { return tzLookup(point[1], point[0]); } catch { return undefined; }
 }
 
 /** The device's own time zone, for trips and times outside the configured region. */

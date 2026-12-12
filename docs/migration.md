@@ -296,7 +296,7 @@ Shared code no longer assumes Calgary. The editor, place pages, opening hours, s
 **What changed for a running server**
 
 - **Suggest an edit and the guided editor** now open for any place on the map, not only places in the regional catalog. Place pages outside the catalog read their address, hours, phone and website live from OpenStreetMap.
-- **Opening hours and trip times** use the region's clock only inside its coverage. Elsewhere, trips use the device's time zone, and hours show the weekly schedule without Open or Closed, because the right local time zone isn't known yet.
+- **Opening hours and trip times** use each place's own local time zone, so Open and Closed work in every city. The lookup is a new npm dependency, so run `npm ci` before building.
 - **Street directions** work wherever Valhalla has tiles. Only transit is held to the region's coverage.
 - **Search** outside the region also offers named places drawn on the visible map.
 - **Transit names, links and feeds** (operator, light rail lines, fares, alerts, live vehicles, line shapes) come from the new `transit` object in `config/region.json`, and featured places from `featured`. `config/motis.yml` takes `{region}` and `{feed}` placeholders, filled from the region when `.data/config.yml` is first written. An existing `.data/config.yml` is left alone.

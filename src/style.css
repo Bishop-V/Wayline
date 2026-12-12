@@ -684,9 +684,11 @@
 .detail-hours[open] summary svg { transform: rotate(180deg); }
 .detail-hours p { margin-top: 0.4rem; color: var(--muted); white-space: pre-line; }
 .detail-schedule { margin: 0.4rem 0 0; }
-.detail-schedule > div { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: 0.5rem; padding: 0.15rem 0; }
+.detail-schedule > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.5rem; padding: 0.15rem 0; }
 .detail-schedule dd { margin: 0; }
 .detail-schedule .current-day { font-weight: 650; }
+.hours-suggest { margin: 0.6rem 0 0.2rem; padding: 0.2rem 0; border: 0; background: transparent; color: var(--detail-icon); font: inherit; font-weight: 600; cursor: pointer; }
+.hours-suggest:hover { text-decoration: underline; }
 .detail-notice { padding-inline: var(--detail-gutter); }
 .osm-link { font-size: 0.8125rem; }
 .osm-links { display: flex; flex-wrap: wrap; gap: 0.4rem 0.85rem; padding: 0.85rem var(--detail-gutter); border-top: 1px solid var(--border); }

@@ -282,7 +282,7 @@ function differenceList(differences: TagDifference[], labels: Record<string, str
   return list;
 }
 
-export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 'home', noteStart = '') {
+export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 'home', noteStart = '', focusKey?: 'opening_hours') {
   const feature = osmFeature(place);
   if (!contributionsEnabled || !feature) return;
   const modal = contributionDialog();
@@ -472,7 +472,11 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, labels, placeTypes);
     });
     body.replaceChildren(form);
-    first?.focus();
+    if (focusKey === 'opening_hours' && hours) {
+      // Suggest new hours opens the form at the hours, as on Google Maps.
+      hours.element.scrollIntoView?.({ block: 'center' });
+      hours.element.querySelector<HTMLElement>('input, select, button, textarea')?.focus();
+    } else first?.focus();
   }
 
   function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string,

@@ -109,11 +109,15 @@ export function placeHours(value: string, now = new Date(), clock24h = false, ti
     transition = `${open ? 'Closes' : 'Opens'} ${formatTime(change, clock24h)}${day}`;
   }
 
-  const schedule = week.map((periods, day) => ({
-    day: weekdays[day],
-    current: day === today,
-    hours: mergePeriods([...periods]).map(({ start, end }) => start === 0 && end === dayMinutes
-      ? 'Open 24 hours' : `${formatTime(start, clock24h)} – ${formatTime(end, clock24h)}`).join(', ') || 'Closed',
-  }));
+  // The week starts from today, as on Google Maps.
+  const schedule = weekdays.map((_, offset) => {
+    const day = (today + offset) % 7;
+    return {
+      day: weekdays[day],
+      current: offset === 0,
+      hours: mergePeriods([...week[day]]).map(({ start, end }) => start === 0 && end === dayMinutes
+        ? 'Open 24 hours' : `${formatTime(start, clock24h)}–${formatTime(end, clock24h)}`).join(', ') || 'Closed',
+    };
+  });
   return { open, transition, schedule };
 }
