@@ -62,7 +62,10 @@ export function areaClass(tags: Record<string, string>) {
 
 const feature = (geometry: Geometry, properties: Record<string, unknown>): Feature => ({ type: 'Feature', geometry, properties });
 
-/** The data as map shapes. Vertices show for the selected or drawn line, at junctions and where a corner is tagged. */
+/**
+ * The data as map shapes. As in iD, a line's corners only show while it is selected, hovered or being drawn, so the map
+ * stays calm. Junctions and tagged corners (crossings, traffic signals) only show when zoomed in close, from their own layer.
+ */
 export function editorFeatures(graph: Graph, state: RenderState) {
   const areas: Feature[] = [];
   const lines: Feature[] = [];
@@ -77,6 +80,8 @@ export function editorFeatures(graph: Graph, state: RenderState) {
   };
   const selectedWay = activeWay(state.selected);
   activeWay(state.hovered);
+  // A hovered or selected corner keeps the corners of its lines in view, so they don't vanish under the pointer.
+  for (const id of [state.selected, state.hovered]) if (id && graph.node(id)) for (const way of graph.parentWays(id)) activeWay(way.id);
   for (const node of state.drawing?.nodes ?? []) active.add(node);
   const uses = new Map<string, number>();
   for (const entity of graph.entities()) {
@@ -99,8 +104,9 @@ export function editorFeatures(graph: Graph, state: RenderState) {
     const props = { id: entity.id, selected: entity.id === state.selected, hovered: entity.id === state.hovered, tagged };
     if (!count) {
       if (tagged || state.drawing?.nodes.includes(entity.id)) points.push(feature({ type: 'Point', coordinates: entity.loc }, { ...props, kind: 'point' }));
-    } else if (tagged || count > 1 || active.has(entity.id)) {
-      vertices.push(feature({ type: 'Point', coordinates: entity.loc }, { ...props, kind: 'vertex', shared: count > 1, active: active.has(entity.id) }));
+    } else if (tagged || count > 1 || active.has(entity.id) || entity.id === state.selected) {
+      const isActive = active.has(entity.id) || entity.id === state.selected || entity.id === state.hovered;
+      vertices.push(feature({ type: 'Point', coordinates: entity.loc }, { ...props, kind: 'vertex', shared: count > 1, active: isActive }));
     }
   }
   if (selectedWay && !state.drawing) midpoints.push(...wayMidpoints(graph, selectedWay));
@@ -171,22 +177,31 @@ function addLayers(map: MapLibre, theme: Theme) {
   map.addLayer({ id: 'editor-midpoints', type: 'circle', source: 'editor-midpoints', minzoom: 16, paint: {
     'circle-radius': 4.5, 'circle-color': c.vertex, 'circle-opacity': 0.9, 'circle-stroke-color': c.select, 'circle-stroke-width': 1.5,
   } });
-  map.addLayer({ id: 'editor-vertices', type: 'circle', source: 'editor-vertices', minzoom: 15, paint: {
-    'circle-radius': ['case', ['get', 'selected'], 7.5, ['get', 'active'], 5.5, 4],
+  // Junctions and tagged corners of lines that aren't selected: small, and only when zoomed in close.
+  map.addLayer({ id: 'editor-vertices-quiet', type: 'circle', source: 'editor-vertices', minzoom: 18.5, filter: ['!', ['get', 'active']], paint: {
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 18.5, 2.5, 20, 3.5],
+    'circle-color': ['case', ['get', 'tagged'], c.point, c.vertex],
+    'circle-stroke-color': c.vertexEdge,
+    'circle-stroke-width': 1,
+  } });
+  map.addLayer({ id: 'editor-vertices', type: 'circle', source: 'editor-vertices', filter: ['get', 'active'], paint: {
+    'circle-radius': ['case', ['get', 'selected'], 7, ['get', 'tagged'], 5.5, 4.5],
     'circle-color': ['case', ['get', 'selected'], c.select, ['get', 'tagged'], c.point, c.vertex],
     'circle-stroke-color': ['case', ['get', 'hovered'], c.select, c.vertexEdge],
-    'circle-stroke-width': ['case', ['get', 'active'], 2, 1.25],
+    'circle-stroke-width': 1.5,
   } });
   map.addLayer({ id: 'editor-points-halo', type: 'circle', source: 'editor-points', filter: ['any', ['get', 'selected'], ['get', 'hovered']],
-    paint: { 'circle-radius': 15, 'circle-color': ['case', ['get', 'selected'], c.select, c.hover], 'circle-opacity': 0.55 } });
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 16, 9, 19, 13], 'circle-color': ['case', ['get', 'selected'], c.select, c.hover], 'circle-opacity': 0.55 } });
+  // Points grow as the map zooms in, so a street of shops isn't a wall of dots when zoomed out.
   map.addLayer({ id: 'editor-points', type: 'circle', source: 'editor-points', paint: {
-    'circle-radius': 8, 'circle-color': ['case', ['get', 'tagged'], c.point, c.untagged],
-    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 16, 3.5, 18, 5, 20, 7],
+    'circle-color': ['case', ['get', 'tagged'], c.point, c.untagged],
+    'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 16, 1, 19, 2],
   } });
 }
 
 const hitLayers: [string, HitKind][] = [
-  ['editor-midpoints', 'midpoint'], ['editor-vertices', 'vertex'], ['editor-points', 'point'],
+  ['editor-midpoints', 'midpoint'], ['editor-vertices', 'vertex'], ['editor-points', 'point'], ['editor-vertices-quiet', 'vertex'],
   ['editor-line', 'line'], ['editor-line-casing', 'line'], ['editor-area-edge', 'area'], ['editor-area-fill', 'area'],
 ];
 
