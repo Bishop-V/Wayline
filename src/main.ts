@@ -896,6 +896,9 @@ function openingHoursLabel(value: string, point: Point, now = new Date()) {
   return label;
 }
 
+/** What Suggest new hours does under a place's hours, kept beside the element so a redraw keeps it. */
+const hoursSuggestions = new WeakMap<HTMLElement, () => void>();
+
 function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   const summary = element('summary');
   const current = placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone));
@@ -917,16 +920,26 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
     hours.append(summary, element('p', '', schedule));
   }
   summary.append(icon('chevron-down'));
+  const suggest = hoursSuggestions.get(hours);
+  if (suggest) {
+    const link = element('button', 'hours-suggest', 'Suggest new hours');
+    link.type = 'button';
+    link.addEventListener('click', suggest);
+    hours.append(link);
+  }
 }
 
-function addHoursRow(list: HTMLElement, value: string, point: Point) {
+function addHoursRow(list: HTMLElement, value: string, place: Place) {
   if (value.trim() === '24/7') {
     addDetailRow(list, 'clock', element('span', 'hours-open', 'Open 24 hours'));
     return;
   }
   const hours = element('details', 'detail-hours');
   hours.dataset.openingHours = value;
-  hours.dataset.hoursZone = hoursZone(point);
+  hours.dataset.hoursZone = hoursZone(place.point);
+  if (contributionsEnabled && osmFeature(place)) {
+    hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
+  }
   renderHoursSchedule(hours, value);
   addDetailRow(list, 'clock', hours);
 }
@@ -1240,7 +1253,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   osm.append(icon('external-link'));
   const contactInfo = element('ul', 'detail-info');
   if (!locality && place.address) addCopyDetailRow(contactInfo, 'map-pin', 'Address', place.address);
-  if (place.openingHours) addHoursRow(contactInfo, place.openingHours, place.point);
+  if (place.openingHours) addHoursRow(contactInfo, place.openingHours, place);
   const website = websiteUrl(place.website);
   if (website) addWebsiteRow(contactInfo, website);
   if (place.phone) addPhoneRows(contactInfo, place.phone);
