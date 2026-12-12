@@ -898,7 +898,9 @@
   font-weight: 500;
   line-height: 1rem;
   paint-order: stroke fill;
-  -webkit-text-stroke: 3px var(--poi-label-halo);
+  /* A soft glow rather than a hard outline, like the WebGL map's labels (labelGlow in map-palette.ts). */
+  -webkit-text-stroke: 2px var(--poi-label-halo);
+  text-shadow: 0 0 2px var(--poi-label-halo), 0 0 3px var(--poi-label-halo);
 }
 :root[data-theme="dark"] .map-pin-label { color: color-mix(in srgb, var(--poi-color) 38%, white); }
 .map-pin-label small { display: block; font-size: 0.85em; line-height: 0.85rem; font-weight: 400; }

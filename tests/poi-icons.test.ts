@@ -69,10 +69,27 @@ test('the selected place gets a red map pin in the same frame as every other pin
   assert.equal(symbols.selectedPinColors.fill, '#ea4335');
 });
 
-test('a pin can say what kind of place it is, unless its name already does', () => {
-  assert.equal(renderer.placeDetail({ kind: 'hairdresser', name: 'Keri Gordon' }), 'Hairdresser');
-  assert.equal(renderer.placeDetail({ kind: 'florist', name: 'Luna Grace Florist' }), undefined);
+test('places to eat, shops and hotels get a second line saying what they are, as on Google Maps', () => {
+  // Places to eat say their cuisine, even when the name says it too, as Google shows "Pizza" under Pizza Hut.
+  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Pizza Hut', cuisine: 'pizza' }), 'Pizza');
+  assert.equal(renderer.placeDetail({ kind: 'fast_food', name: 'Subway', cuisine: 'sandwich;coffee_shop' }), 'Sandwich');
+  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Golden West', cuisine: 'regional;chinese' }), 'Chinese');
+  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Ate Oh Ate', cuisine: 'filipino' }), 'Filipino');
+  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Dumpling Hut', cuisine: 'dumpling' }), 'Dumpling');
+  assert.equal(renderer.placeDetail({ kind: 'restaurant', name: 'Notable' }), 'Restaurant');
+  assert.equal(renderer.placeDetail({ kind: 'fast_food', name: 'KFC' }), 'Fast food');
+  assert.equal(renderer.placeDetail({ kind: 'ice_cream', name: "Abbey's Creations" }), 'Ice cream');
   assert.equal(renderer.placeDetail({ kind: 'cafe', name: 'Deville Coffee' }), 'Café');
+  // Shops and hotels say their kind in everyday words, from iD's presets, in any city.
+  assert.equal(renderer.placeDetail({ kind: 'convenience', name: '7-Eleven' }), 'Convenience store');
+  assert.equal(renderer.placeDetail({ kind: 'vacuum_cleaner', name: 'Vacuum Experts' }), 'Vacuum cleaner store');
+  assert.equal(renderer.placeDetail({ kind: 'hairdresser', name: 'Keri Gordon' }), 'Hairdresser');
+  assert.equal(renderer.placeDetail({ kind: 'florist', name: 'Luna Grace Florist' }), 'Florist');
+  assert.equal(renderer.placeDetail({ kind: 'motel', name: 'Centro Motel' }), 'Motel');
+  // Services, health care, schools and the like go without, as on Google Maps.
+  for (const kind of ['fuel', 'car_wash', 'childcare', 'pharmacy', 'dentist', 'school', 'place_of_worship', 'bank']) {
+    assert.equal(renderer.placeDetail({ kind, name: 'Somewhere' }), undefined, kind);
+  }
   assert.equal(renderer.placeDetail({ kind: 'bus_stop', name: '33 Ave SW' }), undefined);
   assert.equal(renderer.placeDetail({ kind: 'building', name: 'Autumn Homes' }), undefined);
 });
@@ -84,6 +101,12 @@ test('a name too long for two lines is cut short with an ellipsis instead of bei
   assert.equal(short.lines, 2);
   assert.ok(short.text.endsWith('…'), short.text);
   assert.ok(short.width <= 16 * 9.5);
+  // As on Google Maps, a name that would need wide lines is cut short too, not drawn three lines' worth wide.
+  for (const name of ['Foundations for the Future Charter Academy', 'Glendale & Glendale Meadows Community Association']) {
+    const fits = renderer.labelLayouts(name, width, 16, false);
+    assert.ok(fits.every((layout) => layout.lines <= 2 && layout.width <= 16 * renderer.placeLineLimit), name);
+    assert.ok(fits.at(-1)!.text.endsWith('…'), fits.at(-1)!.text);
+  }
   // Short names are left whole.
   assert.ok(renderer.labelLayouts('Deville Coffee', width, 16, false).every((layout) => !layout.text.includes('…')));
 });

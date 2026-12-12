@@ -116,6 +116,28 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme} map names sit on a soft glow, and water names have none, as on Google Maps`, () => {
+    const style = mapStyle(theme);
+    const palette = mapPalette(theme);
+    const named = style.layers.filter((layer) => layer.type === 'symbol' && layer.paint?.['text-halo-color'] !== undefined);
+    assert.ok(named.length > 5);
+    for (const layer of named) {
+      const paint = layer.paint as Record<string, unknown>;
+      if (layer.id.startsWith('water_')) {
+        assert.equal(paint['text-halo-width'], 0, layer.id);
+        // With no glow, the name has to read on the water itself.
+        if (typeof paint['text-color'] === 'string') {
+          assert.ok(contrast(paint['text-color'], palette.water) >= 4.5, `${layer.id} ${paint['text-color']} on ${palette.water}`);
+        }
+      } else {
+        assert.ok(Number(paint['text-halo-width']) >= 1.5, layer.id);
+        assert.ok(Number(paint['text-halo-blur']) > 0, layer.id);
+      }
+    }
+  });
+}
+
 test('streets stand out from the land, with a darker edge, as on Google Maps', () => {
   const palette = mapPalette('light');
   // Local streets are a light slate, not white on near-white, so they read from the overview.

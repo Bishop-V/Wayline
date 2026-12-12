@@ -3,6 +3,7 @@ import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson'
 import type { IconNode } from 'lucide';
 import { isResultDot, labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement, resultDotDrop } from './map-renderer';
 import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
+import { labelGlow } from './map-palette';
 import type { Theme } from './map-palette';
 import {
   pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, selectedPinColors, selectedPinDot, selectedPinPath,
@@ -139,8 +140,8 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
       // The selected place keeps its red name; any other name turns the highlight colour under the pointer.
       'text-color': ['case', ['all', ['!=', ['get', 'sort'], 1], ['boolean', ['feature-state', 'hover'], false]], colors.highlight, ['get', 'ink']],
       'text-halo-color': colors.halo,
-      'text-halo-width': 1.6,
-      'text-halo-blur': 0.3,
+      'text-halo-width': labelGlow.width,
+      'text-halo-blur': labelGlow.blur,
       'icon-opacity': ['case', ['get', 'dim'], 0.45, 1],
       'text-opacity': ['case', ['get', 'dim'], 0.45, 1],
     },
