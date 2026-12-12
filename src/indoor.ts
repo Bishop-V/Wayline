@@ -2,6 +2,7 @@ import type { Feature, FeatureCollection, MultiPolygon, Point as GeoJSONPoint, P
 import { mapDetail } from './map-detail';
 import type { MapView } from './map-renderer';
 import type { Theme } from './map-style';
+import { pinnedPlaceOsm } from './places';
 import type { Point } from './places';
 import { asset } from './region';
 
@@ -12,8 +13,17 @@ type IndoorSpace = Omit<Feature<Polygon | MultiPolygon, {
 export type IndoorPlan = {
   spaces: FeatureCollection<Polygon | MultiPolygon, IndoorSpace['properties']>;
   labels: FeatureCollection<GeoJSONPoint, { name: string }>;
+  /** Places on other floors, whose pins are hidden while this floor shows. */
   placeIds: ReadonlySet<string>;
 };
+
+// Businesses are only ever pins on the map, never bare names on their unit. A room's name is drawn on the
+// floor plan only when it is a unit number like "210" or "B12", which reads like a house number.
+const unitNumber = /^(?=.*\d)[\p{L}\d .#/-]{1,8}$/u;
+
+export function indoorRoomLabel(name: string | undefined, osm: string, pinned: (osm: string) => boolean) {
+  return name && !pinned(osm) && unitNumber.test(name.trim()) ? name : undefined;
+}
 
 export function indoorColors(theme: Theme) {
   return theme === 'dark'
@@ -29,6 +39,7 @@ export function setupIndoorMap(map: MapView) {
   let level: number | undefined;
   let floorList = '';
   let displayed = '';
+  let pinned: ((osm: string) => boolean) | undefined;
 
   function clear() {
     control.hidden = true;
@@ -42,10 +53,11 @@ export function setupIndoorMap(map: MapView) {
     if (zoom < mapDetail.indoor) { clear(); return; }
     if (!requested) {
       requested = true;
-      void fetch(asset('indoor.geojson')).then(async (response) => {
+      void Promise.all([fetch(asset('indoor.geojson')), pinnedPlaceOsm().catch(() => () => false)]).then(async ([response, isPinned]) => {
         if (!response.ok) return;
         const data = await response.json() as { features: IndoorSpace[] };
         if (!Array.isArray(data.features)) return;
+        pinned = isPinned;
         spaces = data.features;
         showFloor();
       }).catch(() => {});
@@ -75,11 +87,13 @@ export function setupIndoorMap(map: MapView) {
       spaces: { type: 'FeatureCollection', features },
       labels: {
         type: 'FeatureCollection',
-        features: showNames ? features.flatMap(({ properties: { name, label } }) => name && label ? [{
-          type: 'Feature', geometry: { type: 'Point', coordinates: label }, properties: { name },
-        }] : []) : [],
+        features: showNames ? features.flatMap(({ properties: { name, label, osm } }) => {
+          const text = indoorRoomLabel(name, osm, pinned ?? (() => false));
+          return text && label ? [{ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: label }, properties: { name: text } }] : [];
+        }) : [],
       },
-      placeIds: new Set(visible.filter(({ properties }) => showNames || !properties.levels.includes(level!))
+      // Shops on this floor keep their pins; only places on the other floors step aside.
+      placeIds: new Set(visible.filter(({ properties }) => !properties.levels.includes(level!))
         .map(({ properties }) => properties.osm)),
     });
   }

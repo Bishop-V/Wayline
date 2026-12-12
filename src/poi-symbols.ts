@@ -1,8 +1,13 @@
 import {
-  Armchair, Baby, Banknote, Beef, BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, CarFront, Circle, Coffee,
-  Croissant, Drama, Droplets, Film, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, Library, Mail,
-  MoonStar, Mountain, Palette, PawPrint, Pill, Plane, Plus, Sailboat, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa,
-  Sparkles, Toilet, TramFront, Trees, Trophy, Umbrella, Utensils, WashingMachine, Wine, Wrench, createElement,
+  Armchair, Baby, Backpack, Banknote, Bath, BedDouble, Beef, Beer, Bike, Blinds, BookOpen, Building2, BusFront, Cake,
+  Camera, Candy, CarFront, Caravan, Clapperboard, Coffee, CookingPot, Croissant, CupSoda, Dices, DoorOpen, Drama,
+  Droplets, Dumbbell, Ear, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
+  GlassWater, Glasses, GraduationCap, Guitar, Hammer, HandCoins, HandHeart, IceCreamCone, Info, Key, Lamp, Landmark,
+  Laptop, Leaf, Library, Luggage, Mail, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
+  PaintBucket, Paintbrush, Palette, PawPrint, PenTool, PencilRuler, Pill, Plane, PlugZap, Plus, Printer, Sailboat,
+  Sandwich, Scissors, Shield, Shirt, ShoppingBag, ShoppingCart, Siren, Smartphone, Snowflake, Sofa, Sparkles,
+  Speaker, Sprout, Stethoscope, Store, Target, Tent, Ticket, Toilet, ToyBrick, Tractor, TramFront, Trees, Trophy,
+  Umbrella, Utensils, Warehouse, WashingMachine, Watch, Waves, Wheat, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
 import type { Place } from './places';
@@ -107,6 +112,94 @@ category(Mail, colors.services, 16, ['post_office']);
 category(Banknote, colors.services, 16, ['bank']);
 category(parkingSign, colors.parking, 17.5, ['parking']);
 
+// Lucide has no lotus, the usual sign for a spa, so Wayline draws its own in the same stroke style.
+const lotus: IconNode = [
+  ['path', { d: 'M12 4.5c-2 2.2-3 4.6-3 7s1.2 4.4 3 5.5c1.8-1.1 3-3.1 3-5.5s-1-4.8-3-7Z' }],
+  ['path', { d: 'M9.6 16.7C6.8 16.6 4 14.6 3 10.8c2.3 0 4.4.8 5.9 2.2' }],
+  ['path', { d: 'M14.4 16.7c2.8-.1 5.6-2.1 6.6-5.9-2.3 0-4.4.8-5.9 2.2' }],
+  ['path', { d: 'M5 20h14' }],
+];
+
+// Everyday shops and services, so each has its own sign rather than the plain fallback.
+category(lotus, colors.shopping, 17.5, ['massage', 'spa', 'tanning', 'tanning_salon', 'nail_salon', 'sauna']);
+category(PencilRuler, colors.shopping, 17.5, ['stationery', 'office_supplies']);
+category(Printer, colors.shopping, 17.5, ['copyshop', 'printer_ink', 'printing']);
+category(Laptop, colors.shopping, 17.5, ['computer']);
+category(PlugZap, colors.shopping, 17.5, ['electrical']);
+category(Lamp, colors.shopping, 17.5, ['lighting']);
+category(Music, colors.shopping, 17.5, ['music']);
+category(Guitar, colors.shopping, 17.5, ['musical_instrument']);
+category(Speaker, colors.shopping, 17.5, ['hifi', 'radiotechnics']);
+category(Clapperboard, colors.shopping, 17.5, ['video']);
+category(Gamepad2, colors.shopping, 17.5, ['video_games']);
+category(Dices, colors.shopping, 17.5, ['games', 'bookmaker', 'lottery']);
+category(ToyBrick, colors.shopping, 17.5, ['toys', 'model', 'anime', 'collector']);
+category(Watch, colors.shopping, 17.5, ['watches']);
+category(Paintbrush, colors.shopping, 17.5, ['art', 'craft', 'frame']);
+category(PaintBucket, colors.shopping, 17.5, ['paint']);
+category(Key, colors.shopping, 17.5, ['locksmith']);
+category(Ticket, colors.shopping, 17.5, ['ticket']);
+category(Luggage, colors.shopping, 17.5, ['travel_agency']);
+category(Candy, colors.shopping, 17.5, ['confectionery', 'chocolate']);
+category(Cake, colors.food, 15, ['pastry']);
+category(Coffee, colors.shopping, 17.5, ['coffee']);
+category(Fish, colors.shopping, 17.5, ['seafood', 'fishing']);
+category(Leaf, colors.shopping, 17.5, ['greengrocer', 'health_food', 'herbalist', 'farm', 'nutrition_supplements']);
+category(Sandwich, colors.shopping, 17.5, ['deli']);
+category(Milk, colors.shopping, 17.5, ['dairy', 'cheese']);
+category(CupSoda, colors.shopping, 17.5, ['beverages']);
+category(GlassWater, colors.shopping, 17.5, ['water']);
+category(Snowflake, colors.shopping, 17.5, ['frozen_food']);
+category(Nut, colors.shopping, 17.5, ['nuts', 'spices']);
+category(Wheat, colors.shopping, 17.5, ['agrarian']);
+category(Newspaper, colors.shopping, 17.5, ['newsagent', 'kiosk']);
+category(Store, colors.shopping, 17.5, ['general', 'country_store', 'outpost']);
+category(Warehouse, colors.shopping, 17.5, ['wholesale', 'trade', 'storage_rental']);
+category(Bike, colors.shopping, 17.5, ['bicycle', 'motorcycle']);
+category(Wrench, colors.services, 17.5, ['motorcycle_repair', 'repair', 'vehicle_inspection']);
+category(Camera, colors.shopping, 17.5, ['camera', 'photo']);
+category(BedDouble, colors.shopping, 17.5, ['bed', 'household_linen']);
+category(Blinds, colors.shopping, 17.5, ['curtain', 'window_blind']);
+category(Scissors, colors.shopping, 17.5, ['fabric', 'sewing', 'wigs', 'hairdresser_supply']);
+category(CookingPot, colors.shopping, 17.5, ['kitchen', 'houseware', 'appliance']);
+category(Sofa, colors.shopping, 17.5, ['carpet', 'flooring', 'tiles']);
+category(DoorOpen, colors.shopping, 17.5, ['doors']);
+category(Bath, colors.shopping, 17.5, ['bathroom_furnishing']);
+category(Flame, colors.shopping, 17.5, ['candles', 'fireplace']);
+category(PenTool, colors.shopping, 17.5, ['tattoo', 'piercing']);
+category(Sparkles, colors.shopping, 17.5, ['perfumery']);
+category(Baby, colors.shopping, 17.5, ['baby_goods']);
+category(Backpack, colors.shopping, 17.5, ['bag', 'leather', 'fashion_accessories']);
+category(Tent, colors.shopping, 17.5, ['outdoor']);
+category(Waves, colors.shopping, 17.5, ['water_sports', 'scuba_diving', 'swimming_pool']);
+category(HandCoins, colors.services, 17.5, ['pawnbroker', 'money_lender', 'gold_buyer', 'money_transfer', 'bureau_de_change']);
+category(Gift, colors.shopping, 17.5, ['party']);
+category(Trophy, colors.shopping, 17.5, ['trophy']);
+category(Smartphone, colors.shopping, 17.5, ['mobile_phone_accessories', 'telecommunication']);
+category(Ear, colors.health, 17.5, ['hearing_aids']);
+category(Stethoscope, colors.health, 17.5, ['medical_supply']);
+category(Stethoscope, colors.health, 15, ['veterinary']);
+category(Hammer, colors.shopping, 17.5, ['tool_hire']);
+category(Package, colors.shopping, 17.5, ['rental']);
+category(Tractor, colors.shopping, 17.5, ['groundskeeping']);
+category(Sprout, colors.shopping, 17.5, ['garden_furniture']);
+category(Caravan, colors.services, 17.5, ['caravan']);
+category(Flower, colors.services, 17.5, ['funeral_directors']);
+category(Target, colors.shopping, 17.5, ['hunting', 'weapons']);
+category(Martini, colors.food, 15, ['nightclub']);
+category(Dices, colors.sights, 15, ['casino', 'adult_gaming_centre', 'amusement_arcade', 'escape_game']);
+category(Dumbbell, colors.nature, 15, ['sports_hall', 'dance', 'ice_rink', 'bowling_alley', 'trampoline_park', 'indoor_play']);
+category(Waves, colors.nature, 15, ['water_park']);
+category(Banknote, colors.services, 17.5, ['atm', 'payment_centre']);
+category(PlugZap, colors.services, 17.5, ['charging_station']);
+category(Bike, colors.services, 17.5, ['bicycle_parking']);
+category(Siren, colors.civic, 15, ['police', 'fire_station']);
+category(Gavel, colors.civic, 15, ['courthouse']);
+category(Shield, colors.civic, 16, ['ranger_station']);
+category(HandHeart, colors.civic, 16, ['social_facility', 'social_centre', 'animal_shelter']);
+category(Info, colors.sights, 16, ['information']);
+category(Building2, colors.services, 16, ['conference_centre', 'events_venue', 'exhibition_centre', 'studio', 'research_institute']);
+
 const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
   ['animal', { glyph: PawPrint, color: colors.sights }],
   ['beach', { glyph: Umbrella, color: colors.nature }],
@@ -119,8 +212,10 @@ const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
   ['townhall', { glyph: Landmark, color: colors.services }],
 ]);
 
-const generic: SymbolStyle = { glyph: Circle, color: colors.generic, zoom: 17.5 };
-const campusBuilding: SymbolStyle = { glyph: GraduationCap, color: colors.education, zoom: 15.75 };
+// Places without a category of their own are nearly always shops or services, so the fallback is a shopfront.
+const generic: SymbolStyle = { glyph: Store, color: colors.generic, zoom: 17.5 };
+// A named building is just a building, even on a campus, so it gets a building sign and no school cap.
+const campusBuilding: SymbolStyle = { glyph: Building2, color: colors.services, zoom: 15.75 };
 const worshipIcons = new Map<string, IconNode>([
   ['christian', [['path', { d: 'M12 3v18M6 9h12' }]]],
   ['muslim', MoonStar],
@@ -195,10 +290,11 @@ export function poiIcon(place: Pick<Place, 'kind' | 'campus' | 'religion'>) {
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
-// Wayline's pin: a rounded-square head with a short tail, in a 30 by 36 frame. The head is centred on (15, 14.5).
-export const pinOutlinePath = 'M11 1.5H19A9 9 0 0 1 28 10.5V18.5A9 9 0 0 1 19 27.5H18.7L16.3 33.1A1.4 1.4 0 0 1 13.7 33.1L11.3 27.5H11A9 9 0 0 1 2 18.5V10.5A9 9 0 0 1 11 1.5Z';
+// Wayline's pin: a round head that narrows to a point, like the familiar map marker, in a 30 by 36 frame.
+// The head is a circle of radius 12.5 centred on (15, 14.5), and the tip touches the ground at (15, 34.5).
+export const pinOutlinePath = 'M15 34.5C13.4 30.9 2.5 24.6 2.5 14.5A12.5 12.5 0 0 1 27.5 14.5C27.5 24.6 16.6 30.9 15 34.5Z';
 /** A soft shadow where the tail meets the ground. */
-export const pinShadow = { cx: 15, cy: 34.4, rx: 4.2, ry: 1.3 };
+export const pinShadow = { cx: 15, cy: 34.6, rx: 3.6, ry: 1.2 };
 
 export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
   const frame = document.createElementNS(svgNamespace, 'svg');

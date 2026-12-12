@@ -389,6 +389,7 @@ export function mapPinLayer(
     scheduleLayout: placement.scheduleLayout,
     schedulePan: placement.schedulePan,
     setIndoorRooms: placement.setIndoorRooms,
+    setStopNames: placement.setStopNames,
     setResults: placement.setResults,
     select: placement.select,
     /** Adds the pin source and layers on top of the current style; call after every style load. */

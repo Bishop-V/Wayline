@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import { Building2, Circle, GraduationCap, PencilRuler, Store } from 'lucide';
+
+// Every place gets a sign of its own on its pin, its place page and its category line, and shop units drawn
+// as rooms show as pins rather than as bare names on the floor plan.
+let server: ViteDevServer;
+let symbols: typeof import('../src/poi-symbols.ts');
+let indoor: typeof import('../src/indoor.ts');
+
+before(async () => {
+  (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
+  indoor = await server.ssrLoadModule('/src/indoor.ts') as typeof indoor;
+});
+after(() => server?.close());
+
+test('stationery and other everyday shops have their own signs', () => {
+  assert.equal(symbols.poiSymbol('stationery').glyph, PencilRuler);
+  for (const kind of ['beauty', 'massage', 'tanning', 'computer', 'toys', 'greengrocer', 'veterinary', 'atm']) {
+    assert.notEqual(symbols.poiSymbol(kind).glyph, Store, kind);
+  }
+});
+
+test('unknown kinds fall back to a shopfront, never an empty circle', () => {
+  assert.equal(symbols.poiSymbol('something_new').glyph, Store);
+  assert.notEqual(symbols.poiSymbol('something_new').glyph, Circle);
+});
+
+test('a named building on a campus is a building, not a school', () => {
+  const style = symbols.poiSymbol('building', true);
+  assert.equal(style.glyph, Building2);
+  assert.notEqual(style.glyph, GraduationCap);
+});
+
+test('the pin has a round head that narrows to a point at the place', () => {
+  assert.match(symbols.pinOutlinePath, /^M15 34\.5/);
+  assert.match(symbols.pinOutlinePath, /A12\.5 12\.5/);
+});
+
+test('shop units show as pins, and only unit numbers are written on the floor plan', () => {
+  const pinned = (osm: string) => osm === 'way/1';
+  assert.equal(indoor.indoorRoomLabel('Coin-Op Laundromat', 'way/1', pinned), undefined);
+  assert.equal(indoor.indoorRoomLabel('Ideal Weight Control', 'way/2', pinned), undefined);
+  assert.equal(indoor.indoorRoomLabel('210', 'way/3', pinned), '210');
+  assert.equal(indoor.indoorRoomLabel('211 5403', 'way/4', pinned), '211 5403');
+  assert.equal(indoor.indoorRoomLabel(undefined, 'way/5', pinned), undefined);
+});

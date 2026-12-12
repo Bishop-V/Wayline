@@ -950,7 +950,8 @@ function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto
     if (isBusiness(place)) {
       const placeholder = element('div', 'detail-cover-placeholder');
       placeholder.setAttribute('aria-hidden', 'true');
-      placeholder.append(icon('store'));
+      // The cover shows the same sign as the place's pin and category line.
+      placeholder.append(poiIcon(place));
       heading.before(placeholder);
     }
   }
@@ -2972,6 +2973,18 @@ byId('reset-map').addEventListener('click', () => {
   dismissDroppedPin();
   mapView?.reset();
 });
+// Bus stops show as pins alone unless the person turns their names on; the choice is remembered.
+let stopNames = readLocal<boolean>('stop-names', false) === true;
+function applyStopNames() {
+  byId('toggle-stop-names').setAttribute('aria-pressed', String(stopNames));
+  mapView?.showStopNames(stopNames);
+}
+byId('toggle-stop-names').addEventListener('click', () => {
+  stopNames = !stopNames;
+  storeLocal('stop-names', stopNames);
+  applyStopNames();
+});
+applyStopNames();
 byId('toggle-trains').addEventListener('click', () => {
   if (!mapView) return;
   const button = byId('toggle-trains');
@@ -3135,6 +3148,7 @@ async function startMap() {
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
   setupLiveTransit(mapView);
   setupIndoorMap(mapView);
+  mapView.showStopNames(stopNames);
   mapView.onMoveEnd(refreshBrowseArea);
   mapView.onMoveEnd(refreshAreaWeather);
   syncResultPins();

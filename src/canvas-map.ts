@@ -536,6 +536,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     whenReady(callback) { map.whenReady(callback); },
     onMoveEnd(callback) { map.on('moveend', callback); },
     setTheme,
+    showStopNames: poi.setStopNames,
     showTrains(visible) {
       trainsVisible = visible;
       if (!visible) { trains.remove(); return; }

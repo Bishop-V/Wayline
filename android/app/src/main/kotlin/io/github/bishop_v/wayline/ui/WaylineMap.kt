@@ -257,6 +257,7 @@ private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollec
 private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is SymbolLayer }?.id
 
 private fun addWaylineLayers(context: Context, style: Style, accent: Int) {
+    hideStopNames(style)
     style.addImage(PIN_IMAGE, pinBitmap(context, accent))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
@@ -290,28 +291,48 @@ private fun addWaylineLayers(context: Context, style: Style, accent: Int) {
     )
 }
 
-/** A map pin in Wayline's accent colour with a white centre. */
+/**
+ * Bus stops show as icons alone, as on the web map where their names are off unless turned on in the Layers menu.
+ * The app has no such menu yet, so here they simply stay off.
+ */
+private fun hideStopNames(style: Style) {
+    val layer = style.getLayerAs<SymbolLayer>("pois") ?: return
+    val name = layer.textField.expression ?: return
+    layer.setProperties(
+        PropertyFactory.textField(
+            Expression.switchCase(Expression.eq(Expression.get("kind"), Expression.literal("bus_stop")), Expression.literal(""), name),
+        ),
+    )
+}
+
+/**
+ * A map pin in Wayline's accent colour with a white centre: a round head that narrows to a point, the same
+ * shape as the web map's pins (drawn there in a 30 by 36 frame, with the tip touching the place).
+ */
 private fun pinBitmap(context: Context, color: Int): Bitmap {
     val density = context.resources.displayMetrics.density
-    val width = (28 * density).toInt()
-    val height = (38 * density).toInt()
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val scale = 28 * density / 30f
+    val bitmap = Bitmap.createBitmap((30 * scale).toInt(), (36 * scale).toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val radius = width / 2f - density
-    val cx = width / 2f
-    val cy = radius + density
+    canvas.scale(scale, scale)
     val path = Path().apply {
-        addCircle(cx, cy, radius, Path.Direction.CW)
-        moveTo(cx - radius * 0.62f, cy + radius * 0.78f)
-        lineTo(cx, height - density)
-        lineTo(cx + radius * 0.62f, cy + radius * 0.78f)
+        moveTo(15f, 34.5f)
+        cubicTo(13.4f, 30.9f, 2.5f, 24.6f, 2.5f, 14.5f)
+        arcTo(RectF(2.5f, 2f, 27.5f, 27f), 180f, 180f, false)
+        cubicTo(27.5f, 24.6f, 16.6f, 30.9f, 15f, 34.5f)
         close()
     }
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
-    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x40000000; style = Paint.Style.STROKE; strokeWidth = density }
-    canvas.drawPath(path, fill)
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x33000000 }
+    canvas.drawOval(RectF(11.4f, 33.4f, 18.6f, 35.8f), shadow)
+    canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL })
+    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        strokeJoin = Paint.Join.ROUND
+    }
     canvas.drawPath(path, edge)
-    canvas.drawCircle(cx, cy, radius * 0.38f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE })
+    canvas.drawCircle(15f, 14.5f, 4.6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE })
     return bitmap
 }
 
