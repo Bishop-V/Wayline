@@ -1,0 +1,82 @@
+# Saved places, Recents and sharing
+
+How Google Maps keeps places you care about, remembers what you looked at, and shares places and routes. Checked 2026-12-12.
+
+## Saving places and lists
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| On the web, open a place, click Save and pick a list. Lists open from "Saved" at the top left. Saved places stay private unless you share a list. | [Save places help][hc-save] | One Saved places list, kept in the browser, opened from Saved in the side bar ([main.ts](../../src/main.ts)). |
+| Built-in lists: Favorites, Want to go, Starred places, Labeled and Travel plans. Their icons can't be changed. | [Lists help][hc-lists] | No separate lists. |
+| Custom lists (Android: You > New list) have a name, a description and a type: private, or shared by a view link or an edit link. You can pick an icon, reorder places, and show or hide each list on the main map. | [Lists help][hc-lists] | |
+| Since September 2023 (mobile), a list's icon can be any emoji, and every place in that list shows that emoji on the map. Several lists can show at once. | [9to5Google, Sep 2023][9to5-emoji] | Saved places show with the normal pins. |
+| Shared lists can have collaborators who add places and notes; everyone sees who added what. Since November 2023 (mobile), a group list can be started from a shared place, with heart and thumbs-down votes. | [Lists help][hc-lists], [Google blog, Nov 2023][blog-nov-2023] | No accounts sync for saved places yet; accounts exist ([accounts.md](../accounts.md)) but saved places stay in the browser. |
+| Lists can be exported with Google Takeout. | [Lists help][hc-lists] | |
+
+## Recents
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| The web has a narrow side bar on the left with the menu, Saved and Recents. It was first seen in testing in March 2023. | [9to5Google, Mar 2023][9to5-sidebar] | Side bar rail with menu, Saved and Recents ([recents.ts](../../src/recents.ts), PR #42). |
+| Recents gathers the places you looked at, grouped by city or area; clicking a group opens its places in a panel. Recents stays after you close the window. | [9to5Google, Mar 2023][9to5-sidebar], [Google blog, Jun 2023][blog-jun-2023] | Recently viewed places kept in the browser, shown in the side bar. Check whether they are grouped by area. |
+| You can select places in Recents to save or share them, or delete them one by one. Picking three or more and choosing Directions builds a route with several stops, which is itself saved to Recents. | [Search help][hc-search], [Google blog, Jun 2023][blog-jun-2023] | Not yet. |
+| Menu > "Show side bar" hides the side bar. | [Search help][hc-search] | The side bar can be hidden, and the choice is remembered. |
+| **Android:** since November 2025 (app 25.47), the You tab has "Your recent places": places you searched, got directions to, viewed or saved. It can be searched by name or by your note, and filtered by Area, Category, Saved or Maps history. | [You tab help][hc-you], [Android Authority][aa-recent-places] | |
+
+## The You tab (Android)
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| The Android app has three tabs at the bottom: Explore, You, Contribute. The profile picture opens Timeline, Location sharing, Offline maps, Incognito, Your Business Profile and Settings. | [Get started help][hc-start] | The Android app in [android/](../../android/README.md) can follow this layout. |
+| You shows recent places, recently saved places (about 180 days), saved places nearby (within about 25 km), places visited (needs Timeline), your lists and lists you follow, and My Maps. | [You tab help][hc-you] | |
+
+## Sharing
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Share a route on the web: pick it, then Share to copy a link, send it to an app, or "Embed a map" to copy HTML. | [Share help][hc-share] | Share copies a link to the place (`#pin=lat,lon&place=…`). Routes can't be shared yet, and there is no embed. |
+| "Send directions to your phone" sends to a signed-in phone or to email. It doesn't work with more than one destination. | [Share help][hc-share] | Not yet. |
+| Menu > "Share or embed map" shares the current view. You can't share saved places, a map with a measurement on it, or an image of the map. | [Share help][hc-share] | The address bar keeps the view (`#map=zoom/lat/lon`). |
+| The right-click menu also offers Share this location. | See [Map menu](map-menu-and-measure.md) | "Share this location" in the map menu. |
+
+### Google's public link formats
+
+Google documents stable links that open Maps without an API key. They need `api=1` and must stay under 2,048 characters ([Maps URLs docs][dev-urls]):
+
+| Purpose | Shape |
+|---|---|
+| Search | `https://www.google.com/maps/search/?api=1&query=…&query_place_id=…` |
+| Directions | `https://www.google.com/maps/dir/?api=1&origin=…&destination=…&travelmode=…&waypoints=…` (add `dir_action=navigate` to start navigation) |
+| Map view | `https://www.google.com/maps/@?api=1&map_action=map&center=…&zoom=…&basemap=…&layer=…` |
+| Street View | `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=…` |
+
+Wayline uses its own hash links: `#map=zoom/lat/lon`, `#pin=lat,lon&place=…` and `#edit=zoom/lat/lon`. If Wayline ever accepts Google-style links (for example to import a shared place), this table is the shape to read. **Not confirmed:** how `maps.app.goo.gl` short links are built; Google's docs don't cover them.
+
+## Location sharing
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Android: profile > Location sharing > New share, pick how long and with whom. A link share lasts up to 24 hours; "Until you turn this off" is also offered. People see your location, battery and arrivals and departures. During navigation you can share your arrival time, which ends when you arrive. | [Location sharing help][hc-location-sharing] | None. Would need a server and accounts, and careful privacy design. |
+
+## Sources
+
+All checked 2026-12-12.
+
+- Google Help Center: [Save places help][hc-save], [Lists help][hc-lists], [Search help][hc-search], [You tab help][hc-you], [Get started help][hc-start], [Share help][hc-share], [Location sharing help][hc-location-sharing]
+- Google developer docs: [Maps URLs docs][dev-urls]
+- Google blog: [Jun 2023][blog-jun-2023], [Nov 2023][blog-nov-2023]
+- News: [9to5Google, Mar 2023][9to5-sidebar], [9to5Google, Sep 2023][9to5-emoji], [Android Authority][aa-recent-places]
+
+[hc-save]: https://support.google.com/maps/answer/3184808
+[hc-lists]: https://support.google.com/maps/answer/7280933
+[hc-search]: https://support.google.com/maps/answer/3092445
+[hc-you]: https://support.google.com/maps/answer/9948049
+[hc-start]: https://support.google.com/maps/answer/144349?hl=en-GB
+[hc-share]: https://support.google.com/maps/answer/72644
+[hc-location-sharing]: https://support.google.com/maps/answer/15437054
+[dev-urls]: https://developers.google.com/maps/documentation/urls/get-started
+[blog-jun-2023]: https://blog.google/products/maps/google-maps-updates-immersive-view-trip-planning/
+[blog-nov-2023]: https://blog.google/products/maps/google-maps-updates-november-2023/
+[9to5-sidebar]: https://9to5google.com/2023/03/17/google-maps-sidebar/
+[9to5-emoji]: https://9to5google.com/2023/09/06/google-maps-saved-places-icon-emoji/
+[aa-recent-places]: https://www.androidauthority.com/p-3589969

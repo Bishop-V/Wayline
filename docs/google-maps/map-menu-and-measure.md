@@ -1,0 +1,50 @@
+# Map menu, dropped pins and measuring
+
+What happens when you right-click the map in Google Maps, or press and hold it on a phone, and how distance measuring works. Checked 2026-12-12.
+
+## The right-click menu (web)
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Right-clicking the map opens a small menu with the spot's latitude and longitude, in decimal degrees, at the top. Clicking them copies them. | [Coordinates help (computer)][hc-coords] | Same: coordinates at the top, click to copy ([main.ts](../../src/main.ts), [map-context-menu.ts](../../src/map-context-menu.ts)). |
+| The menu has "Measure distance". | [Measure help (computer)][hc-measure] | Yes. |
+| The menu offers directions to or from the spot and a way to find places nearby. | [Android Authority, Mar 2023][aa-coords] | Directions from here, Directions to here, Search nearby. |
+| **Not confirmed:** the full list and order. From memory of the product it also has "What's here?", Print, "Add a missing place", "Add your business" and "Report a data problem", but no Google page we found lists them. Check google.com/maps directly before relying on the exact wording. | | Wayline's menu, in order: coordinates, Share this location, Directions from here, Directions to here, What's here?, Search nearby, Print, Add a missing place, Edit the map here (with the full editor on), Report a data problem, Measure distance. Shift+F10 or the menu key opens it for the middle of the map; a long press opens it on touch screens. |
+
+Google's own help sends people to "Add a missing place" through search (search the address, then Add a missing place) rather than through the right-click menu ([Add a place help][hc-add-place]).
+
+## Coordinates in search
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| The search box accepts decimal degrees (`41.40338, 2.17403`), degrees, minutes and seconds (`41°24'12.2"N 2°10'26.5"E`), and degrees with decimal minutes. Latitude comes first, decimals use a dot, latitude stays within ±90 and longitude within ±180. | [Coordinates help (computer)][hc-coords] | Check that Wayline's search accepts all three forms. |
+
+## Dropped pins (phone)
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Touch and hold an empty spot to drop a red pin. Its coordinates show in the search box or in the "Dropped pin" sheet. | [Android Authority, Mar 2023][aa-coords] | Long press opens the same map menu; "What's here?" names the spot from local area outlines. |
+| From the dropped pin sheet, Android offers "Measure distance". | [Measure help (Android)][hc-measure-android] | |
+
+## Measuring distance
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| **Web:** right-click the start, choose "Measure distance", then click to add points. The total shows at the bottom in both miles and kilometres. Drag a point or the line to move it, click a point to remove it, and close the card when done. It doesn't work in Lite mode. | [Measure help (computer)][hc-measure] | Same idea: click points, total in the routing unit first and the other unit after ([map-measure.ts](../../src/map-measure.ts)). Check dragging points and the line, and removing a point by clicking it. |
+| A how-to guide says right-clicking during a measurement offers "Clear measurements". | [gtricks, 2024][gtricks] (blog) | |
+| **Android:** hold an empty spot, tap "Measure distance", move the map so the black circle sits on the next point, then "Add point". "Undo" removes the last point; More > "Clear" removes all. | [Measure help (Android)][hc-measure-android] | |
+| **Not confirmed:** measuring areas. Neither help page mentions it. | | |
+
+## Sources
+
+All checked 2026-12-12.
+
+- Google Help Center: [Coordinates help (computer)][hc-coords], [Measure help (computer)][hc-measure], [Measure help (Android)][hc-measure-android], [Add a place help][hc-add-place]
+- News and blogs: [Android Authority, Mar 2023][aa-coords], [gtricks, 2024][gtricks]
+
+[hc-coords]: https://support.google.com/maps/answer/18539?hl=en&co=GENIE.Platform%3DDesktop
+[hc-measure]: https://support.google.com/maps/answer/1628031?hl=en&co=GENIE.Platform%3DDesktop
+[hc-measure-android]: https://support.google.com/maps/answer/1628031?hl=en&co=GENIE.Platform%3DAndroid
+[hc-add-place]: https://support.google.com/maps/answer/6320846?hl=en
+[aa-coords]: https://androidauthority.com/find-coordinates-google-maps-3098647
+[gtricks]: https://www.gtricks.com/maps/how-to-measure-distance-on-google-maps-desktop-and-mobile/
