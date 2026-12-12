@@ -3,7 +3,7 @@ import 'leaflet/dist/leaflet.css';
 import MapboxPoint from '@mapbox/point-geometry';
 import { CenteredTextSymbolizer, CircleSymbolizer, GeomType, GroupSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, OffsetTextSymbolizer, paintRules, PmtilesSource, PolygonSymbolizer } from 'protomaps-leaflet';
 import type { Label, LabelRule, Labelers, View } from 'protomaps-leaflet';
-import type { GeoJsonObject } from 'geojson';
+import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojson';
 import region from '../config/region.json';
 import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing } from './map-detail';
 import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
@@ -12,6 +12,7 @@ import type { Theme } from './map-style';
 import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
+import { mapDetailColors, mapDetailsFetchZoom, mapDetailsFile, mapDetailZoom, trafficSignalSize } from './map-details';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
 import { measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
@@ -166,6 +167,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   map.createPane('indoor-names').style.zIndex = '235';
   map.createPane('basemap-labels').style.zIndex = '230';
   map.createPane('selected-area-dim').style.zIndex = '240';
+  map.createPane('map-details').style.zIndex = '210';
+  map.createPane('traffic-signals').style.zIndex = '228';
   map.createPane('measure-path').style.zIndex = '640';
   map.createPane('measure-points').style.zIndex = '650';
   const trains = L.geoJSON(undefined, {
@@ -378,6 +381,59 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     },
   }).addTo(map);
 
+  // Parking and traffic lights: Leaflet draws only the ones near the view, since a city holds tens of thousands.
+  type DetailFeature = { feature: Feature<Geometry, { detail: string }>; bounds: L.LatLngBounds };
+  let mapDetails: Promise<DetailFeature[]> | undefined;
+  const detailRenderer = L.canvas({ pane: 'map-details', padding: 0.3 });
+  const signalIcon = () => {
+    const colors = mapDetailColors(theme);
+    const { width, height } = trafficSignalSize;
+    const lights = ['#ea4335', '#fbbc04', '#34a853'].map((color, index) =>
+      `<circle cx="${width / 2}" cy="${4 + index * 3.5}" r="1.3" fill="${color}"/>`).join('');
+    return L.divIcon({
+      className: 'traffic-signal-marker', iconSize: [width, height],
+      html: `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">`
+        + `<rect x="0.25" y="0.25" width="${width - 0.5}" height="${height - 0.5}" rx="${(width - 0.5) / 2}" fill="${colors.signalCase}"/>`
+        + `<rect x="1.25" y="1.25" width="${width - 2.5}" height="${height - 2.5}" rx="${(width - 2.5) / 2}" fill="${colors.signalBody}"/>`
+        + lights + '</svg>',
+    });
+  };
+  const detailLayer = L.geoJSON(undefined, {
+    pane: 'map-details', interactive: false,
+    style: (feature) => {
+      const colors = mapDetailColors(theme);
+      const aisleWidth = linear([[mapDetailZoom.parkingAisle + leafletZoomOffset, 2.5], [17, 4], [18, 6], [19, 9.5], [21, 22]]);
+      return feature?.properties.detail === 'parking_aisle'
+        ? { renderer: detailRenderer, color: colors.aisle, weight: aisleWidth(map.getZoom()), lineCap: 'round', lineJoin: 'round', opacity: 1 }
+        // Without a hatching pattern in Leaflet, a light see-through fill keeps buildings in the lot visible.
+        : { renderer: detailRenderer, stroke: false, fillColor: colors.parking, fillOpacity: 0.7 };
+    },
+    pointToLayer: (_feature, point) => L.marker(point, { pane: 'traffic-signals', icon: signalIcon(), interactive: false, keyboard: false }),
+  }).addTo(map);
+  function detailBounds(geometry: Geometry) {
+    const points: number[][] = geometry.type === 'Point' ? [geometry.coordinates]
+      : geometry.type === 'LineString' ? geometry.coordinates
+        : geometry.type === 'Polygon' ? geometry.coordinates[0]
+          : geometry.type === 'MultiPolygon' ? geometry.coordinates.flatMap(([outer]) => outer) : [];
+    return L.latLngBounds(points.map(latLng));
+  }
+  function updateMapDetails() {
+    const zoom = map.getZoom() - leafletZoomOffset;
+    if (zoom < mapDetailsFetchZoom) { detailLayer.clearLayers(); return; }
+    mapDetails ??= fetch(asset(mapDetailsFile))
+      .then((response) => response.ok ? response.json() as Promise<FeatureCollection<Geometry, { detail: string }>> : undefined)
+      .catch(() => undefined)
+      .then((data) => (data?.features ?? []).map((feature) => ({ feature, bounds: detailBounds(feature.geometry) })));
+    void mapDetails.then((details) => {
+      const zoom = map.getZoom() - leafletZoomOffset;
+      const view = map.getBounds().pad(0.3);
+      const shown = details.filter(({ feature: { properties: { detail } }, bounds }) => view.intersects(bounds) && zoom >= (
+        detail === 'traffic_signals' ? mapDetailZoom.trafficSignal : detail === 'parking_aisle' ? mapDetailZoom.parkingAisle : mapDetailZoom.parking));
+      detailLayer.clearLayers().addData({ type: 'FeatureCollection', features: shown.map(({ feature }) => feature) } as FeatureCollection);
+    });
+  }
+  map.on('moveend', updateMapDetails);
+
   let trainData: Promise<GeoJsonObject> | undefined;
   let trainsVisible = false;
   function setTheme(value: Theme) {
@@ -428,6 +484,9 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         return !band || zoom >= band.zoom + leafletZoomOffset;
       };
       rule.symbolizer = new LineSymbolizer({
+        // Round ends and bends let roads meet as one smooth shape, as on the WebGL map.
+        lineCap: 'round',
+        lineJoin: 'round',
         width: (zoom, feature) => {
           const { kind, kind_detail: detail } = feature?.props ?? {};
           if (kind === 'path') return footpathWidth(zoom);
@@ -474,6 +533,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     }).once('load', () => showMapStatus('')).addTo(map);
     basemapLabels = text;
     poi.scheduleLayout();
+    updateMapDetails();
   }
   map.on('mousemove', ({ containerPoint }: L.LeafletMouseEvent) => {
     const match = moving ? undefined : basemapLabelAt(containerPoint);

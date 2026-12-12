@@ -20,6 +20,7 @@ import type { MapArea } from './areas';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
+import { mapDetailImages, mapDetailsFetchZoom, mapDetailsFile, mapDetailsSource } from './map-details';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
 
@@ -296,11 +297,30 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     });
     updateTrainLayer();
   }
+  // Traffic lights and parking load once, when the view first nears street level, and survive theme changes.
+  let mapDetails: Promise<FeatureCollection> | undefined;
+  let mapDetailsShown = false;
+  function showMapDetails() {
+    if (mapDetailsShown || map.getZoom() < mapDetailsFetchZoom) return;
+    mapDetailsShown = true;
+    mapDetails ??= fetch(asset(mapDetailsFile))
+      .then((response) => response.ok ? response.json() as Promise<FeatureCollection> : emptyArea)
+      .catch(() => emptyArea);
+    const style = map.style;
+    void mapDetails.then((data) => {
+      if (map.style === style) (map.getSource(mapDetailsSource) as GeoJSONSource | undefined)?.setData(data);
+    });
+  }
+  map.on('zoomend', showMapDetails);
   map.on('style.load', () => {
     const style = map.style;
     const tilePois = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
     placeNames = tilePois?.type === 'symbol' ? tilePois.layout?.['text-field'] : undefined;
     updateStopNames();
+    const details = mapDetailImages(theme);
+    for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio: details.pixelRatio });
+    mapDetailsShown = false;
+    showMapDetails();
     poiImages ??= tilePoiImages();
     void poiImages.then((images) => {
       if (map.style !== style) return;

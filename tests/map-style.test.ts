@@ -65,3 +65,28 @@ test('place icons stay legible in white on every category colour', () => {
     assert.ok((1.05) / (luminance(color) + 0.05) >= 3, `${kind} ${color}`);
   }
 });
+
+test('roads meet as one shape, and parking and traffic lights sit at the right depth', () => {
+  const style = mapStyle('light');
+  const ids = style.layers.map(({ id }) => id);
+  const index = (id: string) => {
+    assert.ok(ids.includes(id), id);
+    return ids.indexOf(id);
+  };
+  // Ground-level road casings sit under every road fill from street zooms, so crossings have no seam.
+  for (const id of ['roads_major_casing_early', 'roads_highway_casing_early']) {
+    assert.equal(style.layers[index(id)].maxzoom, 12);
+  }
+  for (const layer of style.layers) {
+    if (layer.type !== 'line' || !layer.id.startsWith('roads_') || layer.paint?.['line-dasharray']) continue;
+    assert.equal(layer.layout?.['line-join'], 'round', layer.id);
+    if (!/^roads_(?:bridges|tunnels)_/.test(layer.id)) assert.equal(layer.layout?.['line-cap'], 'round', layer.id);
+  }
+  assert.ok(index('parking') < index('parking_hatch') && index('parking_hatch') < index('buildings'));
+  assert.ok(index('parking_aisles') > index('roads_minor_service') && index('parking_aisles') < index('roads_minor'));
+  // Traffic lights are placed before every label, so names make room for them.
+  const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
+  assert.equal(index('traffic_signals'), style.layers.length - 1);
+  assert.ok(firstSymbol < index('traffic_signals'));
+  assert.equal(style.layers[index('traffic_signals')].minzoom, 16);
+});

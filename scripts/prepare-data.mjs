@@ -14,6 +14,7 @@ import { preparePoiAssets } from './prepare-poi-assets.mjs';
 import { preparePlacePhotos } from './prepare-photos.mjs';
 import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
+import { prepareMapDetails } from './prepare-map-details.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
 // The basemap covers mapBounds. Search, routing and place data cover the union of the coverage areas.
@@ -28,6 +29,7 @@ const prepareElevation = process.argv.includes('--elevation');
 if (prepareElevation && !routing) throw new Error('Use --elevation together with --routing.');
 const preparePois = process.argv.includes('--pois');
 const refreshAreas = process.argv.includes('--areas');
+const refreshDetails = process.argv.includes('--details');
 const photoOption = process.argv.find((arg) => arg === '--photos' || arg.startsWith('--photos='));
 const photoSource = photoOption === '--photos' ? 'local' : photoOption?.slice('--photos='.length);
 if (photoSource !== undefined && photoSource !== 'local' && photoSource !== 'wikimedia') {
@@ -270,14 +272,19 @@ if (routing) {
 const catalogPath = join(publicDir, 'poi-catalog.json');
 const rebuildCatalog = preparePois || metro || ((photoSource || prepareOverviews) && !await readFile(catalogPath, 'utf8')
   .then((data) => JSON.parse(data).length > 0, () => false));
-if (rebuildCatalog || refreshAreas) {
+const detailsPath = join(publicDir, 'map-details.geojson');
+if (rebuildCatalog || refreshAreas || refreshDetails) {
   await mkdir(dataDir, { recursive: true });
   const regional = join(dataDir, 'calgary-metro.osm.pbf');
   const extract = await exists(regional) ? regional : join(dataDir, 'calgary.osm.pbf');
   if (extract !== regional) await download(region.osmSource, extract);
   const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: serviceBounds };
   if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath, indoorOutput: join(publicDir, 'indoor.geojson') });
-  await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
+  if (rebuildCatalog || refreshAreas) await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
+  if (rebuildCatalog || refreshDetails) await prepareMapDetails({ ...options, output: detailsPath });
+}
+if (!await exists(detailsPath)) {
+  await writeFile(detailsPath, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');
 }
 if (!await exists(catalogPath)) {
   await writeFile(catalogPath, '[]\n');
