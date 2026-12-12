@@ -11,6 +11,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
+| Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
 
@@ -268,13 +269,13 @@ Other settings are in the [README](../README.md#transit-trip-planning).
 The map draws traffic lights from zoom 16, parking lots with diagonal hatching from 14.5 and parking aisles from 15. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
 
 1. Make Osmium available for this run. On a NixOS host without it installed, use `nix shell nixpkgs#osmium-tool`, or set `OSMIUM_BIN` to an Osmium binary.
-2. Build the details from the extract already in `.data` (`calgary-metro.osm.pbf` if present, otherwise `calgary.osm.pbf`):
+2. Build the details. On its own, `--details` uses the extract already in `.data` for the region (`<region id>-metro.osm.pbf` if present, otherwise `<region id>.osm.pbf`). To cover every city on the map, give it a wider extract with `--details-extract`, a file or a URL:
 
    ```sh
-   npm run data:prepare -- --details
+   npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   It writes `public/maps/map-details.geojson` and prints how many signalled junctions, parking lots and parking aisles it found. `--pois` rebuilds the file too, so a later catalog refresh keeps it current.
+   It writes `public/maps/map-details/` (one small file per quarter-degree cell, plus `cells.json`) and the regional `public/maps/map-details.geojson`, and prints how many signalled junctions, parking lots and parking aisles it found. The map loads only the cells around the view. `--pois` rebuilds the regional details too, but only from the regional extract, so run `--details-extract` again after a catalog refresh to keep the wider cells current.
 3. Rebuild the site: `npm run build`, or `WAYLINE_BASEMAP=north-america npm run build` for the North America map.
 
 **Check:**
@@ -284,13 +285,57 @@ node -e 'const d=require("./public/maps/map-details.geojson");const n=k=>d.featu
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/map-details.geojson   # 200
 ```
 
-Then zoom to a signalled junction in Calgary: a small traffic light should appear at zoom 16, and nearby parking lots should be hatched with grey aisles.
+Then zoom to a signalled junction in the region and in another city the extract covers, such as Vancouver: a small traffic light should appear at zoom 16, and nearby parking lots should be hatched with grey aisles.
 
-Like the place catalog, the details cover the service area in `config/region.json`, not the whole North America basemap.
+With `--details-extract`, the details cover the whole extract. Without it, they cover the region's extract only. The cells stay out of the offline pack.
+
+## Making Wayline work in any city
+
+Shared code no longer assumes Calgary. The editor, place pages, opening hours, street routing and search work wherever the basemap reaches, and everything that belongs to one city now lives in `config/region.json`.
+
+**What changed for a running server**
+
+- **Suggest an edit and the guided editor** now open for any place on the map, not only places in the regional catalog. Place pages outside the catalog read their address, hours, phone and website live from OpenStreetMap.
+- **Opening hours and trip times** use the region's clock only inside its coverage. Elsewhere, trips use the device's time zone, and hours show the weekly schedule without Open or Closed, because the right local time zone isn't known yet.
+- **Street directions** work wherever Valhalla has tiles. Only transit is held to the region's coverage.
+- **Search** outside the region also offers named places drawn on the visible map.
+- **Transit names, links and feeds** (operator, light rail lines, fares, alerts, live vehicles, line shapes) come from the new `transit` object in `config/region.json`, and featured places from `featured`. `config/motis.yml` takes `{region}` and `{feed}` placeholders, filled from the region when `.data/config.yml` is first written. An existing `.data/config.yml` is left alone.
+- `scripts/prepare-north-america.mjs` is now `scripts/prepare-basemap.mjs <name>`. The old command still works.
+
+**What almaz needs to run**
+
+1. Get the new code and rebuild. This alone brings the editor and live place pages to every city:
+
+   ```sh
+   cd /srv/data/wayline
+   git pull
+   npm ci
+   WAYLINE_BASEMAP=north-america npm run build
+   ```
+
+2. Optional: traffic lights and parking across North America, as in [Adding traffic lights and parking](#adding-traffic-lights-and-parking). The North America extract is about 18 GB and is the one Valhalla's step 8 already downloads; if it's on disk, give its path instead of the URL.
+
+   ```sh
+   nix shell nixpkgs#osmium-tool -c npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   WAYLINE_BASEMAP=north-america npm run build
+   ```
+
+3. Optional: a world basemap, so the map itself goes beyond North America. The planet archive is about 120 GB (not measured here).
+
+   ```sh
+   node scripts/prepare-basemap.mjs world
+   WAYLINE_BASEMAP=world npm run build
+   ```
+
+   Valhalla still has North America tiles only, so street directions elsewhere need a wider Valhalla build.
+
+**Check:** open a place in Vancouver and one outside Canada. Each should show **Suggest an edit**, and its address and hours if OpenStreetMap has them.
+
+**Moving the region somewhere else.** Edit `config/region.json`: `id`, `name`, `area`, `coverage`, `mapBounds`, `timeZone`, the OpenStreetMap and GTFS sources, `transit` and `featured`. Remove `.data/config.yml` so it's written again for the new region, then run `npm run data:prepare -- --pois` and rebuild. Leave out `gtfsSource` and `transit` for a region without transit data.
 
 ## Not covered here
 
-- **Map coverage beyond Calgary.** `config/region.json` can now list several coverage areas, but the basemap, place index and offline pack are still cut to `mapBounds`, and widening them to a province or a continent isn't tested at that size. Keep the Calgary values for this migration.
+- **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
 - **Your own Transitous data.** Running MOTIS with Transitous's processed feeds for North America is described in the [README](../README.md#hosting-transitous-data-yourself). It needs far more memory and disk than the Calgary graph and would compete with Valhalla for the same storage.
 
 ## What hasn't been verified

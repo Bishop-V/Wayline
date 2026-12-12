@@ -1,10 +1,17 @@
-import { regionalDateFormat } from './region-time';
+import { zonedDateFormat } from './region-time';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const dayCodes = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const localClock = regionalDateFormat('en-GB', {
-  weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
+const clocks = new Map<string, ReturnType<typeof zonedDateFormat>>();
+const localClock = (timeZone?: string) => {
+  const key = timeZone ?? '';
+  let clock = clocks.get(key);
+  if (!clock) {
+    clock = zonedDateFormat('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, timeZone);
+    clocks.set(key, clock);
+  }
+  return clock;
+};
 const dayMinutes = 24 * 60;
 type Period = { start: number; end: number };
 
@@ -58,16 +65,16 @@ export function formatTime(minutes: number, clock24h: boolean) {
   return clock + (hour < 12 ? ' a.m.' : ' p.m.');
 }
 
-function localWeekTime(now: Date) {
-  const parts = localClock.formatToParts(now.getTime());
+function localWeekTime(now: Date, timeZone?: string) {
+  const parts = localClock(timeZone).formatToParts(now.getTime());
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? '';
   const today = weekdays.indexOf(part('weekday'));
   const minute = Number(part('hour')) * 60 + Number(part('minute'));
   return { today, minute };
 }
 
-export function openingStatusAt(now = new Date()) {
-  const { today, minute } = localWeekTime(now);
+export function openingStatusAt(now = new Date(), timeZone?: string) {
+  const { today, minute } = localWeekTime(now, timeZone);
   return (value?: string): boolean | undefined => {
     if (!value?.trim()) return;
     if (value.trim() === '24/7') return true;
@@ -78,10 +85,14 @@ export function openingStatusAt(now = new Date()) {
   };
 }
 
-export function placeHours(value: string, now = new Date(), clock24h = false) {
+/**
+ * Open or closed now, with the weekly schedule. The time zone is the place's own; pass null when it
+ * isn't known, and no status is given, because "Open" in the wrong clock is worse than none.
+ */
+export function placeHours(value: string, now = new Date(), clock24h = false, timeZone?: string | null) {
   const week = parseWeeklyHours(value);
-  if (!week) return;
-  const { today, minute } = localWeekTime(now);
+  if (!week || timeZone === null) return;
+  const { today, minute } = localWeekTime(now, timeZone);
   const periods: Period[] = [];
   for (let offset = -1; offset <= 7; offset++) {
     for (const { start, end } of week[(today + offset + 7) % 7]) {

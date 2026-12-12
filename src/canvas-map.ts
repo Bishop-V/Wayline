@@ -12,7 +12,7 @@ import type { Theme } from './map-style';
 import { browseMaxZoom, selectedTitleSize, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
-import { mapDetailColors, mapDetailsFetchZoom, mapDetailsFile, mapDetailZoom, trafficSignalSize } from './map-details';
+import { mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, trafficSignalSize } from './map-details';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
 import { measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
@@ -398,7 +398,9 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
 
   // Parking and traffic lights: Leaflet draws only the ones near the view, since a city holds tens of thousands.
   type DetailFeature = { feature: Feature<Geometry, { detail: string }>; bounds: L.LatLngBounds };
-  let mapDetails: Promise<DetailFeature[]> | undefined;
+  let mapDetails: DetailFeature[] = [];
+  let mapDetailsKey: string | undefined;
+  let mapDetailsRequest = 0;
   const detailRenderer = L.canvas({ pane: 'map-details', padding: 0.3 });
   const signalIcon = () => {
     const colors = mapDetailColors(theme);
@@ -435,11 +437,16 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   function updateMapDetails() {
     const zoom = map.getZoom() - leafletZoomOffset;
     if (zoom < mapDetailsFetchZoom) { detailLayer.clearLayers(); return; }
-    mapDetails ??= fetch(asset(mapDetailsFile))
-      .then((response) => response.ok ? response.json() as Promise<FeatureCollection<Geometry, { detail: string }>> : undefined)
-      .catch(() => undefined)
-      .then((data) => (data?.features ?? []).map((feature) => ({ feature, bounds: detailBounds(feature.geometry) })));
-    void mapDetails.then((details) => {
+    const around = map.getBounds().pad(0.3);
+    const request = ++mapDetailsRequest;
+    void mapDetailsAround([around.getWest(), around.getSouth(), around.getEast(), around.getNorth()]).then(({ key, features }) => {
+      if (key !== mapDetailsKey) {
+        mapDetailsKey = key;
+        mapDetails = features.map((feature) => ({ feature, bounds: detailBounds(feature.geometry) }));
+      }
+      return mapDetails;
+    }).then((details) => {
+      if (request !== mapDetailsRequest) return;
       const zoom = map.getZoom() - leafletZoomOffset;
       const view = map.getBounds().pad(0.3);
       const shown = details.filter(({ feature: { properties: { detail } }, bounds }) => view.intersects(bounds) && zoom >= (

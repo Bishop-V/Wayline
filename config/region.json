@@ -18,5 +18,20 @@
   "osmSource": "https://download.bbbike.org/osm/bbbike/Calgary/Calgary.osm.pbf",
   "regionalOsmSource": "https://download.geofabrik.de/north-america/canada/alberta-latest.osm.pbf",
   "elevationSource": "https://elevation-tiles-prod.s3.amazonaws.com/skadi/",
-  "gtfsSource": "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+  "gtfsSource": "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip",
+  "transit": {
+    "feed": "calgary",
+    "agency": "Calgary Transit",
+    "operators": ["Calgary Transit"],
+    "networks": ["CTrain", "CT"],
+    "website": "https://www.calgarytransit.com/",
+    "fares": "https://www.calgarytransit.com/fares---passes.html",
+    "serviceUpdates": "https://www.calgarytransit.com/service-updates.html",
+    "lightRail": { "network": "CTrain", "label": "CTrain · Light rail", "lines": { "201": "red", "202": "blue" } },
+    "credit": "Transit shapes from the City of Calgary.",
+    "lineShapes": "https://data.calgary.ca/resource/hpnd-riq4.geojson",
+    "vehiclePositions": "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream",
+    "serviceAlerts": "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
+  },
+  "featured": ["Calgary Tower", "Prince's Island Park", "Studio Bell", "Calgary Zoo", "Fish Creek Provincial Park"]
 }

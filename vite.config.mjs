@@ -3,7 +3,6 @@ import { createReadStream } from 'node:fs';
 import { link, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
-import northAmerica from './config/basemaps/north-america.json' with { type: 'json' };
 import { defineConfig, loadEnv } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
 import { createTransitGateway } from './scripts/transit-gateway.mjs';
@@ -75,7 +74,14 @@ function accountRoutes(env, dev) {
 
 export default defineConfig(async ({ command, mode }) => {
   const env = { ...process.env, ...loadEnv(mode, process.cwd(), 'VITE_') };
-  const onlineBasemap = command === 'build' && process.env.WAYLINE_BASEMAP === 'north-america' ? northAmerica : null;
+  // WAYLINE_BASEMAP names a file in config/basemaps: north-america, or world for every city.
+  const basemapName = command === 'build' ? process.env.WAYLINE_BASEMAP : undefined;
+  if (basemapName && !/^[a-z0-9-]+$/.test(basemapName)) throw new Error('WAYLINE_BASEMAP must name a file in config/basemaps.');
+  const onlineBasemap = basemapName
+    ? JSON.parse(await readFile(join('config', 'basemaps', basemapName + '.json'), 'utf8').catch(() => {
+      throw new Error('No basemap named ' + basemapName + ' in config/basemaps.');
+    }))
+    : null;
   const onlineArchive = onlineBasemap && join('.data', 'basemaps', onlineBasemap.archive);
   const source = join('maps', region.archive);
   let archiveName = onlineBasemap?.archive ?? region.archive;
@@ -83,7 +89,8 @@ export default defineConfig(async ({ command, mode }) => {
     if (onlineArchive) {
       const file = await stat(onlineArchive).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
-        throw new Error('Prepare the North America archive at ' + onlineArchive + ' before building.');
+        throw new Error('Prepare the ' + onlineBasemap.name + ' archive at ' + onlineArchive + ' (node scripts/prepare-basemap.mjs '
+          + basemapName + ') before building.');
       });
       if (!file.isFile() || file.size < 127) throw new Error('Invalid basemap archive at ' + onlineArchive);
     } else {

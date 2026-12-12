@@ -41,6 +41,9 @@ export function coverageAt(point: Point, service: Service) {
   return coverage.find((area) => area.services.includes(service) && within(area.bounds, point));
 }
 
+/** True inside any of the configured region's coverage areas, where region-wide facts such as its province apply. */
+export const inRegion = (point: Point) => coverage.some((area) => within(area.bounds, point));
+
 /** The names of the areas that provide a service, for messages such as "within Calgary and Edmonton". */
 export function coverageNames(service: Service) {
   const names = coverage.filter((area) => area.services.includes(service)).map((area) => area.name);

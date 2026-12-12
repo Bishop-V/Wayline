@@ -1,12 +1,12 @@
 # Wayline
 
-Wayline is a privacy-first, open-source web map built for worldwide use. The current pilot covers Calgary and nearby communities, where you can search for places, get directions, plan transit trips, and download the area for offline browsing.
+Wayline is a privacy-first, open-source web map built for worldwide use. Place pages and suggested edits work anywhere on the map. One configured region, set in `config/region.json`, adds the full place index, address search, local transit and an offline download; the current deployment's region is Calgary, but nothing in the shared code depends on it.
 
 ## How Wayline works
 
 Wayline uses Google Maps as a reference for where search, results, map controls, and place details belong. Its colors, icons, and map styling are its own. On wide screens, you can browse a category, open a place, and keep the results and the map in view. The Overview tab puts the address, hours, website, and phone together when those details are available.
 
-The browser draws the map from vector tiles and reads just the parts of the archive needed for the current view. MapLibre GL JS uses WebGL, with a Leaflet and Canvas fallback. The worldwide design pairs an online basemap with regional downloads and services. In the current Calgary pilot, place suggestions and category filters run locally, the Calgary download supports offline browsing and place search, and directions and departure boards use the local MOTIS service.
+The browser draws the map from vector tiles and reads just the parts of the archive needed for the current view. MapLibre GL JS uses WebGL, with a Leaflet and Canvas fallback. The worldwide design pairs an online basemap with regional downloads and services. Inside the configured region, place suggestions and category filters run locally, the regional download supports offline browsing and place search, and directions and departure boards use the local MOTIS service. Outside it, place pages read details live from OpenStreetMap and search falls back to named places on the visible map.
 
 See the [architecture guide](docs/architecture.md) for how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
 
@@ -69,7 +69,7 @@ To plan trips across North America without depending on the public Transitous AP
 
 ## Transit departures
 
-Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep Calgary Transit vehicle positions and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
 
 ## Turn-by-turn navigation
 
@@ -81,4 +81,4 @@ A native Android app lives in [android/](android/README.md). It uses Kotlin, Jet
 
 ## Moving an existing server
 
-To move a server running the Calgary pilot to the current setup, with Valhalla, the transit gateway, the OpenStreetMap and Wikimedia sign-in apps and a rebuilt place catalog, follow the [migration runbook](docs/migration.md).
+To move a server running the original pilot to the current setup, with Valhalla, the transit gateway, the OpenStreetMap and Wikimedia sign-in apps and a rebuilt place catalog, follow the [migration runbook](docs/migration.md).

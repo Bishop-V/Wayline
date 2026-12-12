@@ -5,7 +5,8 @@ import { join, relative } from 'node:path';
 import { preparePoiAssets } from './prepare-poi-assets.mjs';
 
 const root = 'dist';
-const onlineOnly = process.env.WAYLINE_BASEMAP === 'north-america';
+// Any online basemap (WAYLINE_BASEMAP=north-america or world) is too large for an offline pack.
+const onlineOnly = Boolean(process.env.WAYLINE_BASEMAP);
 const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
 const sourcePlaceFiles = new Set(['poi-catalog.json', 'poi-index.json', 'places.json'].map((file) => join(root, 'maps', file)));
 const hash = createHash('sha256');
@@ -14,7 +15,8 @@ let size = 0;
 async function collect(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name);
-    if (item.isDirectory()) await collect(path);
+    // The grid cells of map details can cover a continent; offline packs keep the regional map-details.geojson.
+    if (item.isDirectory()) { if (path !== join(root, 'maps', 'map-details')) await collect(path); }
     else if (item.isFile() && !sourcePlaceFiles.has(path)) {
       files.push(relative(root, path).replaceAll('\\', '/'));
     }

@@ -265,7 +265,7 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
     date.max = new Date().toISOString().slice(0, 10);
     const categories = element('textarea');
     categories.rows = 2;
-    categories.placeholder = 'One per line, for example: Cafés in Calgary';
+    categories.placeholder = 'One per line, for example: Cafés in Paris';
     const own = element('input');
     own.type = 'checkbox';
     own.required = true;

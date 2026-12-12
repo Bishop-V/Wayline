@@ -1,6 +1,6 @@
 # Mapping architecture
 
-Wayline is a worldwide mapping product. The online deployment serves a North America basemap. Calgary and its surrounding communities are the pilot area for indexed place search, street routing, and transit, with a separate local build for testing offline downloads. Each service has its own coverage.
+Wayline is a worldwide mapping product. The online deployment serves a North America basemap, and a world basemap is configured too. Place pages, suggested edits and traffic lights and parking work wherever the basemap and detail cells reach. One configured region (`config/region.json`, Calgary in the current deployment) adds indexed place search, transit and the offline download. Each service has its own coverage, and no shared code names a city.
 
 ## Design philosophy
 
@@ -84,7 +84,9 @@ PMTiles stores a hierarchy of tiles in a single file and lets the viewer fetch s
 
 ### North America basemap deployment
 
-Run `node scripts/prepare-north-america.mjs` and then `WAYLINE_BASEMAP=north-america npm run build` from a checkout on the serving host’s data volume. The extraction combines Geofabrik’s North America and Central America boundaries, which cover the Caribbean, and uses the pinned Protomaps archive through zoom 15. The build hard-links the verified archive into `dist/maps` so a checkout and its build share one copy on the volume. [Basemap configuration](../config/basemaps/north-america.json), [Geofabrik coverage](https://download.geofabrik.de/central-america/index.html)
+Run `node scripts/prepare-basemap.mjs north-america` (or the older `node scripts/prepare-north-america.mjs`) and then `WAYLINE_BASEMAP=north-america npm run build` from a checkout on the serving host’s data volume. The extraction combines Geofabrik’s North America and Central America boundaries, which cover the Caribbean, and uses the pinned Protomaps archive through zoom 15. The build hard-links the verified archive into `dist/maps` so a checkout and its build share one copy on the volume. [Basemap configuration](../config/basemaps/north-america.json), [Geofabrik coverage](https://download.geofabrik.de/central-america/index.html)
+
+`WAYLINE_BASEMAP` takes the name of any file in `config/basemaps`. `node scripts/prepare-basemap.mjs world` extracts the whole planet archive (no boundary cut), and `WAYLINE_BASEMAP=world npm run build` serves it. [World basemap configuration](../config/basemaps/world.json)
 
 The online-only North America build opens at a continental zoom in both renderers. The map can wrap across the antimeridian. Place search, street routing, and transit use the configured regional services. The web server serves the production output, returns 404 for unknown paths, and sends `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`. Keep local credentials and generated service data outside the production output. [Regional service configuration](../config/region.json), [MOTIS configuration](../config/motis.yml), [web serving configuration](../vite.config.mjs)
 
@@ -120,7 +122,7 @@ flowchart LR
 | --- | --- |
 | Done: `mapBounds` in the region configuration limits only the camera, pins, shared places, dropped pins, and geolocation. Each entry in `coverage` names an area and the services it offers, so routing checks its own coverage and says which areas it serves. A build with `WAYLINE_BASEMAP=north-america` serves a wider basemap that can wrap; the camera extent then follows that basemap while services keep their regional coverage. [Region checks](../src/region.ts), [app entry points](../src/main.ts) | Replace rectangular coverage with polygons or a coverage manifest served with each release. |
 | The regional place index includes aliases from OpenStreetMap. The browser receives stop IDs from the routing service. [Place catalog](../src/places.ts), [routing client](../src/motis.ts) | Load the relevant regional catalog for offline queries and use the online index for worldwide queries. Correct source data upstream. |
-| Route entry, station times, and opening hours use one Calgary clock. Transit links, alerts, and some credits refer to Calgary Transit. [Regional clock](../src/region-time.ts), [station and trip interactions](../src/main.ts) | Use the timezone of each place, stop, or route endpoint. Put transit feed settings, operator links, and credits in agency configuration. |
+| Done in part: the region's clock now applies only inside its coverage. Elsewhere trips use the device's time zone and opening hours show the weekly schedule without Open or Closed. Transit feeds, operator links, light rail lines and credits come from `transit` in `config/region.json`. [Regional clock](../src/region-time.ts) | Look up the time zone of each place, stop, or route endpoint so Open and Closed work everywhere. |
 | The offline UI has one Calgary download, and the worker tracks one active pack. [Offline controls](../src/offline.ts), [service worker](../public/offline-worker.js) | Let users install and update multiple areas independently and use installed data for the current view or selected place. Retain the existing per-file reuse on updates. |
 
 ### Terrain and satellite candidates
