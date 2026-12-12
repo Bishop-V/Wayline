@@ -22,6 +22,7 @@ import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import { shortStreetName } from './street-names';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
+import { layerSources } from './map-layers';
 
 const [west, south, east, north] = mapBounds;
 const bounds = L.latLngBounds([south, west], [north, east]);
@@ -185,6 +186,14 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   map.createPane('traffic-signals').style.zIndex = '228';
   map.createPane('measure-path').style.zIndex = '640';
   map.createPane('measure-points').style.zIndex = '650';
+  // The Layers menu: satellite pictures over the drawn map and under every name, and the travel time area.
+  map.createPane('satellite').style.zIndex = '215';
+  map.createPane('travel-time').style.zIndex = '218';
+  let satellite: L.TileLayer | undefined;
+  const travelArea = L.geoJSON(undefined, {
+    pane: 'travel-time', interactive: false,
+    style: () => ({ color: '#3367d6', weight: 1.6, dashArray: '2 3', fillColor: '#4f7ee8', fillOpacity: 0.16 }),
+  }).addTo(map);
   const trains = L.geoJSON(undefined, {
     pane: 'train-lines',
     style: (feature) => ({
@@ -612,6 +621,25 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   }
 
   return {
+    setMapLayers(state) {
+      const source = layerSources.satellite;
+      const on = state.type === 'satellite' && !!source;
+      if (on && !satellite) {
+        satellite = L.tileLayer(source.tiles, {
+          pane: 'satellite', maxNativeZoom: source.maxzoom, maxZoom: 20,
+          attribution: source.credit, noWrap: !onlineBasemap?.wrap,
+        }).addTo(map);
+      } else if (!on && satellite) {
+        satellite.remove();
+        satellite = undefined;
+      }
+      // Only satellite can hide its names, as on Google Maps. The 2D map can't draw terrain, transit or the other details.
+      map.getPane('basemap-labels')!.style.display = on && !state.labels ? 'none' : '';
+    },
+    setTravelTime(area) {
+      travelArea.clearLayers();
+      if (area) travelArea.addData(area);
+    },
     center(): Point {
       const point = map.getCenter();
       return [point.lng, point.lat];

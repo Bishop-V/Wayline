@@ -35,8 +35,8 @@ http://127.0.0.1:8088 {
 		}
 	}
 
-	# Valhalla street routing for turn-by-turn guidance. Only the route and status endpoints are exposed.
-	@valhalla path /api/valhalla/route /api/valhalla/status
+	# Valhalla street routing for turn-by-turn guidance and the Travel time map tool. Only these endpoints are exposed.
+	@valhalla path /api/valhalla/route /api/valhalla/status /api/valhalla/isochrone
 	handle @valhalla {
 		uri strip_prefix /api/valhalla
 		header Cache-Control "no-store"

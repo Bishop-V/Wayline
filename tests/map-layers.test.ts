@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+
+let server: ViteDevServer;
+let layers: typeof import('../src/map-layers.ts');
+
+before(async () => {
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  layers = await server.ssrLoadModule('/src/map-layers.ts') as typeof layers;
+});
+after(() => server.close());
+
+test('saved layer choices keep only what this server can show', () => {
+  const state = layers.readLayerState({ type: 'satellite', transit: true, traffic: true, labels: false, junk: 1 });
+  assert.equal(state.type, 'satellite');
+  assert.equal(state.transit, true);
+  // There is no free live traffic source, so it never comes back on.
+  assert.equal(state.traffic, false);
+  assert.equal(state.labels, false);
+  assert.deepEqual(layers.readLayerState('nonsense'), layers.defaultLayers);
+});
+
+test('terrain and satellite switch each other off, as in Google Maps', () => {
+  const satellite = layers.chooseType(layers.defaultLayers, 'satellite');
+  const terrain = layers.toggleDetail(satellite, 'terrain');
+  assert.equal(terrain.type, 'default');
+  assert.equal(terrain.terrain, true);
+  assert.equal(layers.chooseType(terrain, 'satellite').terrain, false);
+});
+
+test('the Layers button picture uses the tile under the map centre anywhere in the world', () => {
+  for (const point of [[-123.12, 49.28], [139.69, 35.68], [-58.38, -34.6], [18.42, -33.92]] as [number, number][]) {
+    const tile = layers.tileAt(point, 10);
+    assert.ok(tile.x >= 0 && tile.x < 1024 && tile.y >= 0 && tile.y < 1024);
+  }
+  assert.match(layers.satellitePreview([139.69, 35.68], 12) ?? '', /^https:\/\//);
+});
+
+test('air quality samples cover the whole view, wherever it is', () => {
+  const grid = layers.sampleGrid([2.2, 48.8, 2.5, 48.95], 3, 2);
+  assert.equal(grid.length, 6);
+  for (const [lon, lat] of grid) assert.ok(lon > 2.2 && lon < 2.5 && lat > 48.8 && lat < 48.95);
+  assert.equal(layers.aqiBand(42).label, layers.aqiBands[0].label);
+});
+
+test('travel time asks Valhalla for one area around the chosen place', () => {
+  const request = layers.isochroneRequest([-0.1276, 51.5072], 'WALK', 15);
+  assert.equal(request.costing, 'pedestrian');
+  assert.deepEqual(request.contours, [{ time: 15 }]);
+  assert.deepEqual(request.locations, [{ lon: -0.1276, lat: 51.5072 }]);
+  assert.equal(layers.isochroneRequest([0, 0], 'CAR', 30).costing, 'auto');
+});

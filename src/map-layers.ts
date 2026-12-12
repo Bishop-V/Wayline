@@ -1,0 +1,163 @@
+// What the Layers button and the "Map details" panel can show, like Google Maps' layers menu.
+// The data sources live in config/map-layers.json, so a server can swap any of them for its own.
+import settings from '../config/map-layers.json';
+import contribute from '../config/contribute.json';
+import type { Point } from './places';
+
+export type MapType = 'default' | 'satellite';
+export type MapDetail = 'transit' | 'traffic' | 'biking' | 'terrain' | 'streetView' | 'wildfires' | 'airQuality';
+export type MapLayerState = { type: MapType; labels: boolean; globe: boolean } & Record<MapDetail, boolean>;
+
+type Source = { credit: string; creditUrl: string };
+export const layerSources = settings as {
+  satellite: Source & { tiles: string; maxzoom: number; license?: string } | null;
+  terrain: Source & { tiles: string; encoding: 'terrarium' | 'mapbox'; maxzoom: number } | null;
+  wildfires: Source & { wms: string; layers: string } | null;
+  airQuality: Source & { api: string } | null;
+  traffic: (Source & { tiles: string }) | null;
+};
+
+const panoramax = (contribute as { panoramax?: { api?: string; viewer?: string } }).panoramax;
+const panoramaxApi = panoramax?.api ? (panoramax.api.endsWith('/') ? panoramax.api : panoramax.api + '/') : undefined;
+/** Panoramax's vector tiles of where its street-level pictures were taken (Wayline's stand-in for Street View). */
+export const streetViewTiles = panoramaxApi && panoramaxApi + 'api/map/{z}/{x}/{y}.mvt';
+export function streetViewPicture(id: string) {
+  if (!panoramax?.viewer || !/^[\w-]{8,64}$/.test(id)) return;
+  const viewer = new URL(panoramax.viewer);
+  viewer.hash = new URLSearchParams({ focus: 'pic', pic: id }).toString();
+  return viewer.href;
+}
+
+export type LayerChoice = { id: MapDetail; label: string; icon: string; available: boolean; why?: string };
+/** The details in Google's order. A detail with no data source here stays in the menu, greyed out, with the reason. */
+export const detailChoices: LayerChoice[] = [
+  { id: 'transit', label: 'Transit', icon: 'tram-front', available: true },
+  { id: 'traffic', label: 'Traffic', icon: 'traffic-cone', available: !!layerSources.traffic,
+    why: 'Live traffic needs a traffic data feed, and there is no free worldwide one yet.' },
+  { id: 'biking', label: 'Biking', icon: 'bike', available: true },
+  { id: 'terrain', label: 'Terrain', icon: 'mountain', available: !!layerSources.terrain },
+  { id: 'streetView', label: 'Street View', icon: 'person-standing', available: !!streetViewTiles,
+    why: 'Street-level pictures come from Panoramax, which this server has turned off.' },
+  { id: 'wildfires', label: 'Wildfires', icon: 'flame', available: !!layerSources.wildfires },
+  { id: 'airQuality', label: 'Air Quality', icon: 'wind', available: !!layerSources.airQuality },
+];
+/** The quick row that opens over the Layers button, as on Google Maps. */
+export const quickChoices: MapDetail[] = ['terrain', 'traffic', 'transit', 'biking'];
+
+export const defaultLayers: MapLayerState = {
+  type: 'default', labels: true, globe: false,
+  transit: false, traffic: false, biking: false, terrain: false, streetView: false, wildfires: false, airQuality: false,
+};
+
+/** Reads saved choices, dropping anything this server can't show any more. */
+export function readLayerState(raw: unknown): MapLayerState {
+  const state = { ...defaultLayers };
+  if (!raw || typeof raw !== 'object') return state;
+  const saved = raw as Partial<Record<keyof MapLayerState, unknown>>;
+  if (saved.type === 'satellite' && layerSources.satellite) state.type = 'satellite';
+  if (typeof saved.labels === 'boolean') state.labels = saved.labels;
+  if (typeof saved.globe === 'boolean') state.globe = saved.globe;
+  for (const { id, available } of detailChoices) state[id] = available && saved[id] === true;
+  return state;
+}
+
+/** Changes one detail. Terrain only shows on the default map, so turning it on leaves satellite, as Google does. */
+export function toggleDetail(state: MapLayerState, id: MapDetail): MapLayerState {
+  const next = { ...state, [id]: !state[id] };
+  if (id === 'terrain' && next.terrain) next.type = 'default';
+  return next;
+}
+export function chooseType(state: MapLayerState, type: MapType): MapLayerState {
+  return { ...state, type, terrain: type === 'satellite' ? false : state.terrain };
+}
+
+/** The XYZ tile under a point, for the Layers button's picture of the other map type. */
+export function tileAt([lon, lat]: Point, zoom: number) {
+  const z = Math.max(0, Math.min(18, Math.round(zoom)));
+  const n = 2 ** z;
+  const rad = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180;
+  const x = Math.min(n - 1, Math.max(0, Math.floor((lon + 180) / 360 * n)));
+  const y = Math.min(n - 1, Math.max(0, Math.floor((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2 * n)));
+  return { z, x, y };
+}
+export function tileUrl(template: string, tile: { z: number; x: number; y: number }) {
+  return template.replace('{z}', String(tile.z)).replace('{x}', String(tile.x)).replace('{y}', String(tile.y));
+}
+/** A satellite picture of where the map is, a few zooms out, for the Layers button. */
+export function satellitePreview(center: Point, zoom: number) {
+  const source = layerSources.satellite;
+  if (!source) return;
+  return tileUrl(source.tiles, tileAt(center, Math.min(source.maxzoom, Math.max(1, zoom - 3))));
+}
+
+/** The WMS address for fire hotspots, as a MapLibre tile template. */
+export function wildfireTiles() {
+  const source = layerSources.wildfires;
+  if (!source) return;
+  const params = new URLSearchParams({
+    SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: '1.1.1', LAYERS: source.layers, STYLES: '',
+    FORMAT: 'image/png', TRANSPARENT: 'true', SRS: 'EPSG:3857', WIDTH: '256', HEIGHT: '256',
+  });
+  // MapLibre fills in {bbox-epsg-3857}; URLSearchParams would escape its braces.
+  return source.wms + '?' + params + '&BBOX={bbox-epsg-3857}';
+}
+
+// Air quality: a grid of readings over the view, coloured on the US AQI scale.
+export const aqiBands = [
+  { max: 50, label: 'Good', color: '#34a853' },
+  { max: 100, label: 'Moderate', color: '#f9c74f' },
+  { max: 150, label: 'Unhealthy for sensitive groups', color: '#f8961e' },
+  { max: 200, label: 'Unhealthy', color: '#e63946' },
+  { max: 300, label: 'Very unhealthy', color: '#8e44ad' },
+  { max: Infinity, label: 'Hazardous', color: '#7a1f2b' },
+];
+export const aqiBand = (aqi: number) => aqiBands.find((band) => aqi <= band.max)!;
+
+/** Points spread across a view (west, south, east, north), at most `columns` by `rows`. */
+export function sampleGrid([west, south, east, north]: readonly [number, number, number, number], columns = 6, rows = 4): Point[] {
+  const points: Point[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const lon = west + (east - west) * (column + 0.5) / columns;
+      const lat = south + (north - south) * (row + 0.5) / rows;
+      points.push([((lon + 540) % 360) - 180, Math.max(-85, Math.min(85, lat))]);
+    }
+  }
+  return points;
+}
+
+export type AirReading = { point: Point; aqi: number };
+/** Current US AQI at each point, from Open-Meteo's CAMS model. Points with no reading are left out. */
+export async function airQualityAt(points: Point[], signal?: AbortSignal): Promise<AirReading[]> {
+  const source = layerSources.airQuality;
+  if (!source || !points.length) return [];
+  const url = new URL(source.api);
+  url.search = new URLSearchParams({
+    latitude: points.map(([, lat]) => lat.toFixed(3)).join(','),
+    longitude: points.map(([lon]) => lon.toFixed(3)).join(','),
+    current: 'us_aqi',
+  }).toString();
+  const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (!response.ok) throw new Error('Air quality is unavailable right now.');
+  const body = await response.json() as unknown;
+  const list = (Array.isArray(body) ? body : [body]) as { current?: { us_aqi?: unknown } }[];
+  return list.flatMap((entry, index) => {
+    const aqi = entry?.current?.us_aqi;
+    return typeof aqi === 'number' && Number.isFinite(aqi) && points[index] ? [{ point: points[index], aqi: Math.round(aqi) }] : [];
+  });
+}
+
+// Travel time: the area reachable from a place, from Valhalla's isochrone service.
+export type TravelMode = 'WALK' | 'CAR';
+export type TravelMinutes = 15 | 30;
+export const travelCosting: Record<TravelMode, string> = { WALK: 'pedestrian', CAR: 'auto' };
+export function isochroneRequest([lon, lat]: Point, mode: TravelMode, minutes: TravelMinutes) {
+  return {
+    locations: [{ lat, lon }],
+    costing: travelCosting[mode],
+    contours: [{ time: minutes }],
+    polygons: true,
+    denoise: 0.6,
+    generalize: mode === 'CAR' ? 120 : 30,
+  };
+}
