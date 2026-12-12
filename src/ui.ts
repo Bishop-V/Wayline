@@ -4,7 +4,7 @@ import {
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X, createElement, createIcons,
   BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
-  MapPinPlus, ZoomIn,
+  MapPinPlus, ZoomIn, CircleUser,
 } from 'lucide';
 
 const Nearby: typeof MapPin = [
@@ -18,7 +18,7 @@ const icons = {
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X,
   BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
-  MapPinPlus, ZoomIn,
+  MapPinPlus, ZoomIn, CircleUser,
 };
 const glyphs = new Map(Object.entries(icons).map(([key, glyph]) =>
   [key.replace(/([a-z])([A-Z0-9])/g, '$1-$2').toLowerCase(), glyph]));
