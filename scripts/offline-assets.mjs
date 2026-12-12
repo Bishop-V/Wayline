@@ -42,6 +42,8 @@ const licenses = [
   ['Leaflet', 'node_modules/leaflet/LICENSE'],
   ['Protomaps for Leaflet', 'node_modules/protomaps-leaflet/LICENSE'],
   ['Lucide', 'node_modules/lucide/LICENSE'],
+  ['libphonenumber-js', 'node_modules/libphonenumber-js/LICENSE'],
+  ['country-coder', 'node_modules/@rapideditor/country-coder/LICENSE.md'],
   ['PMTiles', 'licenses/pmtiles.txt'],
   ['Protomaps Basemaps', 'licenses/protomaps-basemaps.md'],
 ];

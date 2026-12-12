@@ -13,6 +13,7 @@ import { currentAnswers, questionChanges, questionControl, questionLabels, quest
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
 import { action, element, externalLink, icon, iconAction } from './ui';
+import type * as PhoneModule from './phone';
 
 type Answer = 'dismissed' | 'answered';
 type Question = { id: string; text: string; choices: [label: string, run: () => void][] };
@@ -379,13 +380,21 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
   function edit() {
     body.replaceChildren(element('p', 'muted', 'Loading the current details from OpenStreetMap…'));
     const types = placeQuestionsEnabled ? loadPlaceTypes().catch(() => undefined) : Promise.resolve(undefined);
-    Promise.all([loadElement(feature!), types]).then(([loaded, placeTypes]) => editForm(loaded, placeTypes), (error: unknown) => {
+    // Phone numbers are tidied into the format OpenStreetMap uses in the place's country, so that code loads here.
+    Promise.all([loadElement(feature!), types, import('./phone')]).then(([loaded, placeTypes, phones]) => {
+      phone = phones;
+      editForm(loaded, placeTypes);
+    }, (error: unknown) => {
       body.replaceChildren(element('p', '', contributionError(error)), actions(button('Back', () => show('home'), 'text-button')));
     });
   }
 
+  let phone: typeof PhoneModule | undefined;
+
   function editForm(loaded: LoadedElement, placeTypes?: PlaceTypes) {
     const form = element('form', 'contribute-form');
+    const country = phone?.countryAt(place.point);
+    const phoneChecks: (() => PhoneModule.PhoneResult)[] = [];
     const type = placeTypes && typeForTags(placeTypes, loaded.tags);
     const questions = placeTypes && type ? (type.fields ?? []).map((id) => placeTypes.fields[id]).filter((question) => question !== undefined) : [];
     const labels = placeTypes && type ? { ...keyLabels, ...questionLabels(placeTypes, type) } : keyLabels;
@@ -428,7 +437,13 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       const input = control;
       inputs.push([key, () => input.value]);
       first ??= control;
-      form.append(labelled(field.label, control, field.hint));
+      const wrapper = labelled(field.label, control, field.hint);
+      if (phone && field.type === 'tel') {
+        const box = phone.phoneBox(input as HTMLInputElement, country, loaded.tags[key] ?? '');
+        phoneChecks.push(box.check);
+        wrapper.append(box.message);
+      }
+      form.append(wrapper);
     }
     const answerReads: (() => TagChanges)[] = [];
     if (placeTypes && type && questions.length) {
@@ -442,9 +457,11 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         answerReads.push(() => questionChanges(question, read(), loaded.tags));
       }
     }
+    // Other mappers read this with the edit, so the person writes it themselves; it starts empty.
     const comment = element('input');
     comment.maxLength = 255;
-    comment.value = 'Update details for ' + place.name;
+    comment.required = true;
+    comment.placeholder = 'For example: added the phone number from the sign on the door';
     const review = element('button', 'primary-button', 'Review changes');
     review.type = 'submit';
     form.append(labelled('Describe your change', comment), element('p', 'muted', inPersonRule),
@@ -456,20 +473,40 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         setStatus(problem);
         return;
       }
-      const changes: TagChanges = Object.fromEntries(inputs.map(([key, read]) => [key, read().trim() || null]));
+      for (const check of phoneChecks) {
+        const result = check();
+        if (result.problem !== undefined) {
+          setStatus(result.problem);
+          return;
+        }
+      }
+      let changes: TagChanges = Object.fromEntries(inputs.map(([key, read]) => [key, read().trim() || null]));
       for (const read of answerReads) Object.assign(changes, read());
       const website = inputs.find(([key]) => key.endsWith('website'))?.[1]().trim();
       if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) {
         setStatus('Enter the full website address, starting with https://');
         return;
       }
+      // Every phone tag that changed is saved in the regional format, whichever box it came from.
+      const checked = phone!.normalizePhoneTags(changes, loaded.tags, place.point);
+      const phoneProblem = Object.values(checked.problems)[0];
+      if (phoneProblem) {
+        setStatus(phoneProblem);
+        return;
+      }
+      changes = checked.tags;
       const differences = tagDifferences(loaded.tags, changes);
       if (!differences.length) {
         setStatus('Nothing has changed yet.');
         return;
       }
+      if (!comment.value.trim()) {
+        setStatus('Describe your change in your own words. Other mappers see it with your edit.');
+        comment.focus();
+        return;
+      }
       setStatus('');
-      confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, labels, placeTypes);
+      confirmEdit(loaded, changes, differences, comment.value.trim(), labels, placeTypes);
     });
     body.replaceChildren(form);
     if (focusKey === 'opening_hours' && hours) {

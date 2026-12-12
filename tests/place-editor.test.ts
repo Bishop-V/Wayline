@@ -171,6 +171,11 @@ test('adding a café walks through type, details, a duplicate check and a review
   const form = document.querySelector<HTMLFormElement>('.place-editor-dialog form')!;
   const name = form.querySelector<HTMLInputElement>('input:not([type])')!;
   name.value = 'Moonbeam';
+  // Typed the way it's printed on a sign; saved in the North American OSM format.
+  const phone = form.querySelector<HTMLInputElement>('input[type="tel"]')!;
+  phone.value = '(403) 284-7248';
+  phone.dispatchEvent(new Event('change'));
+  assert.equal(phone.value, '+1-403-284-7248', 'the box shows the saved format as soon as the person leaves it');
   const survey = [...form.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)!;
   assert.equal(form.checkValidity(), false, 'the in-person box must be ticked first');
   survey.checked = true;
@@ -180,8 +185,14 @@ test('adding a café walks through type, details, a duplicate check and a review
   buttonNamed('No, it’s a new place')!.click();
   await until(() => Boolean(buttonNamed('Save to OpenStreetMap')), 'the review');
   assert.match(document.querySelector('.place-editor-tags pre')!.textContent!, /amenity=cafe\nname=Moonbeam/);
+  assert.match(document.querySelector('.place-editor-tags pre')!.textContent!, /phone=\+1-403-284-7248/);
   const comment = [...document.querySelectorAll<HTMLInputElement>('.place-editor-dialog input')].at(-1)!;
-  assert.equal(comment.value, 'Add cafe Moonbeam');
+  assert.equal(comment.value, '', 'the person writes the description themselves');
+  assert.equal(comment.required, true);
+  buttonNamed('Save to OpenStreetMap')!.click();
+  assert.ok(!requests.some(({ method }) => method !== 'GET'), 'nothing is saved without a description');
+  assert.match(document.querySelector('.contribute-status')!.textContent!, /Describe your change/);
+  comment.value = 'Add cafe Moonbeam';
   buttonNamed('Save to OpenStreetMap')!.click();
   await until(() => /Thanks for adding Moonbeam/.test(document.body.textContent ?? ''), 'the thank-you');
 
@@ -191,6 +202,7 @@ test('adding a café walks through type, details, a duplicate check and a review
   assert.match(create.body, /k="source" v="survey"/);
   const upload = requests.find(({ url }) => url.endsWith('/changeset/555/upload'))!;
   assert.match(upload.body, /<create><node id="-1" lat="51.0447000" lon="-114.0719000" changeset="555">/);
+  assert.match(upload.body, /<tag k="phone" v="\+1-403-284-7248"\/>/);
   assert.ok(requests.some(({ url }) => url.endsWith('/changeset/555/close')));
   assert.ok(requests.every(({ url }) => url.startsWith('https://master.apis.dev.openstreetmap.org/')), 'only the test server is called');
   assert.equal(document.querySelector<HTMLAnchorElement>('.contribute-status a')?.href, 'https://master.apis.dev.openstreetmap.org/node/9001');
@@ -283,6 +295,11 @@ test('moving a pin a short way saves one changed node after an in-person check',
   buttonNamed('Save to OpenStreetMap')!.click();
   assert.ok(!requests.some(({ method }) => method !== 'GET'), 'nothing is saved before the in-person box is ticked');
   document.querySelector<HTMLInputElement>('.place-editor-dialog input[type="checkbox"]')!.checked = true;
+  const comment = [...document.querySelectorAll<HTMLInputElement>('.place-editor-dialog input')].at(-1)!;
+  assert.equal(comment.value, '', 'the description starts empty');
+  buttonNamed('Save to OpenStreetMap')!.click();
+  assert.ok(!requests.some(({ method }) => method !== 'GET'), 'nothing is saved without a description');
+  comment.value = 'Move Old Bean to its entrance';
   buttonNamed('Save to OpenStreetMap')!.click();
   await until(() => /Thanks for fixing Old Bean/.test(document.body.textContent ?? ''), 'the thank-you');
   const create = requests.find(({ url }) => url.endsWith('/changeset/create'))!;
@@ -358,9 +375,23 @@ test('Suggest an edit asks questions that fit the kind of place and shows the ch
   seating.value = 'yes';
   const sandwich = [...form.querySelectorAll('label')].find((label) => label.textContent?.trim() === 'Sandwich')!.querySelector('input')!;
   sandwich.checked = true;
+  const comment = [...form.querySelectorAll<HTMLInputElement>('input')].find((input) => input.required && !input.type.match(/tel|url/) && input.placeholder.startsWith('For example'))!;
+  assert.equal(comment.value, '', 'the description starts empty');
+  const phone = form.querySelector<HTMLInputElement>('input[type="tel"]')!;
+  phone.value = '311';
+  phone.dispatchEvent(new Event('change'));
+  assert.match(form.querySelector('.phone-problem')!.textContent!, /too short to be a full phone number in Canada/);
+  phone.value = '1 855 326 1314';
+  phone.dispatchEvent(new Event('change'));
+  assert.equal(phone.value, '+1-855-326-1314');
+  assert.equal(form.querySelector<HTMLElement>('.phone-problem')!.hidden, true);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.match(document.querySelector('.contribute-status')!.textContent!, /Describe your change/);
+  comment.value = 'Add seating, sandwiches and the phone number from the sign';
   form.requestSubmit();
   await until(() => Boolean(buttonNamed('Save to OpenStreetMap')), 'the review');
   const review = document.querySelector('.contribute-changes')!.textContent!;
+  assert.match(review, /PhoneAdded: \+1-855-326-1314/);
   assert.match(review, /Outdoor SeatingAdded: Yes/);
   assert.match(review, /CuisinesCoffee Shop → Coffee Shop, Sandwich/);
   buttonNamed('Save to OpenStreetMap')!.click();
@@ -369,6 +400,9 @@ test('Suggest an edit asks questions that fit the kind of place and shows the ch
   assert.match(upload.body, /<tag k="cuisine" v="coffee_shop;sandwich"\/>/);
   assert.match(upload.body, /<tag k="outdoor_seating" v="yes"\/>/);
   assert.match(upload.body, /<tag k="name" v="Moonbeam"\/>/);
+  assert.match(upload.body, /<tag k="phone" v="\+1-855-326-1314"\/>/);
+  const create = requests.find(({ url }) => url.endsWith('/changeset/create'))!;
+  assert.match(create.body, /k="comment" v="Add seating, sandwiches and the phone number from the sign"/);
   localStorage.clear();
 });
 

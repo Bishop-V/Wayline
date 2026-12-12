@@ -18,7 +18,8 @@ import type { Entity, LonLat, Tags } from './osm-graph';
 import { osmChangeXml } from './osm-change';
 import { changeType, loadPresets, matchType, searchTypes, typeFields } from './presets';
 import type { FeatureType, Geometry, Presets } from './presets';
-import { validate } from './validate';
+import { entityPoint, phoneProblems, validate } from './validate';
+import { countryAt, isPhoneKey, normalizePhone } from '../phone';
 import type { Issue } from './validate';
 
 export type EditorOptions = { center: LonLat; zoom: number; theme: Theme; onClose(view: { center: LonLat; zoom: number }): void };
@@ -240,6 +241,22 @@ function createEditor(options: EditorOptions) {
     showToast(label + '.', 'Undo', undo);
   }
 
+  /**
+   * Phone numbers typed any normal way are saved in the format OpenStreetMap uses in the feature's country.
+   * Numbers that can't be valid there are kept as typed, and the panel and the review say what to fix.
+   */
+  function tidyPhones(entity: Entity, tags: Tags): Tags {
+    const next = { ...tags };
+    let country: string | undefined | null = null;
+    for (const [key, value] of Object.entries(tags)) {
+      if (!isPhoneKey(key) || value === entity.tags[key]) continue;
+      if (country === null) country = countryAt(entityPoint(graph(), entity));
+      const result = normalizePhone(value, country, entity.tags[key] ?? '');
+      if (result.value) next[key] = result.value;
+    }
+    return next;
+  }
+
   function setTags(id: string, update: TagUpdate, label?: string) {
     const entity = graph().entity(id);
     if (!entity) return;
@@ -248,7 +265,7 @@ function createEditor(options: EditorOptions) {
       if (value === undefined) delete tags[key];
       else tags[key] = value;
     }
-    const next = actions.setTags(graph(), id, tags);
+    const next = actions.setTags(graph(), id, tidyPhones(entity, tags));
     if (next.entity(id) === entity) return;
     perform(label ?? 'Changed ' + describe(entity).name, next);
   }
@@ -588,6 +605,11 @@ function createEditor(options: EditorOptions) {
       }
     }
     side.append(form);
+    for (const message of phoneProblems(entity, history.base.entities.get(entity.id)?.tags ?? {}, entityPoint(g, entity))) {
+      const problem = element('p', 'editor-error', message);
+      problem.setAttribute('role', 'alert');
+      side.append(problem);
+    }
 
     const raw = element('details', 'editor-raw');
     raw.open = localStorage.getItem('wayline-editor-tags') === 'open';
@@ -599,7 +621,7 @@ function createEditor(options: EditorOptions) {
     text.spellcheck = false;
     text.setAttribute('aria-label', 'All tags, one key=value a line');
     text.addEventListener('change', () => {
-      const next = actions.setTags(graph(), entity.id, parseTagsText(text.value));
+      const next = actions.setTags(graph(), entity.id, tidyPhones(entity, parseTagsText(text.value)));
       if (next.entity(entity.id) !== graph().entity(entity.id)) perform('Changed the tags of ' + describe(entity).name, next);
     });
     raw.append(element('p', 'editor-hint', 'This is how OpenStreetMap stores the details: one key=value a line.'), text);
@@ -734,34 +756,6 @@ function createEditor(options: EditorOptions) {
     return Boolean(before && sameTags(before.tags, entity.tags));
   }
 
-  function suggestedComment() {
-    const all = changes(graph());
-    const pieces = splitPieces(all);
-    const splitWays = new Set(pieces.values());
-    const created = all.created.filter((entity) => !pieces.has(entity.id));
-    const { modified, deleted } = all;
-    const parts: string[] = [];
-    const named = (list: Entity[]) => list.filter((entity) => entity.type !== 'node' || hasDescriptiveTags(entity.tags) || !graph().parentWays(entity.id).length);
-    const say = (verb: string, list: Entity[]) => {
-      const items = named(list).map((entity) => describe(entity).name);
-      if (!items.length) return;
-      const unique = [...new Set(items)];
-      parts.push(verb + ' ' + (unique.length > 3 ? unique.slice(0, 3).join(', ') + ' and more' : unique.join(', ').replace(/, ([^,]*)$/, ' and $1')));
-    };
-    // Ways that only got a new corner or a join (like a road a new path meets) are not worth naming.
-    const retagged = modified.filter((entity) => !sameDetails(entity));
-    say('added', created);
-    say('split', modified.filter((entity) => splitWays.has(entity.id)));
-    say('changed', retagged);
-    say('deleted', deleted);
-    if (!parts.length && modified.length) parts.push('reshaped ' + [...new Set(modified.map((entity) => {
-      const parent = entity.type === 'node' ? graph().parentWays(entity.id)[0] : undefined;
-      return describe(parent ?? entity).name;
-    }))].slice(0, 3).join(', '));
-    const text = parts.join('; ');
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  }
-
   function renderReview() {
     const all = changes(graph());
     const head = element('div', 'editor-feature-head');
@@ -829,10 +823,15 @@ function createEditor(options: EditorOptions) {
     commentBox.rows = 2;
     commentBox.maxLength = 255;
     commentBox.required = true;
-    if (!comment) comment = suggestedComment();
+    // Other mappers read this with the edit, so the person writes it; the box starts empty.
+    commentBox.placeholder = 'For example: added the new bike path along the river';
     commentBox.value = comment;
-    commentBox.addEventListener('input', () => { comment = commentBox.value; submit.disabled = !canSave(); });
-    const commentHint = element('p', 'editor-hint', 'Other mappers see this with your edit, like “Added the new bike path along the river”.');
+    commentBox.addEventListener('input', () => {
+      comment = commentBox.value;
+      submit.disabled = !canSave();
+      if (!errors.length) submit.title = comment.trim().length < 3 ? 'Describe your changes first.' : '';
+    });
+    const commentHint = element('p', 'editor-hint', 'Write what you changed and how you know. Other mappers see this with your edit.');
     const surveyLabel = element('label', 'editor-check');
     const surveyBox = element('input');
     surveyBox.type = 'checkbox';
@@ -855,6 +854,7 @@ function createEditor(options: EditorOptions) {
       : 'Signing in to OpenStreetMap isn’t set up on this Wayline server, so these changes can’t be saved.';
     submit.disabled = !canSave();
     if (errors.length) submit.title = 'Fix the problems above first.';
+    else if (comment.trim().length < 3) submit.title = 'Describe your changes first.';
     const problem = element('p', 'editor-error', uploadError);
     problem.setAttribute('role', 'alert');
     problem.hidden = !uploadError;
