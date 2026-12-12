@@ -66,3 +66,11 @@ test('in the WebGL map a campus name stays centred, and the map hides the distri
   const { side } = await layout(true, (placement) => placement.setResults([campus]));
   assert.equal(side, 'center');
 });
+
+test('a selected city or neighbourhood keeps its name in the red selected style', () => {
+  assert.equal(renderer.selectedTitleSize({ kind: 'city' }), 18);
+  assert.equal(renderer.selectedTitleSize({ kind: 'locality' }), 18);
+  assert.equal(renderer.selectedTitleSize({ kind: 'neighbourhood' }), 15);
+  assert.equal(renderer.selectedTitleColor.light, '#c5221f');
+  assert.equal(renderer.selectedTitleColor.dark, '#f28b82');
+});
