@@ -312,8 +312,9 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 // Wayline's pin: a round head that narrows to a point, like the familiar map marker, in a 30 by 36 frame.
 // The head is a circle of radius 12.5 centred on (15, 14.5), and the tip touches the ground at (15, 34.5).
 export const pinOutlinePath = 'M15 34.5C13.4 30.9 2.5 24.6 2.5 14.5A12.5 12.5 0 0 1 27.5 14.5C27.5 24.6 16.6 30.9 15 34.5Z';
-/** A soft shadow where the tail meets the ground. */
-export const pinShadow = { cx: 15, cy: 34.6, rx: 3.6, ry: 1.2 };
+/** A soft, blurred shadow where the tail meets the ground, as under Google's pins. `blur` is the blur's spread. */
+export const pinShadow = { cx: 15, cy: 34, rx: 4.4, ry: 1.5, blur: 1.1 };
+const pinShadowFilter = 'wayline-pin-shadow';
 /**
  * The selected place swaps its pin for a classic red map pin, as Google Maps does: a slimmer head on a longer point
  * with a dark red dot and no icon. It fills the same 30 by 36 frame with the same tip, so it never jumps or grows.
@@ -322,6 +323,49 @@ export const selectedPinPath = 'M15 34.5C14 30 4 21.6 4 12.5A11 11 0 0 1 26 12.5
 export const selectedPinDot = { cx: 15, cy: 12.5, r: 4 };
 export const selectedPinColors = { fill: '#ea4335', edge: '#b31412', dot: '#a50e0e' };
 
+/**
+ * Google Maps shows every result of a search with more than one result as the same small red marker, not each
+ * place's own pin: a red disc with a white edge and a white ring round a dark red centre. A search with one result
+ * keeps Wayline's own pin. The disc sits where a pin's head would, in the same 30 by 36 frame, and the map moves
+ * it down onto the place itself. Shared, so lists such as Recents can show the same marker.
+ */
+export const resultDot = {
+  cx: 15, cy: 14.5, r: 8.5, edge: 1.5, ringR: 4, dotR: 2.5,
+  fill: selectedPinColors.fill, edgeColor: '#ffffff', ring: '#ffffff', dot: selectedPinColors.dot,
+};
+
+/**
+ * The result marker as an svg element, with every colour set on it so it draws the same as a page element or an image.
+ * With a size it is cropped to the disc, for a list; without one it fills a pin's 30 by 36 frame, for the map.
+ */
+export function resultDotSvg(size?: number) {
+  const frame = document.createElementNS(svgNamespace, 'svg');
+  const { cx, cy, r } = resultDot;
+  const half = r + resultDot.edge;
+  if (size === undefined) frame.setAttribute('viewBox', '0 0 30 36');
+  else {
+    frame.setAttribute('viewBox', `${cx - half} ${cy - half} ${half * 2} ${half * 2}`);
+    frame.setAttribute('width', String(size));
+    frame.setAttribute('height', String(size));
+  }
+  frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('class', 'result-dot');
+  const circle = (radius: number, fill: string, stroke?: string) => {
+    const element = document.createElementNS(svgNamespace, 'circle');
+    element.setAttribute('cx', String(cx));
+    element.setAttribute('cy', String(cy));
+    element.setAttribute('r', String(radius));
+    element.setAttribute('fill', fill);
+    if (stroke) {
+      element.setAttribute('stroke', stroke);
+      element.setAttribute('stroke-width', String(resultDot.edge));
+    }
+    return element;
+  };
+  frame.append(circle(r, resultDot.fill, resultDot.edgeColor), circle(resultDot.ringR, resultDot.ring), circle(resultDot.dotR, resultDot.dot));
+  return frame;
+}
+
 export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
   const frame = document.createElementNS(svgNamespace, 'svg');
   frame.setAttribute('viewBox', '0 0 30 36');
@@ -329,11 +373,25 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   const outline = document.createElementNS(svgNamespace, 'path');
   outline.setAttribute('class', 'map-pin-outline');
   outline.setAttribute('d', pinOutlinePath);
+  // The blur lives in the svg itself, so a pin drawn as an image is as soft as one on the page.
+  const defs = document.createElementNS(svgNamespace, 'defs');
+  const filter = document.createElementNS(svgNamespace, 'filter');
+  filter.setAttribute('id', pinShadowFilter);
+  filter.setAttribute('x', '-100%');
+  filter.setAttribute('y', '-200%');
+  filter.setAttribute('width', '300%');
+  filter.setAttribute('height', '500%');
+  const blur = document.createElementNS(svgNamespace, 'feGaussianBlur');
+  blur.setAttribute('stdDeviation', String(pinShadow.blur));
+  filter.append(blur);
+  defs.append(filter);
   const shadow = document.createElementNS(svgNamespace, 'ellipse');
   shadow.setAttribute('class', 'map-pin-shadow');
-  for (const [key, value] of Object.entries(pinShadow)) shadow.setAttribute(key, String(value));
+  const { cx, cy, rx, ry } = pinShadow;
+  for (const [key, value] of Object.entries({ cx, cy, rx, ry })) shadow.setAttribute(key, String(value));
   shadow.setAttribute('fill', '#000');
-  shadow.setAttribute('fill-opacity', '0.2');
+  shadow.setAttribute('fill-opacity', '0.28');
+  shadow.setAttribute('filter', `url(#${pinShadowFilter})`);
   glyph.setAttribute('x', '7');
   glyph.setAttribute('y', '6.5');
   glyph.setAttribute('width', '16');
@@ -345,7 +403,7 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   const dot = document.createElementNS(svgNamespace, 'circle');
   for (const [key, value] of Object.entries(selectedPinDot)) dot.setAttribute(key, String(value));
   selected.append(head, dot);
-  frame.append(shadow, outline, glyph, selected);
+  frame.append(defs, shadow, outline, glyph, selected);
   if (place.kind === 'parking') {
     const badge = document.createElementNS(svgNamespace, 'circle');
     badge.setAttribute('class', 'parking-pin-badge');
