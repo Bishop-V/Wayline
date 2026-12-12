@@ -54,7 +54,7 @@
 .layer-tile[data-layer="traffic"] .layer-tile-picture { background: linear-gradient(160deg, #eef7ef 45%, #dde9dc); color: #d93025; }
 .layer-tile[data-layer="biking"] .layer-tile-picture { background: linear-gradient(160deg, #eaf5ec 45%, #cfe7d4); color: #1e7b34; }
 .layer-tile[data-layer="terrain"] .layer-tile-picture { background: linear-gradient(150deg, #d7ddd0, #a9b59f 60%, #8d9a85); color: #f8faf5; }
-.layer-tile[data-layer="streetView"] .layer-tile-picture { background: linear-gradient(160deg, #e9f3fd 45%, #cfe2f8); color: #e8a700; }
+.layer-tile[data-layer="streetPhotos"] .layer-tile-picture { background: linear-gradient(160deg, #e9f3fd 45%, #cfe2f8); color: #e8a700; }
 .layer-tile[data-layer="wildfires"] .layer-tile-picture { background: linear-gradient(160deg, #fdf0ee 45%, #f8d6d1); color: #d93025; }
 .layer-tile[data-layer="airQuality"] .layer-tile-picture { background: linear-gradient(160deg, #eef7ee 45%, #d4ead4); color: #2f9a48; }
 .layer-tile[data-layer="travel-time"] .layer-tile-picture { background: radial-gradient(circle at 55% 50%, #c9d8f8 0 45%, #eef3fb 46%); color: #d93025; }

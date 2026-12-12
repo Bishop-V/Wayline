@@ -5,7 +5,7 @@ import contribute from '../config/contribute.json';
 import type { Point } from './places';
 
 export type MapType = 'default' | 'satellite';
-export type MapDetail = 'transit' | 'traffic' | 'biking' | 'terrain' | 'streetView' | 'wildfires' | 'airQuality';
+export type MapDetail = 'transit' | 'traffic' | 'biking' | 'terrain' | 'streetPhotos' | 'wildfires' | 'airQuality';
 export type MapLayerState = { type: MapType; labels: boolean; globe: boolean } & Record<MapDetail, boolean>;
 
 type Source = { credit: string; creditUrl: string };
@@ -19,9 +19,9 @@ export const layerSources = settings as {
 
 const panoramax = (contribute as { panoramax?: { api?: string; viewer?: string } }).panoramax;
 const panoramaxApi = panoramax?.api ? (panoramax.api.endsWith('/') ? panoramax.api : panoramax.api + '/') : undefined;
-/** Panoramax's vector tiles of where its street-level pictures were taken (Wayline's stand-in for Street View). */
-export const streetViewTiles = panoramaxApi && panoramaxApi + 'api/map/{z}/{x}/{y}.mvt';
-export function streetViewPicture(id: string) {
+/** Panoramax's vector tiles of where its street-level pictures were taken (shown as the Street photos layer). */
+export const streetPhotoTiles = panoramaxApi && panoramaxApi + 'api/map/{z}/{x}/{y}.mvt';
+export function streetPhotoLink(id: string) {
   if (!panoramax?.viewer || !/^[\w-]{8,64}$/.test(id)) return;
   const viewer = new URL(panoramax.viewer);
   viewer.hash = new URLSearchParams({ focus: 'pic', pic: id }).toString();
@@ -36,7 +36,7 @@ export const detailChoices: LayerChoice[] = [
     why: 'Live traffic needs a traffic data feed, and there is no free worldwide one yet.' },
   { id: 'biking', label: 'Biking', icon: 'bike', available: true },
   { id: 'terrain', label: 'Terrain', icon: 'mountain', available: !!layerSources.terrain },
-  { id: 'streetView', label: 'Street View', icon: 'person-standing', available: !!streetViewTiles,
+  { id: 'streetPhotos', label: 'Street photos', icon: 'person-standing', available: !!streetPhotoTiles,
     why: 'Street-level pictures come from Panoramax, which this server has turned off.' },
   { id: 'wildfires', label: 'Wildfires', icon: 'flame', available: !!layerSources.wildfires },
   { id: 'airQuality', label: 'Air Quality', icon: 'wind', available: !!layerSources.airQuality },
@@ -46,7 +46,7 @@ export const quickChoices: MapDetail[] = ['terrain', 'traffic', 'transit', 'biki
 
 export const defaultLayers: MapLayerState = {
   type: 'default', labels: true, globe: false,
-  transit: false, traffic: false, biking: false, terrain: false, streetView: false, wildfires: false, airQuality: false,
+  transit: false, traffic: false, biking: false, terrain: false, streetPhotos: false, wildfires: false, airQuality: false,
 };
 
 /** Reads saved choices, dropping anything this server can't show any more. */
@@ -58,6 +58,8 @@ export function readLayerState(raw: unknown): MapLayerState {
   if (typeof saved.labels === 'boolean') state.labels = saved.labels;
   if (typeof saved.globe === 'boolean') state.globe = saved.globe;
   for (const { id, available } of detailChoices) state[id] = available && saved[id] === true;
+  // Street photos used to be saved under an older name; keep it on for anyone who had it on.
+  if ((raw as Record<string, unknown>).streetView === true) state.streetPhotos = !!streetPhotoTiles;
   return state;
 }
 

@@ -468,7 +468,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   map.on('click', ({ lngLat, point, originalEvent }) => {
     // A click on a measured point removes the point; it is not a click on the map.
     if ((originalEvent.target as Element | null)?.closest?.('.measure-point')) return;
-    // Street View coverage handles its own clicks, as on Google Maps.
+    // Street photos coverage handles its own clicks, as Google Maps does with its street imagery.
     if (overlays.click(point)) return;
     const coordinate: Point = lngLat.wrap().toArray();
     const pinned = poi.placeAt(point);

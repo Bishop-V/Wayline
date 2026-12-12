@@ -352,7 +352,7 @@ No new packages. Most layers load straight from outside providers in the browser
 | Satellite | EOX Sentinel-2 cloudless 2024 | Free for non-commercial use (CC BY-NC-SA 4.0). About 10 m per pixel, so it's soft at street level. |
 | Terrain | Mapzen terrarium tiles on Amazon S3 | Hillshading, free. |
 | Transit, Biking | The basemap's own rail and cycleway lines | Works anywhere the basemap covers. |
-| Street View | Panoramax coverage | Uses `panoramax.api` in `config/contribute.json`. A picture opens in Panoramax's viewer. |
+| Street photos | Panoramax coverage | Uses `panoramax.api` in `config/contribute.json`. A picture opens in Panoramax's viewer. |
 | Wildfires | NASA GIBS (VIIRS fire hotspots) | Free. |
 | Air Quality | Open-Meteo, US AQI | Free for non-commercial use. |
 | Traffic | None | Shown greyed out: there's no free worldwide live traffic source. |
