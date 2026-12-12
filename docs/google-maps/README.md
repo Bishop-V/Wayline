@@ -19,6 +19,7 @@ Last checked: **2026-12-12**. Every claim links to the page it came from, and ea
 | [Accessibility and keyboard](accessibility-and-keyboard.md) | Screen readers, keyboard map mode, shortcuts, wheelchair information |
 | [Settings, Timeline and offline](settings-timeline-offline.md) | Units, theme, language, history, incognito, Timeline, offline maps |
 | [Observations](observations.md) | What Ash has seen in Google Maps and pointed out with screenshots, and what Wayline did about each |
+| [Google's developer docs](developer-docs.md) | What Google's Maps Platform documentation shows about place types, basemap styling, zoom limits, search, place cards and routes |
 | [Changes in 2025 and 2026](changes-2025-2026.md) | Gemini, Ask Maps, Immersive Navigation, the high-visibility map style |
 
 ## How to use these notes
@@ -39,11 +40,12 @@ Last checked: **2026-12-12**. Every claim links to the page it came from, and ea
 
 ## Gaps: things these notes could not confirm
 
-No public Google page documents these, so they need a look at google.com/maps itself before anyone relies on them:
+No public Google page documents these, Google's developer docs included ([checked 2026-12-12](developer-docs.md)), so they need a look at google.com/maps itself before anyone relies on them:
 
 - The full right-click menu, item by item and in order. Only coordinates at the top and "Measure distance" are documented.
-- The zoom levels at which labels, house numbers, POI pins, parking and transit stops first appear in Google Maps. Only Google's general zoom scale and the 3D building threshold (zoom 17) are documented.
-- Exact colours of the current Google palette.
+- The zoom levels at which labels, house numbers, POI pins, parking and transit stops first appear in Google Maps. The developer docs only give Google's general zoom scale, 3D buildings and road surfaces at zoom 17, and tilt limits; they say each label and pin shows "whenever the zoom level permits" without saying when. Use [Observations](observations.md).
+- Exact colours of the current Google palette. The developer docs don't publish them; they only show inside Google's style editor.
+- The order of sections on a place page. Google's ready-made place card has a fixed order, but the docs don't list it.
 - The current "Search this area" button and whether results refresh as the map moves.
 - The full list of result filter chips (only Price, Hours and Hotel information are documented) and of place page tabs (only Overview, Reviews and About are documented together).
 - Whether the web app has a dark theme (only Android is documented).

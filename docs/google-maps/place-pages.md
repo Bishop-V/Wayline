@@ -1,6 +1,6 @@
 # Place pages
 
-What Google Maps shows when you open a place, and how people add to it. Checked 2026-12-12.
+What Google Maps shows when you open a place, and how people add to it. Checked 2026-12-12. [Google's developer docs](developer-docs.md) add more detail from Google's own API documentation.
 
 ## Layout
 
