@@ -40,6 +40,9 @@ export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: st
   if (tags.amenity === 'place_of_worship') set('religion', tags.religion);
   if (/^Q\d+$/.test(tags.wikidata ?? '')) fields.wikidata = tags.wikidata;
   if (tags.shop && !closedShop.has(tags.shop)) fields.isShop = true;
+  // A named bridge is a bridge, not a building, unless it is also tagged as something people visit (as in prepare-places.mjs).
+  if ((tags.man_made === 'bridge' || tags.building === 'bridge')
+    && !tags.tourism && !tags.amenity && !tags.shop && !tags.leisure) fields.kind = 'bridge';
   return fields;
 }
 

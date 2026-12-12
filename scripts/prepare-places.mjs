@@ -98,7 +98,7 @@ function indoorSpace({ geometry, properties: tags }, [west, south, east, north])
   } };
 }
 
-function placeRecord(feature, localityKind) {
+export function placeRecord(feature, localityKind) {
   const tags = feature.properties;
   const name = tags['name:en'] || tags.name;
   if (!name) return;
@@ -107,6 +107,8 @@ function placeRecord(feature, localityKind) {
   const kind = (indigenous ? 'aboriginal_lands' : undefined) || tags.tourism || tags.amenity || tags.shop || tags.leisure
     || (tags.highway === 'bus_stop' ? 'bus_stop' : undefined) || tags.railway || tags.public_transport
     || (tags.aeroway === 'aerodrome' ? 'aerodrome' : undefined)
+    // A named bridge is a place of its own, with a pin, the way Google Maps shows one. Matches src/osm-details.ts.
+    || (tags.man_made === 'bridge' || tags.building === 'bridge' ? 'bridge' : undefined)
     || (tags.building && tags.building !== 'no' ? 'building' : undefined)
     || (tags.place && tags.wikidata ? localityKind : undefined);
   if (!kind || kind === 'no') return;

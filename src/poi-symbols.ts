@@ -22,6 +22,13 @@ const cashMachine: IconNode = [
   ['path', { d: 'M7 10v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9' }],
   ['circle', { cx: '12', cy: '15', r: '1.75' }],
 ];
+// A bridge: the deck on two piers with an arch underneath. Drawn for Wayline, not copied from Google's icon.
+const bridgeSign: IconNode = [
+  ['path', { d: 'M2 9h20' }],
+  ['path', { d: 'M5 9v11M19 9v11' }],
+  ['path', { d: 'M5 20a7 7 0 0 1 14 0' }],
+  ['path', { d: 'M9 9v3.5M12 9v3M15 9v3.5' }],
+];
 
 // Category colours, brighter than the basemap so places stand out the way people expect from a street map.
 // Each family shares one colour: food is orange, shops are blue, nature is green, health is red.
@@ -207,6 +214,8 @@ category(cashMachine, colors.cash, 17.5, ['atm']);
 category(Banknote, colors.services, 17.5, ['payment_centre']);
 category(PlugZap, colors.services, 17.5, ['charging_station']);
 category(Bike, colors.services, 17.5, ['bicycle_parking']);
+// Grey like Google's bridge pins; a bridge with a Wikidata link is a landmark and shows earlier.
+category(bridgeSign, colors.services, 16, ['bridge'], 14.5);
 category(Siren, colors.civic, 15, ['police', 'fire_station']);
 category(Gavel, colors.civic, 15, ['courthouse']);
 category(Shield, colors.civic, 16, ['ranger_station']);
