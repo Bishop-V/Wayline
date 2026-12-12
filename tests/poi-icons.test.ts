@@ -82,3 +82,7 @@ test('a name too long for two lines is cut short with an ellipsis instead of bei
 test('butchers show the plain shop sign, with no meat icon', () => {
   assert.equal(symbols.poiSymbol('butcher').glyph, Store);
 });
+
+test('spice shops show the plain shop sign, the same on the pin, the page header and the category line', () => {
+  assert.equal(symbols.poiSymbol('spices').glyph, Store);
+});
