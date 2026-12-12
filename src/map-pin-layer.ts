@@ -4,7 +4,7 @@ import type { IconNode } from 'lucide';
 import { labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement } from './map-renderer';
 import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
 import type { Theme } from './map-palette';
-import { poiGlyph, poiSymbol } from './poi-symbols';
+import { pinOutlinePath, pinShadow, poiGlyph, poiSymbol } from './poi-symbols';
 import type { Place } from './places';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
@@ -33,9 +33,9 @@ export type PinProperties = {
 };
 
 const themeColors = {
-  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#075cc7', dot: '#ffffff' },
-  dark: { panel: '#232323', halo: '#191a19', highlight: '#82baff', dot: '#182737' },
-} satisfies Record<Theme, Record<string, string>>;
+  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#007687', selected: '#12343a', selectedInk: '#ffffff', shadow: 0.2 },
+  dark: { panel: '#232323', halo: '#191a19', highlight: '#77d0dc', selected: '#d8f1f3', selectedInk: '#12343a', shadow: 0.45 },
+} satisfies Record<Theme, Record<string, string | number>>;
 
 /** Mixes two #rrggbb colours in sRGB, like CSS color-mix with `weight` of the first. */
 export function mixColor(first: string, second: string, weight: number) {
@@ -55,9 +55,8 @@ function pinShape(glyph: Glyph, selected: boolean) {
 }
 
 export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean) {
-  if (selected) return `${imagePrefix}${theme}:selected`;
   const faith = kind === 'place_of_worship' ? religion ?? '' : '';
-  return `${imagePrefix}${theme}:${pinShape({ kind }, false)}:${kind}:${campus ? 'campus' : ''}:${faith}`;
+  return `${imagePrefix}${theme}:${pinShape({ kind }, selected)}:${kind}:${campus ? 'campus' : ''}:${faith}`;
 }
 
 /** Turns one layout into map features: each pin's icon, label text and where the label sits. */
@@ -164,8 +163,6 @@ function glyphPath(icon: IconNode) {
   return path;
 }
 
-const pinOutline = 'M13.8 33.7C9.6 29.8 2 21.9 2 14.5a13 13 0 1 1 26 0c0 7.4-7.6 15.3-11.8 19.2a1.7 1.7 0 0 1-2.4 0Z';
-
 /** Draws a pin in the same 30 by 36 frame as the page-element pins, at twice the pixel density. */
 function drawPin({ glyph, theme, selected }: PinImage) {
   const colors = themeColors[theme];
@@ -179,8 +176,12 @@ function drawPin({ glyph, theme, selected }: PinImage) {
   context.scale(scale, scale);
   context.lineJoin = 'round';
   if (shape === 'pin' || shape === 'selected') {
-    const outline = new Path2D(pinOutline);
-    context.fillStyle = selected ? colors.highlight : color;
+    context.beginPath();
+    context.ellipse(pinShadow.cx, pinShadow.cy, pinShadow.rx, pinShadow.ry, 0, 0, Math.PI * 2);
+    context.fillStyle = `rgba(0, 0, 0, ${colors.shadow})`;
+    context.fill();
+    const outline = new Path2D(pinOutlinePath);
+    context.fillStyle = selected ? colors.selected : color;
     context.fill(outline);
     context.strokeStyle = '#ffffff';
     context.lineWidth = selected ? 2.25 : 2;
@@ -203,31 +204,25 @@ function drawPin({ glyph, theme, selected }: PinImage) {
     context.lineWidth = 1.4;
     context.stroke(badge);
   }
-  if (selected) {
-    context.beginPath();
-    context.arc(15, 14.5, 4.5, 0, Math.PI * 2);
-    context.fillStyle = colors.dot;
-    context.fill();
+  const ink = selected ? colors.selectedInk : shape !== 'parking' ? '#ffffff'
+    : theme === 'dark' ? mixColor(color, '#ffffff', 0.45) : color;
+  context.save();
+  context.translate(7, 6.5);
+  context.scale(16 / 24, 16 / 24);
+  const symbol = poiGlyph(glyph);
+  if ('icon' in symbol) {
+    context.strokeStyle = ink;
+    context.lineWidth = 2.25;
+    context.lineCap = 'round';
+    context.stroke(glyphPath(symbol.icon));
   } else {
-    const ink = shape !== 'parking' ? '#ffffff' : theme === 'dark' ? mixColor(color, '#ffffff', 0.45) : color;
-    context.save();
-    context.translate(7, 6.5);
-    context.scale(16 / 24, 16 / 24);
-    const symbol = poiGlyph(glyph);
-    if ('icon' in symbol) {
-      context.strokeStyle = ink;
-      context.lineWidth = 2.25;
-      context.lineCap = 'round';
-      context.stroke(glyphPath(symbol.icon));
-    } else {
-      context.fillStyle = ink;
-      context.font = '21px sans-serif';
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.fillText(symbol.character, 12, 12);
-    }
-    context.restore();
+    context.fillStyle = ink;
+    context.font = '21px sans-serif';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(symbol.character, 12, 12);
   }
+  context.restore();
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
 

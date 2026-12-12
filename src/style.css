@@ -849,11 +849,11 @@
 .map-pin-symbol { position: absolute; inset: 0; display: block; color: #fff; }
 .map-pin-symbol > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .map-pin-outline { fill: var(--poi-color); stroke: #fff; stroke-width: 2px; stroke-linejoin: round; }
-.map-pin-selection-dot { display: none; fill: light-dark(#fff, #182737); }
+.map-pin-shadow { fill: #000; fill-opacity: 0.2; }
+:root[data-theme="dark"] .map-pin-shadow { fill-opacity: 0.45; }
+.selected-map-pin .map-pin-symbol { color: var(--pin-selected-ink); }
 .selected-map-pin .map-pin-symbol > svg { transform: scale(1.15); transform-origin: 50% 100%; }
-.selected-map-pin .map-pin-outline { fill: var(--poi-label-highlight); stroke-width: 2.25px; }
-.selected-map-pin .map-pin-selection-dot { display: inline; }
-.selected-map-pin .map-pin-symbol .lucide { display: none; }
+.selected-map-pin .map-pin-outline { fill: var(--pin-selected); stroke-width: 2.25px; }
 .parking-pin-badge { display: none; fill: var(--panel); stroke: var(--poi-color); stroke-width: 1.3px; }
 .parking-map-pin:not(.selected-map-pin) .map-pin-symbol { color: var(--poi-color); }
 :root[data-theme="dark"] .parking-map-pin:not(.selected-map-pin) .map-pin-symbol { color: color-mix(in srgb, var(--poi-color) 45%, white); }

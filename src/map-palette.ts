@@ -2,14 +2,14 @@ import { DARK, LIGHT } from '@protomaps/basemaps';
 
 export type Theme = 'light' | 'dark';
 
-// A calm, high-contrast street map: neutral land, clear blue water, soft greens,
+// A calm, high-contrast street map: neutral land, clear blue water with a touch of Wayline teal, soft greens,
 // white streets with grey edges, and warm yellow motorways so the road hierarchy
 // reads at a glance. Every colour here is Wayline's own.
 const day = {
   ...LIGHT,
   background: '#f1f2f4',
   earth: '#f1f2f4',
-  water: '#9ccff2',
+  water: '#9fd5e8',
   park_a: '#d2edd9',
   park_b: '#c0e5cb',
   wood_a: '#cde9d4',
@@ -60,7 +60,7 @@ const day = {
   roads_label_major_halo: '#ffffff',
   roads_label_minor: '#61666e',
   roads_label_minor_halo: '#ffffff',
-  ocean_label: '#3a77a8',
+  ocean_label: '#2f7389',
   city_label: '#2c3035',
   city_label_halo: '#f8f9fa',
   subplace_label: '#6d727a',
@@ -85,7 +85,7 @@ const night = {
   ...DARK,
   background: '#1d2229',
   earth: '#1d2229',
-  water: '#13304d',
+  water: '#123b4b',
   park_a: '#1f3a2b',
   park_b: '#22402f',
   wood_a: '#1e3427',
@@ -132,7 +132,7 @@ const night = {
   roads_label_minor_halo: '#1d2229',
   roads_label_major: '#c4c9d0',
   roads_label_major_halo: '#1d2229',
-  ocean_label: '#88aacd',
+  ocean_label: '#7fb3c4',
   subplace_label: '#a3a9b2',
   subplace_label_halo: '#1d2229',
   city_label: '#e4e6ea',
@@ -154,4 +154,4 @@ const night = {
 };
 
 export const mapPalette = (theme: Theme) => theme === 'dark' ? night : day;
-export const areaLabelHoverColor = (theme: Theme) => theme === 'dark' ? '#82baff' : '#075cc7';
+export const areaLabelHoverColor = (theme: Theme) => theme === 'dark' ? '#77d0dc' : '#007687';

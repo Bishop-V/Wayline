@@ -68,9 +68,9 @@ test('the selected place and results draw above other pins, and others dim when 
   assert.deepEqual([cafePin.top, parkPin.top, parkingPin.top], [true, true, false]);
   assert.deepEqual([cafePin.dim, parkPin.dim, parkingPin.dim], [false, false, true]);
   // A selected park shows its pin, with the name beside it.
-  assert.match(parkPin.icon, /:selected$/);
+  assert.match(parkPin.icon, /:selected:park:/);
   assert.equal(parkPin.anchor, 'left');
-  assert.equal(parkPin.ink, '#82baff');
+  assert.equal(parkPin.ink, '#77d0dc');
 });
 
 test('label colours match the page-element pins', () => {
