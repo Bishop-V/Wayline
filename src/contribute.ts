@@ -32,7 +32,7 @@ const fields: Field[] = [
   { label: 'Website', keys: ['contact:website', 'website'], type: 'url' },
   { label: 'Step-free entry', keys: ['wheelchair'], options: [['', 'Not known'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']] },
 ];
-const keyLabels: Record<string, string> = { check_date: 'Last checked in person' };
+const keyLabels: Record<string, string> = { check_date: 'Last checked' };
 for (const field of fields) for (const key of field.keys) keyLabels[key] = field.label;
 const accessLabels: Record<string, string> = { yes: 'step-free entry', limited: 'partly step-free entry', no: 'no step-free entry' };
 const inPersonRule = 'Only add what you have seen in person. Please don’t copy details from other maps or websites.';
@@ -448,7 +448,7 @@ export function renderPlaceContribution(panel: HTMLElement, place: Place) {
   const feature = osmFeature(place);
   if (!contributionsEnabled || !feature) return;
   const list = element('ul', 'detail-info place-contribution');
-  const checked = place.checkDate ? 'Checked in person ' + formatPlaceDate(place.checkDate)
+  const checked = place.checkDate ? 'Last checked ' + formatPlaceDate(place.checkDate)
     : place.lastEdited ? 'Last updated on OpenStreetMap ' + formatPlaceDate(place.lastEdited) : undefined;
   if (checked) {
     const row = element('li', 'detail-info-row place-checked');
