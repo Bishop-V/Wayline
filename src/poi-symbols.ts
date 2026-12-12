@@ -360,23 +360,33 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
 
 export const tilePoiPixelRatio = 2;
 
+/**
+ * The markup for a tile pin's image. An image has no page styles, so anything the stylesheet hides or colours on
+ * page-element pins has to be removed or coloured here: the selected marker in particular would otherwise draw as a
+ * black pin over the coloured one.
+ */
+export function tilePoiSvg(kind: string) {
+  const { glyph, color } = poiSymbol(kind);
+  const icon = createElement(glyph, { color: '#fff', stroke: '#fff', 'stroke-width': 2.25 });
+  const pin = poiPinSymbol({ kind }, icon);
+  const outline = pin.querySelector('.map-pin-outline')!;
+  outline.setAttribute('fill', color);
+  outline.setAttribute('stroke', '#fff');
+  outline.setAttribute('stroke-width', '2');
+  outline.setAttribute('stroke-linejoin', 'round');
+  // Tile pins use the same silhouette for each category, anchored at the mapped point.
+  pin.querySelector('.bus-stop-badge, .parking-pin-badge')?.remove();
+  pin.querySelector('.selected-pin-marker')?.remove();
+  pin.setAttribute('width', '44');
+  pin.setAttribute('height', '52');
+  return new XMLSerializer().serializeToString(pin);
+}
+
 export async function tilePoiImages() {
   const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
   return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
-    const { glyph, color } = poiSymbol(kind);
-    const icon = createElement(glyph, { color: '#fff', 'stroke-width': 2.25 });
-    const pin = poiPinSymbol({ kind }, icon);
-    const outline = pin.querySelector('.map-pin-outline')!;
-    outline.setAttribute('fill', color);
-    outline.setAttribute('stroke', '#fff');
-    outline.setAttribute('stroke-width', '2');
-    outline.setAttribute('stroke-linejoin', 'round');
-    // Tile pins use the same silhouette for each category, anchored at the mapped point.
-    pin.querySelector('.bus-stop-badge, .parking-pin-badge')?.remove();
     const image = new Image(44, 52);
-    pin.setAttribute('width', String(image.width));
-    pin.setAttribute('height', String(image.height));
-    image.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(pin));
+    image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind));
     await image.decode();
     return { kind, id: 'wayline-poi-' + (kind || 'default'), image };
   }));
