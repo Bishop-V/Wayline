@@ -1085,6 +1085,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   if (website) addWebsiteRow(contactInfo, website);
   if (place.phone) addPhoneRows(contactInfo, place.phone);
   const aboutInfo = element('ul', 'detail-info');
+  if (place.aliases?.length) addDetailRow(aboutInfo, 'tag', 'Also known as ' + place.aliases.join(', '));
   if (!place.address) addCopyDetailRow(aboutInfo, 'map-pin', 'Coordinates', formatPoint(place.point));
   if (place.operator && place.operator !== place.network) addDetailRow(aboutInfo, 'info', 'Operated by ' + place.operator);
   const access = place.wheelchair;

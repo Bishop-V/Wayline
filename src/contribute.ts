@@ -16,7 +16,7 @@ import { action, element, externalLink, icon, iconAction } from './ui';
 
 type Answer = 'dismissed' | 'answered';
 type Question = { id: string; text: string; choices: [label: string, run: () => void][] };
-type Field = { label: string; keys: string[]; type?: string; hint?: string; options?: [string, string][] };
+type Field = { label: string; keys: string[]; type?: string; hint?: string; options?: [string, string][]; list?: boolean };
 
 const answersKey = 'wayline-place-questions';
 let moveHandler: ((place: Place, feature: string) => void) | undefined;
@@ -27,6 +27,7 @@ export function onMovePlace(handler: (place: Place, feature: string) => void) {
 }
 const fields: Field[] = [
   { label: 'Name', keys: ['name'] },
+  { label: 'Other names', keys: ['alt_name'], list: true },
   { label: 'Opening hours', keys: ['opening_hours'] },
   { label: 'Phone', keys: ['contact:phone', 'phone'], type: 'tel' },
   { label: 'Website', keys: ['contact:website', 'website'], type: 'url' },
@@ -35,7 +36,7 @@ const fields: Field[] = [
 const keyLabels: Record<string, string> = { check_date: 'Last checked' };
 for (const field of fields) for (const key of field.keys) keyLabels[key] = field.label;
 const accessLabels: Record<string, string> = { yes: 'step-free entry', limited: 'partly step-free entry', no: 'no step-free entry' };
-const inPersonRule = 'Only add what you have seen in person. Please don’t copy details from other maps or websites.';
+const inPersonRule = 'Add what you know firsthand, or what the place itself publishes, like its own website or signs. Please don’t copy from other maps or directories, such as Google Maps.';
 
 export function today(now = new Date()) {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
@@ -200,6 +201,70 @@ function labelled(label: string, control: HTMLElement, hint?: string) {
   return wrapper;
 }
 
+function splitNames(value: string) {
+  return value.split(';').map((name) => name.trim()).filter(Boolean);
+}
+
+const nameKinds: [key: string, label: string, hint: string][] = [
+  ['alt_name', 'Also known as', 'Another name people use for it.'],
+  ['short_name', 'Short name', 'A shorter form, like initials.'],
+  ['loc_name', 'Local nickname', 'What people nearby call it.'],
+  ['official_name', 'Official name', 'The full legal or formal name.'],
+  ['old_name', 'Former name', 'A name it used to have.'],
+];
+for (const [key, label] of nameKinds) keyLabels[key] = label;
+
+/** Other names, one row each: what kind of name it is and the name itself. Written to the matching OpenStreetMap tags. */
+function namesEditor(tags: Record<string, string>) {
+  const field = element('fieldset', 'contribute-field names-editor');
+  const rows = element('div', 'names-list');
+  const add = element('button', 'text-button names-add', 'Add another name');
+  add.type = 'button';
+  field.append(element('legend', '', 'Other names'), rows, add);
+  const addRow = (kind = 'alt_name', value = '') => {
+    const row = element('div', 'names-row');
+    const select = element('select', 'names-kind');
+    select.setAttribute('aria-label', 'Kind of name');
+    for (const [key, label] of nameKinds) {
+      const option = element('option', '', label);
+      option.value = key;
+      select.append(option);
+    }
+    select.value = kind;
+    const input = element('input');
+    input.maxLength = 255;
+    input.autocomplete = 'off';
+    input.value = value;
+    const hint = element('small', 'muted names-hint');
+    const describe = () => {
+      const [, label, text] = nameKinds.find(([key]) => key === select.value)!;
+      hint.textContent = text;
+      input.setAttribute('aria-label', label);
+    };
+    select.addEventListener('change', describe);
+    describe();
+    const remove = iconAction('x', 'Remove this name', () => {
+      row.remove();
+      rows.querySelector<HTMLElement>('.names-kind')?.focus();
+      if (!rows.childElementCount) add.focus();
+    }, 'icon-button names-remove');
+    row.append(select, input, remove, hint);
+    rows.append(row);
+    return select;
+  };
+  for (const [key] of nameKinds) for (const name of splitNames(tags[key] ?? '')) addRow(key, name);
+  add.addEventListener('click', () => addRow().focus());
+  // Semicolons separate names in OpenStreetMap, so each row's text is split the same way.
+  const read = (key: string) => () => {
+    const current = [...rows.querySelectorAll('.names-row')]
+      .filter((row) => row.querySelector('select')!.value === key)
+      .flatMap((row) => splitNames(row.querySelector('input')!.value));
+    const original = tags[key] ?? '';
+    return current.join(';') === splitNames(original).join(';') ? original : current.join(';');
+  };
+  return { element: field, values: nameKinds.map(([key]) => [key, read(key)] as [string, () => string]) };
+}
+
 function differenceList(differences: TagDifference[], labels: Record<string, string> = keyLabels,
   text: (key: string, value: string) => string = (_key, value) => value) {
   const list = element('ul', 'contribute-changes');
@@ -333,6 +398,12 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         form.append(editor.element);
         continue;
       }
+      if (field.list) {
+        const editor = namesEditor(loaded.tags);
+        inputs.push(...editor.values);
+        form.append(editor.element);
+        continue;
+      }
       let control: HTMLInputElement | HTMLSelectElement;
       if (field.options) {
         control = element('select');
@@ -368,16 +439,12 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         answerReads.push(() => questionChanges(question, read(), loaded.tags));
       }
     }
-    const survey = element('input');
-    survey.type = 'checkbox';
-    const surveyLabel = element('label', 'contribute-check');
-    surveyLabel.append(survey, ' I checked these details in person today');
     const comment = element('input');
     comment.maxLength = 255;
     comment.value = 'Update details for ' + place.name;
     const review = element('button', 'primary-button', 'Review changes');
     review.type = 'submit';
-    form.append(surveyLabel, labelled('Describe your change', comment), element('p', 'muted', inPersonRule),
+    form.append(labelled('Describe your change', comment), element('p', 'muted', inPersonRule),
       actions(review, button('Back', () => show('home'), 'text-button')));
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -393,27 +460,26 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         setStatus('Enter the full website address, starting with https://');
         return;
       }
-      if (survey.checked) changes.check_date = today();
       const differences = tagDifferences(loaded.tags, changes);
       if (!differences.length) {
         setStatus('Nothing has changed yet.');
         return;
       }
       setStatus('');
-      confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, survey.checked, labels, placeTypes);
+      confirmEdit(loaded, changes, differences, comment.value || 'Update details for ' + place.name, labels, placeTypes);
     });
     body.replaceChildren(form);
     first?.focus();
   }
 
-  function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string, survey: boolean,
+  function confirmEdit(loaded: LoadedElement, changes: TagChanges, differences: TagDifference[], comment: string,
     labels: Record<string, string>, placeTypes?: PlaceTypes) {
     const type = placeTypes && typeForTags(placeTypes, loaded.tags);
     const valueText = placeTypes && type ? questionValueText(placeTypes, type) : undefined;
     const save = button('Save to OpenStreetMap', () => {
       save.disabled = true;
       setStatus('Saving to OpenStreetMap…');
-      saveTags(loaded, changes, comment, survey).then((result) => {
+      saveTags(loaded, changes, comment, false).then((result) => {
         rememberAnswer(feature!, 'answered');
         body.replaceChildren(element('p', '', 'Saved. OpenStreetMap has your change now, and Wayline shows it after its next map update.'));
         setStatus('', result.changed ? ['View your change', result.url] : undefined);
@@ -424,7 +490,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     }, 'primary-button');
     const user = signedInUser();
     body.replaceChildren(element('p', '', `These changes will be saved publicly under your OpenStreetMap account${user ? ', ' + user.name : ''}:`),
-      differenceList(differences, labels, valueText), actions(save, button('Back', () => editForm(loaded, placeTypes), 'text-button')));
+      differenceList(differences, labels, (key, value) => key === 'alt_name' ? splitNames(value).join(', ') : valueText?.(key, value) ?? value), actions(save, button('Back', () => editForm(loaded, placeTypes), 'text-button')));
   }
 
   function show(next: 'home' | 'edit' | 'note', start = '') {

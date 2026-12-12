@@ -713,6 +713,15 @@
 .contribute-field small { margin: 0; font-weight: 400; }
 .contribute-field :is(input, select, textarea) { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; }
 .contribute-field textarea { resize: vertical; }
+.names-editor { min-width: 0; margin: 0; padding: 0; border: 0; }
+.names-editor legend { padding: 0; margin-bottom: 0.3rem; }
+.names-list { display: grid; gap: 0.5rem; }
+.names-list:empty { display: none; }
+.names-row { display: grid; grid-template-columns: minmax(7.5rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.4rem; }
+.names-hint { grid-column: 1 / -1; font-weight: 400; }
+.names-remove { min-width: 32px; min-height: 32px; background: transparent; }
+.names-remove .lucide { width: 15px; height: 15px; }
+.names-editor .names-add { justify-self: start; margin-top: 0.4rem; font-weight: 600; }
 .hours-editor { min-width: 0; margin: 0; padding: 0; border: 0; }
 .hours-editor legend { padding: 0; margin-bottom: 0.3rem; }
 .hours-body { display: grid; gap: 0.5rem; justify-items: start; }
