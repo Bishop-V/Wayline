@@ -42,7 +42,7 @@ const moveMinimumMetres = 2;
 export const moveWarnMetres = 50;
 /** Moves longer than this go to local mappers as a note instead. */
 export const moveLimitMetres = 500;
-const inPersonRule = 'Only add what you have seen in person. Please don’t copy details from other maps or websites.';
+const inPersonRule = 'Add what you know firsthand, or what the place itself publishes, like its own website or signs. Please don’t copy from other maps or directories, such as Google Maps.';
 const stepFree: [string, string][] = [['', 'Not sure'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']];
 
 type Picking = { stop(): void; update(): void };

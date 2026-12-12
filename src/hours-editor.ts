@@ -107,6 +107,8 @@ export function hoursEditor(original: string) {
   const initial = parsed && formatHours(parsed);
   let week: WeekHours | undefined = parsed && structuredClone(parsed);
   let textMode = !parsed;
+  // Unknown hours stay unknown until someone adds them, so a save never writes every day as closed.
+  let unknown = !original.trim();
 
   const field = element('fieldset', 'contribute-field hours-editor');
   const legend = element('legend', '', 'Opening hours');
@@ -178,7 +180,16 @@ export function hoursEditor(original: string) {
   }
 
   function render() {
-    if (textMode) {
+    if (unknown) {
+      const add = element('button', 'text-button hours-start', 'Add opening hours');
+      add.type = 'button';
+      add.addEventListener('click', () => {
+        unknown = false;
+        render();
+        body.querySelector<HTMLSelectElement>('.hours-mode')?.focus();
+      });
+      body.replaceChildren(element('small', 'muted', 'Not known yet.'), add);
+    } else if (textMode) {
       const switchBack = element('button', 'text-button', 'Use the day picker');
       switchBack.type = 'button';
       switchBack.addEventListener('click', () => {
@@ -209,6 +220,7 @@ export function hoursEditor(original: string) {
   }
 
   function currentValue() {
+    if (unknown) return original.trim();
     if (textMode || !week) return text.value.trim();
     const value = formatHours(week);
     // Keep the original wording when nothing changed, so an untouched field is never rewritten.

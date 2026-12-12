@@ -113,7 +113,7 @@ function placeRecord(feature, localityKind) {
     tags['addr:city'], [tags['addr:province'], tags['addr:postcode']].filter(Boolean).join(' '),
   ].filter(Boolean).join(', ');
   const wikidata = /^Q\d+$/.test(tags.wikidata ?? '') ? tags.wikidata : undefined;
-  const aliases = [...new Set([tags.short_name, tags.alt_name, tags['short_name:en'], tags['alt_name:en']]
+  const aliases = [...new Set([tags.short_name, tags.alt_name, tags.loc_name, tags['short_name:en'], tags['alt_name:en'], tags['loc_name:en']]
     .flatMap((value) => value?.split(';') ?? []).map((value) => value.trim()).filter((value) => value && value !== name))];
   const { geometry } = feature;
   const point = placePoint(geometry).map((coordinate) => +coordinate.toFixed(6));
