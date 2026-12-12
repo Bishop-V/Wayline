@@ -136,6 +136,26 @@ test('a café or shop takes the space before a small garden, in any city', () =>
   assert.equal(symbols.poiPriority(place('garden', 200_000), symbols.poiMinZoom(place('garden', 200_000))), 0);
 });
 
+test('a park\'s own name comes before an off-leash area or playground inside it, however big, in any city', () => {
+  const place = (kind: string, areaM2?: number) => ({ kind, name: kind, point: [0, 0], areaM2 }) as unknown as Parameters<typeof symbols.poiMinZoom>[0];
+  const rank = (p: ReturnType<typeof place>) => {
+    const minZoom = symbols.poiMinZoom(p);
+    return [symbols.poiPriority(p, minZoom), minZoom];
+  };
+  const before = (a: number[], b: number[]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+  for (const size of [5_000, 60_000, 200_000, 1_500_000, 9_000_000]) {
+    for (const kind of ['dog_park', 'playground']) {
+      const inner = place(kind, size);
+      // Never before Google z15, so the park around it is named alone when zoomed out.
+      assert.ok(symbols.poiMinZoom(inner) >= symbols.innerAreaZoom, `${kind} ${size}`);
+      for (const parent of ['park', 'nature_reserve', 'national_park']) {
+        assert.ok(before(rank(place(parent, size)), rank(inner)), `${parent} before ${kind} at ${size} m²`);
+      }
+    }
+  }
+  assert.ok(symbols.innerAreaLabelScale < 1);
+});
+
 test('places of worship come in late and make way for businesses', () => {
   const place = (kind: string) => ({ kind, name: kind, point: [0, 0] }) as unknown as Parameters<typeof symbols.poiMinZoom>[0];
   const church = place('place_of_worship');

@@ -29,6 +29,8 @@ export type PinProperties = {
   name: string;
   /** A newline and the smaller line under the name saying what kind of place it is, or nothing. */
   detail: string;
+  /** The name's size against other place names: below 1 for an inner area's name, such as an off-leash area. */
+  scale: number;
   anchor: 'left' | 'right' | 'top' | 'bottom' | 'center';
   offset: [number, number];
   /** Pixels the drawing moves down: a search result's red marker is centred on the place, not standing on it. */
@@ -96,6 +98,7 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
         icon: title ? '' : pinImageId(place, theme, selected, dot),
         name: label.side ? label.text : '',
         detail: label.side && label.detail ? '\n' + label.detail : '',
+        scale: title ? label.scale ?? 1 : 1,
         anchor, offset, iconOffset: [0, drop],
         ink: selected ? themeColors[theme].selectedLabel : pinInk(poiSymbol(place.kind, place.campus).color, theme),
         dim: frame.emphasize && !result && !selected,
@@ -124,7 +127,7 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
       // Pins always show, and the map's own names make way for them rather than the other way round.
       // That keeps a pin and its name where they are while street and area names come and go.
       'icon-allow-overlap': true,
-      'text-field': ['format', ['get', 'name'], {}, ['get', 'detail'], { 'font-scale': detailScale }],
+      'text-field': ['format', ['get', 'name'], { 'font-scale': ['get', 'scale'] }, ['get', 'detail'], { 'font-scale': detailScale }],
       'text-font': ['Noto Sans Regular'],
       'text-size': size,
       'text-line-height': labelLineHeight / size,

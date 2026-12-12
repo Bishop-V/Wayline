@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { hasKindLine, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg } from './poi-symbols';
+import { hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg } from './poi-symbols';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
@@ -150,7 +150,8 @@ function pinBounds(x: number, y: number): Rect {
 type PositionedPlace = { place: Place; x: number; y: number };
 type IndexedPlace = { place: Place; minZoom: number; priority: number; order: number };
 /** A pin's name as drawn, with an optional smaller second line saying what kind of place it is ("Florist"). */
-export type PlaceLabel = { side: string; text: string; detail?: string; bounds?: Rect };
+/** `scale` is set when the name is drawn smaller than other place names: an inner area's name on its ground. */
+export type PlaceLabel = { side: string; text: string; detail?: string; scale?: number; bounds?: Rect };
 export type PlacedPoi = PositionedPlace & { id: string; label: PlaceLabel };
 
 const mercatorX = (longitude: number) => (longitude + 180) / 360;
@@ -449,10 +450,12 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       if (!required && hasNearbyName(pin)) return hidden;
       const padding = labelPadding;
       const campus = isCampus(place);
-      const layoutKey = campus ? 'campus:' + place.name : place.name;
+      // An off-leash area or playground titled on its ground reads smaller than the park around it.
+      const scale = centered && innerAreaKinds.has(place.kind) ? innerAreaLabelScale : 1;
+      const layoutKey = campus ? 'campus:' + place.name : scale !== 1 ? `${scale}:${place.name}` : place.name;
       let layouts = measuredLabels.get(layoutKey);
       if (!layouts) {
-        layouts = labelLayouts(place.name, textWidth, rem, campus);
+        layouts = labelLayouts(place.name, (text) => textWidth(text) * scale, rem * scale, campus);
         const shortName = campus ? place.name.match(/\(([A-Z][A-Z0-9&]{1,9})\)$/)?.[1] : undefined;
         if (shortName) layouts.push({ text: shortName, width: textWidth(shortName), lines: 1 });
         if (measuredLabels.size >= 512) measuredLabels.clear();
@@ -465,7 +468,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         : layouts;
       for (const layout of options) {
         const w = Math.ceil(layout.width);
-        const h = layout.lines * rem;
+        const h = layout.lines * rem * scale;
         const top = y - poiMarkerHeight;
         const sideTop = top + pinHeadCenter - h / 2;
         const sideOffset = poiMarkerSize / 2 + labelGap;
@@ -481,7 +484,8 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
           if (checkBasemap && labelCollides(rect)) continue;
           reserveLabel(pin, rect);
           const bounds = { left: rect.left - x, top: rect.top - y, right: rect.right - x, bottom: rect.bottom - y };
-          return { side, text: layout.text, ...(layout.detail ? { detail: layout.detail } : {}), bounds };
+          return { side, text: layout.text, ...(layout.detail ? { detail: layout.detail } : {}),
+            ...(scale !== 1 ? { scale } : {}), bounds };
         }
       }
       return hidden;
@@ -877,6 +881,11 @@ export function poiOverlay<Marker>(
         entry.label.replaceChildren(layout.text, ...(detail ? [detail] : []));
       }
       if (entry.button.dataset.label !== layout.side) entry.button.dataset.label = layout.side;
+      const labelScale = layout.side === 'center' && layout.scale ? String(layout.scale) : '';
+      if (entry.button.style.getPropertyValue('--label-scale') !== labelScale) {
+        if (labelScale) entry.button.style.setProperty('--label-scale', labelScale);
+        else entry.button.style.removeProperty('--label-scale');
+      }
       entry.button.classList.toggle('result-map-pin', resultKeys.has(id));
       entry.button.classList.toggle('highlighted-result-map-pin', emphasizeResults && resultKeys.has(id));
       highlightPin(entry.button, selectedKey === id);
