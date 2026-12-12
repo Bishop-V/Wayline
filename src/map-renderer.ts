@@ -5,7 +5,7 @@ import { mapDetail } from './map-detail';
 import { decodeLine } from './motis';
 import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
-import { osmFeature, poiPlaceIndex } from './places';
+import { kindLabel, osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
 import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol } from './poi-symbols';
 import { areaDisplayGroups, isLocality } from './areas';
@@ -121,7 +121,8 @@ function pinBounds(x: number, y: number): Rect {
 }
 type PositionedPlace = { place: Place; x: number; y: number };
 type IndexedPlace = { place: Place; minZoom: number; priority: number; order: number };
-export type PlaceLabel = { side: string; text: string; bounds?: Rect };
+/** A pin's name as drawn, with an optional smaller second line saying what kind of place it is ("Florist"). */
+export type PlaceLabel = { side: string; text: string; detail?: string; bounds?: Rect };
 export type PlacedPoi = PositionedPlace & { id: string; label: PlaceLabel };
 
 const mercatorX = (longitude: number) => (longitude + 180) / 360;
@@ -137,7 +138,7 @@ function translatedBounds(rect: Rect, x: number, y: number): Rect {
   return { left: rect.left + x, top: rect.top + y, right: rect.right + x, bottom: rect.bottom + y };
 }
 type LabelLayout = { text: string; width: number; lines: number };
-function labelLayouts(name: string, width: (text: string) => number, rem: number, campus: boolean) {
+export function labelLayouts(name: string, width: (text: string) => number, rem: number, campus: boolean) {
   const line = name.trim().replace(/\s+/g, ' ');
   const single = { text: line, width: width(line), lines: 1 };
   const words = line.split(' ');
@@ -161,7 +162,47 @@ function labelLayouts(name: string, width: (text: string) => number, rem: number
   }
   const layouts = single.width <= rem * 9 ? [single, wrapped] : [wrapped, single];
   const fitting = layouts.filter((layout): layout is LabelLayout => !!layout && layout.width <= rem * 13);
-  return campus ? fitting.slice(0, 1) : fitting;
+  if (campus) return fitting.slice(0, 1);
+  // Like Google Maps, a long name that won't fit in two lines is cut short with an ellipsis rather than left out.
+  const short = truncatedLayout(words, width, rem * 9.5);
+  if (short && !fitting.some((layout) => layout.lines === 2 && layout.width <= rem * 9.5)) fitting.push(short);
+  return fitting;
+}
+
+/** The name filled into two lines of at most `limit` pixels, the second ending in an ellipsis. */
+function truncatedLayout(words: string[], width: (text: string) => number, limit: number): LabelLayout | undefined {
+  const clip = (text: string) => {
+    let cut = text;
+    while (cut && width(cut.trimEnd() + '…') > limit) cut = cut.slice(0, -1);
+    return cut.trimEnd().replace(/[\s|,;:·–-]+$/u, '') + '…';
+  };
+  let first = '';
+  let index = 0;
+  for (; index < words.length; index++) {
+    const joined = first ? first + ' ' + words[index] : words[index];
+    if (width(joined) > limit) break;
+    first = joined;
+  }
+  if (!first) return { text: clip(words.join(' ')), width: limit, lines: 1 };
+  const rest = words.slice(index).join(' ');
+  if (!rest || width(rest) <= limit) return;
+  const second = clip(rest);
+  return { text: first + '\n' + second, width: Math.max(width(first), width(second)), lines: 2 };
+}
+
+const detailScale = 0.85;
+// Kinds whose name says enough, or whose kind would only repeat the pin: these get no second line.
+const plainKinds = new Set(['building', 'yes', 'shop', 'office', 'company', 'commercial', 'place', 'vacant', 'unknown',
+  'park', 'parking', 'bus_stop', 'stop', 'stop_position', 'platform', 'station', 'tram_stop', 'locality']);
+
+/** What kind of place this is, for the small line under its name, unless its name already says so. */
+export function placeDetail(place: Pick<Place, 'kind' | 'name' | 'campus'>) {
+  if (place.campus || plainKinds.has(place.kind) || place.kind.includes(':')) return;
+  const detail = kindLabel(place);
+  const name = place.name.toLowerCase();
+  const stem = (word: string) => word.toLowerCase().slice(0, Math.max(4, word.length - 2));
+  if (detail.length < 3 || detail.split(' ').some((word) => word.length > 3 && name.includes(stem(word)))) return;
+  return detail;
 }
 
 function screenSpace() {
@@ -244,7 +285,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
   function refreshLabelMetrics() {
     const root = getComputedStyle(document.documentElement);
     rem = Number.parseFloat(root.fontSize);
-    const font = `600 ${rem * 0.8125}px ${root.fontFamily}`;
+    const font = `500 ${rem * 0.8125}px ${root.fontFamily}`;
     if (labelFont !== font) {
       labelFont = font;
       if (measure) measure.font = font;
@@ -369,7 +410,12 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         if (measuredLabels.size >= 512) measuredLabels.clear();
         measuredLabels.set(layoutKey, layouts);
       }
-      for (const layout of layouts) {
+      const detail = zoom >= mapDetail.placeCategory && !campus && !centered ? placeDetail(place) : undefined;
+      const options: (LabelLayout & { detail?: string })[] = detail
+        ? [...layouts.map((layout) => ({ ...layout, detail, width: Math.max(layout.width, textWidth(detail) * detailScale),
+          lines: layout.lines + detailScale })), ...layouts]
+        : layouts;
+      for (const layout of options) {
         const w = Math.ceil(layout.width);
         const h = layout.lines * rem;
         const top = y - poiMarkerHeight;
@@ -387,7 +433,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
           if (checkBasemap && labelCollides(rect)) continue;
           reserveLabel(pin, rect);
           const bounds = { left: rect.left - x, top: rect.top - y, right: rect.right - x, bottom: rect.bottom - y };
-          return { side, text: layout.text, bounds };
+          return { side, text: layout.text, ...(layout.detail ? { detail: layout.detail } : {}), bounds };
         }
       }
       return hidden;
@@ -770,7 +816,13 @@ export function poiOverlay<Marker>(
       if (entry.button.tabIndex !== tabIndex) entry.button.tabIndex = tabIndex;
       entry.place = place;
       entry.layout = layout;
-      if (entry.label.textContent !== layout.text) entry.label.textContent = layout.text;
+      if (entry.label.dataset.text !== layout.text || entry.label.dataset.detail !== (layout.detail ?? '')) {
+        entry.label.dataset.text = layout.text;
+        entry.label.dataset.detail = layout.detail ?? '';
+        const detail = layout.detail ? document.createElement('small') : undefined;
+        if (detail) detail.textContent = layout.detail!;
+        entry.label.replaceChildren(layout.text, ...(detail ? [detail] : []));
+      }
       if (entry.button.dataset.label !== layout.side) entry.button.dataset.label = layout.side;
       entry.button.classList.toggle('result-map-pin', resultKeys.has(id));
       entry.button.classList.toggle('highlighted-result-map-pin', emphasizeResults && resultKeys.has(id));

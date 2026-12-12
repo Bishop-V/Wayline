@@ -295,6 +295,13 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 export const pinOutlinePath = 'M15 34.5C13.4 30.9 2.5 24.6 2.5 14.5A12.5 12.5 0 0 1 27.5 14.5C27.5 24.6 16.6 30.9 15 34.5Z';
 /** A soft shadow where the tail meets the ground. */
 export const pinShadow = { cx: 15, cy: 34.6, rx: 3.6, ry: 1.2 };
+/**
+ * The selected place swaps its pin for a classic red map pin, as Google Maps does: a slimmer head on a longer point
+ * with a dark red dot and no icon. It fills the same 30 by 36 frame with the same tip, so it never jumps or grows.
+ */
+export const selectedPinPath = 'M15 34.5C14 30 4 21.6 4 12.5A11 11 0 0 1 26 12.5C26 21.6 16 30 15 34.5Z';
+export const selectedPinDot = { cx: 15, cy: 12.5, r: 4 };
+export const selectedPinColors = { fill: '#ea4335', edge: '#b31412', dot: '#a50e0e' };
 
 export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
   const frame = document.createElementNS(svgNamespace, 'svg');
@@ -312,7 +319,14 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   glyph.setAttribute('y', '6.5');
   glyph.setAttribute('width', '16');
   glyph.setAttribute('height', '16');
-  frame.append(shadow, outline, glyph);
+  const selected = document.createElementNS(svgNamespace, 'g');
+  selected.setAttribute('class', 'selected-pin-marker');
+  const head = document.createElementNS(svgNamespace, 'path');
+  head.setAttribute('d', selectedPinPath);
+  const dot = document.createElementNS(svgNamespace, 'circle');
+  for (const [key, value] of Object.entries(selectedPinDot)) dot.setAttribute(key, String(value));
+  selected.append(head, dot);
+  frame.append(shadow, outline, glyph, selected);
   if (place.kind === 'parking') {
     const badge = document.createElementNS(svgNamespace, 'circle');
     badge.setAttribute('class', 'parking-pin-badge');
