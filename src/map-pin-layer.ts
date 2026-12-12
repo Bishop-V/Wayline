@@ -1,0 +1,424 @@
+import type { GeoJSONSource, Map as MapLibreMap, PointLike, SymbolLayerSpecification } from 'maplibre-gl';
+import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
+import type { IconNode } from 'lucide';
+import { labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement } from './map-renderer';
+import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
+import type { Theme } from './map-palette';
+import { poiGlyph, poiSymbol } from './poi-symbols';
+import type { Place } from './places';
+
+// Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
+// instead of repositioning hundreds of page elements every frame. Which pins show, and where each label sits,
+// still comes from the shared placement in map-renderer, so the 2D backup map and this one agree.
+
+export const pinSourceId = 'place-pins';
+const pinLayerId = 'place-pins';
+const topPinLayerId = 'place-pins-top';
+export const pinLayerIds = [topPinLayerId, pinLayerId];
+const imagePrefix = 'wayline-pin:';
+const imagePixelRatio = 2;
+const labelLineHeight = 16;
+
+type Glyph = Pick<Place, 'kind' | 'campus' | 'religion'>;
+type PinImage = { glyph: Glyph; theme: Theme; selected: boolean };
+export type PinProperties = {
+  icon: string;
+  name: string;
+  anchor: 'left' | 'right' | 'top' | 'bottom' | 'center';
+  offset: [number, number];
+  ink: string;
+  dim: boolean;
+  top: boolean;
+  sort: number;
+};
+
+const themeColors = {
+  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#075cc7', dot: '#ffffff' },
+  dark: { panel: '#232323', halo: '#191a19', highlight: '#82baff', dot: '#182737' },
+} satisfies Record<Theme, Record<string, string>>;
+
+/** Mixes two #rrggbb colours in sRGB, like CSS color-mix with `weight` of the first. */
+export function mixColor(first: string, second: string, weight: number) {
+  const channel = (hex: string, index: number) => Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
+  return '#' + [0, 1, 2].map((index) => Math.round(channel(first, index) * weight + channel(second, index) * (1 - weight))
+    .toString(16).padStart(2, '0')).join('');
+}
+
+/** Label colour for a pin, matching the page-element pins' label colours. */
+export function pinInk(color: string, theme: Theme) {
+  return theme === 'dark' ? mixColor(color, '#ffffff', 0.38) : mixColor(color, '#171717', 0.8);
+}
+
+function pinShape(glyph: Glyph, selected: boolean) {
+  if (selected) return 'selected';
+  return glyph.kind === 'parking' ? 'parking' : glyph.kind === 'bus_stop' ? 'bus' : 'pin';
+}
+
+export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean) {
+  if (selected) return `${imagePrefix}${theme}:selected`;
+  const faith = kind === 'place_of_worship' ? religion ?? '' : '';
+  return `${imagePrefix}${theme}:${pinShape({ kind }, false)}:${kind}:${campus ? 'campus' : ''}:${faith}`;
+}
+
+/** Turns one layout into map features: each pin's icon, label text and where the label sits. */
+export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: string) => number) {
+  const size = labelSize(frame.rem);
+  const em = (pixels: number) => Math.round(pixels / size * 1000) / 1000;
+  const side = poiMarkerSize / 2 + labelGap;
+  const head = pinHeadCenter - poiMarkerHeight;
+  const features: Feature<GeoJSONPoint, PinProperties>[] = [];
+  for (const { id, place, label } of frame.pins) {
+    const selected = id === frame.selectedKey;
+    const result = frame.resultKeys.has(id);
+    const title = label.side === 'center' && !selected;
+    const where = label.side === 'center' && selected ? 'right' : label.side;
+    const [anchor, offset]: [PinProperties['anchor'], [number, number]] =
+      where === 'left' ? ['right', [-em(side), em(head)]]
+        : where === 'below' ? ['top', [0, em(labelGap)]]
+          : where === 'above' ? ['bottom', [0, em(-poiMarkerHeight - labelGap)]]
+            : where === 'center' ? ['center', [0, 0]]
+              : ['left', [em(side), em(head)]];
+    features.push({
+      type: 'Feature',
+      id: featureId(id),
+      geometry: { type: 'Point', coordinates: [...place.point] },
+      properties: {
+        icon: title ? '' : pinImageId(place, theme, selected),
+        name: label.side ? label.text : '',
+        anchor, offset,
+        ink: selected ? themeColors[theme].highlight : pinInk(poiSymbol(place.kind, place.campus).color, theme),
+        dim: frame.emphasize && !result && !selected,
+        top: result || selected,
+        sort: selected ? 1 : 0,
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features } satisfies FeatureCollection<GeoJSONPoint, PinProperties>;
+}
+
+export const labelSize = (rem: number) => Math.round(rem * 0.8125 * 100) / 100;
+
+/** The two pin layers: every placed pin, then results and the selected place drawn above them. */
+export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[] {
+  const colors = themeColors[theme];
+  const size = labelSize(rem);
+  const layer = (id: string, top: boolean): SymbolLayerSpecification => ({
+    id, type: 'symbol', source: pinSourceId,
+    filter: top ? ['get', 'top'] : ['!', ['get', 'top']],
+    layout: {
+      'icon-image': ['get', 'icon'],
+      'icon-anchor': 'bottom',
+      // Pins always show, and the map's own names make way for them rather than the other way round.
+      // That keeps a pin and its name where they are while street and area names come and go.
+      'icon-allow-overlap': true,
+      'text-field': ['get', 'name'],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': size,
+      'text-line-height': labelLineHeight / size,
+      'text-max-width': 100,
+      'text-anchor': ['get', 'anchor'],
+      'text-offset': ['array', 'number', 2, ['get', 'offset']],
+      'text-justify': 'auto',
+      'text-allow-overlap': true,
+      // Placement already kept pins apart, so draw them in screen order like map pins usually stack.
+      ...(top ? { 'symbol-sort-key': ['get', 'sort'] } : { 'symbol-z-order': 'viewport-y' }),
+    },
+    paint: {
+      'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], colors.highlight, ['get', 'ink']],
+      'text-halo-color': colors.halo,
+      'text-halo-width': 1.6,
+      'text-halo-blur': 0.3,
+      'icon-opacity': ['case', ['get', 'dim'], 0.45, 1],
+      'text-opacity': ['case', ['get', 'dim'], 0.45, 1],
+    },
+  });
+  return [layer(pinLayerId, false), layer(topPinLayerId, true)];
+}
+
+function glyphPath(icon: IconNode) {
+  const path = new Path2D();
+  for (const [tag, attributes] of icon) {
+    const value = (name: string) => Number(attributes[name] ?? 0);
+    if (tag === 'path') path.addPath(new Path2D(String(attributes.d)));
+    else if (tag === 'circle' || tag === 'ellipse') {
+      const rx = tag === 'circle' ? value('r') : value('rx');
+      const ry = tag === 'circle' ? value('r') : value('ry');
+      path.moveTo(value('cx') + rx, value('cy'));
+      path.ellipse(value('cx'), value('cy'), rx, ry, 0, 0, Math.PI * 2);
+    } else if (tag === 'rect') {
+      const radius = value('rx') || value('ry');
+      if (radius && path.roundRect) path.roundRect(value('x'), value('y'), value('width'), value('height'), radius);
+      else path.rect(value('x'), value('y'), value('width'), value('height'));
+    } else if (tag === 'line') {
+      path.moveTo(value('x1'), value('y1'));
+      path.lineTo(value('x2'), value('y2'));
+    } else if (tag === 'polyline' || tag === 'polygon') {
+      const points = String(attributes.points).trim().split(/[\s,]+/).map(Number);
+      for (let index = 0; index + 1 < points.length; index += 2) {
+        if (index) path.lineTo(points[index], points[index + 1]);
+        else path.moveTo(points[index], points[index + 1]);
+      }
+      if (tag === 'polygon') path.closePath();
+    }
+  }
+  return path;
+}
+
+const pinOutline = 'M13.8 33.7C9.6 29.8 2 21.9 2 14.5a13 13 0 1 1 26 0c0 7.4-7.6 15.3-11.8 19.2a1.7 1.7 0 0 1-2.4 0Z';
+
+/** Draws a pin in the same 30 by 36 frame as the page-element pins, at twice the pixel density. */
+function drawPin({ glyph, theme, selected }: PinImage) {
+  const colors = themeColors[theme];
+  const color = poiSymbol(glyph.kind, glyph.campus).color;
+  const shape = pinShape(glyph, selected);
+  const scale = poiMarkerSize / 30 * (selected ? 1.15 : 1) * imagePixelRatio;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(30 * scale);
+  canvas.height = Math.ceil(36 * scale);
+  const context = canvas.getContext('2d')!;
+  context.scale(scale, scale);
+  context.lineJoin = 'round';
+  if (shape === 'pin' || shape === 'selected') {
+    const outline = new Path2D(pinOutline);
+    context.fillStyle = selected ? colors.highlight : color;
+    context.fill(outline);
+    context.strokeStyle = '#ffffff';
+    context.lineWidth = selected ? 2.25 : 2;
+    context.stroke(outline);
+  } else if (shape === 'parking') {
+    context.beginPath();
+    context.arc(15, 14.5, 10, 0, Math.PI * 2);
+    context.fillStyle = colors.panel;
+    context.fill();
+    context.strokeStyle = color;
+    context.lineWidth = 1.3;
+    context.stroke();
+  } else {
+    const badge = new Path2D();
+    if (badge.roundRect) badge.roundRect(4.5, 4, 21, 21, 5);
+    else badge.rect(4.5, 4, 21, 21);
+    context.fillStyle = color;
+    context.fill(badge);
+    context.strokeStyle = colors.panel;
+    context.lineWidth = 1.4;
+    context.stroke(badge);
+  }
+  if (selected) {
+    context.beginPath();
+    context.arc(15, 14.5, 4.5, 0, Math.PI * 2);
+    context.fillStyle = colors.dot;
+    context.fill();
+  } else {
+    const ink = shape !== 'parking' ? '#ffffff' : theme === 'dark' ? mixColor(color, '#ffffff', 0.45) : color;
+    context.save();
+    context.translate(7, 6.5);
+    context.scale(16 / 24, 16 / 24);
+    const symbol = poiGlyph(glyph);
+    if ('icon' in symbol) {
+      context.strokeStyle = ink;
+      context.lineWidth = 2.25;
+      context.lineCap = 'round';
+      context.stroke(glyphPath(symbol.icon));
+    } else {
+      context.fillStyle = ink;
+      context.font = '21px sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(symbol.character, 12, 12);
+    }
+    context.restore();
+  }
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** Native map pins for the WebGL map, with the same hover previews, clicks and keyboard access as before. */
+export function mapPinLayer(
+  map: MapLibreMap,
+  viewport: () => PoiViewport,
+  click: MapClick,
+  hover: MapPlaceHover,
+  onReady?: () => void,
+) {
+  let theme: Theme = 'light';
+  let frame: PinFrame | undefined;
+  let drawn = '';
+  let layersRem = 0;
+  let placesById = new Map<number, PlacedPoi>();
+  const ids = new Map<string, number>();
+  const images = new Map<string, PinImage>();
+  let hovered: number | undefined;
+  let focused: number | undefined;
+  let highlighted: number | undefined;
+  const featureId = (key: string) => {
+    let id = ids.get(key);
+    if (id === undefined) ids.set(key, id = ids.size + 1);
+    return id;
+  };
+
+  // Each visible pin also has a transparent button, so the pins can be reached with Tab and opened with Enter.
+  const keys = document.createElement('div');
+  keys.className = 'map-pin-keys';
+  map.getCanvasContainer().after(keys);
+  const buttons = new Map<number, { button: HTMLButtonElement; pin: PlacedPoi }>();
+  let wantedNow = new Set<number>();
+
+  function setHighlight() {
+    const next = focused ?? hovered;
+    if (next === highlighted) return;
+    const source = map.getSource(pinSourceId) ? pinSourceId : undefined;
+    if (source && highlighted !== undefined) map.setFeatureState({ source, id: highlighted }, { hover: false });
+    if (source && next !== undefined) map.setFeatureState({ source, id: next }, { hover: true });
+    highlighted = source ? next : undefined;
+  }
+
+  function pinRect({ place, label }: PlacedPoi, selected: boolean) {
+    const { x, y } = map.project(place.point);
+    if (label.side === 'center' && !selected && label.bounds) {
+      const { left, top, right, bottom } = label.bounds;
+      return { left: x + left, top: y + top, width: right - left, height: bottom - top };
+    }
+    return { left: x - poiMarkerSize / 2, top: y - poiMarkerHeight, width: poiMarkerSize, height: poiMarkerHeight };
+  }
+
+  function placeButton(button: HTMLButtonElement, pin: PlacedPoi) {
+    const { left, top, width, height } = pinRect(pin, pin.id === frame?.selectedKey);
+    button.style.transform = `translate(${left}px, ${top}px)`;
+    button.style.width = width + 'px';
+    button.style.height = height + 'px';
+  }
+
+  function updateKeys({ pins, width, height, selectedKey }: PinFrame) {
+    const inView = pins.filter(({ x, y }) => x >= 0 && x <= width && y >= 0 && y <= height)
+      .sort((a, b) => Math.round(a.y / 40) - Math.round(b.y / 40) || a.x - b.x);
+    const wanted = new Set(inView.map(({ id }) => featureId(id)));
+    for (const [id, { button }] of buttons) {
+      if (wanted.has(id) || button === document.activeElement) continue;
+      button.remove();
+      buttons.delete(id);
+    }
+    inView.forEach((pin, index) => {
+      const id = featureId(pin.id);
+      let entry = buttons.get(id);
+      if (!entry) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'map-pin-key';
+        button.addEventListener('click', (event) => {
+          const current = buttons.get(id)?.pin.place;
+          if (!current) return;
+          hover.hide();
+          click(current.point, current, event.detail === 0);
+        });
+        button.addEventListener('focus', () => {
+          focused = id;
+          setHighlight();
+        });
+        button.addEventListener('blur', () => {
+          if (focused !== id) return;
+          focused = undefined;
+          setHighlight();
+          if (!wantedNow.has(id)) {
+            button.remove();
+            buttons.delete(id);
+          }
+        });
+        entry = { button, pin };
+        buttons.set(id, entry);
+      }
+      entry.pin = pin;
+      const { button } = entry;
+      if (button.getAttribute('aria-label') !== pin.place.name) button.setAttribute('aria-label', pin.place.name);
+      if (pin.id === selectedKey) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+      placeButton(button, pin);
+      // Keep Tab order top to bottom, left to right, without moving the focused button.
+      const slot = keys.children[index];
+      if (slot !== button && button !== document.activeElement) keys.insertBefore(button, slot ?? null);
+    });
+    wantedNow = wanted;
+  }
+
+  function ensureImage(id: string, image?: PinImage) {
+    const spec = image ?? images.get(id);
+    if (!spec || map.hasImage(id)) return;
+    images.set(id, spec);
+    map.addImage(id, drawPin(spec), { pixelRatio: imagePixelRatio });
+  }
+
+  function draw(next: PinFrame, force = false) {
+    frame = next;
+    updateKeys(next);
+    const source = map.getSource(pinSourceId) as GeoJSONSource | undefined;
+    if (!source) return;
+    if (layersRem !== next.rem) {
+      layersRem = next.rem;
+      for (const layer of pinLayers(theme, next.rem)) {
+        map.setLayoutProperty(layer.id, 'text-size', layer.layout!['text-size']);
+        map.setLayoutProperty(layer.id, 'text-line-height', layer.layout!['text-line-height']);
+      }
+    }
+    const data = pinFeatures(next, theme, featureId);
+    // Panning re-runs the layout often; only send new data to the map when something visible changed.
+    const signature = theme + next.rem + data.features.map(({ id, properties: { icon, name, anchor, dim, top } }) =>
+      `${id}|${icon}|${name}|${anchor}|${dim}|${top}`).join('\n');
+    if (!force && signature === drawn) return;
+    drawn = signature;
+    placesById = new Map(next.pins.map((pin) => [featureId(pin.id), pin]));
+    for (const { id, place } of next.pins) {
+      const selected = id === next.selectedKey;
+      ensureImage(pinImageId(place, theme, selected), { glyph: place, theme, selected });
+    }
+    source.setData(data);
+  }
+
+  const placement = poiPlacement(viewport, draw, onReady);
+
+  function pinAt(point: PointLike) {
+    if (!map.getLayer(topPinLayerId)) return;
+    const [x, y] = Array.isArray(point) ? point : [point.x, point.y];
+    const hit = map.queryRenderedFeatures([[x - 2, y - 2], [x + 2, y + 2]], { layers: pinLayerIds })
+      .find(({ id }) => typeof id === 'number' && placesById.has(id));
+    return hit && { id: hit.id as number, pin: placesById.get(hit.id as number)! };
+  }
+
+  map.on('styleimagemissing', ({ id }) => {
+    if (id.startsWith(imagePrefix)) ensureImage(id);
+  });
+  map.on('move', () => {
+    const entry = focused === undefined ? undefined : buttons.get(focused);
+    if (entry) placeButton(entry.button, entry.pin);
+  });
+
+  return {
+    layerIds: pinLayerIds,
+    scheduleLayout: placement.scheduleLayout,
+    schedulePan: placement.schedulePan,
+    setIndoorRooms: placement.setIndoorRooms,
+    setResults: placement.setResults,
+    select: placement.select,
+    /** Adds the pin source and layers on top of the current style; call after every style load. */
+    addLayers(next: Theme) {
+      theme = next;
+      hovered = focused = highlighted = undefined;
+      const rem = frame?.rem ?? 16;
+      layersRem = rem;
+      map.addSource(pinSourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      for (const layer of pinLayers(theme, rem)) map.addLayer(layer);
+      if (frame) draw(frame, true);
+    },
+    /** The place whose pin or label is under a screen point, if any. */
+    placeAt(point: PointLike) {
+      return pinAt(point)?.pin.place;
+    },
+    /** Highlights the pin under the pointer and returns what a hover preview should anchor to. */
+    hoverAt(point?: PointLike) {
+      const hit = point === undefined ? undefined : pinAt(point);
+      hovered = hit ? hit.id : undefined;
+      setHighlight();
+      if (!hit) return;
+      const rect = pinRect(hit.pin, hit.pin.id === frame?.selectedKey);
+      const canvas = map.getCanvas().getBoundingClientRect();
+      return { place: hit.pin.place, anchor: new DOMRect(canvas.left + rect.left, canvas.top + rect.top, rect.width, rect.height) };
+    },
+  };
+}

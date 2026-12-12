@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiStyle } from './poi-symbols';
+import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol } from './poi-symbols';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
@@ -57,7 +57,7 @@ export const poiMarkerSize = 26;
 export const poiMarkerHeight = 31;
 export const poiOverlayZoom = 10.5;
 const pinPadding = 4;
-const pinHeadCenter = 13;
+export const pinHeadCenter = 13;
 const pinHalfWidth = poiMarkerSize / 2 + pinPadding;
 const minPinSpacing = 46;
 const panLayoutInterval = 100;
@@ -67,10 +67,24 @@ const poiLayoutCacheSize = 96;
 const poiCellCacheSize = 256;
 const poiLayoutZoomSteps = 4;
 const labelPadding = 3;
-const labelGap = pinPadding + labelPadding;
+export const labelGap = pinPadding + labelPadding;
 const parkKinds = new Set(['park', 'nature_reserve', 'national_park']);
 
-type Viewport = {
+/** One finished layout: the pins to show, in screen pixels, for a renderer to draw. */
+export type PinFrame = {
+  pins: PlacedPoi[];
+  width: number;
+  height: number;
+  rem: number;
+  panning: boolean;
+  resultKeys: Set<string>;
+  selectedKey?: string;
+  emphasize: boolean;
+};
+/** What a renderer last drew for one place, which the next layout builds on. */
+type DrawnPin = { place: Place; point: Point; layout: PlaceLabel; selected: boolean; result: boolean; inView: boolean };
+
+export type PoiViewport = {
   zoom: number;
   moving: boolean;
   canReusePanBuffer: boolean;
@@ -83,14 +97,14 @@ type Viewport = {
   areaLabelIds: () => string[];
 };
 
-type Rect = { left: number; top: number; right: number; bottom: number };
+export type Rect = { left: number; top: number; right: number; bottom: number };
 function pinBounds(x: number, y: number): Rect {
   return { left: x - pinHalfWidth, top: y - poiMarkerHeight - pinPadding, right: x + pinHalfWidth, bottom: y + pinPadding };
 }
 type PositionedPlace = { place: Place; x: number; y: number };
 type IndexedPlace = { place: Place; minZoom: number; priority: number; order: number };
-type PlaceLabel = { side: string; text: string; bounds?: Rect };
-type PlacedPoi = PositionedPlace & { id: string; label: PlaceLabel };
+export type PlaceLabel = { side: string; text: string; bounds?: Rect };
+export type PlacedPoi = PositionedPlace & { id: string; label: PlaceLabel };
 
 const mercatorX = (longitude: number) => (longitude + 180) / 360;
 const mercatorY = (latitude: number) => {
@@ -157,15 +171,10 @@ function screenSpace() {
   };
 }
 
-export function poiOverlay<Marker>(
-  viewport: () => Viewport,
-  add: (point: Point, element: HTMLButtonElement) => Marker,
-  move: (marker: Marker, point: Point) => void,
-  remove: (marker: Marker) => void,
-  click: MapClick,
-  hover: MapPlaceHover,
-  onReady?: () => void,
-) {
+export const poiPlaceKey = (place: Place) => osmFeature(place) ?? baseOsmReference(place.id) ?? place.id;
+
+/** Chooses which place pins and labels fit the view, then hands each finished layout to `draw`. */
+export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame) => void, onReady?: () => void) {
   let loading = false;
   let placeIndex: Awaited<ReturnType<typeof poiPlaceIndex>> | undefined;
   let results: Place[] = [];
@@ -181,15 +190,12 @@ export function poiOverlay<Marker>(
   const carriedPins = new Set<string>();
   const placeCells = new Map<string, IndexedPlace[]>();
   const tileLayouts = new Map<string, PlacedPoi[]>();
-  const markers = new Map<string, {
-    place: Place; point: Point; marker: Marker; button: HTMLButtonElement; symbol: HTMLSpanElement;
-    label: HTMLSpanElement; layout: PlaceLabel;
-  }>();
+  let markers = new Map<string, DrawnPin>();
   const measure = document.createElement('canvas').getContext('2d');
   const measuredLabels = new Map<string, LabelLayout[]>();
   let labelFont = '';
   let rem = 16;
-  const placeKey = (place: Place) => osmFeature(place) ?? baseOsmReference(place.id) ?? place.id;
+  const placeKey = poiPlaceKey;
   let displayGroups = new Map<string, string>();
   void areaDisplayGroups().then((groups) => {
     displayGroups = groups;
@@ -259,7 +265,7 @@ export function poiOverlay<Marker>(
       Number(!!b.place.wikidata) - Number(!!a.place.wikidata) || a.order - b.order);
   }
 
-  function makeLayout(zoom: number, labelCollides: Viewport['labelCollides'],
+  function makeLayout(zoom: number, labelCollides: PoiViewport['labelCollides'],
     groupsWithAreaLabels: Set<string>, resultKeys = new Set<string>(), selectedKey?: string) {
     const textWidth = (text: string) => measure?.measureText(text).width ?? text.length * rem * 0.4875;
     const placedGroups = new Set<string>();
@@ -384,7 +390,7 @@ export function poiOverlay<Marker>(
     function placeSettledPins(pins: PlacedPoi[], keepExisting: boolean, carried = false) {
       function keepExistingLabel(pin: PlacedPoi) {
         const entry = keepExisting ? markers.get(pin.id) : undefined;
-        return entry && entry.place.name === pin.place.name && !entry.button.classList.contains('selected-map-pin') &&
+        return entry && entry.place.name === pin.place.name && !entry.selected &&
           (entry.layout.side === 'center') === (pin.label.side === 'center') && keepLabel(pin, entry.layout);
       }
       function positionLabel(pin: PlacedPoi, centered = false) {
@@ -501,8 +507,8 @@ export function poiOverlay<Marker>(
     // Keep the earliest visible pins first, and leave the offscreen buffer out of promotion.
     if (layoutZoom !== undefined && zoom < layoutZoom) carriedPins.clear();
     if (layoutZoom !== undefined && zoom > layoutZoom) {
-      for (const [id, { button }] of markers) {
-        if (button.tabIndex === 0 && !button.matches('.selected-map-pin, .result-map-pin')) carriedPins.add(id);
+      for (const [id, { inView, selected, result }] of markers) {
+        if (inView && !selected && !result) carriedPins.add(id);
       }
     }
     layoutZoom = zoom;
@@ -543,7 +549,7 @@ export function poiOverlay<Marker>(
       if (!inBuffer(pin)) continue;
       const id = placeKey(place);
       const previous = panning ? markers.get(id) : undefined;
-      if (previous && previous.button.classList.contains('selected-map-pin') === (id === selectedKey)) {
+      if (previous && previous.selected === (id === selectedKey)) {
         foreground.keep({ ...pin, id, label: previous.layout });
       } else {
         newRequired.push(pin);
@@ -586,7 +592,7 @@ export function poiOverlay<Marker>(
             const pin = { place, ...project(place.point) };
             if (!inBuffer(pin)) continue;
             const previous = panning ? markers.get(id) : undefined;
-            if (previous && !previous.button.classList.contains('selected-map-pin')) {
+            if (previous && !previous.selected) {
               const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
               if ((!bounds || foreground.space.fits(bounds)) &&
                 (previous.layout.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y)))) {
@@ -612,8 +618,62 @@ export function poiOverlay<Marker>(
         if (label.side === 'center' || foreground.space.fits(pinBounds(x, y))) foreground.keep({ ...pin, label });
       }
     } else {
+      // Pins already on screen keep their place before newcomers are fitted around them, so a pan or a
+      // finished tile load never swaps one pin for its neighbour or moves a name to the other side.
+      const shown = (pin: PlacedPoi) => markers.has(pin.id) ? 0 : 1;
+      pendingPins.sort((a, b) => shown(a) - shown(b));
       foreground.placeSettledPins(pendingPins, sameZoom && previousFont === labelFont);
     }
+    const pins: PlacedPoi[] = [];
+    const drawn = new Map<string, DrawnPin>();
+    for (const [id, { place, x, y }] of visible) {
+      const label = labels.get(id)!;
+      pins.push({ place, x, y, id, label });
+      drawn.set(id, {
+        place, point: place.point, layout: label, selected: id === selectedKey, result: resultKeys.has(id),
+        inView: x >= 0 && x <= width && y >= 0 && y <= height,
+      });
+    }
+    markers = drawn;
+    draw({ pins, width, height, rem, panning, resultKeys, selectedKey, emphasize: emphasizeResults });
+  }
+
+  return {
+    scheduleLayout,
+    schedulePan,
+    setIndoorRooms(places?: ReadonlySet<string>) {
+      indoorRooms = places;
+      scheduleLayout();
+    },
+    setResults(next: Place[], emphasize = false) {
+      results = next.filter((place) => !isLocality(place));
+      emphasizeResults = emphasize;
+      scheduleLayout();
+    },
+    select(place?: Place) {
+      selected = place;
+      scheduleLayout();
+    },
+  };
+}
+
+/** Place pins as page elements over the map, used by the 2D backup map. */
+export function poiOverlay<Marker>(
+  viewport: () => PoiViewport,
+  add: (point: Point, element: HTMLButtonElement) => Marker,
+  move: (marker: Marker, point: Point) => void,
+  remove: (marker: Marker) => void,
+  click: MapClick,
+  hover: MapPlaceHover,
+  onReady?: () => void,
+) {
+  const markers = new Map<string, {
+    place: Place; point: Point; marker: Marker; button: HTMLButtonElement; symbol: HTMLSpanElement;
+    label: HTMLSpanElement; layout: PlaceLabel;
+  }>();
+
+  function drawMarkers({ pins, width, height, resultKeys, selectedKey, emphasize: emphasizeResults }: PinFrame) {
+    const visible = new Map(pins.map((pin) => [pin.id, pin]));
     for (const [id, entry] of markers) {
       if (!visible.has(id)) {
         hover.leave(entry.button);
@@ -621,8 +681,7 @@ export function poiOverlay<Marker>(
         markers.delete(id);
       }
     }
-    for (const [id, { place, x, y }] of visible) {
-      const layout = labels.get(id)!;
+    for (const [id, { place, x, y, label: layout }] of visible) {
       let entry = markers.get(id);
       if (!entry) {
         const button = document.createElement('button');
@@ -662,7 +721,7 @@ export function poiOverlay<Marker>(
       if (!entry.symbol.firstChild || entry.place.kind !== place.kind || entry.place.campus !== place.campus
         || entry.place.religion !== place.religion) {
         entry.symbol.replaceChildren(poiPinSymbol(place));
-        entry.button.style.setProperty('--poi-color', poiStyle(place.kind, place.campus).color);
+        entry.button.style.setProperty('--poi-color', poiSymbol(place.kind, place.campus).color);
         entry.button.classList.toggle('parking-map-pin', place.kind === 'parking');
         entry.button.classList.toggle('bus-stop-map-pin', place.kind === 'bus_stop');
       }
@@ -686,22 +745,13 @@ export function poiOverlay<Marker>(
     else button.removeAttribute('aria-current');
   }
 
+  const placement = poiPlacement(viewport, drawMarkers, onReady);
   return {
-    scheduleLayout,
-    schedulePan,
-    setIndoorRooms(places?: ReadonlySet<string>) {
-      indoorRooms = places;
-      scheduleLayout();
-    },
-    setResults(next: Place[], emphasize = false) {
-      results = next.filter((place) => !isLocality(place));
-      emphasizeResults = emphasize;
-      scheduleLayout();
-    },
-    select(place?: Place) {
-      selected = place;
-      scheduleLayout();
-    },
+    scheduleLayout: placement.scheduleLayout,
+    schedulePan: placement.schedulePan,
+    setIndoorRooms: placement.setIndoorRooms,
+    setResults: placement.setResults,
+    select: placement.select,
   };
 }
 

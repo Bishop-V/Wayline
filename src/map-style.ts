@@ -97,12 +97,26 @@ const featureZoom: Record<string, number> = {
   address_label: mapDetail.address,
 };
 
+const trunkColors: Record<string, 'highway' | 'highway_casing_early' | 'highway_casing_late' | 'bridges_highway' | 'bridges_highway_casing'> = {
+  roads_major: 'highway',
+  roads_major_casing_early: 'highway_casing_early',
+  roads_major_casing_late: 'highway_casing_late',
+  roads_bridges_major: 'bridges_highway',
+  roads_bridges_major_casing: 'bridges_highway_casing',
+};
+
 /** `webPins` is false for the native apps, which draw the basemap's own sprite icons for places. */
 export function mapStyle(theme: Theme, { webPins = true } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: 'en' });
   for (const layer of basemapLayers) {
     if (featureZoom[layer.id] !== undefined) layer.minzoom = featureZoom[layer.id];
+    const trunkColor = trunkColors[layer.id];
+    if (trunkColor && layer.type === 'line') {
+      // Trunk roads are tagged major_road, but read as highways: draw them in the highway colours.
+      layer.paint = { ...layer.paint, 'line-color': ['case', ['==', ['get', 'kind_detail'], 'trunk'],
+        palette[trunkColor], layer.paint?.['line-color'] as string] };
+    }
     if (layer.id === 'landuse_school' && layer.type === 'fill') {
       layer.paint = {
         'fill-color': ['match', ['get', 'kind'], campusKinds, palette.campus, palette.school],

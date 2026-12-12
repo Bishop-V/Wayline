@@ -1959,7 +1959,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#cbd0d8",
+    "line-color": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     "#dca43a",
+     "#cbd0d8"
+    ],
     "line-gap-width": [
      "interpolate",
      [
@@ -2661,7 +2673,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#d3d7de",
+    "line-color": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     "#e5b046",
+     "#d3d7de"
+    ],
     "line-gap-width": [
      "interpolate",
      [
@@ -2716,7 +2740,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#fefefe",
+    "line-color": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     "#ffdf85",
+     "#fefefe"
+    ],
     "line-width": [
      "interpolate",
      [
@@ -3462,7 +3498,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#c4cad3",
+    "line-color": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     "#d69e36",
+     "#c4cad3"
+    ],
     "line-gap-width": [
      "interpolate",
      [
@@ -3977,7 +4025,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#fefefe",
+    "line-color": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     "#ffdf85",
+     "#fefefe"
+    ],
     "line-width": [
      "interpolate",
      [

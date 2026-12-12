@@ -839,6 +839,11 @@
 .leaflet-pane.leaflet-area-label-highlight-pane { z-index: 250; pointer-events: none; }
 .area-label-highlight { position: absolute; }
 .picking .maplibregl-canvas, .picking #map.leaflet-container { cursor: crosshair; }
+/* Invisible buttons over the pins the map draws itself, so each pin can be reached with Tab. */
+.map-pin-keys { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-pin-key { position: absolute; left: 0; top: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: transparent; pointer-events: none; }
+.map-pin-key:focus { outline: none; }
+.map-pin-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .poi-map-pin { width: var(--poi-pin-width); height: var(--poi-pin-height); display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; position: relative; font-family: var(--ui-font); contain: layout style; }
 #map .maplibregl-marker.poi-map-pin { position: absolute; }
 .map-pin-symbol { position: absolute; inset: 0; display: block; color: #fff; }

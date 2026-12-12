@@ -420,7 +420,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         color: (_zoom, feature) => {
           switch (feature?.props.kind) {
             case 'highway': return palette.highway;
-            case 'major_road': return palette.major;
+            case 'major_road': return feature?.props.kind_detail === 'trunk' ? palette.highway : palette.major;
             case 'minor_road': return feature?.props.kind_detail === 'service' ? palette.minor_service : palette.minor_b;
             case 'path': return palette.footpath;
             default: return palette.other;
