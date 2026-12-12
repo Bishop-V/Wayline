@@ -1,12 +1,12 @@
 import {
   Armchair, Baby, Backpack, Banknote, Bath, BedDouble, Beer, Bike, Blinds, BookOpen, Building2, BusFront, Cake,
-  Camera, Candy, CarFront, Caravan, Clapperboard, Coffee, CookingPot, Croissant, CupSoda, Dices, DoorOpen, Drama,
+  Camera, Candy, CarFront, Caravan, Castle, Clapperboard, Coffee, CookingPot, Croissant, CupSoda, Dice3, Dices, DoorOpen, Drama,
   Droplets, Dumbbell, Ear, Feather, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
   GlassWater, Glasses, GraduationCap, Guitar, Hammer, HandCoins, HandHeart, IceCreamCone, Info, Key, Lamp, Landmark,
-  Laptop, Leaf, Library, Luggage, Mail, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
+  LandPlot, Laptop, Leaf, Library, Luggage, Mail, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
   PaintBucket, Paintbrush, Palette, PawPrint, PenTool, PencilRuler, Pill, Plane, PlugZap, Plus, Printer, Sailboat,
   Sandwich, Scissors, Shield, Shirt, ShoppingBag, ShoppingCart, Siren, Smartphone, Snowflake, Sofa, Sparkles,
-  Speaker, Sprout, Stethoscope, Store, Target, Tent, Ticket, Toilet, ToyBrick, Tractor, TramFront, Trees, Trophy,
+  Speaker, Sprout, Stethoscope, Store, Target, Tent, Ticket, Toilet, ToyBrick, Tractor, TramFront, TreePine, Trees, Trophy,
   Umbrella, Utensils, Warehouse, WashingMachine, Watch, Waves, Wheat, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
@@ -30,6 +30,23 @@ const bridgeSign: IconNode = [
   ['path', { d: 'M9 9v3.5M12 9v3M15 9v3.5' }],
 ];
 
+// A building with a flag on its roof, for arenas, stadiums and event centres. Drawn for Wayline.
+const venueSign: IconNode = [
+  ['path', { d: 'M4 21V11h16v10' }],
+  ['path', { d: 'M2 21h20' }],
+  ['path', { d: 'M12 11V3h5l-1.5 2 1.5 2h-5' }],
+  ['path', { d: 'M10 21v-5h4v5' }],
+];
+// A hiker with a backpack and a walking stick, for trailheads. Drawn for Wayline.
+const hikerSign: IconNode = [
+  ['circle', { cx: '11', cy: '4', r: '2' }],
+  ['path', { d: 'M11 7.5 10 13l3 3v5' }],
+  ['path', { d: 'M10 13l-2 8' }],
+  ['path', { d: 'M10.5 9 7.5 12' }],
+  ['path', { d: 'M7 11v10' }],
+  ['rect', { x: '12.5', y: '7.5', width: '4', height: '6', rx: '1.5' }],
+];
+
 // Category colours, brighter than the basemap so places stand out the way people expect from a street map.
 // Each family shares one colour: food is orange, shops are blue, nature is green, health is red.
 const colors = {
@@ -48,6 +65,8 @@ const colors = {
   services: '#5f6b78',
   // Google Maps marks cash machines in a blue violet of their own.
   cash: '#5c6bc0',
+  // Google Maps puts casinos, event centres and historic landmarks in a purple family; this violet is Wayline's own.
+  attractions: '#8a4bc2',
   parking: '#4a6aa6',
   worship: '#6a6f78',
   generic: '#68757d',
@@ -66,8 +85,11 @@ category(Coffee, colors.food, 14.5, ['cafe', 'coffee_shop', 'tea']);
 category(Croissant, colors.food, 14.5, ['bakery']);
 category(IceCreamCone, colors.food, 14.5, ['ice_cream']);
 category(Trees, colors.nature, 13.25, ['park'], 11.5);
-category(Trees, colors.nature, 12.5, ['nature_reserve', 'national_park'], 10.75);
-category(Trees, colors.nature, 14, ['golf_course', 'camp_site']);
+category(TreePine, colors.nature, 12.5, ['nature_reserve'], 10.75);
+category(Trees, colors.nature, 12.5, ['national_park'], 10.75);
+category(LandPlot, colors.nature, 14, ['golf_course']);
+category(Tent, colors.nature, 14, ['camp_site']);
+category(hikerSign, colors.nature, 15, ['trailhead'], 13.5);
 // Small gardens and playgrounds come in with the shops, not before the cafés around them.
 category(Trees, colors.nature, 15, ['garden', 'dog_park', 'playground']);
 category(TramFront, colors.transit, 12.75, ['station', 'railway_station', 'ferry_terminal'], 12.25);
@@ -107,16 +129,20 @@ category(Plus, colors.health, 15, ['doctors', 'dentist']);
 category(Pill, colors.health, 15, ['pharmacy', 'chemist']);
 category(Library, colors.civic, 14, ['library']);
 category(BookOpen, colors.civic, 14, ['community_centre']);
-category(PawPrint, colors.sights, 12, ['zoo'], 10.75);
+category(PawPrint, colors.nature, 12, ['zoo'], 10.75);
 category(Camera, colors.sights, 12, ['aquarium', 'theme_park'], 10.75);
 category(Camera, colors.sights, 13.5, ['attraction'], 11.75);
 category(Camera, colors.sights, 14.5, ['viewpoint', 'artwork']);
 category(Landmark, colors.sights, 13.25, ['museum'], 12);
-category(Trophy, colors.sights, 13.25, ['stadium'], 12);
+category(venueSign, colors.attractions, 13.25, ['stadium'], 12);
 category(Film, colors.sights, 14, ['cinema']);
 category(Drama, colors.sights, 14, ['theatre']);
 category(Palette, colors.sights, 14, ['gallery', 'arts_centre']);
-category(Landmark, colors.sights, 14, ['memorial', 'monument']);
+category(Castle, colors.attractions, 14, ['monument', 'castle', 'fort', 'ruins', 'archaeological_site', 'ship'], 13);
+// Other historic places are often just old houses, so they wait a little longer.
+category(Castle, colors.attractions, 15, ['historic'], 13.5);
+// Named memorials include small plaques, so they come in late unless they are well known.
+category(Castle, colors.attractions, 16, ['memorial'], 14);
 // Churches and temples are everywhere, so they come in late and make way for other places, as on Google Maps.
 category(Landmark, colors.worship, 16, ['place_of_worship']);
 // First Nations reserves and other Indigenous lands. They show as a name, like a city; the icon is for lists.
@@ -207,7 +233,8 @@ category(Caravan, colors.services, 17.5, ['caravan']);
 category(Flower, colors.services, 17.5, ['funeral_directors']);
 category(Target, colors.shopping, 17.5, ['hunting', 'weapons']);
 category(Martini, colors.food, 15, ['nightclub']);
-category(Dices, colors.sights, 15, ['casino', 'adult_gaming_centre', 'amusement_arcade', 'escape_game']);
+category(Dice3, colors.attractions, 15, ['casino'], 13.5);
+category(Dices, colors.sights, 15, ['adult_gaming_centre', 'amusement_arcade', 'escape_game']);
 category(Dumbbell, colors.nature, 15, ['sports_hall', 'dance', 'ice_rink', 'bowling_alley', 'trampoline_park', 'indoor_play']);
 category(Waves, colors.nature, 15, ['water_park']);
 category(cashMachine, colors.cash, 17.5, ['atm']);
@@ -221,7 +248,8 @@ category(Gavel, colors.civic, 15, ['courthouse']);
 category(Shield, colors.civic, 16, ['ranger_station']);
 category(HandHeart, colors.civic, 16, ['social_facility', 'social_centre', 'animal_shelter']);
 category(Info, colors.sights, 16, ['information']);
-category(Building2, colors.services, 16, ['conference_centre', 'events_venue', 'exhibition_centre', 'studio', 'research_institute']);
+category(venueSign, colors.attractions, 15, ['conference_centre', 'events_venue', 'exhibition_centre'], 13.5);
+category(Building2, colors.services, 16, ['studio', 'research_institute']);
 
 const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
   ['animal', { glyph: PawPrint, color: colors.sights }],

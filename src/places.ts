@@ -63,6 +63,7 @@ const localPlaceId = /^(pois|places):\d+$/;
 export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
   : place.kind === 'atm' ? 'ATM'
   : place.kind === 'aboriginal_lands' ? 'Indigenous lands'
+  : place.kind === 'historic' ? 'Historical landmark'
   : place.kind.replaceAll('_', ' ').replace(/^./, (character) => character.toUpperCase());
 let placeData: Promise<Place[]> | undefined;
 let basePlaces: Promise<Place[]> | undefined;

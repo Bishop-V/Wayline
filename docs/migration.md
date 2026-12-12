@@ -442,6 +442,21 @@ npm run build
 
 **Check:** search a well-known bridge in the region. Its page should say Bridge, and the map should show a grey pin with a bridge icon beside its name.
 
+## More Google-style pins
+
+Casinos, event centres, arenas and historic places now have violet pins; golf courses, zoos, campgrounds, nature preserves and trailheads have green ones, each with its own sign. Tile pins outside the region pick this up with a build. The catalog now also reads `historic=*` and `highway=trailhead`, so rebuild it to give those places pins inside the region:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run data:prepare -- --pois
+npm run build
+```
+
+As with bridges, run `--details-extract` again afterwards if the server uses a wider extract for traffic lights and parking.
+
+**Check:** find a casino, a golf course and a campground on the map: a violet die, a green flag and a green tent.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
