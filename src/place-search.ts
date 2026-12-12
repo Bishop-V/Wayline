@@ -143,7 +143,7 @@ function mergeDuplicates(a: Place, b: Place) {
   };
 }
 
-function rankPlaces(input: string, center: Point, places: Place[], limit: number) {
+function rankMatches(input: string, center: Point, places: Place[]) {
   const query = field(normalize(input));
   if (!query.value) return [];
   const intent = explicitIntents.find(({ words }) => words.test(query.value));
@@ -172,7 +172,42 @@ function rankPlaces(input: string, center: Point, places: Place[], limit: number
       ranked.set(key, { ...best, place: mergeDuplicates(best.place, best === result ? existing.place : result.place) });
     } else ranked.set(key, result);
   }
-  return [...ranked.values()].sort(compare).slice(0, limit).map(({ place }) => place);
+  return [...ranked.values()].sort(compare);
+}
+
+function rankPlaces(input: string, center: Point, places: Place[], limit: number) {
+  return rankMatches(input, center, places).slice(0, limit).map(({ place }) => place);
+}
+
+const withoutThe = (value: string) => value.replace(/^the /, '');
+const metres = (squared: number) => Math.sqrt(squared) * 111_195;
+
+/**
+ * The one place a submitted search means, as Google Maps opens a place straight away instead of listing results.
+ * That's a place whose name, or another name it's known by, is exactly what was typed. Several places with that
+ * name close together, such as a chain's branches, keep the list; a namesake far away doesn't count against a near one.
+ */
+export function directMatch(input: string, center: Point, places: Place[]) {
+  const query = withoutThe(normalize(input));
+  if (!query) return;
+  const distanceTo = proximityTo(center);
+  const exact: { place: Place; distance: number }[] = [];
+  for (const place of places) {
+    if (place.kind === 'Coordinates' || place.id.startsWith('pin:')) continue;
+    const { names, address } = searchFields(place);
+    const named = names.some((name) => withoutThe(name.value) === query);
+    const addressed = /^\d/.test(query) && address.some((value) => value.value === normalizeAddress(input));
+    if (!named && !addressed) continue;
+    const point = place.point;
+    // The same stop or station from two sources, or a pair of platforms, is one place.
+    if (exact.some((other) => metres(proximityTo(other.place.point)(point)) < 150)) continue;
+    exact.push({ place, distance: metres(distanceTo(point)) });
+  }
+  if (exact.length === 1) return exact[0].place;
+  if (!exact.length) return;
+  exact.sort((a, b) => a.distance - b.distance);
+  const [nearest, next] = exact;
+  return next.distance >= 3 * nearest.distance && next.distance - nearest.distance >= 25_000 ? nearest.place : undefined;
 }
 
 const longestWord = (value: string) => value.split(' ').reduce((best, word) => word.length > best.length ? word : best, '');

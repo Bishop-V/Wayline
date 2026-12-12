@@ -410,6 +410,23 @@ npm run build
 
 **Check:** open the site over a residential area and zoom in until street names appear. Streets should show as clear grey-blue lines with dark names, and no building shapes yet. Zoom in about two steps more: buildings should appear.
 
+## Search that opens places by name, and search tags
+
+A search that is exactly a place's name, or another name it goes by, now opens that place straight away, as Google Maps does. Searches for a kind of place, such as `ATM`, still list places, are kept in Recents and turn into a tag at the top of the map while Saved or Recents is open.
+
+The other names come from the place catalog, which now also reads `official_name`, `old_name`, `nat_name`, `reg_name`, `int_name` and the local-language `name` beside the short, alternative and local names it read before. Rebuild the catalog so they're searchable, then build:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run data:prepare -- --pois
+npm run build
+```
+
+Without the catalog rebuild everything still works; places are only found by the names the old catalog has.
+
+**Check:** search the full name of a well-known place, such as an airport or a university. Its page should open with no list. Search `ATM`: a list shows. Open Recents: the list makes way for a tag reading ATM at the top of the map, and pressing it brings the list back.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
