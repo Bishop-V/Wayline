@@ -21,7 +21,13 @@ void completeSignIn(url).then((result) => {
     status.textContent = result.error;
     return;
   }
-  status.textContent = `You're signed in to OpenStreetMap as ${result.user.name}. You can close this window.`;
+  if (result.linkError) {
+    status.textContent = `You're signed in to OpenStreetMap as ${result.user.name}, but it wasn't linked: ${result.linkError}`;
+    return;
+  }
+  status.textContent = result.account
+    ? `You're signed in to Wayline with OpenStreetMap as ${result.user.name}. You can close this window.`
+    : `You're signed in to OpenStreetMap as ${result.user.name}. You can close this window.`;
   if (result.popup) {
     window.close();
     return;

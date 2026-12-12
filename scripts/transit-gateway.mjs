@@ -36,7 +36,7 @@ function cacheKey(params) {
   return sorted.toString();
 }
 
-function clientAddress(request) {
+export function clientAddress(request) {
   const remote = request.socket?.remoteAddress ?? '';
   const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
   const forwarded = request.headers['x-forwarded-for'];

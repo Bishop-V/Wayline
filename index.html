@@ -295,6 +295,7 @@
           <button type="button" data-view-link="route"><i data-lucide="corner-up-right"></i> Directions</button>
           <button type="button" id="add-place" hidden><i data-lucide="map-pin-plus"></i> Add a missing place</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
+          <button id="open-account" type="button" aria-haspopup="dialog" aria-controls="account" hidden><i data-lucide="circle-user"></i> Account</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
           <button type="button" data-about><i data-lucide="info"></i> About this map</button>
           <button type="button" disabled><i data-lucide="languages"></i> Language <small>Coming soon</small></button>
@@ -310,12 +311,18 @@
       <label class="settings-row"><span>Appearance</span><select id="theme-preference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <label class="settings-row"><span>24-hour clock</span><input id="clock-preference" type="checkbox" role="switch"></label>
     </dialog>
+    <dialog id="account" class="account" aria-labelledby="account-title">
+      <div class="dialog-head"><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>
+      <div class="account-body"></div>
+      <p class="account-status" role="status"></p>
+    </dialog>
     <dialog id="about" aria-labelledby="about-title">
       <div class="dialog-head"><h2 id="about-title">About this map</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close"><i data-lucide="x"></i></button></form></div>
       <p>Map tiles and searchable places are based on <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors’ data</a>. The basemap is a <a href="https://docs.protomaps.com/basemaps/downloads">Protomaps</a> regional extract.</p>
       <p id="map-provenance" hidden></p>
       <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
       <p>MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
+      <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, and the name and number of any OpenStreetMap account you link. It doesn’t keep your OpenStreetMap password or sign-in.</p>
       <p>Saved places and recent searches stay in your browser. Search suggestions run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Weather requests use the approximate map center.</p>
       <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>
       <section id="offline-area" class="offline-area" aria-label="Offline map" hidden>

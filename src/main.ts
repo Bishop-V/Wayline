@@ -6,6 +6,7 @@ import type { MapArea } from './areas';
 import { onMovePlace, renderPlaceContribution } from './contribute';
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled } from './osm-api';
+import { setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
@@ -2535,7 +2536,11 @@ mapMenu.addEventListener('close', () => {
   window.clearTimeout(logoHoverTimer);
   for (const button of menuButtons) button.setAttribute('aria-expanded', String(mapMenu.open));
 });
-for (const dialog of [mapMenu, about, photoViewer, settings]) dialog.addEventListener('close', focusRecentSearchInput);
+const accountDialog = byId<HTMLDialogElement>('account');
+const openAccountButton = byId<HTMLButtonElement>('open-account');
+const openAccount = setupAccount(accountDialog, openAccountButton);
+for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+openAccountButton.addEventListener('click', () => closeMapMenu(openAccount));
 byId('open-settings').addEventListener('click', () => closeMapMenu(() => settings.showModal()));
 sidebarSwitch.checked = readLocal<boolean>('show-sidebar', true) !== false;
 function syncSidebar(animate = false) {

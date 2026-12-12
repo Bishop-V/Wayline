@@ -9,6 +9,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [README](../README.md#transit-trip-planning) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
+| Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
 
@@ -241,6 +242,25 @@ Transitous is off by default, so trip plans stay on the server. When development
    It should answer `200` with `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
 
 Other settings are in the [README](../README.md#transit-trip-planning).
+
+## Adding accounts
+
+1. Check `node --version` prints 22.13 or newer.
+2. Run the service beside MOTIS, the same way you run MOTIS (a systemd service or similar), from the Wayline folder:
+
+   ```sh
+   npm run accounts
+   ```
+
+   It keeps accounts in `.data/accounts.db`.
+3. Copy the `/api/account/*` block and the `servers { trusted_proxies … }` global option from `config/Caddyfile` into the Caddy setup that serves the site, then restart Caddy as in step 6. If the site is served by `npm start`, restart that instead; it already includes accounts.
+4. Check it:
+
+   ```sh
+   curl -s -D - http://127.0.0.1:8088/api/account/me
+   ```
+
+   It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Menu → Account** should appear, and **Sign in with OpenStreetMap** there should come back signed in.
 
 ## Not covered here
 

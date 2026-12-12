@@ -1,6 +1,8 @@
-// OpenStreetMap sign-in, Notes and small tag edits, run entirely in the browser.
-// Sign-in uses OAuth 2.0 with PKCE, so Wayline never sees a password and needs no server secret.
+// OpenStreetMap sign-in, Notes and small tag edits, run in the browser.
+// Sign-in uses OAuth 2.0 with PKCE, so Wayline never sees a password and needs no server secret. When the server runs
+// Wayline accounts, it finishes the sign-in so it can sign the person in to Wayline too; edits still go from the browser.
 import settings from '../config/contributions.json';
+import type { WaylineAccount } from './account-api';
 
 export type Point = [number, number];
 export type OsmUser = { id: number; name: string };
@@ -8,7 +10,9 @@ export type TagChanges = Record<string, string | null>;
 export type TagDifference = { key: string; from?: string; to?: string };
 export type LoadedElement = { feature: string; element: Element; tags: Record<string, string>; version: number };
 type Session = { token: string; user: OsmUser; server: string };
-type PendingLogin = { state: string; verifier: string; returnTo: string; popup: boolean; server: string; expires: number };
+type PendingLogin = {
+  state: string; verifier: string; returnTo: string; popup: boolean; server: string; expires: number; link?: boolean;
+};
 export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?: string };
 
 const env = import.meta.env as Record<string, string | undefined>;
@@ -111,13 +115,18 @@ async function codeChallenge(verifier: string) {
   return base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
 }
 
-/** Starts sign-in. Call it straight from a click so the browser allows the sign-in window. */
-export function signIn(returnTo = location.href) {
+/**
+ * Starts sign-in. Call it straight from a click so the browser allows the sign-in window.
+ * With link, the OpenStreetMap account is also linked to the Wayline account that is signed in.
+ */
+export function signIn(returnTo = location.href, { link = false } = {}) {
   if (!loginAvailable) throw new Error('OpenStreetMap sign-in is not set up on this server.');
   const popup = window.open('', 'wayline-osm-login', 'popup,width=560,height=720');
   const state = base64Url(crypto.getRandomValues(new Uint8Array(16)));
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
-  const pending: PendingLogin = { state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000 };
+  const pending: PendingLogin = {
+    state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000, link,
+  };
   localStorage.setItem(pendingKey, JSON.stringify(pending));
   return codeChallenge(verifier).then((challenge) => {
     const authorize = new URL(osmWebsite + '/oauth2/authorize');
@@ -150,6 +159,17 @@ export async function completeSignIn(url = new URL(location.href)) {
     return fail('This sign-in link has expired. Start again from Wayline.');
   }
   try {
+    const viaAccounts = testServer ? undefined : await accountSignIn(code, pending);
+    if (viaAccounts && 'error' in viaAccounts) return fail(viaAccounts.error);
+    if (viaAccounts) {
+      const session: Session = { token: viaAccounts.token, user: viaAccounts.user, server: osmApi };
+      localStorage.setItem(sessionKey, JSON.stringify(session));
+      broadcast({ type: 'signed-in', error: viaAccounts.linkError });
+      return {
+        ok: true as const, user: session.user, popup: pending.popup, returnTo: pending.returnTo,
+        account: viaAccounts.account, linkError: viaAccounts.linkError,
+      };
+    }
     const response = await fetch(osmWebsite + '/oauth2/token', {
       method: 'POST',
       body: new URLSearchParams({
@@ -169,6 +189,28 @@ export async function completeSignIn(url = new URL(location.href)) {
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'The sign-in could not be completed.');
   }
+}
+
+type AccountSignIn = { token: string; user: OsmUser; account: WaylineAccount | null; linkError?: string } | { error: string };
+
+/**
+ * Hands the one-time code to Wayline's accounts service, which finishes the sign-in with OpenStreetMap and signs the
+ * person in to Wayline. Returns undefined when this server has no accounts, so the browser finishes it alone.
+ */
+async function accountSignIn(code: string, pending: PendingLogin): Promise<AccountSignIn | undefined> {
+  let response: Response;
+  try {
+    response = await fetch(new URL('api/account/osm', base), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, verifier: pending.verifier, redirectUri, server: osmApi, link: pending.link === true }),
+    });
+  } catch { return; }
+  if (!response.headers.get('X-Wayline-Accounts')) return;
+  const body = await response.json().catch(() => ({})) as Partial<AccountSignIn> & { error?: string; fallback?: boolean };
+  if (body.fallback) return;
+  if (!response.ok || !('token' in body) || !body.token || !body.user) return { error: body.error || 'The sign-in could not be completed.' };
+  return { token: body.token, user: body.user, account: body.account ?? null, linkError: body.linkError };
 }
 
 export async function signOut() {
