@@ -4,6 +4,7 @@ import type { ExpressionSpecification, LayerSpecification, StyleSpecification } 
 import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, sidewalkKinds, trailKinds } from './map-detail';
 import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
+import { withShortStreetNames } from './street-names';
 import { areaLabelHoverColor, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -158,6 +159,9 @@ export function mapStyle(theme: Theme, { webPins = true } = {}): StyleSpecificat
     if (layer.id === 'roads_shields') layer.layout['symbol-spacing'] = [
       'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail,
     ];
+    if (layer.id === 'roads_labels_minor' || layer.id === 'roads_labels_major') {
+      layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field']) as ExpressionSpecification;
+    }
     if (layer.id === 'roads_labels_minor') {
       layer.minzoom = roadBands.local.labelZoom;
       layer.layout['text-size'] = 11;

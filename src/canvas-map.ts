@@ -17,6 +17,7 @@ import { measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
+import { shortStreetName } from './street-names';
 
 const [west, south, east, north] = mapBounds;
 const bounds = L.latLngBounds([south, west], [north, east]);
@@ -30,6 +31,17 @@ const majorRoadLabelSpacing = linear([
   [11 + leafletZoomOffset, roadLabelSpacing.major.overview],
   [14 + leafletZoomOffset, roadLabelSpacing.major.detail],
 ]);
+
+/** Road names draw shortened the way Google Maps writes them ("53 St NW"), as on the MapLibre map. */
+function withShortStreetLabel(symbolizer: LineLabelSymbolizer) {
+  const { text } = symbolizer;
+  const get = text.get.bind(text);
+  text.get = (zoom, feature) => {
+    const name = get(zoom, feature);
+    return name && shortStreetName(name);
+  };
+  return symbolizer;
+}
 
 type BasemapLabel = { id?: number; name: string; kind: string; sourceLayer?: 'pois'; drawHighlight?: (context: CanvasRenderingContext2D) => void };
 
@@ -91,12 +103,12 @@ function canvasLabels(
     ranked.push({ priority, rule: {
       dataLayer: 'roads', minzoom: minzoom + leafletZoomOffset, filter,
       sort: (a, b) => Number(a.min_zoom ?? 0) - Number(b.min_zoom ?? 0),
-      symbolizer: new LineLabelSymbolizer({
+      symbolizer: withShortStreetLabel(new LineLabelSymbolizer({
         labelProps: ['name:en', 'name'], font: major ? '400 12px sans-serif' : '400 11px sans-serif',
         fill: major ? palette.roads_label_major : palette.roads_label_minor,
         stroke: major ? palette.roads_label_major_halo : palette.roads_label_minor_halo,
         width: 2, repeatDistance: major ? majorRoadLabelSpacing : 325,
-      }),
+      })),
     } });
   };
   roadLabel(labelPriority.highway, 11, (_zoom, feature) => feature.props.kind === 'highway');
