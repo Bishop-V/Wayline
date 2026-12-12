@@ -390,7 +390,7 @@ private fun trafficSignalBitmap(context: Context, dark: Boolean): Bitmap {
     return bitmap
 }
 
-/** One tile of the diagonal hatching on parking lots. */
+/** One tile of the soft diagonal stripes on parking lots, as on the web map. */
 private fun parkingHatchBitmap(context: Context, dark: Boolean): Bitmap {
     val density = context.resources.displayMetrics.density
     val size = 6f
@@ -398,9 +398,9 @@ private fun parkingHatchBitmap(context: Context, dark: Boolean): Bitmap {
     val canvas = Canvas(bitmap)
     canvas.scale(density, density)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (dark) 0x17FFFFFF else 0x8C969EAC.toInt()
+        color = if (dark) 0x0DFFFFFF else 0xFFEAECF0.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 0.7f
+        strokeWidth = 1.6f
         strokeCap = Paint.Cap.SQUARE
     }
     for (offset in listOf(-size, 0f, size)) canvas.drawLine(offset, size, offset + size, 0f, paint)

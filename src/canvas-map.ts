@@ -442,11 +442,11 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     pane: 'map-details', interactive: false,
     style: (feature) => {
       const colors = mapDetailColors(theme);
-      const aisleWidth = linear([[mapDetailZoom.parkingAisle + leafletZoomOffset, 2.5], [17, 4], [18, 6], [19, 9.5], [21, 22]]);
+      const aisleWidth = linear([[mapDetailZoom.parkingAisle + leafletZoomOffset, 3], [17, 4], [18, 6], [19, 9.5], [21, 22]]);
       return feature?.properties.detail === 'parking_aisle'
         ? { renderer: detailRenderer, color: colors.aisle, weight: aisleWidth(map.getZoom()), lineCap: 'round', lineJoin: 'round', opacity: 1 }
         // Without a hatching pattern in Leaflet, a light see-through fill keeps buildings in the lot visible.
-        : { renderer: detailRenderer, stroke: false, fillColor: colors.parking, fillOpacity: 0.7 };
+        : { renderer: detailRenderer, color: colors.parkingEdge, weight: 0.75, opacity: 1, fillColor: colors.parking, fillOpacity: 0.8 };
     },
     pointToLayer: (_feature, point) => L.marker(point, { pane: 'traffic-signals', icon: signalIcon(), interactive: false, keyboard: false }),
   }).addTo(map);
