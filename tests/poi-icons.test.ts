@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import { Building2, Circle, GraduationCap, PencilRuler, Store } from 'lucide';
+import { Banknote, Building2, Circle, GraduationCap, PencilRuler, Store } from 'lucide';
 
 // Every place gets a sign of its own on its pin, its place page and its category line, and shop units drawn
 // as rooms show as pins rather than as bare names on the floor plan.
@@ -28,6 +28,15 @@ test('stationery and other everyday shops have their own signs', () => {
   for (const kind of ['beauty', 'massage', 'tanning', 'computer', 'toys', 'greengrocer', 'veterinary', 'atm']) {
     assert.notEqual(symbols.poiSymbol(kind).glyph, Store, kind);
   }
+});
+
+test('cash machines get a cash machine sign in a blue violet of their own, as on Google Maps', () => {
+  const atm = symbols.poiSymbol('atm');
+  assert.notEqual(atm.glyph, Banknote);
+  assert.ok(atm.glyph.some(([tag]) => tag === 'rect'));
+  assert.notEqual(atm.color, symbols.poiSymbol('bank').color);
+  assert.notEqual(atm.color, symbols.poiSymbol('payment_centre').color);
+  assert.match(atm.color, /^#[0-9a-f]{6}$/i);
 });
 
 test('unknown kinds fall back to a shopfront, never an empty circle', () => {

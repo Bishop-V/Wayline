@@ -16,6 +16,12 @@ type SymbolStyle = { glyph: IconNode; color: string; zoom: number; landmarkZoom?
 const styles = new Map<string, SymbolStyle>();
 const parkingSign: IconNode = [['path', { d: 'M8 20V4h5a4.5 4.5 0 0 1 0 9H8' }]];
 const hospitalSign: IconNode = [['path', { d: 'M6 4v16M18 4v16M6 12h12' }]];
+// A cash machine as Google Maps draws it: the dispenser slot with a banknote coming out of it.
+const cashMachine: IconNode = [
+  ['rect', { x: '3', y: '3.5', width: '18', height: '6.5', rx: '1.5' }],
+  ['path', { d: 'M7 10v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9' }],
+  ['circle', { cx: '12', cy: '15', r: '1.75' }],
+];
 
 // Category colours, brighter than the basemap so places stand out the way people expect from a street map.
 // Each family shares one colour: food is orange, shops are blue, nature is green, health is red.
@@ -33,6 +39,8 @@ const colors = {
   education: '#6656b8',
   school: '#6656b8',
   services: '#5f6b78',
+  // Google Maps marks cash machines in a blue violet of their own.
+  cash: '#5c6bc0',
   parking: '#4a6aa6',
   worship: '#6a6f78',
   generic: '#68757d',
@@ -195,7 +203,8 @@ category(Martini, colors.food, 15, ['nightclub']);
 category(Dices, colors.sights, 15, ['casino', 'adult_gaming_centre', 'amusement_arcade', 'escape_game']);
 category(Dumbbell, colors.nature, 15, ['sports_hall', 'dance', 'ice_rink', 'bowling_alley', 'trampoline_park', 'indoor_play']);
 category(Waves, colors.nature, 15, ['water_park']);
-category(Banknote, colors.services, 17.5, ['atm', 'payment_centre']);
+category(cashMachine, colors.cash, 17.5, ['atm']);
+category(Banknote, colors.services, 17.5, ['payment_centre']);
 category(PlugZap, colors.services, 17.5, ['charging_station']);
 category(Bike, colors.services, 17.5, ['bicycle_parking']);
 category(Siren, colors.civic, 15, ['police', 'fire_station']);
