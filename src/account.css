@@ -1,0 +1,22 @@
+/* The Account dialog. Field styling follows the place contribution forms. */
+#account { width: min(25rem, calc(100% - 2rem)); }
+.account-body > * + * { margin-top: 0.85rem; }
+.account-body > .primary-button { width: 100%; }
+.account-form { display: grid; gap: 0.75rem; }
+.account-form[inert] { opacity: 0.7; }
+.account-form > .primary-button { justify-self: start; }
+.account-field { display: grid; gap: 0.3rem; font-size: 0.875rem; font-weight: 600; }
+.account-field small { margin: 0; color: var(--muted); font-weight: 400; }
+.account-field input { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; }
+.account-or { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); font-size: 0.8125rem; }
+.account-or::before, .account-or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+.account-who { font-weight: 600; }
+.account-note { color: var(--muted); font-size: 0.8125rem; }
+.account-section { padding-top: 0.85rem; border-top: 1px solid var(--border); }
+.account-section h3 { margin: 0; font-size: 0.9375rem; }
+.account-section p { margin-top: 0.4rem; }
+.account-section > .account-form, .account-section > .primary-button { margin-top: 0.75rem; }
+.account-section summary { cursor: pointer; font-weight: 600; font-size: 0.9375rem; }
+.account-sign-out { display: block; }
+.account-status:empty { display: none; }
+.account-status { font-size: 0.875rem; }

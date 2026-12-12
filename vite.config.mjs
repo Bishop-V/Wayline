@@ -4,7 +4,7 @@ import { link, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
 import northAmerica from './config/basemaps/north-america.json' with { type: 'json' };
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
 import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
@@ -55,7 +55,26 @@ function transitSnapshots(server) {
   });
 }
 
-export default defineConfig(async ({ command }) => {
+/** Serves /api/account/* from the same process as the dev or preview server, with its own SQLite file. */
+function accountRoutes(env, dev) {
+  let handler;
+  return (server) => {
+    handler ??= import('./scripts/accounts.mjs').then(async ({ accountSettings, createAccounts, openAccountStore }) => {
+      const settings = { ...accountSettings(env), ...(dev ? { secureCookies: false } : {}) };
+      return createAccounts(await openAccountStore(settings.database), settings);
+    }).catch((error) => {
+      console.warn('Wayline accounts are off: ' + error.message + ' (they need Node.js 22.13 or newer).');
+      return undefined;
+    });
+    server.middlewares.use((request, response, next) => {
+      if (!request.url?.includes('/api/account/')) { next(); return; }
+      handler.then((accounts) => (accounts ? accounts(request, response, next) : next())).catch(next);
+    });
+  };
+}
+
+export default defineConfig(async ({ command, mode }) => {
+  const env = { ...process.env, ...loadEnv(mode, process.cwd(), 'VITE_') };
   const onlineBasemap = command === 'build' && process.env.WAYLINE_BASEMAP === 'north-america' ? northAmerica : null;
   const onlineArchive = onlineBasemap && join('.data', 'basemaps', onlineBasemap.archive);
   const source = join('maps', region.archive);
@@ -100,6 +119,7 @@ export default defineConfig(async ({ command }) => {
       { name: 'wayline-transit-plans', configureServer: transitPlans, configurePreviewServer: transitPlans },
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
+      { name: 'wayline-accounts', configureServer: accountRoutes(env, true), configurePreviewServer: accountRoutes(env, false) },
     ],
     build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html' } } },
     server: { proxy: api },

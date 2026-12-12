@@ -25,6 +25,10 @@ Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog an
 
 Place pages show Wikimedia Commons photos and nearby Panoramax street-level pictures. Once a Wikimedia sign-in app is registered, visitors can upload their own photos of a place to Commons with their own account. See [place photos](docs/commons-photos.md) for setup, privacy, and the registration steps.
 
+## Accounts
+
+People can make a Wayline account with a username and password, sign in with OpenStreetMap alone, link OpenStreetMap to an account, and later add a username and password to an OpenStreetMap-only sign-in. Accounts live in a small SQLite file on your server, run with `npm run accounts`. See [accounts](docs/accounts.md).
+
 ## Area outlines
 
 Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.
