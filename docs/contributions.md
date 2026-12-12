@@ -4,7 +4,7 @@ Place pages let people fix what Wayline shows. Every change goes to OpenStreetMa
 
 ## What people see
 
-- **Last checked.** Each place shows when someone last confirmed it in person (`check_date`, `check_date:opening_hours` or `survey:date`). Where no check is recorded, it shows when the place was last edited on OpenStreetMap.
+- **Last checked.** Each place shows when someone last reviewed its details and confirmed they're still right (`check_date`, `check_date:opening_hours` or `survey:date`), as "Last checked". This is a review date, not necessarily an in-person visit. Where no check is recorded, it shows when the place was last edited on OpenStreetMap.
 - **Suggest an edit.** Opens a small dialog. People who are signed in to OpenStreetMap can edit the name, opening hours, phone, website and step-free entry. Opening hours use a day-by-day picker with "Open 24 hours", split hours and closing times after midnight, shown in the 12- or 24-hour clock from Wayline's settings. It writes OpenStreetMap's `opening_hours` format, keeps public holiday rules such as `PH off`, and leaves hours untouched unless they change. Hours too detailed for the picker open as text. Everyone can report a problem as a public OpenStreetMap Note. A link opens the full OpenStreetMap editor.
 - **One quiet question.** At most one line at the bottom of a business's Overview, and only when something is missing or old:
   1. "Is it still open?" when the newest check or edit is more than `staleAfterDays` old (365 by default).
