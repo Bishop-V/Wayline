@@ -23,6 +23,16 @@
 }
 .editor-title { display: flex; align-items: center; gap: 0.5rem; margin-inline-end: auto; min-width: 0; white-space: nowrap; }
 .editor-title strong { font-size: 1rem; }
+.editor-wip {
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.4rem;
+  background: #d32f2f;
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
 .editor-badge { padding: 0.15rem 0.5rem; border-radius: 999px; background: color-mix(in srgb, #d9650b 18%, var(--panel)); font-size: 0.75rem; font-weight: 600; }
 .editor-tools { display: flex; gap: 0.25rem; padding: 0.2rem; border-radius: var(--control-radius); background: var(--soft); }
 .editor-tool, .editor-done, .editor-icon-button, .editor-secondary {

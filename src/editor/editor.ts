@@ -291,6 +291,9 @@ function createEditor(options: EditorOptions) {
       const way = g.way(hit.id);
       const spot = way && g.complete(way) ? nearestSegment(g, way, loc) : undefined;
       if (way && spot && editorMap.pixels(loc, spot.loc) < 14) {
+        // Corners are hidden until a line is hovered, so a click close to one joins at that corner instead of beside it.
+        const corner = way.nodes.map((id) => g.node(id)).find((node) => node && editorMap.pixels(loc, node.loc) < 10);
+        if (corner) return [g, corner.id];
         const [withNode, id] = actions.addNode(g, spot.loc);
         return [actions.insertNode(withNode, way.id, id, spot.index), id];
       }
@@ -444,6 +447,11 @@ function createEditor(options: EditorOptions) {
   doneButton.prepend(icon('arrow-left'));
   const title = element('div', 'editor-title');
   title.append(element('strong', '', 'Edit the map'));
+  // The editor is still being built, so it says so plainly next to its name.
+  const wip = element('span', 'editor-wip', 'W.I.P.');
+  wip.title = 'Work in progress: the editor is still being built.';
+  wip.setAttribute('aria-label', 'Work in progress');
+  title.append(wip);
   if (testServer) title.append(element('span', 'editor-badge', 'Test server'));
   const tools = element('div', 'editor-tools');
   tools.setAttribute('role', 'toolbar');
