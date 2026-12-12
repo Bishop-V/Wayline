@@ -1,5 +1,5 @@
 import {
-  Armchair, Baby, Backpack, Banknote, Bath, BedDouble, Beef, Beer, Bike, Blinds, BookOpen, Building2, BusFront, Cake,
+  Armchair, Baby, Backpack, Banknote, Bath, BedDouble, Beer, Bike, Blinds, BookOpen, Building2, BusFront, Cake,
   Camera, Candy, CarFront, Caravan, Clapperboard, Coffee, CookingPot, Croissant, CupSoda, Dices, DoorOpen, Drama,
   Droplets, Dumbbell, Ear, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
   GlassWater, Glasses, GraduationCap, Guitar, Hammer, HandCoins, HandHeart, IceCreamCone, Info, Key, Lamp, Landmark,
@@ -68,7 +68,7 @@ category(ShoppingBag, colors.shopping, 15, ['cannabis', 'charity', 'e-cigarette'
 category(Shirt, colors.shopping, 15, ['clothes']);
 category(BookOpen, colors.shopping, 15, ['books']);
 category(Sofa, colors.shopping, 15, ['furniture', 'interior_decoration']);
-category(Beef, colors.shopping, 15, ['butcher']);
+category(Store, colors.shopping, 15, ['butcher']);
 category(Wine, colors.shopping, 15, ['alcohol']);
 category(Glasses, colors.shopping, 17.5, ['optician']);
 category(Flower2, colors.shopping, 17.5, ['florist', 'garden_centre']);
