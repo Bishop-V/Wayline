@@ -6,25 +6,25 @@ How Google Maps switches map types and extra layers, what each layer's colours m
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| **Web:** the Layers button sits at the bottom left of the map. A click switches between Map and Satellite. Hovering it shows more choices, and **More** opens the Map details panel. | [Layers help (computer)][hc-layers] | Layers button at the bottom left with a quick row on hover and a Map details panel ([map-layers-ui.ts](../../src/map-layers-ui.ts), PR #42). |
-| **Android:** the Layers button is at the top right. It offers the map type and map details. | [Layers help (Android)][hc-layers-android] | The Android app should put it top right if it follows Google. |
-| A layer is shown greyed out where Google doesn't have enough data for the area. | [Layers help (computer)][hc-layers] | Traffic is greyed out everywhere (no free source). Globe view is disabled without a worldwide basemap. |
-| Android can start in Satellite: Settings > "Start maps in satellite view". | [Layers help (Android)][hc-layers-android] | Layer choices are remembered in the browser. |
+| **Web:** the Layers button sits at the bottom left of the map. A click switches between Map and Satellite. Hovering it shows more choices, and **More** opens the Map details panel. | [Layers help (computer)][hc-layers] | **Matches.** Layers button at the bottom left with a quick row on hover and a Map details panel ([map-layers-ui.ts](../../src/map-layers-ui.ts), PR #42). |
+| **Android:** the Layers button is at the top right. It offers the map type and map details. | [Layers help (Android)][hc-layers-android] | **Not checked.** The Android app should put it top right if it follows Google. |
+| A layer is shown greyed out where Google doesn't have enough data for the area. | [Layers help (computer)][hc-layers] | **Matches.** Traffic is greyed out everywhere (no free source). Globe view is disabled without a worldwide basemap. |
+| Android can start in Satellite: Settings > "Start maps in satellite view". | [Layers help (Android)][hc-layers-android] | **Partly.** Layer choices are remembered in the browser. |
 
 ## What the web panel offers
 
 | Choice | Google Maps (web) | Wayline today |
 |---|---|---|
-| Map type | Default map or Satellite. | Map or Satellite (EOX Sentinel-2, about 10 m per pixel, soft at street level). |
-| Terrain | Shows contour lines and grey height numbers. | Hillshading from Mapzen terrarium tiles. No contour lines or height numbers. |
-| Traffic | Green means no delays, orange moderate, red slow (darker red slower). Incidents get icons; closures are dotted red lines. | Greyed out. |
-| Transit | Lines are usually drawn in the transit agency's own colours. Clicking a stop shows its departures. | Rail and transit lines from the basemap, plus the region's own rail shapes and departure boards. |
-| Biking | Dark green: trails without cars. Green: bike lanes. Dotted green: bike-friendly roads. Dashed dark green: unpaved trails. | Cycleways from the basemap. Check the line styles against this legend. |
-| Street View | Blue lines show where Street View imagery exists. | Panoramax coverage; a picture opens in Panoramax's viewer. |
-| Globe view | Shows the Earth as a globe when zoomed out. In Satellite, a 3D button at the lower right (below the compass) adds 3D buildings and imagery. Needs WebGL; weaker computers get a 2D mode. | Globe view with the worldwide basemap. No 3D buildings. |
-| Air quality | Shows air quality on the map. | Open-Meteo, US AQI. |
-| Travel time | Shows the area you can reach within a set time. | Valhalla isochrone, 15 or 30 minutes, walking or driving. |
-| Wildfires | Shows active fires. | NASA GIBS fire hotspots. |
+| Map type | Default map or Satellite. | **Partly.** Map or Satellite (EOX Sentinel-2, about 10 m per pixel, soft at street level). |
+| Terrain | Shows contour lines and grey height numbers. | **Partly.** Hillshading from Mapzen terrarium tiles. No contour lines or height numbers. |
+| Traffic | Green means no delays, orange moderate, red slow (darker red slower). Incidents get icons; closures are dotted red lines. | **Won't match:** there is no free worldwide traffic source, so Traffic is shown greyed out. |
+| Transit | Lines are usually drawn in the transit agency's own colours. Clicking a stop shows its departures. | **Partly.** Rail and transit lines from the basemap, plus the region's own rail shapes and departure boards. |
+| Biking | Dark green: trails without cars. Green: bike lanes. Dotted green: bike-friendly roads. Dashed dark green: unpaved trails. | **Not checked.** Cycleways come from the basemap; compare their line styles with this legend. |
+| Street View | Blue lines show where Street View imagery exists. | **Won't match:** Google's imagery isn't open, so the layer shows Panoramax coverage instead, and a picture opens in Panoramax's viewer. |
+| Globe view | Shows the Earth as a globe when zoomed out. In Satellite, a 3D button at the lower right (below the compass) adds 3D buildings and imagery. Needs WebGL; weaker computers get a 2D mode. | **Partly.** Globe view with the worldwide basemap. No 3D buildings. |
+| Air quality | Shows air quality on the map. | **Matches.** From Open-Meteo, US AQI. |
+| Travel time | Shows the area you can reach within a set time. | **Matches.** Valhalla isochrone, 15 or 30 minutes, walking or driving. |
+| Wildfires | Shows active fires. | **Matches.** NASA GIBS fire hotspots. |
 
 Source for the Google column: [Layers help (computer)][hc-layers]; Globe and 3D: [Globe help][hc-globe].
 
@@ -36,17 +36,17 @@ Source for the Google column: [Layers help (computer)][hc-layers]; Globe and 3D:
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| The Maps JavaScript API has four types: road map, satellite, hybrid (satellite with labels) and terrain. Since version 3.65 (May 2026), satellite no longer switches to 45° angled imagery when zoomed in; Google points developers to its 3D maps instead. | [Map types docs][dev-maptypes] | Satellite with labels on top, like hybrid. |
+| The Maps JavaScript API has four types: road map, satellite, hybrid (satellite with labels) and terrain. Since version 3.65 (May 2026), satellite no longer switches to 45° angled imagery when zoomed in; Google points developers to its 3D maps instead. | [Map types docs][dev-maptypes] | **Matches.** Satellite with labels on top, like hybrid. |
 
 ## Street View
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| **Getting in (web):** click a place photo that has the Street View icon, drag the yellow figure ("Pegman", bottom right) onto a blue line or dot, or open a step's preview photo in a route's details. | [Street View help (computer)][hc-sv] | Place pages show nearby Panoramax pictures that look toward the place; the Street View layer shows Panoramax coverage. No drag-to-enter figure. |
-| **Moving (web):** click where you want to go, drag or use the arrows by the compass to look around, scroll or use +/- to zoom, click the compass to face north. A small map at the bottom left jumps to other covered streets. | [Street View help (computer)][hc-sv] | Handled inside Panoramax's own viewer. |
-| **Older imagery:** "See more dates" opens a strip of past pictures where they exist. | [Street View help (computer)][hc-sv] | Panoramax shows its own dates. |
-| **Android:** tap the Street View thumbnail on a place or dropped pin, or turn on the layer and tap a blue line. Swipe to look, tap arrows or double-tap to move, pinch to zoom; "Tilt to look" is under More. | [Street View help (Android)][hc-sv-android] | |
-| **Immersive View for routes (Oct 2023):** a 3D preview of a route with a time slider for traffic and weather, first in 15 cities on mobile. By October 2024, Immersive View for places covered 150 cities, and routes showed parking and warned about tricky turns. | [Google blog, Oct 2023][blog-oct-2023], [Google blog, Oct 2024][blog-oct-2024] | Not planned. |
+| **Getting in (web):** click a place photo that has the Street View icon, drag the yellow figure ("Pegman", bottom right) onto a blue line or dot, or open a step's preview photo in a route's details. | [Street View help (computer)][hc-sv] | **Partly.** Panoramax pictures instead of Google's imagery. Place pages show nearby Panoramax pictures that look toward the place; the Street View layer shows Panoramax coverage. No drag-to-enter figure. |
+| **Moving (web):** click where you want to go, drag or use the arrows by the compass to look around, scroll or use +/- to zoom, click the compass to face north. A small map at the bottom left jumps to other covered streets. | [Street View help (computer)][hc-sv] | **Won't match:** moving around happens inside Panoramax's own viewer. |
+| **Older imagery:** "See more dates" opens a strip of past pictures where they exist. | [Street View help (computer)][hc-sv] | **Partly.** Panoramax shows its own dates. |
+| **Android:** tap the Street View thumbnail on a place or dropped pin, or turn on the layer and tap a blue line. Swipe to look, tap arrows or double-tap to move, pinch to zoom; "Tilt to look" is under More. | [Street View help (Android)][hc-sv-android] | **Not checked.** |
+| **Immersive View for routes (Oct 2023):** a 3D preview of a route with a time slider for traffic and weather, first in 15 cities on mobile. By October 2024, Immersive View for places covered 150 cities, and routes showed parking and warned about tricky turns. | [Google blog, Oct 2023][blog-oct-2023], [Google blog, Oct 2024][blog-oct-2024] | **Doesn't match.** No 3D buildings to build it from. |
 | **Not confirmed:** Immersive View on the web, and keyboard controls inside Street View. | | |
 
 ## Sources
