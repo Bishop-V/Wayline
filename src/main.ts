@@ -3174,8 +3174,8 @@ async function startMap() {
       return;
     }
   }
-  const scale = container.querySelector('.maplibregl-ctrl-scale, .leaflet-control-scale');
-  if (scale) byId('map-scale').append(scale);
+  const scale = container.querySelector('.map-scale-bar');
+  if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
   setupLiveTransit(mapView);
   setupIndoorMap(mapView);
