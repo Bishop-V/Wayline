@@ -12,7 +12,8 @@ import type { Theme } from './map-style';
 import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
-import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
+import { measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
@@ -153,6 +154,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   map.createPane('indoor-names').style.zIndex = '235';
   map.createPane('basemap-labels').style.zIndex = '230';
   map.createPane('selected-area-dim').style.zIndex = '240';
+  map.createPane('measure-path').style.zIndex = '640';
+  map.createPane('measure-points').style.zIndex = '650';
   const trains = L.geoJSON(undefined, {
     pane: 'train-lines',
     style: (feature) => ({
@@ -479,6 +482,13 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   });
   setTheme(theme);
 
+  const measureLine = L.layerGroup([
+    L.polyline([], { pane: 'measure-path', color: '#ffffff', weight: 5, opacity: 0.9, interactive: false }),
+    L.polyline([], { pane: 'measure-path', color: '#1f1f1f', weight: 2.5, interactive: false }),
+  ]).addTo(map);
+  let measureMarkers: L.Marker[] = [];
+  let measureEdit: MeasureEdit | undefined;
+
   function centerOn(point: Point) {
     const currentZoom = map.getZoom();
     const zoom = Math.max(currentZoom, 15.5);
@@ -565,6 +575,61 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       else locationMarker.remove();
     },
     centerOn,
+    pointAt(x, y) {
+      const { lng, lat } = map.containerPointToLatLng([x, y]).wrap();
+      return [lng, lat];
+    },
+    placeAt(x, y) {
+      const match = basemapLabelAt(L.point(x, y));
+      return match && labelPlace(match);
+    },
+    setMeasure(points, edit) {
+      measureEdit = edit;
+      const path = points.length > 1 ? points.map(latLng) : [];
+      measureLine.eachLayer((line) => (line as L.Polyline).setLatLngs(path));
+      if (measureMarkers.length !== points.length) {
+        measureMarkers.forEach((marker) => marker.remove());
+        measureMarkers = points.map((point, index) => {
+          const element = measurePointElement(index, points.length, () => measureEdit?.remove(index));
+          const marker = L.marker(latLng(point), {
+            pane: 'measure-points', draggable: true, keyboard: false,
+            icon: L.divIcon({ className: '', html: element, iconSize: [12, 12] }),
+          }).addTo(map);
+          marker.on('dragstart', () => { element.dataset.dragged = 'true'; });
+          marker.on('dragend', () => setTimeout(() => delete element.dataset.dragged));
+          marker.on('drag', () => {
+            const { lng, lat } = marker.getLatLng().wrap();
+            measureEdit?.move(index, [lng, lat]);
+          });
+          return marker;
+        });
+      } else points.forEach((point, index) => measureMarkers[index].setLatLng(latLng(point)));
+    },
+    snapshot() {
+      // The 2D map is many tile canvases: paint them, pane by pane, into one picture.
+      const box = container.getBoundingClientRect();
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const picture = document.createElement('canvas');
+      picture.width = Math.round(box.width * ratio);
+      picture.height = Math.round(box.height * ratio);
+      const context = picture.getContext('2d');
+      if (!context) return Promise.resolve(undefined);
+      context.fillStyle = getComputedStyle(container).backgroundColor;
+      context.fillRect(0, 0, picture.width, picture.height);
+      const depth = (canvas: Element) => Number(getComputedStyle(canvas.closest('.leaflet-pane') ?? canvas).zIndex) || 0;
+      const layers = [...container.querySelectorAll('canvas')].map((canvas) => ({ canvas, depth: depth(canvas) }))
+        .sort((a, b) => a.depth - b.depth);
+      try {
+        for (const { canvas } of layers) {
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) continue;
+          context.drawImage(canvas, (rect.left - box.left) * ratio, (rect.top - box.top) * ratio, rect.width * ratio, rect.height * ratio);
+        }
+        return Promise.resolve(picture.toDataURL('image/png'));
+      } catch {
+        return Promise.resolve(undefined);
+      }
+    },
     mark(point, fly = true, place) {
       clearSelectedArea();
       const location = latLng(point);

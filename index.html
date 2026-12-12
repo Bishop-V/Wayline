@@ -230,6 +230,15 @@
           <div class="dropped-pin-actions"></div>
           <button id="dropped-pin-close" class="dropped-pin-close" type="button" aria-label="Close dropped pin" data-tooltip="Close dropped pin"><i data-lucide="x"></i></button>
         </section>
+        <section id="measure-panel" class="dropped-pin measure-panel" aria-labelledby="measure-title" hidden>
+          <span class="dropped-pin-symbol"><i data-lucide="ruler" aria-hidden="true"></i></span>
+          <div class="dropped-pin-details">
+            <h2 id="measure-title" tabindex="-1">Measure distance</h2>
+            <p id="measure-hint">Click on the map to add to your path</p>
+            <p id="measure-total" aria-live="polite"></p>
+          </div>
+          <button id="measure-close" class="dropped-pin-close" type="button" aria-label="Stop measuring" data-tooltip="Stop measuring"><i data-lucide="x"></i></button>
+        </section>
         <button id="search-result-area" class="area-search search-result-area" type="button" hidden><i data-lucide="search"></i> Search this area</button>
         <div id="map-status" class="map-status" role="status" hidden></div>
         <button type="button" class="map-layers" popovertarget="map-layer-options"><i data-lucide="layers"></i> Layers</button>
@@ -406,5 +415,9 @@
       </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
+    <figure id="print-sheet" class="print-sheet" hidden>
+      <img id="print-map" alt="">
+      <figcaption>Wayline · <span id="print-center"></span> · Map data © OpenStreetMap contributors</figcaption>
+    </figure>
   </body>
 </html>

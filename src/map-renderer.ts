@@ -22,6 +22,8 @@ export type MapPlaceHover = {
 export type Vehicles = FeatureCollection<GeoJSONPoint>;
 /** The traveller's position during turn-by-turn guidance. */
 export type NavigationMarker = { point: Point; bearing: number; follow: boolean };
+/** How the measure tool's points respond: dragging moves one, clicking removes it. */
+export type MeasureEdit = { move(index: number, point: Point): void; remove(index: number): void };
 
 export interface MapView {
   center(): Point;
@@ -45,6 +47,14 @@ export interface MapView {
   setNavigation(marker?: NavigationMarker): void;
   whenReady(callback: () => void): void;
   onMoveEnd(callback: () => void): void;
+  /** The map point under a pixel of the map container. */
+  pointAt(x: number, y: number): Point;
+  /** The place pin or map label under a pixel of the map container, if any. */
+  placeAt(x: number, y: number): Place | undefined;
+  /** Draws the measure tool's path, or removes it when there are no points. */
+  setMeasure(points: Point[], edit?: MeasureEdit): void;
+  /** A picture of the map as drawn now, for printing, when the renderer can make one. */
+  snapshot(): Promise<string | undefined>;
 }
 
 export const browseMaxZoom = 13.5;
@@ -841,4 +851,20 @@ export function navigationPuck() {
   puck.setAttribute('role', 'img');
   puck.setAttribute('aria-label', 'Your position');
   return puck;
+}
+
+/** One point of the measured path: drag it to move it, click it to remove it. */
+export function measurePointElement(index: number, count: number, remove: () => void) {
+  const point = document.createElement('button');
+  point.type = 'button';
+  point.className = 'measure-point';
+  if (index === count - 1) point.classList.add('measure-point-last');
+  point.setAttribute('aria-label', `Remove point ${index + 1} of the measured path`);
+  point.addEventListener('click', (event) => {
+    event.stopPropagation();
+    // Letting go after a drag also clicks; that moves the point, it doesn't remove it.
+    if (point.dataset.dragged) { delete point.dataset.dragged; return; }
+    remove();
+  });
+  return point;
 }

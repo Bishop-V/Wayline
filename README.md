@@ -29,6 +29,10 @@ Place pages show Wikimedia Commons photos and nearby Panoramax street-level pict
 
 People can make a Wayline account with a username and password, sign in with OpenStreetMap alone, link OpenStreetMap to an account, and later add a username and password to an OpenStreetMap-only sign-in. Accounts live in a small SQLite file on your server, run with `npm run accounts`. See [accounts](docs/accounts.md).
 
+## Map menu
+
+Right-click the map, or press and hold it on a touch screen, for the same menu Google Maps has: copy the coordinates, share the spot, get directions from or to it, see what's there, search nearby, print the map, add a missing place, report a data problem, or measure a distance. Shift+F10 opens the menu for the middle of the map from the keyboard. Measured distances show in the routing unit from `config/routing.json` first, then the other unit. When the guided "Add a missing place" editor is off, that item opens the OpenStreetMap editor at the spot instead.
+
 ## Area outlines
 
 Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.

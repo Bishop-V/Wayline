@@ -12,7 +12,8 @@ import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
-import type { MapClick, MapPlaceHover, MapView, Vehicles } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
+import { measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods } from './areas';
 import type { MapArea } from './areas';
@@ -31,6 +32,7 @@ const areaDimId = 'selected-area-dim';
 const searchAreaId = 'nearby-search-area';
 const indoorRoomsId = 'indoor-rooms';
 const indoorNamesId = 'indoor-names';
+const measureId = 'measure-path';
 const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
 const centredNeighbourhoodLayer = 'neighbourhood-centres';
@@ -112,6 +114,13 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   let basemapLabels: Set<string> = new Set();
   let hoveredAreaLabel: FeatureIdentifier | undefined;
   let neighbourhoods: FeatureCollection<GeoJSONPoint, { name: string; kind: string }> = emptyArea;
+  let measurePoints: Point[] = [];
+  let measureMarkers: Marker[] = [];
+  let measureEdit: MeasureEdit | undefined;
+  const measurePath = () => ({
+    type: 'Feature' as const, properties: {},
+    geometry: { type: 'LineString' as const, coordinates: measurePoints.length > 1 ? measurePoints : [] },
+  });
 
   function highlightAreaLabel(feature?: MapGeoJSONFeature) {
     const next = feature?.id === undefined ? undefined : {
@@ -345,6 +354,18 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     addRouteLayer();
     // Place pins sit above everything else, as page-element pins did before.
     poi.addLayers(theme);
+    // The measured path goes over the pins, as Google's does, so it is never hidden.
+    map.addSource(measureId, { type: 'geojson', data: measurePath() });
+    map.addLayer({
+      id: measureId + '-casing', source: measureId, type: 'line',
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.9 },
+    });
+    map.addLayer({
+      id: measureId, source: measureId, type: 'line',
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#1f1f1f', 'line-width': 2.5 },
+    });
     poi.scheduleLayout();
   });
   // One pointer handler for pins and area names, so a pin's preview and an area's preview never fight.
@@ -374,7 +395,14 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     pointer = undefined;
     pointerFrame ??= requestAnimationFrame(updatePointer);
   });
-  map.on('click', ({ lngLat, point }) => {
+  function labelAt(point: ScreenPoint) {
+    const layers = [...poiLayers, ...areaLabelLayers].filter(layer => map.getLayer(layer));
+    const features = layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
+    return featurePlace(features.find(feature => feature.sourceLayer === 'pois') ?? features[0]);
+  }
+  map.on('click', ({ lngLat, point, originalEvent }) => {
+    // A click on a measured point removes the point; it is not a click on the map.
+    if ((originalEvent.target as Element | null)?.closest?.('.measure-point')) return;
     const coordinate: Point = lngLat.wrap().toArray();
     const pinned = poi.placeAt(point);
     if (pinned) {
@@ -390,10 +418,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       const choice = hit?.layer.id === 'alternative-routes' && routeChoices[hit.properties.index];
       if (choice) { selectRoute(choice); return; }
     }
-    const layers = [...poiLayers, ...areaLabelLayers].filter(layer => map.getLayer(layer));
-    const features = layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
-    const feature = features.find(feature => feature.sourceLayer === 'pois') ?? features[0];
-    click(coordinate, featurePlace(feature));
+    click(coordinate, labelAt(point));
   });
   let basemapFailed = false;
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
@@ -448,6 +473,36 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       else map.once('load', callback);
     },
     onMoveEnd(callback) { map.on('moveend', callback); },
+    pointAt(x, y) { return map.unproject([x, y]).wrap().toArray(); },
+    placeAt(x, y) {
+      const point = new ScreenPoint(x, y);
+      return poi.placeAt(point) ?? labelAt(point);
+    },
+    setMeasure(points, edit) {
+      measurePoints = points;
+      measureEdit = edit;
+      if (measureMarkers.length !== points.length) {
+        measureMarkers.forEach((marker) => marker.remove());
+        measureMarkers = points.map((point, index) => {
+          const element = measurePointElement(index, points.length, () => measureEdit?.remove(index));
+          const marker = new Marker({ element, draggable: true }).setLngLat(point).addTo(map);
+          marker.on('dragstart', () => { element.dataset.dragged = 'true'; });
+          marker.on('dragend', () => setTimeout(() => delete element.dataset.dragged));
+          marker.on('drag', () => measureEdit?.move(index, marker.getLngLat().wrap().toArray()));
+          return marker;
+        });
+      } else points.forEach((point, index) => measureMarkers[index].setLngLat(point));
+      (map.getSource(measureId) as GeoJSONSource | undefined)?.setData(measurePath());
+    },
+    snapshot() {
+      // WebGL clears its drawing after each frame, so read the picture while a fresh frame is still in place.
+      return new Promise((resolve) => {
+        map.once('render', () => {
+          try { resolve(map.getCanvas().toDataURL('image/png')); } catch { resolve(undefined); }
+        });
+        map.triggerRepaint();
+      });
+    },
     reset() { map.easeTo({ center, zoom: 12.4 }); },
     showTrains(value: boolean) { showTrains = value; updateTrainLayer(); },
     setVehicles(data) {
