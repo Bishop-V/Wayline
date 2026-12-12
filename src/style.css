@@ -1483,14 +1483,6 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
 }
 .map-shell:has(#measure-panel:not([hidden])) :is(#map, #map .maplibregl-canvas-container.maplibregl-interactive, #map canvas) { cursor: crosshair; }
 
-/* The selected city or neighbourhood's name stays on the map, like Google Maps. */
-.selected-place-title { background: none; border: 0; }
-.selected-place-title span {
-  position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
-  color: var(--pin-selected-label); font-weight: 500;
-  text-shadow: 0 0 2px var(--panel), 0 0 2px var(--panel), 0 0 3px var(--panel);
-}
-
 /* A list of results set aside for Saved or Recents, as a tag at the top of the map that brings it back (as on Google Maps). */
 .search-tag {
   position: absolute;

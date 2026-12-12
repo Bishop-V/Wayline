@@ -3,21 +3,20 @@ import ScreenPoint from '@mapbox/point-geometry';
 import { LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
 import { createScaleBar } from './map-scale';
 import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
-import type { Feature, FeatureCollection, MultiPolygon, Point as GeoJSONPoint, Polygon } from 'geojson';
+import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
-import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style';
+import { areaLabelHoverColor, filterKinds, mapStyle, neighbourhoodFilter } from './map-style';
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { labelGlow } from './map-palette';
-import { browseMaxZoom, selectedTitleColor, selectedTitleSize, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
 import { measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
-import { areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods } from './areas';
+import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { MapArea } from './areas';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
@@ -34,7 +33,6 @@ const [west, south, east, north] = mapBounds;
 const archiveBounds = new LngLatBounds([west, south], [east, north]);
 const routeId = 'active-route';
 const areaId = 'selected-area-outline';
-const areaDimId = 'selected-area-dim';
 const searchAreaId = 'nearby-search-area';
 const indoorRoomsId = 'indoor-rooms';
 const indoorNamesId = 'indoor-names';
@@ -42,9 +40,10 @@ const measureId = 'measure-path';
 const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
 const centredNeighbourhoodLayer = 'neighbourhood-centres';
-const titleId = 'selected-place-title';
 // Every place name on the map can be clicked: neighbourhoods, cities, provinces, states and countries.
 const areaLabelLayers = [centredNeighbourhoodLayer, neighbourhoodLayer, 'places_locality', 'places_region', 'places_country'];
+const selectedLabelSuffix = '-selected';
+const noLabel: ExpressionSpecification = ['==', ['id'], -1];
 const tilePoiLayer = 'pois';
 const uncoveredPoiLayer = 'pois-outside-catalog';
 const poiLayers = [tilePoiLayer, uncoveredPoiLayer];
@@ -112,8 +111,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let routeChoices: Journey[] = [];
   let selectRoute: ((journey: Journey) => void) | undefined;
   let area: MapArea | undefined;
-  let title: Feature<GeoJSONPoint, { name: string; size: number }> | undefined;
-  let areaDim: MultiPolygon | undefined;
+  let selectedLabel: number | undefined;
+  let selectedLabelLayers: { id: string; source: string; kinds: string[] }[] = [];
   let searchArea: Polygon | undefined;
   let indoor: IndoorPlan | undefined;
   let vehicles: Vehicles = { type: 'FeatureCollection', features: [] };
@@ -158,6 +157,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     source.setData(neighbourhoods);
     map.setFilter(neighbourhoodLayer, ['all', neighbourhoodFilter,
       ['!', ['in', ['id'], ['literal', neighbourhoods.features.map(({ id }) => id!)]]]]);
+    updateSelectedLabel();
   }
 
   void centredNeighbourhoods().then((labels) => {
@@ -196,9 +196,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   function setArea(next?: MapArea) {
     if (area === next) return;
     area = next;
-    areaDim = next && areaDimGeometry(next);
     (map.getSource(areaId) as GeoJSONSource | undefined)?.setData(area ?? emptyArea);
-    (map.getSource(areaDimId) as GeoJSONSource | undefined)?.setData(areaDim ?? emptyArea);
   }
   const poi = mapPinLayer(map, () => {
     const bounds = map.getBounds();
@@ -236,7 +234,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       // The pin layer sits above the map's labels and takes part in collisions, so any label under a pin name is hidden.
       basemapYields: true,
       areaLabelIds: () => {
-        const layers = areaLabelLayers.filter((layer) => map.getLayer(layer));
+        const layers = shownAreaLabelLayers();
         return layers.length ? map.queryRenderedFeatures({ layers }).flatMap(({ id }) =>
           id == null ? [] : [`places:${id}`]) : [];
       },
@@ -375,11 +373,6 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       layout: { 'line-join': 'round' },
       paint: { 'line-color': areaOutlineColor, 'line-width': areaOutlineWidth, 'line-dasharray': [1.4, 1.4] },
     }, firstSymbol);
-    map.addSource(areaDimId, { type: 'geojson', data: areaDim ?? emptyArea });
-    map.addLayer({
-      id: areaDimId, source: areaDimId, type: 'fill',
-      paint: { 'fill-color': '#000', 'fill-opacity': areaDimOpacity, 'fill-antialias': false },
-    });
     const floor = indoorColors(theme);
     map.addSource(indoorRoomsId, { type: 'geojson', data: indoor?.spaces ?? emptyArea });
     map.addLayer({
@@ -411,27 +404,38 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#1f1f1f', 'line-width': 2.5 },
     });
-    // The selected city or neighbourhood's name goes on top, so it stays put while other labels make way for it.
-    map.addSource(titleId, { type: 'geojson', data: titleData() });
-    map.addLayer({
-      id: titleId, source: titleId, type: 'symbol',
-      layout: {
-        'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': ['get', 'size'],
-        'text-max-width': 10, 'text-allow-overlap': true,
-      },
-      paint: { 'text-color': selectedTitleColor[theme], 'text-halo-color': theme === 'dark' ? '#191a19' : '#ffffff',
-        'text-halo-width': labelGlow.width, 'text-halo-blur': labelGlow.blur },
+    // The selected city or neighbourhood keeps the map's own name, as in Google Maps: the label is copied, in the
+    // map's style and at the map's spot, to a layer above the pins, so the pins make way for it instead.
+    const styleLayers = map.getStyle().layers;
+    selectedLabelLayers = areaLabelLayers.flatMap((id) => {
+      const layer = styleLayers.find((candidate) => candidate.id === id);
+      const kinds = id === centredNeighbourhoodLayer ? neighbourhoodKinds : layer?.type === 'symbol' ? filterKinds(layer.filter) : undefined;
+      if (layer?.type !== 'symbol' || !kinds) return [];
+      const copy = { ...layer, id: id + selectedLabelSuffix, filter: noLabel, layout: { ...layer.layout, 'text-allow-overlap': true } };
+      map.addLayer(copy);
+      basemapLabels.add(copy.id);
+      return [{ id: copy.id, source: id, kinds }];
     });
-    basemapLabels.add(titleId);
+    updateSelectedLabel();
     poi.scheduleLayout();
   });
-  function titleData(): FeatureCollection<GeoJSONPoint> {
-    return { type: 'FeatureCollection', features: title ? [title] : [] };
+  // The selected place's copied name is clicked and hovered like the map's own.
+  function shownAreaLabelLayers() {
+    return [...areaLabelLayers, ...selectedLabelLayers.map(({ id }) => id)].filter((layer) => map.getLayer(layer));
+  }
+  function updateSelectedLabel() {
+    for (const { id, source, kinds } of selectedLabelLayers) {
+      if (!map.getLayer(id)) continue;
+      // A neighbourhood drawn at its centre is left out of the map's own neighbourhood layer, so not copied from it.
+      const centred = source === neighbourhoodLayer && neighbourhoods.features.some((feature) => feature.id === selectedLabel);
+      map.setFilter(id, selectedLabel === undefined || centred ? noLabel
+        : ['all', ['==', ['id'], selectedLabel], ['in', ['get', 'kind'], ['literal', kinds]]]);
+    }
   }
   function setTitle(place?: Place) {
-    title = place && { type: 'Feature', geometry: { type: 'Point', coordinates: [...place.point] },
-      properties: { name: place.name, size: selectedTitleSize(place) } };
-    (map.getSource(titleId) as GeoJSONSource | undefined)?.setData(titleData());
+    const id = place && /^places:(\d+)$/.exec(place.id)?.[1];
+    selectedLabel = id ? Number(id) : undefined;
+    updateSelectedLabel();
   }
   // One pointer handler for pins and area names, so a pin's preview and an area's preview never fight.
   let pointerFrame: number | undefined;
@@ -439,7 +443,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   function updatePointer() {
     pointerFrame = undefined;
     const pin = pointer && !map.isMoving() ? poi.hoverAt(pointer) : poi.hoverAt();
-    const layers = pin || !pointer ? [] : areaLabelLayers.filter((layer) => map.getLayer(layer));
+    const layers = pin || !pointer ? [] : shownAreaLabelLayers();
     const feature = layers.length ? map.queryRenderedFeatures(pointer!, { layers })[0] : undefined;
     highlightAreaLabel(feature);
     map.getCanvas().classList.toggle('neighbourhood-hover', !!(pin || feature));
@@ -461,7 +465,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     pointerFrame ??= requestAnimationFrame(updatePointer);
   });
   function labelAt(point: ScreenPoint) {
-    const layers = [...poiLayers, ...areaLabelLayers].filter(layer => map.getLayer(layer));
+    const layers = [...poiLayers.filter((layer) => map.getLayer(layer)), ...shownAreaLabelLayers()];
     const features = layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
     return featurePlace(features.find(feature => feature.sourceLayer === 'pois') ?? features[0]);
   }

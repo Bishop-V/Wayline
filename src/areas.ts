@@ -9,12 +9,6 @@ export type MapArea = Omit<Feature<Polygon | MultiPolygon, { osm: string; place:
 
 export const areaOutlineColor = '#ce5d46';
 export const areaOutlineWidth = 2.5;
-export const areaDimOpacity = 0.16;
-const mercatorLatitude = 85.05112878;
-const worldRing = [
-  [-180, -mercatorLatitude], [180, -mercatorLatitude], [180, mercatorLatitude],
-  [-180, mercatorLatitude], [-180, -mercatorLatitude],
-];
 const maxLabelDistance = (5 / 111.195) ** 2;
 export const neighbourhoodKinds = ['suburb', 'neighbourhood', 'quarter', 'macrohood'];
 export const isNeighbourhood = (place: Place) => neighbourhoodKinds.includes(place.kind);
@@ -56,25 +50,6 @@ export async function centredNeighbourhoods() {
 
 export function areaBounds({ bbox: [west, south, east, north] }: MapArea): PlaceBounds {
   return [[west, south], [east, north]];
-}
-
-export function areaDimGeometry({ geometry }: MapArea): MultiPolygon {
-  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
-  const world = [worldRing];
-  const holes = polygons.flatMap(([, ...rings]) => rings.map((ring) => [ring]));
-  for (const [outer] of polygons) {
-    const [lon, lat] = outer[0];
-    let outside = world;
-    // Keep selected islands as cutouts in their enclosing unselected holes.
-    for (const hole of holes) {
-      const [x, y] = hole[0][0];
-      if (ringContains(hole[0], [lon, lat]) && (outside === world || ringContains(outside[0], [x, y]))) {
-        outside = hole;
-      }
-    }
-    outside.push(outer);
-  }
-  return { type: 'MultiPolygon', coordinates: [world, ...holes] };
 }
 
 export async function areaDisplayGroups() {

@@ -8,9 +8,9 @@ import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojso
 import region from '../config/region.json';
 import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing, roadWidth, widthAt } from './map-detail';
 import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
-import { adminAreaKinds, areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
+import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
-import { browseMaxZoom, selectedTitleSize, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import { mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, trafficSignalSize } from './map-details';
@@ -181,7 +181,6 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   map.createPane('indoor-rooms').style.zIndex = '225';
   map.createPane('indoor-names').style.zIndex = '235';
   map.createPane('basemap-labels').style.zIndex = '230';
-  map.createPane('selected-area-dim').style.zIndex = '240';
   map.createPane('map-details').style.zIndex = '210';
   map.createPane('traffic-signals').style.zIndex = '228';
   map.createPane('measure-path').style.zIndex = '640';
@@ -232,13 +231,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     pane: 'selected-area-outline', interactive: false,
     style: { color: areaOutlineColor, weight: areaOutlineWidth, dashArray: '3.5 3.5', fill: false },
   }).addTo(map);
-  const areaDim = L.geoJSON(undefined, {
-    pane: 'selected-area-dim', interactive: false,
-    style: { stroke: false, fillColor: '#000', fillOpacity: areaDimOpacity },
-  }).addTo(map);
   function clearSelectedArea() {
     areaOutline.clearLayers();
-    areaDim.clearLayers();
   }
   const route = L.geoJSON(undefined, {
     style: (feature) => ({ color: feature?.properties.color, weight: 5, interactive: false }),
@@ -380,21 +374,6 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     radius: 6, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1, interactive: false,
   });
   const marker = mark('#bd593b');
-  // The selected city or neighbourhood's name, kept above the pins so it stays on the map while it's selected.
-  map.createPane('selected-title').style.zIndex = '650';
-  let title: L.Marker | undefined;
-  function setTitle(place?: Place) {
-    title?.remove();
-    title = undefined;
-    if (!place) return;
-    const label = document.createElement('span');
-    label.textContent = place.name;
-    label.style.fontSize = `${selectedTitleSize(place)}px`;
-    title = L.marker(latLng(place.point), {
-      pane: 'selected-title', interactive: false, keyboard: false,
-      icon: L.divIcon({ className: 'selected-place-title', html: label, iconSize: [0, 0] }),
-    }).addTo(map);
-  }
   const locationDot = document.createElement('span');
   locationDot.className = 'location-marker';
   locationDot.setAttribute('role', 'img');
@@ -806,7 +785,6 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       }
     },
     mark(point, fly = true, place) {
-      setTitle();
       clearSelectedArea();
       const location = latLng(point);
       marker.remove();
@@ -815,12 +793,10 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       if (fly) centerOn(point);
     },
     showArea(area, fly = true) {
-      setTitle();
       marker.remove();
       poi.select();
       clearSelectedArea();
       areaOutline.addData(area);
-      areaDim.addData(areaDimGeometry(area));
       if (!fly) return;
       const [sw, ne] = areaBounds(area);
       const padding = mapPadding(22);
@@ -830,15 +806,15 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         ...navigationAnimation(),
       });
     },
-    selectTitle: setTitle,
+    // The map's own label for a selected city or neighbourhood stays as it is, as in Google Maps. Here map labels
+    // are drawn into the tiles and pin names never cover them, so there is nothing to keep on top.
+    selectTitle() {},
     clearMark() {
-      setTitle();
       clearSelectedArea();
       marker.remove();
       poi.select();
     },
     setRoute(journey, choices = [], select) {
-      setTitle();
       const fit = choices !== routeChoices;
       routeChoices = choices;
       selectRoute = select;
