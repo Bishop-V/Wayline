@@ -30,6 +30,13 @@ for (const theme of ['light', 'dark'] as const) {
     const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
     assert.ok(style.layers.slice(firstSymbol).every(({ type }) => type === 'symbol'));
     assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
+    // Every map label takes part in collisions, so two names never draw on top of each other.
+    for (const layer of style.layers) {
+      if (layer.type !== 'symbol') continue;
+      for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
+        assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
+      }
+    }
   });
 
   test(`the ${theme} palette separates road classes`, () => {

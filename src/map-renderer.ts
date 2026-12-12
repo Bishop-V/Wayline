@@ -104,6 +104,11 @@ export type PoiViewport = {
   height: number;
   project: (point: Point) => { x: number; y: number };
   labelCollides: (rect: Rect) => boolean;
+  /**
+   * True when the map hides its own labels where a pin's name is drawn, as the WebGL map does for its pin layer.
+   * The 2D backup map draws its labels into tiles that can't make way, so there pin names must avoid them instead.
+   */
+  basemapYields: boolean;
   areaLabelIds: () => string[];
 };
 
@@ -275,7 +280,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       Number(!!b.place.wikidata) - Number(!!a.place.wikidata) || a.order - b.order);
   }
 
-  function makeLayout(zoom: number, labelCollides: PoiViewport['labelCollides'],
+  function makeLayout(zoom: number, labelCollides: PoiViewport['labelCollides'], basemapYields: boolean,
     groupsWithAreaLabels: Set<string>, resultKeys = new Set<string>(), selectedKey?: string) {
     const textWidth = (text: string) => measure?.measureText(text).width ?? text.length * rem * 0.4875;
     const placedGroups = new Set<string>();
@@ -340,7 +345,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       else placedNames.set(key, [pin]);
     }
 
-    function placeLabel(pin: PositionedPlace, required = false, centered = false, overBasemap = false): PlaceLabel {
+    function fitLabel(pin: PositionedPlace, required: boolean, centered: boolean, checkBasemap: boolean): PlaceLabel {
       const { place, x, y } = pin;
       const hidden = { side: '', text: place.name };
       const id = placeKey(place);
@@ -373,13 +378,23 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         for (const { side, left, top } of positions) {
           const rect = { left: left - padding, top: top - padding, right: left + w + padding, bottom: top + h + padding };
           if (!space.fits(rect)) continue;
-          if (!overBasemap && id !== selectedKey && !(required && centered) && labelCollides(rect)) continue;
+          if (checkBasemap && labelCollides(rect)) continue;
           reserveLabel(pin, rect);
           const bounds = { left: rect.left - x, top: rect.top - y, right: rect.right - x, bottom: rect.bottom - y };
           return { side, text: layout.text, bounds };
         }
       }
       return hidden;
+    }
+
+    function placeLabel(pin: PositionedPlace, required = false, centered = false, overBasemap = false): PlaceLabel {
+      const id = placeKey(pin.place);
+      const selected = id === selectedKey;
+      // Where the map hides its own labels under pin names, some names may go over them. Where it can't, a name
+      // never covers a map label: the selected place still gets one, but only once every free spot is taken.
+      if (basemapYields) return fitLabel(pin, required, centered, !(overBasemap || selected || (required && centered)));
+      const label = fitLabel(pin, required, centered, true);
+      return label.side || !selected ? label : fitLabel(pin, required, centered, false);
     }
     function placeNewLabels() {
       for (const [id, pin] of visible) {
@@ -474,7 +489,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       longitudeAt((left + size) / scale), latitudeAt(top / scale), zoom);
     const pins: PlacedPoi[] = [];
     if (candidates.length) {
-      const layout = makeLayout(zoom, () => false, new Set());
+      const layout = makeLayout(zoom, () => false, true, new Set());
       // Adjacent tiles use different priorities. Reserve earlier neighbors before laying out this tile.
       // Dependency depth is at most three, even across tile boundaries.
       const priority = chunkPriority(column, row);
@@ -503,7 +518,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
 
   function update(panFrame: boolean) {
     lastLayoutAttempt = performance.now();
-    const { zoom, moving, canReusePanBuffer, labelsReady, bounds: [westEdge, southEdge, eastEdge, northEdge], width, height, project, labelCollides, areaLabelIds } = viewport();
+    const { zoom, moving, canReusePanBuffer, labelsReady, bounds: [westEdge, southEdge, eastEdge, northEdge], width, height, project, labelCollides, basemapYields, areaLabelIds } = viewport();
     if (!width || !height) return;
     const panning = panFrame || moving || !labelsReady;
     const sameZoom = zoom === layoutZoom;
@@ -551,7 +566,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       [eastEdge + longitudeBuffer / 2, northEdge + latitudeBuffer / 2],
     ] : undefined;
     const inBuffer = ({ x, y }: PositionedPlace) => x >= -buffer && x <= width + buffer && y >= -buffer && y <= height + buffer;
-    const foreground = makeLayout(zoom, labelCollides, groupsWithAreaLabels, resultKeys, selectedKey);
+    const foreground = makeLayout(zoom, labelCollides, basemapYields, groupsWithAreaLabels, resultKeys, selectedKey);
     const required = selected ? [selected, ...results] : results;
     const newRequired: PositionedPlace[] = [];
     for (const place of required) {
