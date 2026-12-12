@@ -1,6 +1,6 @@
 # Google Maps reference
 
-Wayline aims to feel familiar to people who use Google Maps, while keeping its own colours, icons and map style. These notes describe how Google Maps looks and behaves today, area by area, so a change to Wayline can be checked against it. Each page also says what Wayline already has.
+Wayline aims to feel familiar to people who use Google Maps, while keeping its own colours, icons and map style. These notes describe how Google Maps looks and behaves today, area by area, so a change to Wayline can be checked against it. Each page also says whether Wayline matches each behaviour, chose not to, or doesn't yet.
 
 Last checked: **2026-12-12**. Every claim links to the page it came from, and each page lists its sources with the date they were read. The notes summarise those pages in our own words; nothing here is copied from Google's text or images.
 
@@ -26,7 +26,14 @@ Last checked: **2026-12-12**. Every claim links to the page it came from, and ea
 - **Check the area before changing it.** When you work on search, place pages, the map style or any other area here, read its page first and keep Wayline's behaviour close to what people already know, in Wayline's own look.
 - **Web first, Android where it differs.** Wayline's main client is the web app, so each page describes the web version of Google Maps first and notes the Android app where it behaves differently. The Android app in [android/](../../android/README.md) can follow the Android notes.
 - **Trust Google's own pages most.** Sources are marked by kind. Google's Help Center, blog and developer docs come first. News sites (9to5Google, Android Authority, TechCrunch and others) fill gaps and report recent changes. A few lines rest on forums, blogs or app teardowns, and they say so.
-- **"Wayline today" is a snapshot.** It was written from the code on `main` at commit `3a2dec7` and [docs/migration.md](../migration.md). Update it when you change a feature.
+- **"Wayline today" says where Wayline stands.** Each entry opens with one of these, then what Wayline has:
+  - **Matches**: Wayline does what Google Maps does, in its own look.
+  - **Partly**: some of it matches; the entry says what doesn't.
+  - **Won't match:** a deliberate choice, with the reason (no free data source, privacy, how OpenStreetMap works, no ads).
+  - **Doesn't match**: Wayline simply doesn't do this, and nobody has decided against it. It may come later.
+  - **Not checked**: nobody has compared Wayline with this yet.
+
+  Wayline doesn't need to match Google Maps exactly. When a change chooses not to follow a Google behaviour, mark it **Won't match** with the reason, so nobody later "fixes" it back. A blank entry means the row is background or not confirmed. The entries were written from the code on `main` at commit `46c3bd4` and [docs/migration.md](../migration.md); update them when you change a feature.
 - **Always document what you match.** Google doesn't publish its source or most of its rules, so these pages are the reference. Any change that matches a Google Maps behaviour records that behaviour here in the same pull request, with a source link or, when it came from looking at Google Maps or a screenshot, as an entry in [Observations](observations.md) with the date. This rule is also in [CLAUDE.md](../../CLAUDE.md).
 - **Don't copy Google.** Match the behaviour and the place of things, not Google's wording, icons, colours or images. Wayline must stay city-agnostic, so no example here should become a Calgary-only rule.
 

@@ -6,44 +6,44 @@ How Google Maps draws the base map: its zoom scale, when detail appears, its col
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Google describes its zoom levels roughly as: 1 world, 5 continent, 10 city, 15 streets, 20 buildings. The road map goes from 0 (one tile for the whole Earth) to 21 or more. | [Static Maps docs][dev-static], [Android SDK camera docs][dev-android-views] | MapLibre zoom is one step lower than Google's for the same scale, because MapLibre uses 512 px tiles. The repo already treats MapLibre z16 as Google z17 for traffic lights and parking ([map-details.ts](../../src/map-details.ts)). |
-| Each zoom step doubles the map's size in each direction. Zoom 1 is 4 tiles of 256 px, zoom 2 is 16. | [Maps JavaScript coordinates][dev-coords] | Same Web Mercator tiling. |
-| Not every level exists everywhere. Satellite and terrain can stop at a lower zoom than the road map. | [Android SDK camera docs][dev-android-views] | Satellite tiles come from EOX ([config/map-layers.json](../../config/map-layers.json)); check their maximum zoom when changing it. |
-| In Google's cloud styling scale, zoom runs from 0 to 22, and few features show at every level. With a detailed road preview on, some cities draw roads as true road surfaces from zoom 17. | [Maps 3D cloud styling zoom levels][dev-zoom-levels] | Roads are lines from centre lines; corner fillets aren't possible with centre-line tiles ([architecture.md](../architecture.md)). |
+| Google describes its zoom levels roughly as: 1 world, 5 continent, 10 city, 15 streets, 20 buildings. The road map goes from 0 (one tile for the whole Earth) to 21 or more. | [Static Maps docs][dev-static], [Android SDK camera docs][dev-android-views] | **Matches.** MapLibre zoom is one step lower than Google's for the same scale, because MapLibre uses 512 px tiles. The repo already treats MapLibre z16 as Google z17 for traffic lights and parking ([map-details.ts](../../src/map-details.ts)). |
+| Each zoom step doubles the map's size in each direction. Zoom 1 is 4 tiles of 256 px, zoom 2 is 16. | [Maps JavaScript coordinates][dev-coords] | **Matches.** Same Web Mercator tiling. |
+| Not every level exists everywhere. Satellite and terrain can stop at a lower zoom than the road map. | [Android SDK camera docs][dev-android-views] | **Matches.** Satellite tiles come from EOX ([config/map-layers.json](../../config/map-layers.json)); check their maximum zoom when changing it. |
+| In Google's cloud styling scale, zoom runs from 0 to 22, and few features show at every level. With a detailed road preview on, some cities draw roads as true road surfaces from zoom 17. | [Maps 3D cloud styling zoom levels][dev-zoom-levels] | **Won't match:** Roads are lines from centre lines; corner fillets aren't possible with centre-line tiles ([architecture.md](../architecture.md)). |
 
 ## When detail appears
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| On vector maps, buildings switch to 3D from zoom 17 by default. Buildings only show at all once you are zoomed in far enough; Google gives no number. | [Building style docs][dev-buildings] | Buildings fade in from MapLibre 15.5 and are fully drawn at 16, which is Google's 17 (PR #50, [map-detail.ts](../../src/map-detail.ts)). No 3D buildings yet. |
-| Tilt 0 looks straight down; how far you can tilt depends on zoom. People tilt and rotate with Shift and a mouse drag, or Shift and the arrow keys. | [Vector map docs][dev-vector] | MapLibre supports pitch and bearing; no 3D buildings to look at yet. |
+| On vector maps, buildings switch to 3D from zoom 17 by default. Buildings only show at all once you are zoomed in far enough; Google gives no number. | [Building style docs][dev-buildings] | **Partly.** Buildings fade in from MapLibre 15.5 and are fully drawn at 16, which is Google's 17 (PR #50, [map-detail.ts](../../src/map-detail.ts)). No 3D buildings yet. |
+| Tilt 0 looks straight down; how far you can tilt depends on zoom. People tilt and rotate with Shift and a mouse drag, or Shift and the arrow keys. | [Vector map docs][dev-vector] | **Partly.** MapLibre supports pitch and bearing; no 3D buildings to look at yet. |
 | **Not confirmed:** the zoom at which labels, house numbers, POI pins, parking and transit stops first appear. No Google source gives these numbers. | | Wayline's own thresholds live in [map-detail.ts](../../src/map-detail.ts) and [poi-symbols.ts](../../src/poi-symbols.ts). Buildings, parking and traffic lights were matched to Google z17 from Ash's screenshots; see [Observations](observations.md). |
 
 ## Colours
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| The late-2023 colour refresh made roads grey instead of off-white, and motorways a darker grey with a blue tint instead of tan or yellow. Water became a lighter blue and parks a lighter green. There is less yellow overall, so the orange food pins stand out. It reached Android, iOS, Android Auto and the web between 17 and 29 November 2023. | [9to5Google, Nov 2023][9to5-colors-2023] | Highways and ramps are slate blue-grey, not yellow ([map-palette.ts](../../src/map-palette.ts), PR #33). |
+| The late-2023 colour refresh made roads grey instead of off-white, and motorways a darker grey with a blue tint instead of tan or yellow. Water became a lighter blue and parks a lighter green. There is less yellow overall, so the orange food pins stand out. It reached Android, iOS, Android Auto and the web between 17 and 29 November 2023. | [9to5Google, Nov 2023][9to5-colors-2023] | **Matches.** Highways and ramps are slate blue-grey, not yellow ([map-palette.ts](../../src/map-palette.ts), PR #33). |
 | A test in August 2023 kept beige for busy areas and left dark mode unchanged. | [9to5Google, Aug 2023][9to5-colors-test] | |
-| Country borders: solid grey where undisputed, dashed grey where disputed, a lighter dotted grey for states and provinces. Country names use the browser's language. | [Layers help][hc-layers] | Check [map-style.ts](../../src/map-style.ts) when changing borders. |
-| **Coming, not released:** an optional "High-visibility" map style was found in the Android app in November 2026. It darkens colours in light and dark mode and draws the route line purple instead of blue. Unlike 2023, it is a choice, not a replacement. | [9to5Google, Nov 2026][9to5-high-vis] | Wayline's contrast work can treat this as a sign that Google sees a need for a higher-contrast option. |
+| Country borders: solid grey where undisputed, dashed grey where disputed, a lighter dotted grey for states and provinces. Country names use the browser's language. | [Layers help][hc-layers] | **Not checked.** Compare [map-style.ts](../../src/map-style.ts) when changing borders. |
+| **Coming, not released:** an optional "High-visibility" map style was found in the Android app in November 2026. It darkens colours in light and dark mode and draws the route line purple instead of blue. Unlike 2023, it is a choice, not a replacement. | [9to5Google, Nov 2026][9to5-high-vis] | **Doesn't match.** Wayline's contrast work can treat this as a sign that Google sees a need for a higher-contrast option. |
 | **Not confirmed:** exact hex values of Google's current palette. | | |
 
 ## Place pins and icons
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Places show as small "mini-pins" by type: food and drink, shopping, outdoors, emergency, city services and so on. | [Layers help][hc-layers] | Category pins in [poi-symbols.ts](../../src/poi-symbols.ts). |
-| Colour families, as reported in October 2026: orange for food and drink, purple for attractions, pink for hotels, green for nature, red for health and emergencies, grey for government, worship and homes, and blues for services, parking, shopping and airports. | [BGR, Oct 2026][bgr-pins] (news); the 2017 redesign post on [Google's blog][blog-new-look] names only orange for food | Same families with Wayline's own shades: food orange, shopping blue, lodging pink, nature green, health red, worship grey, parking blue. Attractions are teal (`sights`), not purple. |
+| Places show as small "mini-pins" by type: food and drink, shopping, outdoors, emergency, city services and so on. | [Layers help][hc-layers] | **Matches.** Category pins in [poi-symbols.ts](../../src/poi-symbols.ts). |
+| Colour families, as reported in October 2026: orange for food and drink, purple for attractions, pink for hotels, green for nature, red for health and emergencies, grey for government, worship and homes, and blues for services, parking, shopping and airports. | [BGR, Oct 2026][bgr-pins] (news); the 2017 redesign post on [Google's blog][blog-new-look] names only orange for food | **Not checked.** Compare the colours in [poi-symbols.ts](../../src/poi-symbols.ts) with these families. |
 | An older 2017 report used a different colour mapping. Treat it as out of date. | [Android Authority, 2017][aa-2017-icons] | |
-| Ads show as square pins instead of round ones, labelled Sponsored. | [Search help][hc-search], [Ads help][hc-ads] | Wayline shows no ads. |
+| Ads show as square pins instead of round ones, labelled Sponsored. | [Search help][hc-search], [Ads help][hc-ads] | **Won't match:** Wayline shows no ads. |
 
 ## Dark mode
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| On Android, the app theme is set in Settings > App & display > Theme: light, dark or the same as the device. | [Dark theme help][hc-dark] | Settings > Appearance: System, Light or Dark ([index.html](../../index.html)). |
-| Navigation has its own scheme: Settings > Navigation > Map display, Day, Night or Automatic. | [Dark theme help][hc-dark] | Navigation follows the app theme. |
+| On Android, the app theme is set in Settings > App & display > Theme: light, dark or the same as the device. | [Dark theme help][hc-dark] | **Matches.** Settings > Appearance: System, Light or Dark ([index.html](../../index.html)). |
+| Navigation has its own scheme: Settings > Navigation > Map display, Day, Night or Automatic. | [Dark theme help][hc-dark] | **Doesn't match.** Navigation follows the app theme. |
 | **Not confirmed:** whether google.com/maps on a computer has a dark theme. | | |
 
 ## Sources

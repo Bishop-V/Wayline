@@ -6,52 +6,52 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: driving, public transit, walking, cycling and flights; the help also mentions ride services and motorcycles. | [Directions help (computer)][hc-dir] | Walking, cycling, transit and driving ([index.html](../../index.html)). |
-| Android: Driving, Transit, Walking, Ride, Cycling and Motorcycle (which covers scooters too). Riders of small motorbikes are told to avoid tolls and highways. | [Directions help (Android)][hc-dir-android], [Directions help][hc-dir-na] | No motorcycle or ride-service mode. |
+| Web: driving, public transit, walking, cycling and flights; the help also mentions ride services and motorcycles. | [Directions help (computer)][hc-dir] | **Partly.** Walking, cycling, transit and driving ([index.html](../../index.html)). No flights. |
+| Android: Driving, Transit, Walking, Ride, Cycling and Motorcycle (which covers scooters too). Riders of small motorbikes are told to avoid tolls and highways. | [Directions help (Android)][hc-dir-android], [Directions help][hc-dir-na] | **Doesn't match.** No motorcycle or ride-service mode. |
 
 ## Stops and route choices
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: "Add destination" adds stops, up to 9 including the last one. Drag a stop to reorder. Several stops work in every mode except transit and flights. | [Directions help (computer)][hc-dir] | "Add destination" up to 9, off for transit; stops reorder by dragging or with the arrow keys; a button swaps start and end ([main.ts](../../src/main.ts)). Matches Google. |
-| Android: Directions > More > Edit stops, reordered by a drag handle. | [Directions help (Android)][hc-dir-android] | |
-| The best route is drawn in blue and the others in grey, each labelled with its travel time. Click a grey route to switch to it. | [Directions help (computer)][hc-dir] | Check alternative route display against this. |
-| Web Options: tick "Tolls" or "Highways" to avoid them. | [Directions help (computer)][hc-dir] | No avoid options yet. |
-| Android adds "Prefer HOV" and a way to save a driving or transit trip. | [Directions help (Android)][hc-dir-android] | |
+| Web: "Add destination" adds stops, up to 9 including the last one. Drag a stop to reorder. Several stops work in every mode except transit and flights. | [Directions help (computer)][hc-dir] | **Matches.** "Add destination" up to 9, off for transit; stops reorder by dragging or with the arrow keys; a button swaps start and end ([main.ts](../../src/main.ts)). Matches Google. |
+| Android: Directions > More > Edit stops, reordered by a drag handle. | [Directions help (Android)][hc-dir-android] | **Not checked.** |
+| The best route is drawn in blue and the others in grey, each labelled with its travel time. Click a grey route to switch to it. | [Directions help (computer)][hc-dir] | **Not checked.** Compare Wayline's alternative routes with this. |
+| Web Options: tick "Tolls" or "Highways" to avoid them. | [Directions help (computer)][hc-dir] | **Doesn't match.** No avoid options. |
+| Android adds "Prefer HOV" and a way to save a driving or transit trip. | [Directions help (Android)][hc-dir-android] | **Doesn't match.** |
 | **Not confirmed:** an "Avoid ferries" option. No Google page we read mentions it. | | |
 
 ## Time of travel
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: click "Leave now" and change it to "Depart at" or "Arrive by" with a date and time. It works only for a route with one destination. | [Plan ahead help][hc-time] | "Leave now", "Depart at", "Arrive by" ([index.html](../../index.html)). |
-| Transit routes are ranked by timetables and expected traffic. Transit directions only exist where the agency shares its data with Google. | [Plan ahead help][hc-time] | Transit from the region's MOTIS timetables, with Transitous as an optional fallback ([README](../../README.md)). |
+| Web: click "Leave now" and change it to "Depart at" or "Arrive by" with a date and time. It works only for a route with one destination. | [Plan ahead help][hc-time] | **Matches.** "Leave now", "Depart at", "Arrive by" ([index.html](../../index.html)). |
+| Transit routes are ranked by timetables and expected traffic. Transit directions only exist where the agency shares its data with Google. | [Plan ahead help][hc-time] | **Matches.** Transit from the region's MOTIS timetables, with Transitous as an optional fallback ([README](../../README.md)). |
 
 ## Transit options
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Transit > Options > Routes > "Wheelchair accessible". | [Accessibility help][hc-a11y] | Recommended, Fewer transfers, Less walking, Wheelchair accessible; and Bus, Subway, Train, Tram and light rail. |
+| Transit > Options > Routes > "Wheelchair accessible". | [Accessibility help][hc-a11y] | **Matches.** Recommended, Fewer transfers, Less walking, Wheelchair accessible; and Bus, Subway, Train, Tram and light rail. |
 | **Not confirmed:** the rest of Google's transit options panel (preferred modes, fewer transfers, less walking). These match what people remember, but only "Wheelchair accessible" is on a Google page. | | |
 
 ## Sending and printing
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| "Send to phone" sends a route to a signed-in phone or email; not for several destinations. | [Send directions help][hc-send] | Not yet. |
-| Print gives "Print including maps" or "Print text only". | [Send directions help][hc-send] | Print is in the map menu (prints the map, not a route list). |
+| "Send to phone" sends a route to a signed-in phone or email; not for several destinations. | [Send directions help][hc-send] | **Doesn't match.** |
+| Print gives "Print including maps" or "Print text only". | [Send directions help][hc-send] | **Partly.** Print is in the map menu (prints the map, not a route list). |
 
 ## Turn-by-turn navigation (Android)
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Tap Directions, choose a mode, tap Start. Holding Directions starts at once. Grey lines are other routes and can be tapped. "Close" ends navigation. | [Navigation help][hc-nav] | Start button on Valhalla routes; guidance in the browser ([navigation.md](../navigation.md)). |
-| Voice covers turns, traffic, lanes and faster routes. Volume is Softer, Normal or Louder. The sound button cycles muted, alerts only, and on. You choose whether guidance plays during calls. | [Navigation help][hc-nav] | Spoken instructions with a mute button. No "alerts only" step. |
-| Swiping up during navigation shows sharing your trip, searching along the route, the list of steps, traffic, satellite, 3D buildings and route settings. | [Navigation help][hc-nav] | Re-centre after dragging the map; no swipe-up sheet. |
-| A Report button sends crashes, slowdowns, speed cameras, police, construction, lane closures, objects on the road, flooding, low visibility and unploughed roads. Other drivers confirm with "Is this still here?" | [Navigation help][hc-nav] | No incident reports. |
-| A speedometer can be turned on; where speed limits are known it changes colour above the limit. | [Speedometer help][hc-speed] | Not yet. |
-| Eco-friendly routing suggests the most fuel-efficient route when it takes about as long as the fastest; otherwise it marks it with a leaf. Engine type: petrol, diesel, hybrid or electric. Only in some countries. | [Eco routing help][hc-eco] | Not planned. |
-| Live View, now "Lens in Maps": point the camera at buildings while walking to see arrows on the street. Needs good Street View coverage. | [Lens in Maps help][hc-lens] | Not planned. |
+| Tap Directions, choose a mode, tap Start. Holding Directions starts at once. Grey lines are other routes and can be tapped. "Close" ends navigation. | [Navigation help][hc-nav] | **Partly.** Start button on Valhalla routes; guidance in the browser ([navigation.md](../navigation.md)). |
+| Voice covers turns, traffic, lanes and faster routes. Volume is Softer, Normal or Louder. The sound button cycles muted, alerts only, and on. You choose whether guidance plays during calls. | [Navigation help][hc-nav] | **Partly.** Spoken instructions with a mute button. No "alerts only" step. |
+| Swiping up during navigation shows sharing your trip, searching along the route, the list of steps, traffic, satellite, 3D buildings and route settings. | [Navigation help][hc-nav] | **Partly.** Re-centre after dragging the map; no swipe-up sheet. |
+| A Report button sends crashes, slowdowns, speed cameras, police, construction, lane closures, objects on the road, flooding, low visibility and unploughed roads. Other drivers confirm with "Is this still here?" | [Navigation help][hc-nav] | **Doesn't match.** No incident reports. |
+| A speedometer can be turned on; where speed limits are known it changes colour above the limit. | [Speedometer help][hc-speed] | **Doesn't match.** |
+| Eco-friendly routing suggests the most fuel-efficient route when it takes about as long as the fastest; otherwise it marks it with a leaf. Engine type: petrol, diesel, hybrid or electric. Only in some countries. | [Eco routing help][hc-eco] | **Doesn't match.** |
+| Live View, now "Lens in Maps": point the camera at buildings while walking to see arrows on the street. Needs good Street View coverage. | [Lens in Maps help][hc-lens] | **Doesn't match.** |
 
 ## Immersive Navigation (2026)
 
