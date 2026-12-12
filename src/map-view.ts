@@ -10,7 +10,7 @@ import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style'
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, Vehicles } from './map-renderer';
 import type { Place, Point } from './places';
@@ -19,6 +19,7 @@ import type { MapArea } from './areas';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
+import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
@@ -171,7 +172,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     (map.getSource(areaId) as GeoJSONSource | undefined)?.setData(area ?? emptyArea);
     (map.getSource(areaDimId) as GeoJSONSource | undefined)?.setData(areaDim ?? emptyArea);
   }
-  const poi = poiOverlay(() => {
+  const poi = mapPinLayer(map, () => {
     const bounds = map.getBounds();
     const canvas = map.getCanvas();
     const moving = map.isMoving();
@@ -210,12 +211,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
           id == null ? [] : [`places:${id}`]) : [];
       },
     };
-  }, (point, element) => new Marker({ element, anchor: 'bottom', subpixelPositioning: true }).setLngLat(point).addTo(map),
-  (marker, point) => marker.setLngLat(point), (marker) => marker.remove(), click, hover, () => {
+  }, click, hover, () => {
     hasPlaceOverlay = true;
     updateBasemapPois();
   });
   map.on('movestart', () => {
+    poi.hoverAt();
     highlightAreaLabel();
     map.getCanvas().classList.remove('neighbourhood-hover');
     hover.hide();
@@ -342,27 +343,45 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       paint: { 'text-color': floor.ink, 'text-halo-color': floor.halo, 'text-halo-width': 1 },
     });
     addRouteLayer();
+    // Place pins sit above everything else, as page-element pins did before.
+    poi.addLayers(theme);
     poi.scheduleLayout();
   });
-  map.on('mousemove', areaLabelLayers, ({ features }) => {
-    if (map.isMoving()) return;
-    map.getCanvas().classList.add('neighbourhood-hover');
-    const feature = features?.[0];
+  // One pointer handler for pins and area names, so a pin's preview and an area's preview never fight.
+  let pointerFrame: number | undefined;
+  let pointer: [number, number] | undefined;
+  function updatePointer() {
+    pointerFrame = undefined;
+    const pin = pointer && !map.isMoving() ? poi.hoverAt(pointer) : poi.hoverAt();
+    const layers = pin || !pointer ? [] : areaLabelLayers.filter((layer) => map.getLayer(layer));
+    const feature = layers.length ? map.queryRenderedFeatures(pointer!, { layers })[0] : undefined;
     highlightAreaLabel(feature);
+    map.getCanvas().classList.toggle('neighbourhood-hover', !!(pin || feature));
+    if (pin) { hover.locality(pin); return; }
     const place = featurePlace(feature);
     if (place?.kind === 'locality') {
       const { x, y } = map.project(place.point);
       const canvas = map.getCanvas().getBoundingClientRect();
       hover.locality({ place, anchor: new DOMRect(canvas.left + x, canvas.top + y - 9, 0, 18) });
     } else hover.locality();
+  }
+  map.on('mousemove', ({ point }) => {
+    if (map.isMoving()) return;
+    pointer = [point.x, point.y];
+    pointerFrame ??= requestAnimationFrame(updatePointer);
   });
-  map.on('mouseleave', areaLabelLayers, () => {
-    highlightAreaLabel();
-    map.getCanvas().classList.remove('neighbourhood-hover');
-    hover.locality();
+  map.getCanvas().addEventListener('mouseleave', () => {
+    pointer = undefined;
+    pointerFrame ??= requestAnimationFrame(updatePointer);
   });
   map.on('click', ({ lngLat, point }) => {
     const coordinate: Point = lngLat.wrap().toArray();
+    const pinned = poi.placeAt(point);
+    if (pinned) {
+      hover.hide();
+      click(pinned.point, pinned);
+      return;
+    }
     if (selectRoute && map.getLayer('alternative-routes') && !document.documentElement.classList.contains('picking')) {
       const paths = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]], {
         layers: ['active-route-color', 'alternative-routes'],
@@ -440,6 +459,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       highlightAreaLabel();
       map.getCanvas().classList.remove('neighbourhood-hover');
       basemapLabels.clear();
+      poi.hoverAt();
       map.setStyle(mapStyle(value), { diff: false });
     },
     setResultPins: poi.setResults,

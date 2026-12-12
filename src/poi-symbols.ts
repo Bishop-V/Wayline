@@ -157,12 +157,17 @@ export function poiLabelKey(place: Place) {
   return `${kind}:${place.name.toLowerCase()}`;
 }
 
-export function poiIcon({ kind, campus, religion }: Pick<Place, 'kind' | 'campus' | 'religion'>) {
+/** The glyph drawn inside a place's pin: a line icon, or a single character for some faiths. */
+export function poiGlyph({ kind, campus, religion }: Pick<Place, 'kind' | 'campus' | 'religion'>): { icon: IconNode } | { character: string } {
   const faith = kind === 'place_of_worship' ? religion ?? '' : '';
   const character = worshipCharacters.get(faith);
-  const glyph = worshipIcons.get(faith) ?? poiStyle(kind, campus).glyph;
-  const icon = createElement(character ? [] : glyph, { class: 'lucide', 'aria-hidden': 'true' });
-  if (character) {
+  return character ? { character } : { icon: worshipIcons.get(faith) ?? poiStyle(kind, campus).glyph };
+}
+
+export function poiIcon(place: Pick<Place, 'kind' | 'campus' | 'religion'>) {
+  const glyph = poiGlyph(place);
+  const icon = createElement('icon' in glyph ? glyph.icon : [], { class: 'lucide', 'aria-hidden': 'true' });
+  if ('character' in glyph) {
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', '12');
     text.setAttribute('y', '12');
@@ -171,7 +176,7 @@ export function poiIcon({ kind, campus, religion }: Pick<Place, 'kind' | 'campus
     text.setAttribute('font-size', '21');
     text.setAttribute('fill', 'currentColor');
     text.setAttribute('stroke', 'none');
-    text.textContent = character;
+    text.textContent = glyph.character;
     icon.append(text);
   }
   return icon;
