@@ -3,10 +3,10 @@ import { createScaleBar } from './map-scale';
 import 'leaflet/dist/leaflet.css';
 import MapboxPoint from '@mapbox/point-geometry';
 import { CenteredTextSymbolizer, CircleSymbolizer, GeomType, GroupSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, OffsetTextSymbolizer, paintRules, PmtilesSource, PolygonSymbolizer } from 'protomaps-leaflet';
-import type { Label, LabelRule, Labelers, View } from 'protomaps-leaflet';
+import type { Feature as TileFeature, Label, LabelRule, Labelers, PaintRule, View } from 'protomaps-leaflet';
 import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojson';
 import region from '../config/region.json';
-import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing } from './map-detail';
+import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing, roadWidth, widthAt } from './map-detail';
 import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
 import { adminAreaKinds, areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
@@ -30,7 +30,7 @@ const latLng = ([lon, lat]: number[]): L.LatLngTuple => [lat, lon];
 const center = latLng(onlineBasemap?.center ?? region.center);
 const defaultZoom = onlineBasemap ? onlineBasemap.zoom + leafletZoomOffset : 13.4;
 const neighbourhoodSize = linear([[12, 10], [14, 14], [16, 16]]);
-const buildingOpacity = linear([[mapDetail.building + leafletZoomOffset, 0.2], [16, 0.4], [17, 0.76], [19, 0.94]]);
+const buildingOpacity = linear([[mapDetail.building + leafletZoomOffset, 0], [mapDetail.building + 0.5 + leafletZoomOffset, 0.85], [19, 0.95]]);
 const footpathWidth = linear([[15, 0.5], [18, 1.35], [21, 3]]);
 const majorRoadLabelSpacing = linear([
   [11 + leafletZoomOffset, roadLabelSpacing.major.overview],
@@ -109,7 +109,7 @@ function canvasLabels(
       dataLayer: 'roads', minzoom: minzoom + leafletZoomOffset, filter,
       sort: (a, b) => Number(a.min_zoom ?? 0) - Number(b.min_zoom ?? 0),
       symbolizer: withShortStreetLabel(new LineLabelSymbolizer({
-        labelProps: ['name:en', 'name'], font: major ? '400 12px sans-serif' : '400 11px sans-serif',
+        labelProps: ['name:en', 'name'], font: '400 12px sans-serif',
         fill: major ? palette.roads_label_major : palette.roads_label_minor,
         stroke: major ? palette.roads_label_major_halo : palette.roads_label_minor_halo,
         width: 2, repeatDistance: major ? majorRoadLabelSpacing : 325,
@@ -495,6 +495,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       return coverageAt([lng, lat], 'search') !== undefined;
     });
     const paint = paintRules(palette);
+    let casing: PaintRule | undefined;
+    let roadRule: PaintRule | undefined;
     // The default Canvas rules use the same colour for every road class.
     for (const rule of paint) {
       const { symbolizer } = rule;
@@ -528,16 +530,22 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         const band = localRoadBand(kind, detail, feature.props.name);
         return !band || zoom >= band.zoom + leafletZoomOffset;
       };
+      const fillWidth = (zoom: number, feature?: TileFeature) => {
+        const { kind, kind_detail: detail, is_link: link } = feature?.props ?? {};
+        const mapZoom = zoom - leafletZoomOffset;
+        if (kind === 'path') return footpathWidth(zoom);
+        if (localRoadBand(kind, detail) === roadBands.access) return Math.min(4, symbolizer.width.get(zoom, feature));
+        if (link) return symbolizer.width.get(zoom, feature);
+        if (kind === 'highway' || (kind === 'major_road' && detail === 'trunk')) return widthAt(roadWidth.highway, mapZoom);
+        if (kind === 'major_road') return widthAt(roadWidth.major, mapZoom);
+        if (kind === 'minor_road') return widthAt(roadWidth.local, mapZoom);
+        return symbolizer.width.get(zoom, feature);
+      };
       rule.symbolizer = new LineSymbolizer({
         // Round ends and bends let roads meet as one smooth shape, as on the WebGL map.
         lineCap: 'round',
         lineJoin: 'round',
-        width: (zoom, feature) => {
-          const { kind, kind_detail: detail } = feature?.props ?? {};
-          if (kind === 'path') return footpathWidth(zoom);
-          if (localRoadBand(kind, detail) === roadBands.access) return Math.min(4, symbolizer.width.get(zoom, feature));
-          return symbolizer.width.get(zoom, feature);
-        },
+        width: fillWidth,
         color: (_zoom, feature) => {
           switch (feature?.props.kind) {
             case 'highway': return palette.highway;
@@ -548,7 +556,31 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
           }
         },
       });
+      // A grey edge under every street, as on the WebGL map, so white main roads and light local streets stand
+      // out from the land. One edge rule under all road fills lets crossings merge into one shape.
+      casing = {
+        dataLayer: 'roads',
+        filter: (zoom, feature) => {
+          if (!rule.filter?.(zoom, feature)) return false;
+          const { kind, kind_detail: detail } = feature.props;
+          if (kind === 'highway' || kind === 'major_road') return true;
+          return kind === 'minor_road' && detail !== 'service' && zoom - leafletZoomOffset >= 12.5;
+        },
+        symbolizer: new LineSymbolizer({
+          lineCap: 'round',
+          lineJoin: 'round',
+          width: (zoom, feature) => fillWidth(zoom, feature) + 2,
+          color: (_zoom, feature) => {
+            const { kind, kind_detail: detail, is_link: link } = feature?.props ?? {};
+            if (link) return palette.link_casing;
+            if (kind === 'highway' || detail === 'trunk') return palette.highway_casing_late;
+            return kind === 'major_road' ? palette.major_casing_late : palette.minor_casing;
+          },
+        }),
+      };
+      roadRule = rule;
     }
+    if (casing && roadRule) paint.splice(paint.indexOf(roadRule), 0, casing);
     container.style.backgroundColor = palette.background;
     indoorRooms.setStyle(indoorStyle);
     basemap?.remove();

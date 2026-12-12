@@ -90,3 +90,59 @@ test('roads meet as one shape, and parking and traffic lights sit at the right d
   assert.ok(firstSymbol < index('traffic_signals'));
   assert.equal(style.layers[index('traffic_signals')].minzoom, 16);
 });
+
+const contrast = (a: string, b: string) => {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+};
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme} map names pass WCAG AA on their halos and the land`, () => {
+    const palette = mapPalette(theme);
+    const names: [string, string][] = [
+      [palette.roads_label_minor, palette.roads_label_minor_halo],
+      [palette.roads_label_major, palette.roads_label_major_halo],
+      [palette.subplace_label, palette.subplace_label_halo],
+      [palette.city_label, palette.city_label_halo],
+      [palette.address_label, palette.address_label_halo],
+    ];
+    for (const [text, halo] of names) {
+      assert.ok(contrast(text, halo) >= 4.5, `${text} on ${halo}`);
+      assert.ok(contrast(text, palette.background) >= 4.5, `${text} on ${palette.background}`);
+    }
+    for (const text of [palette.state_label, palette.country_label]) {
+      assert.ok(contrast(text, palette.background) >= 4.5, `${text} on ${palette.background}`);
+    }
+  });
+}
+
+test('streets stand out from the land, with a darker edge, as on Google Maps', () => {
+  const palette = mapPalette('light');
+  // Local streets are a light slate, not white on near-white, so they read from the overview.
+  assert.ok(contrast(palette.minor_b, palette.background) >= 1.3);
+  assert.ok(contrast(palette.minor_casing, palette.background) >= 1.6);
+  assert.ok(contrast(palette.major_casing_late, palette.major) >= 1.8);
+  // Parks and water stay clearly apart from the land.
+  assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
+  assert.ok(contrast(palette.water, palette.background) >= 1.4);
+});
+
+test('buildings first show at the zoom Google Maps shows them, and main roads stay wider than local streets', () => {
+  const style = mapStyle('light');
+  const buildings = style.layers.find(({ id }) => id === 'buildings');
+  // MapLibre zoom 16 is Google Maps zoom 17, the first level where Google draws building outlines.
+  assert.equal(buildings?.minzoom, 15.5);
+  const opacity = buildings?.type === 'fill' ? buildings.paint?.['fill-opacity'] : undefined;
+  assert.deepEqual((opacity as unknown[]).slice(3, 7), [15.5, 0, 16, 0.85]);
+  const widthAt = (id: string, zoom: number) => {
+    const layer = style.layers.find((l) => l.id === id);
+    const curve = (layer?.type === 'line' ? layer.paint?.['line-width'] : undefined) as unknown[];
+    const index = curve.indexOf(zoom, 3);
+    const width = curve[index + 1];
+    return typeof width === 'number' ? width : (width as unknown[])[3] as number;
+  };
+  for (const zoom of [14, 15, 16, 18]) {
+    assert.ok(widthAt('roads_major', zoom) > widthAt('roads_minor', zoom), `zoom ${zoom}`);
+    assert.ok(widthAt('roads_highway', zoom) > widthAt('roads_major', zoom), `zoom ${zoom}`);
+  }
+});
