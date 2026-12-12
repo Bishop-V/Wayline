@@ -414,7 +414,7 @@
    "source": "basemap",
    "source-layer": "water",
    "paint": {
-    "fill-color": "#9ccff2"
+    "fill-color": "#9fd5e8"
    }
   },
   {
@@ -429,7 +429,7 @@
     "stream"
    ],
    "paint": {
-    "line-color": "#9ccff2",
+    "line-color": "#9fd5e8",
     "line-width": 0.5
    }
   },
@@ -445,7 +445,7 @@
     "river"
    ],
    "paint": {
-    "line-color": "#9ccff2",
+    "line-color": "#9fd5e8",
     "line-width": [
      "interpolate",
      [
@@ -9098,8 +9098,8 @@
     "text-letter-spacing": 0.2
    },
    "paint": {
-    "text-color": "#3a77a8",
-    "text-halo-color": "#9ccff2",
+    "text-color": "#2f7389",
+    "text-halo-color": "#9fd5e8",
     "text-halo-width": 1
    }
   },
@@ -10009,9 +10009,9 @@
     "text-transform": "uppercase"
    },
    "paint": {
-    "text-color": "#3a77a8",
+    "text-color": "#2f7389",
     "text-halo-width": 1,
-    "text-halo-color": "#9ccff2"
+    "text-halo-color": "#9fd5e8"
    }
   },
   {
@@ -11812,8 +11812,8 @@
     "text-max-width": 9
    },
    "paint": {
-    "text-color": "#3a77a8",
-    "text-halo-color": "#9ccff2",
+    "text-color": "#2f7389",
+    "text-halo-color": "#9fd5e8",
     "text-halo-width": 1
    }
   },

@@ -195,23 +195,28 @@ export function poiIcon(place: Pick<Place, 'kind' | 'campus' | 'religion'>) {
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
+// Wayline's pin: a rounded-square head with a short tail, in a 30 by 36 frame. The head is centred on (15, 14.5).
+export const pinOutlinePath = 'M11 1.5H19A9 9 0 0 1 28 10.5V18.5A9 9 0 0 1 19 27.5H18.7L16.3 33.1A1.4 1.4 0 0 1 13.7 33.1L11.3 27.5H11A9 9 0 0 1 2 18.5V10.5A9 9 0 0 1 11 1.5Z';
+/** A soft shadow where the tail meets the ground. */
+export const pinShadow = { cx: 15, cy: 34.4, rx: 4.2, ry: 1.3 };
+
 export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
   const frame = document.createElementNS(svgNamespace, 'svg');
   frame.setAttribute('viewBox', '0 0 30 36');
   frame.setAttribute('aria-hidden', 'true');
   const outline = document.createElementNS(svgNamespace, 'path');
   outline.setAttribute('class', 'map-pin-outline');
-  outline.setAttribute('d', 'M13.8 33.7C9.6 29.8 2 21.9 2 14.5a13 13 0 1 1 26 0c0 7.4-7.6 15.3-11.8 19.2a1.7 1.7 0 0 1-2.4 0Z');
-  const center = document.createElementNS(svgNamespace, 'circle');
-  center.setAttribute('class', 'map-pin-selection-dot');
-  center.setAttribute('cx', '15');
-  center.setAttribute('cy', '14.5');
-  center.setAttribute('r', '4.5');
+  outline.setAttribute('d', pinOutlinePath);
+  const shadow = document.createElementNS(svgNamespace, 'ellipse');
+  shadow.setAttribute('class', 'map-pin-shadow');
+  for (const [key, value] of Object.entries(pinShadow)) shadow.setAttribute(key, String(value));
+  shadow.setAttribute('fill', '#000');
+  shadow.setAttribute('fill-opacity', '0.2');
   glyph.setAttribute('x', '7');
   glyph.setAttribute('y', '6.5');
   glyph.setAttribute('width', '16');
   glyph.setAttribute('height', '16');
-  frame.append(outline, center, glyph);
+  frame.append(shadow, outline, glyph);
   if (place.kind === 'parking') {
     const badge = document.createElementNS(svgNamespace, 'circle');
     badge.setAttribute('class', 'parking-pin-badge');
@@ -246,7 +251,6 @@ export async function tilePoiImages() {
     outline.setAttribute('stroke', '#fff');
     outline.setAttribute('stroke-width', '2');
     outline.setAttribute('stroke-linejoin', 'round');
-    pin.querySelector('.map-pin-selection-dot')?.remove();
     // Tile pins use the same silhouette for each category, anchored at the mapped point.
     pin.querySelector('.bus-stop-badge, .parking-pin-badge')?.remove();
     const image = new Image(44, 52);

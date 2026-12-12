@@ -24,7 +24,9 @@
   --suggestion-highlight: color-mix(in srgb, var(--detail-icon) 12%, var(--panel));
   --ui-font: "Aptos", "Inter", system-ui, sans-serif;
   --poi-label-halo: #fff;
-  --poi-label-highlight: #075cc7;
+  --poi-label-highlight: #007687;
+  --pin-selected: #12343a;
+  --pin-selected-ink: #ffffff;
   --edge: 1rem;
   --stack-gap: 0.375rem;
   --search-height: var(--field-height);
@@ -59,7 +61,9 @@
   --closed-status: #ffa49c;
   --shadow: 0 3px 12px #0005;
   --poi-label-halo: #191a19;
-  --poi-label-highlight: #82baff;
+  --poi-label-highlight: #77d0dc;
+  --pin-selected: #d8f1f3;
+  --pin-selected-ink: #12343a;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
