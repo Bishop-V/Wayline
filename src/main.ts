@@ -31,7 +31,7 @@ import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { appendWheelchairAccess, localitySubtitle, placeRating, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow } from './place-results';
-import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
+import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import {
   browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
   parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
@@ -380,7 +380,8 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : [];
+  const recentsOpen = byId('recents-panel').matches(':popover-open');
+  const places = view === 'explore' ? recentsOpen && (activeBrowse || submittedSearch) ? [] : explorePins : view === 'saved' ? saved : [];
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -413,6 +414,7 @@ function switchView(next: View, openPanel = true) {
     else mapView?.setRoute();
   }
   syncResultPins();
+  syncSearchTag();
 }
 
 function rememberSearch(entry: RecentSearch) {
@@ -430,6 +432,18 @@ function selectSearchResult(place: Place) {
   const { id, name, point, kind, osm, area, address, houseNumber, street, source } = place;
   rememberSearch({ place: { id, name, point, kind, osm, area, address, houseNumber, street, source } });
   selectPlace(place);
+}
+
+/** A search that names one place opens that place instead of a list, as on Google Maps. */
+function openDirectMatch(place: Place, query: string) {
+  const typed = 'query:' + normalize(query);
+  recentSearches = recentSearches.filter((item) => !('query' in item) || 'query:' + normalize(item.query) !== typed);
+  submittedSearch = undefined;
+  syncResultsMode();
+  displayPlaces('', []);
+  exploreStatus.textContent = '';
+  searchInput.value = place.name;
+  selectSearchResult(place);
 }
 
 function canShowSearchExtras() {
@@ -732,7 +746,52 @@ function stopMeasuring(restoreFocus = false) {
   if (restoreFocus || wasFocused) focusMap();
 }
 byId('measure-close').addEventListener('click', () => stopMeasuring(true));
-const recents = setupRecents((place) => void selectPlace(place));
+const recents = setupRecents((place) => void selectPlace(place), (query) => {
+  searchInput.value = query;
+  searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  byId<HTMLFormElement>('search-form').requestSubmit();
+});
+
+/** The words a list of results came from, for the search tag. */
+function searchTagText() {
+  if (submittedSearch) return submittedSearch;
+  const typed = (searchBeforePlace ?? searchInput.value).trim();
+  if (typed) return typed;
+  return activeBrowse ? browseText(activeBrowse) || 'Places' : '';
+}
+
+/** Is the side panel showing something other than the results, such as Saved or Recents? */
+function resultsSetAside() {
+  return Boolean(activeBrowse || submittedSearch) && !draftingSearch && (view === 'saved' || byId('recents-panel').matches(':popover-open'));
+}
+
+/**
+ * Like Google Maps, a list of results that the side panel has set aside for Saved or Recents shrinks to a tag at the top
+ * of the map, and pressing the tag brings the list back. A search that opened one place directly has no list, so no tag.
+ */
+function syncSearchTag() {
+  const searchTag = byId<HTMLButtonElement>('search-tag');
+  const show = resultsSetAside();
+  const text = show ? searchTagText() : '';
+  searchTag.hidden = !text;
+  byId('app').toggleAttribute('data-search-tag', !searchTag.hidden);
+  if (text && searchTag.lastChild?.textContent !== text) {
+    searchTag.replaceChildren(icon('search'), element('span', 'search-tag-text', text));
+    setControlLabel(searchTag, 'Show results for ' + text);
+  }
+}
+byId('recents-panel').addEventListener('toggle', () => {
+  syncSearchTag();
+  syncResultPins();
+});
+byId('search-tag').addEventListener('click', () => {
+  const recentsPanel = byId('recents-panel');
+  if (recentsPanel.matches(':popover-open')) recentsPanel.hidePopover();
+  if (view !== 'explore' || resultsPanel.hidden) switchView('explore');
+  syncSearchTag();
+  syncResultPins();
+  resultsList.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+});
 const mapLayers = setupMapLayers({
   map: () => mapView,
   origin: () => selected && !selected.id.startsWith('pin:') && !byId('place-detail').hidden
@@ -1512,6 +1571,7 @@ function syncResultsMode() {
   searchResultArea.hidden = !showingResults || refreshSearch.checked;
   syncNearbySearchControl();
   syncSearchExtras();
+  syncSearchTag();
 }
 
 function syncSearchArea() {
@@ -2049,6 +2109,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
       }
       displayBrowseResults(result);
+      if (submit && parseInput) recents.rememberSearch(query, browse.cuisine ? browseCuisineLabel(browse.cuisine) : category);
       categoryViewport = frame ? mapView?.browseViewport() : requestedViewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
         && (result.length || nearbySearchArea)) frameBrowseResults(result);
@@ -2094,6 +2155,15 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     const onMapNearby = coverageAt(center, 'search') ? [] : mapView?.namedPlacesNearby?.() ?? [];
     const local = await searchPlaces(query, center, onMapNearby, limit, bounds);
     if (controller.signal.aborted) return;
+    // Only a search that was just typed and sent opens a place by itself, never a search of an area or near a place.
+    const opensDirectly = submit && textSearch && !searchArea && !browseLocation;
+    const indexed = coverageAt(center, 'search');
+    const direct = opensDirectly && indexed ? directMatch(query, center, local) : undefined;
+    if (direct) {
+      controller.abort();
+      openDirectMatch(direct, query);
+      return;
+    }
     present(local, !remote);
     if (!remote) {
       exploreStatus.textContent = '';
@@ -2103,12 +2173,20 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     if (controller.signal.aborted) return;
     const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
     if (controller.signal.aborted) return;
+    const remoteDirect = opensDirectly ? directMatch(query, center, result) : undefined;
+    if (remoteDirect) {
+      controller.abort();
+      openDirectMatch(remoteDirect, query);
+      return;
+    }
     if (matches.length) present(result, true, true);
     else if (textSearch) {
       resultsComplete = true;
       updateResultsEnd();
       updateResultsScroll();
     }
+    // A search that listed places is kept in Recents, so it can be run again from there.
+    if (opensDirectly && result.length) recents.rememberSearch(query);
     if (textSearch) {
       categoryViewport = viewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import polylabel from 'polylabel';
 
+const otherNameKeys = ['short_name', 'alt_name', 'loc_name', 'official_name', 'old_name', 'nat_name', 'reg_name', 'int_name'];
+
 export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'garden', 'dog_park', 'aboriginal_lands', 'college', 'university'];
 
 function run(osmium, args) {
@@ -115,7 +117,8 @@ function placeRecord(feature, localityKind) {
     tags['addr:city'], [tags['addr:province'], tags['addr:postcode']].filter(Boolean).join(' '),
   ].filter(Boolean).join(', ');
   const wikidata = /^Q\d+$/.test(tags.wikidata ?? '') ? tags.wikidata : undefined;
-  const aliases = [...new Set([tags.short_name, tags.alt_name, tags.loc_name, tags['short_name:en'], tags['alt_name:en'], tags['loc_name:en']]
+  // Every other name a place goes by, so searching any of them opens it. Brand is left out: a chain's name lists branches.
+  const aliases = [...new Set([tags.name, ...otherNameKeys.flatMap((key) => [tags[key + ':en'], tags[key]])]
     .flatMap((value) => value?.split(';') ?? []).map((value) => value.trim()).filter((value) => value && value !== name))];
   const { geometry } = feature;
   const point = placePoint(geometry).map((coordinate) => +coordinate.toFixed(6));

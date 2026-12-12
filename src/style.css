@@ -1483,3 +1483,31 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   color: var(--pin-selected-label); font-weight: 500;
   text-shadow: 0 0 2px var(--panel), 0 0 2px var(--panel), 0 0 3px var(--panel);
 }
+
+/* A list of results set aside for Saved or Recents, as a tag at the top of the map that brings it back (as on Google Maps). */
+.search-tag {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--edge) + (var(--search-height) - var(--chip-height)) / 2);
+  left: calc(var(--dock-left) + var(--dock-width) + var(--edge) + 0.28rem);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: min(18rem, calc(100% - var(--dock-left) - var(--dock-width) - 2 * var(--edge)));
+  min-height: var(--chip-height);
+  padding: 0.2rem 0.75rem 0.2rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.15;
+  box-shadow: 0 2px 6px #0002;
+}
+.search-tag[hidden] { display: none; }
+.search-tag:hover { background: var(--soft); }
+.search-tag .lucide { flex: none; width: 15px; height: 15px; color: var(--control-icon); }
+.search-tag-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tag takes the chips' place while it shows, as Google Maps hides its chips then. */
+#app[data-search-tag] :is(#category-bar, #browse-filter-bar) { display: none; }
