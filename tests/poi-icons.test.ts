@@ -103,3 +103,22 @@ test('a café or shop takes the space before a small garden, in any city', () =>
   // A big botanical garden still shows early.
   assert.equal(symbols.poiPriority(place('garden', 200_000), symbols.poiMinZoom(place('garden', 200_000))), 0);
 });
+
+test('places of worship come in late and make way for businesses', () => {
+  const place = (kind: string) => ({ kind, name: kind, point: [0, 0] }) as unknown as Parameters<typeof symbols.poiMinZoom>[0];
+  const church = place('place_of_worship');
+  assert.ok(symbols.poiMinZoom(church) >= 16);
+  for (const kind of ['cafe', 'restaurant', 'supermarket', 'school']) {
+    const other = place(kind);
+    assert.ok(symbols.poiPriority(other, symbols.poiMinZoom(other)) < symbols.poiPriority(church, symbols.poiMinZoom(church)), kind);
+  }
+});
+
+test('a park mapped as an area is a name only; one mapped as a point keeps its pin', () => {
+  assert.equal(renderer.isParkArea({ kind: 'park', osm: 'way/1' }), true);
+  assert.equal(renderer.isParkArea({ kind: 'dog_park', osm: 'relation/2' }), true);
+  assert.equal(renderer.isParkArea({ kind: 'garden', osm: 'node/3', areaM2: 5_000 }), true);
+  assert.equal(renderer.isParkArea({ kind: 'park', osm: 'node/4' }), false);
+  assert.equal(renderer.isParkArea({ kind: 'dog_park', osm: 'node/5' }), false);
+  assert.equal(renderer.isParkArea({ kind: 'cafe', osm: 'way/6' }), false);
+});

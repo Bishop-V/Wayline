@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import polylabel from 'polylabel';
 
-export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'college', 'university'];
+export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'garden', 'dog_park', 'college', 'university'];
 
 function run(osmium, args) {
   const result = spawnSync(osmium, args, { stdio: 'inherit' });

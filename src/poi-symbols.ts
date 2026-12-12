@@ -54,7 +54,7 @@ category(Trees, colors.nature, 13.25, ['park'], 11.5);
 category(Trees, colors.nature, 12.5, ['nature_reserve', 'national_park'], 10.75);
 category(Trees, colors.nature, 14, ['golf_course', 'camp_site']);
 // Small gardens and playgrounds come in with the shops, not before the cafés around them.
-category(Trees, colors.nature, 15, ['garden', 'playground']);
+category(Trees, colors.nature, 15, ['garden', 'dog_park', 'playground']);
 category(TramFront, colors.transit, 12.75, ['station', 'railway_station', 'ferry_terminal'], 12.25);
 category(TramFront, colors.transit, 13.5, ['tram_stop', 'light_rail']);
 category(BusFront, colors.transit, 16, ['bus_station', 'bus_stop', 'platform', 'stop', 'stop_position']);
@@ -102,7 +102,8 @@ category(Film, colors.sights, 14, ['cinema']);
 category(Drama, colors.sights, 14, ['theatre']);
 category(Palette, colors.sights, 14, ['gallery', 'arts_centre']);
 category(Landmark, colors.sights, 14, ['memorial', 'monument']);
-category(Landmark, colors.worship, 14, ['place_of_worship']);
+// Churches and temples are everywhere, so they come in late and make way for other places, as on Google Maps.
+category(Landmark, colors.worship, 16, ['place_of_worship']);
 category(GraduationCap, colors.education, 12.75, ['university'], 11.25);
 category(GraduationCap, colors.education, 13.5, ['college']);
 category(GraduationCap, colors.school, 14.5, ['school', 'kindergarten']);
@@ -250,14 +251,14 @@ export function poiMinZoom(place: Place) {
   return place.wikidata ? style.landmarkZoom ?? style.zoom : style.zoom;
 }
 
-// Small outdoor spots make way for businesses when pins compete for room, as on Google Maps.
-// Big gardens and parks still come first, because their size gives them an early zoom.
-const minorOutdoorKinds = new Set(['garden', 'playground']);
+// Small outdoor spots and places of worship make way for businesses when pins compete for room,
+// as on Google Maps. Big gardens and parks still come first, because their size gives them an early zoom.
+const yieldingKinds = new Set(['garden', 'dog_park', 'playground', 'place_of_worship']);
 
 export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: number) {
   if (minZoom < 14) return 0;
   if (place.campus) return 1;
-  if (minorOutdoorKinds.has(place.kind)) return 4;
+  if (yieldingKinds.has(place.kind)) return 4;
   if (minZoom < 15) return 2;
   return 3;
 }

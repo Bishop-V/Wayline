@@ -87,7 +87,13 @@ const poiCellCacheSize = 256;
 const poiLayoutZoomSteps = 4;
 const labelPadding = 3;
 export const labelGap = pinPadding + labelPadding;
-const parkKinds = new Set(['park', 'nature_reserve', 'national_park']);
+const parkKinds = new Set(['park', 'nature_reserve', 'national_park', 'garden', 'dog_park']);
+/**
+ * A park mapped as an area is just its green name until it's selected, as on Google Maps.
+ * One mapped as a single point keeps its pin. OSM ways and relations are areas; nodes are points.
+ */
+export const isParkArea = (place: Pick<Place, 'kind' | 'osm' | 'areaM2'>) =>
+  parkKinds.has(place.kind) && (place.areaM2 != null || /^(way|relation)\//.test(place.osm ?? ''));
 const stopKinds = new Set(['bus_stop', 'stop', 'stop_position']);
 
 /** One finished layout: the pins to show, in screen pixels, for a renderer to draw. */
@@ -358,7 +364,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       if (!canPlace(id, required)) return;
       const group = displayGroups.get(id);
       const campus = isCampus(place);
-      const park = parkKinds.has(place.kind);
+      const park = isParkArea(place);
       if (id !== selectedKey && (park || (campus && zoom >= mapDetail.campusTitle))) {
         const title = placeLabel(pin, required, true);
         if (title.side) {
@@ -500,7 +506,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         if (!keepExistingLabel(pin) && !keepLabel(pin)) {
           const label = positionLabel(pin, true);
           if (!label.side) {
-            if (parkKinds.has(pin.place.kind)) continue;
+            if (isParkArea(pin.place)) continue;
             const bounds = pinBounds(pin.x, pin.y);
             if (!space.fits(bounds)) continue;
             space.add(bounds);
@@ -696,7 +702,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         let { label } = pin;
         const bounds = label.bounds && translatedBounds(label.bounds, x, y);
         if (bounds && (!foreground.space.fits(bounds) || labelCollides(bounds))) {
-          if (parkKinds.has(place.kind)) continue;
+          if (isParkArea(place)) continue;
           label = { side: '', text: label.text };
         }
         if (label.side === 'center' || foreground.space.fits(pinBounds(x, y))) foreground.keep({ ...pin, label });
