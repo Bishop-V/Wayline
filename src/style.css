@@ -1405,3 +1405,72 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   *, *::before, *::after { scroll-behavior: auto !important; }
   :is(.detail-scroll-title, .detail-photo-prompt) { transition: none !important; }
 }
+
+/* The map's right-click menu, laid out like Google Maps' menu: plain rows of text beside the pointer. */
+.map-context-menu {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  min-width: 13rem;
+  padding: 0.35rem 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--popover-shadow);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.map-context-menu[hidden] { display: none; }
+.map-context-menu button {
+  display: block;
+  min-height: 2rem;
+  padding: 0.35rem 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-context-menu button:is(:hover, :focus) { background: var(--soft); outline: none; }
+.map-context-menu[data-keyboard="true"] button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.map-context-menu .map-context-coordinates { font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .map-context-menu button { min-height: 2.75rem; }
+}
+#map { -webkit-touch-callout: none; }
+
+/* "Measure distance": the path's points, which can be dragged or clicked away, and the total in a card. */
+.measure-point {
+  display: block;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 2px solid #1f1f1f;
+  border-radius: 50%;
+  background: #fff;
+  cursor: grab;
+  touch-action: none;
+}
+.measure-point-last { width: 14px; height: 14px; }
+.measure-point:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.measure-point:active { cursor: grabbing; }
+.measure-panel { grid-template-columns: auto minmax(0, 1fr) auto; }
+#measure-total { color: var(--ink); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 450px) {
+  .measure-panel { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* "Print" from the map menu prints only the map, as it looks on screen. */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  :root:has(.print-sheet:not([hidden])) body > :not(.print-sheet) { display: none !important; }
+  .print-sheet:not([hidden]) { display: block; margin: 0; }
+  .print-sheet img { display: block; width: 100%; height: auto; max-height: 92vh; object-fit: contain; }
+  :root:not([data-print-picture]) .print-sheet img { display: none; }
+  .print-sheet figcaption { margin-top: 0.5rem; color: #333; font-size: 9pt; }
+}
+.map-shell:has(#measure-panel:not([hidden])) :is(#map, #map .maplibregl-canvas-container.maplibregl-interactive, #map canvas) { cursor: crosshair; }

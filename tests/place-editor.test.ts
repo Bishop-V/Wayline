@@ -371,3 +371,21 @@ test('Suggest an edit asks questions that fit the kind of place and shows the ch
   assert.match(upload.body, /<tag k="name" v="Moonbeam"\/>/);
   localStorage.clear();
 });
+
+test('"Report a data problem" from the map menu leaves a note at that spot', async () => {
+  requests = [];
+  routes = [[/^POST .*\/api\/0\.6\/notes\.json$/, () => new Response(JSON.stringify({ properties: { id: 77 } }))]];
+  contribute.reportProblemAt([-114.088021, 51.052824]);
+  const dialog = document.querySelector<HTMLDialogElement>('.contribute-dialog')!;
+  assert.equal(dialog.querySelector('h2')?.textContent, 'Report a data problem');
+  const kind = dialog.querySelector<HTMLSelectElement>('select')!;
+  kind.value = 'A road or path is wrong';
+  dialog.querySelector<HTMLTextAreaElement>('textarea')!.value = 'This footpath is closed for good.';
+  dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
+  await until(() => /Thanks/.test(dialog.textContent ?? ''), 'the thank-you');
+  const note = new URLSearchParams(requests.find(({ url }) => url.includes('/notes'))!.body);
+  assert.equal(note.get('lat'), '51.0528240');
+  assert.equal(note.get('lon'), '-114.0880210');
+  assert.match(note.get('text')!, /^A road or path is wrong: This footpath is closed for good\.\n\nLocation: 51\.052824, -114\.088021 \(https:\/\/master\.apis\.dev\.openstreetmap\.org\/#map=19\/51\.052824\/-114\.088021\)/);
+  dialog.close();
+});

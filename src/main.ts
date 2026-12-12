@@ -3,16 +3,19 @@ import './style.css';
 import region from '../config/region.json';
 import { areaAt, areaByReference, areaForPlace, isLocality, isPopulatedPlace, loadAreas } from './areas';
 import type { MapArea } from './areas';
-import { onMovePlace, renderPlaceContribution } from './contribute';
+import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
-import { addPlacesEnabled } from './osm-api';
+import { addPlacesEnabled, contributionsEnabled, osmWebsite } from './osm-api';
 import { setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
-import type { MapClick, MapView } from './map-renderer';
+import type { MapClick, MapView, MeasureEdit } from './map-renderer';
+import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
+import type { MenuItem } from './map-context-menu';
+import { formatCoordinates, formatMeasuredDistance, pathLength } from './map-measure';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress } from './motis';
 import { planRoute } from './routing';
@@ -219,6 +222,7 @@ let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
+let hoverPreview: { hide(): void } | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
 let initialLocationPending = true;
@@ -638,6 +642,7 @@ onMovePlace((place, feature) => {
 });
 
 function showDroppedPin(place: Place, fly: boolean) {
+  stopMeasuring();
   cancelPlaceSelection();
   clearAreaTrail();
   dismissDroppedPin();
@@ -681,6 +686,148 @@ function showDroppedPin(place: Place, fly: boolean) {
     address.textContent = 'Near ' + match;
     address.hidden = false;
   }).catch(() => {});
+}
+
+// The map's right-click menu (long press on touch screens), with the same items as Google Maps' menu.
+const measurePanel = byId('measure-panel');
+const printSheet = byId('print-sheet');
+let measurePoints: Point[] = [];
+const contextMenu = createContextMenu(byId('map').parentElement!, (restoreFocus) => { if (restoreFocus) focusMap(); });
+const coarsePointer = matchMedia('(pointer: coarse)');
+
+const measureEdit: MeasureEdit = {
+  move(index, point) {
+    measurePoints = measurePoints.map((current, i) => i === index ? point : current);
+    drawMeasure();
+  },
+  remove(index) {
+    measurePoints = measurePoints.filter((_, i) => i !== index);
+    if (measurePoints.length) drawMeasure();
+    else stopMeasuring(true);
+  },
+};
+function drawMeasure() {
+  mapView?.setMeasure(measurePoints, measureEdit);
+  byId('measure-total').textContent = 'Total distance: ' + formatMeasuredDistance(pathLength(measurePoints));
+}
+function startMeasuring(point: Point) {
+  dismissDroppedPin();
+  measurePoints = [point];
+  byId('measure-hint').textContent = (coarsePointer.matches ? 'Tap' : 'Click') + ' on the map to add to your path';
+  measurePanel.hidden = false;
+  drawMeasure();
+}
+function stopMeasuring(restoreFocus = false) {
+  if (measurePanel.hidden) return;
+  const wasFocused = measurePanel.contains(document.activeElement);
+  measurePanel.hidden = true;
+  measurePoints = [];
+  mapView?.setMeasure([]);
+  if (restoreFocus || wasFocused) focusMap();
+}
+byId('measure-close').addEventListener('click', () => stopMeasuring(true));
+
+function clearRouteStops() {
+  for (const side of routeSides()) {
+    delete endpoints[side];
+    routeInputs[side].value = '';
+  }
+}
+/** Google's "Directions from here": this spot becomes the start, and any destination already chosen stays. */
+function directionsFrom(place: Place) {
+  pendingRouteOrigin = undefined;
+  if (view !== 'route') clearRouteStops();
+  resetRoute();
+  routeStatus.textContent = '';
+  switchView('route');
+  setEndpoint('from', place);
+  if (planSelectedEndpoints()) return;
+  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  routeInputs[next ?? 'from'].focus();
+}
+/** Google's "Directions to here": with directions already open, the start stays; otherwise it starts where you are. */
+function directionsToHere(place: Place) {
+  if (view !== 'route' || !routeInputs.from.value.trim()) {
+    void openDirections(place);
+    return;
+  }
+  resetRoute();
+  routeStatus.textContent = '';
+  setEndpoint(routeStops.at(-1)!, place);
+  if (planSelectedEndpoints()) return;
+  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  if (next) routeInputs[next].focus();
+}
+
+/** Google's "Search nearby": the search box searches around this spot, with categories to pick from. */
+function searchNearbySpot(place: Place) {
+  dismissDroppedPin();
+  if (view !== 'explore') switchView('explore');
+  if (isPanelCollapsed()) setPanelOpen(true);
+  closeNearbyChooser();
+  // The chooser normally belongs to a place page's Nearby button; here the search box stands in for it.
+  openNearbyChooser(place, document.createElement('button'));
+  searchInput.focus({ preventScroll: true });
+}
+
+/** Google's "Add a missing place": the guided editor where it is on, otherwise OpenStreetMap's editor at this spot. */
+function addMissingPlaceAt(point: Point) {
+  if (addPlacesEnabled) { addMissingPlace(point); return; }
+  window.open(`${osmWebsite}/edit#map=19/${point[1].toFixed(6)}/${point[0].toFixed(6)}`, '_blank', 'noopener');
+}
+
+/** Google's "Report a data problem": a note about the place under the pointer, or about the spot itself. */
+function reportProblem(point: Point, place?: Place) {
+  if (place && contributionsEnabled && osmFeature(place)) openContribution(place, 'note');
+  else reportProblemAt(point);
+}
+
+/** Google's "Print": prints the map as it looks now, without the panels around it. */
+async function printMap() {
+  const picture = await mapView?.snapshot().catch(() => undefined);
+  const image = byId<HTMLImageElement>('print-map');
+  if (picture) {
+    image.src = picture;
+    await image.decode().catch(() => undefined);
+  }
+  byId('print-center').textContent = formatCoordinates(mapView?.center() ?? [region.center[0], region.center[1]]);
+  document.documentElement.toggleAttribute('data-print-picture', Boolean(picture));
+  printSheet.hidden = false;
+  window.print();
+}
+window.addEventListener('afterprint', () => {
+  printSheet.hidden = true;
+  document.documentElement.removeAttribute('data-print-picture');
+  byId<HTMLImageElement>('print-map').removeAttribute('src');
+});
+
+function openMapContextMenu(x: number, y: number, keyboard: boolean) {
+  const map = mapView;
+  if (!map || document.documentElement.classList.contains('navigating')) return;
+  hoverPreview?.hide();
+  const point = map.pointAt(x, y);
+  const place = map.placeAt(x, y);
+  const spot = place ?? pin(point);
+  const coordinates = formatCoordinates(point);
+  const items: MenuItem[] = [
+    { label: coordinates, className: 'map-context-coordinates', title: 'Copy coordinates',
+      run: () => { void copyToClipboard(coordinates, 'Copy these coordinates', document.createElement('button')); } },
+    { label: 'Share this location', run: () => { void share(place ?? pin(point), document.createElement('button')); } },
+    { label: 'Directions from here', run: () => directionsFrom(spot) },
+    { label: 'Directions to here', run: () => directionsToHere(spot) },
+    { label: 'What’s here?', run: () => {
+      stopMeasuring();
+      if (place) clickMap(place.point, place);
+      else showDroppedPin(pin(point), false);
+    } },
+    { label: 'Search nearby', run: () => searchNearbySpot(place ?? pin(point, 'this spot')) },
+    { label: 'Print', run: () => { void printMap(); } },
+    { label: 'Add a missing place', run: () => addMissingPlaceAt(point) },
+    { label: 'Report a data problem', run: () => reportProblem(point, place) },
+    { label: 'Measure distance', run: () => startMeasuring(point) },
+  ];
+  const { left, top } = byId('map').getBoundingClientRect();
+  contextMenu.open(items, { clientX: left + x, clientY: top + y }, keyboard);
 }
 
 function addDetailRow(list: HTMLElement, glyph: string, label: string | HTMLElement) {
@@ -2899,7 +3046,11 @@ window.addEventListener('keydown', (event) => {
       cancelPlaceSelection();
       return;
     }
-    if (!droppedPin.hidden) {
+    if (!measurePanel.hidden) {
+      event.preventDefault();
+      stopMeasuring(true);
+    }
+    else if (!droppedPin.hidden) {
       event.preventDefault();
       dismissDroppedPin(true);
     }
@@ -2947,8 +3098,16 @@ async function startMap() {
     saveButton: (place, notice) => savePlaceButton(place, notice, true),
     openingHoursLabel,
   });
+  hoverPreview = hover;
   const click: MapClick = (point, place, keyboard) => {
     hover.hide();
+    // A press that closes the right-click menu only closes it, as on Google Maps.
+    if (contextMenu.swallowsClick()) return;
+    if (!measurePanel.hidden) {
+      measurePoints = [...measurePoints, point];
+      drawMeasure();
+      return;
+    }
     clickMap(point, place, true, keyboard);
   };
   try {
@@ -2973,6 +3132,7 @@ async function startMap() {
   }
   const scale = container.querySelector('.maplibregl-ctrl-scale, .leaflet-control-scale');
   if (scale) byId('map-scale').append(scale);
+  watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
   setupLiveTransit(mapView);
   setupIndoorMap(mapView);
   mapView.onMoveEnd(refreshBrowseArea);

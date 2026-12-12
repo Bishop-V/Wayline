@@ -2,10 +2,10 @@
 // Everything goes to OpenStreetMap: tag edits for signed-in people, public Notes for everyone else.
 import {
   contributionError, contributionsEnabled, createNote, editorUrl, featureUrl, loadElement, loginAvailable, movePlacesEnabled,
-  noteFormUrl, notesEnabled, OsmError, onSessionChange, placeQuestionsEnabled, saveTags, signedInUser, signIn, signOut, staleAfterDays,
+  noteFormUrl, notesEnabled, osmWebsite, OsmError, onSessionChange, placeQuestionsEnabled, saveTags, signedInUser, signIn, signOut, staleAfterDays,
   tagDifferences,
 } from './osm-api';
-import type { LoadedElement, TagChanges, TagDifference } from './osm-api';
+import type { LoadedElement, Point, TagChanges, TagDifference } from './osm-api';
 import { hoursEditor } from './hours-editor';
 import { loadPlaceTypes, typeForTags } from './place-types';
 import type { PlaceTypes } from './place-types';
@@ -183,7 +183,10 @@ let dialog: HTMLDialogElement | undefined;
 let stopListening: (() => void) | undefined;
 
 function contributionDialog() {
-  if (dialog) return dialog;
+  if (dialog) {
+    if (!dialog.isConnected) document.body.append(dialog);
+    return dialog;
+  }
   dialog = element('dialog', 'contribute-dialog');
   dialog.setAttribute('aria-labelledby', 'contribute-title');
   dialog.addEventListener('close', () => {
@@ -507,6 +510,85 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
   });
   show(view, noteStart);
   if (!modal.open) modal.showModal();
+}
+
+const problemKinds = [
+  'Something is missing from the map',
+  'A road or path is wrong',
+  'A name or label is wrong',
+  'Something here no longer exists',
+  'Something else',
+];
+
+/** Where a point is on openstreetmap.org, for a note about somewhere that is not one mapped place. */
+export function locationNoteText([lon, lat]: Point, kind: string, details: string, now = new Date()) {
+  const where = `${lat.toFixed(6)}, ${lon.toFixed(6)} (${osmWebsite}/#map=19/${lat.toFixed(6)}/${lon.toFixed(6)})`;
+  return `${kind}: ${details.trim()}\n\nLocation: ${where}\nSent from Wayline by a visitor on ${today(now)}.`;
+}
+
+/**
+ * "Report a data problem" for a spot on the map, like Google Maps' menu item. The report becomes a public
+ * OpenStreetMap Note at that spot, which local mappers review. Without Notes it opens OpenStreetMap's own note form.
+ */
+export function reportProblemAt(point: Point) {
+  if (!contributionsEnabled || !notesEnabled) {
+    window.open(noteFormUrl(point), '_blank', 'noopener');
+    return;
+  }
+  const modal = contributionDialog();
+  const head = element('div', 'dialog-head');
+  const title = element('h2', '', 'Report a data problem');
+  title.id = 'contribute-title';
+  head.append(title, iconAction('x', 'Close', () => modal.close(), 'icon-button'));
+  const body = element('div', 'contribute-body');
+  const status = element('p', 'contribute-status');
+  status.setAttribute('role', 'status');
+  modal.replaceChildren(head, body, status);
+  const setStatus = (text: string, link?: [string, string]) => {
+    status.replaceChildren(text);
+    if (link) status.append(' ', externalLink(link[0], link[1]));
+  };
+  const kind = element('select');
+  kind.append(...problemKinds.map((label) => element('option', '', label)));
+  const text = element('textarea');
+  text.rows = 4;
+  text.maxLength = 1800;
+  text.required = true;
+  text.placeholder = 'For example: this footpath is closed, or the shop here is now a café.';
+  const user = signedInUser();
+  const privacy = element('p', 'muted', user
+    ? `Your note will be public and show your OpenStreetMap name, ${user.name}.`
+    : 'Your note will be public. It won’t include your name.');
+  const form = element('form', 'contribute-form');
+  const send = element('button', 'primary-button', 'Send note');
+  send.type = 'submit';
+  const row = element('div', 'contribute-actions');
+  row.append(send, button('Cancel', () => modal.close(), 'text-button'));
+  form.append(
+    element('p', '', 'Tell local OpenStreetMap mappers what’s wrong at this spot. Wayline’s map comes from OpenStreetMap.'),
+    labelled('What kind of problem?', kind), labelled('What’s wrong?', text), privacy, element('p', 'muted', inPersonRule), row);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!text.value.trim()) return;
+    send.disabled = true;
+    setStatus('Sending your note…');
+    createNote(point, locationNoteText(point, kind.value, text.value))
+      .then(({ url }) => {
+        body.replaceChildren(element('p', '', 'Thanks. Your note is on OpenStreetMap for local mappers to review.'));
+        setStatus('', url ? ['View your note', url] : undefined);
+      })
+      .catch((error: unknown) => {
+        send.disabled = false;
+        if (error instanceof OsmError && (error.status === 401 || error.status === 403) && !signedInUser()) {
+          setStatus('OpenStreetMap needs you to sign in to leave notes.', ['Open the note form', noteFormUrl(point)]);
+        } else setStatus(contributionError(error));
+      });
+  });
+  body.replaceChildren(form);
+  stopListening?.();
+  stopListening = undefined;
+  if (!modal.open) modal.showModal();
+  kind.focus();
 }
 
 /** Adds "last checked", "Suggest an edit" and the quiet question to a place's Overview. */
