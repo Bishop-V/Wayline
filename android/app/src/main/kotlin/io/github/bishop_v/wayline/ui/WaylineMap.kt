@@ -97,7 +97,6 @@ fun WaylineMap(
     val longPress by rememberUpdatedState(onLongPress)
     val labelTap by rememberUpdatedState(onLabelTap)
     val ready by rememberUpdatedState(onReady)
-    val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary.toArgb()
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -148,7 +147,7 @@ fun WaylineMap(
         val json = styleJson ?: return@LaunchedEffect
         style = null
         loaded.setStyle(Style.Builder().fromJson(json)) { loadedStyle ->
-            addWaylineLayers(context, loadedStyle, primary)
+            addWaylineLayers(context, loadedStyle)
             style = loadedStyle
         }
     }
@@ -256,9 +255,9 @@ private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollec
 
 private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is SymbolLayer }?.id
 
-private fun addWaylineLayers(context: Context, style: Style, accent: Int) {
+private fun addWaylineLayers(context: Context, style: Style) {
     hideStopNames(style)
-    style.addImage(PIN_IMAGE, pinBitmap(context, accent))
+    style.addImage(PIN_IMAGE, selectedPinBitmap(context))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
     val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
@@ -306,33 +305,33 @@ private fun hideStopNames(style: Style) {
 }
 
 /**
- * A map pin in Wayline's accent colour with a white centre: a round head that narrows to a point, the same
- * shape as the web map's pins (drawn there in a 30 by 36 frame, with the tip touching the place).
+ * The selected place's pin, as on the web map and in Google Maps: a red map pin with a dark red dot and no icon.
+ * It is drawn in the web pins' 30 by 36 frame at their 26dp size, with the tip touching the place.
  */
-private fun pinBitmap(context: Context, color: Int): Bitmap {
+private fun selectedPinBitmap(context: Context): Bitmap {
     val density = context.resources.displayMetrics.density
-    val scale = 28 * density / 30f
+    val scale = 26 * density / 30f
     val bitmap = Bitmap.createBitmap((30 * scale).toInt(), (36 * scale).toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
     val path = Path().apply {
         moveTo(15f, 34.5f)
-        cubicTo(13.4f, 30.9f, 2.5f, 24.6f, 2.5f, 14.5f)
-        arcTo(RectF(2.5f, 2f, 27.5f, 27f), 180f, 180f, false)
-        cubicTo(27.5f, 24.6f, 16.6f, 30.9f, 15f, 34.5f)
+        cubicTo(14f, 30f, 4f, 21.6f, 4f, 12.5f)
+        arcTo(RectF(4f, 1.5f, 26f, 23.5f), 180f, 180f, false)
+        cubicTo(26f, 21.6f, 16f, 30f, 15f, 34.5f)
         close()
     }
-    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x33000000 }
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
     canvas.drawOval(RectF(11.4f, 33.4f, 18.6f, 35.8f), shadow)
-    canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL })
+    canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEA4335.toInt(); style = Paint.Style.FILL })
     val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = android.graphics.Color.WHITE
+        color = 0xFFB31412.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 2f
+        strokeWidth = 1f
         strokeJoin = Paint.Join.ROUND
     }
     canvas.drawPath(path, edge)
-    canvas.drawCircle(15f, 14.5f, 4.6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE })
+    canvas.drawCircle(15f, 12.5f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFA50E0E.toInt() })
     return bitmap
 }
 

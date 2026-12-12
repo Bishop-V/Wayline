@@ -4,7 +4,7 @@ import type { IconNode } from 'lucide';
 import { labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement } from './map-renderer';
 import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
 import type { Theme } from './map-palette';
-import { pinOutlinePath, pinShadow, poiGlyph, poiSymbol } from './poi-symbols';
+import { pinOutlinePath, pinShadow, poiGlyph, poiSymbol, selectedPinColors, selectedPinDot, selectedPinPath } from './poi-symbols';
 import type { Place } from './places';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
@@ -24,6 +24,8 @@ type PinImage = { glyph: Glyph; theme: Theme; selected: boolean };
 export type PinProperties = {
   icon: string;
   name: string;
+  /** A newline and the smaller line under the name saying what kind of place it is, or nothing. */
+  detail: string;
   anchor: 'left' | 'right' | 'top' | 'bottom' | 'center';
   offset: [number, number];
   ink: string;
@@ -33,8 +35,8 @@ export type PinProperties = {
 };
 
 const themeColors = {
-  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#007687', selected: '#12343a', selectedInk: '#ffffff', shadow: 0.2 },
-  dark: { panel: '#232323', halo: '#191a19', highlight: '#77d0dc', selected: '#d8f1f3', selectedInk: '#12343a', shadow: 0.45 },
+  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#007687', selectedLabel: '#c5221f', shadow: 0.2 },
+  dark: { panel: '#232323', halo: '#191a19', highlight: '#77d0dc', selectedLabel: '#f28b82', shadow: 0.45 },
 } satisfies Record<Theme, Record<string, string | number>>;
 
 /** Mixes two #rrggbb colours in sRGB, like CSS color-mix with `weight` of the first. */
@@ -46,7 +48,7 @@ export function mixColor(first: string, second: string, weight: number) {
 
 /** Label colour for a pin, matching the page-element pins' label colours. */
 export function pinInk(color: string, theme: Theme) {
-  return theme === 'dark' ? mixColor(color, '#ffffff', 0.38) : mixColor(color, '#171717', 0.8);
+  return theme === 'dark' ? mixColor(color, '#ffffff', 0.38) : mixColor(color, '#171717', 0.92);
 }
 
 function pinShape(glyph: Glyph, selected: boolean) {
@@ -84,8 +86,9 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
       properties: {
         icon: title ? '' : pinImageId(place, theme, selected),
         name: label.side ? label.text : '',
+        detail: label.side && label.detail ? '\n' + label.detail : '',
         anchor, offset,
-        ink: selected ? themeColors[theme].highlight : pinInk(poiSymbol(place.kind, place.campus).color, theme),
+        ink: selected ? themeColors[theme].selectedLabel : pinInk(poiSymbol(place.kind, place.campus).color, theme),
         dim: frame.emphasize && !result && !selected,
         top: result || selected,
         sort: selected ? 1 : 0,
@@ -96,6 +99,7 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
 }
 
 export const labelSize = (rem: number) => Math.round(rem * 0.8125 * 100) / 100;
+const detailScale = 0.85;
 
 /** The two pin layers: every placed pin, then results and the selected place drawn above them. */
 export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[] {
@@ -110,7 +114,7 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
       // Pins always show, and the map's own names make way for them rather than the other way round.
       // That keeps a pin and its name where they are while street and area names come and go.
       'icon-allow-overlap': true,
-      'text-field': ['get', 'name'],
+      'text-field': ['format', ['get', 'name'], {}, ['get', 'detail'], { 'font-scale': detailScale }],
       'text-font': ['Noto Sans Regular'],
       'text-size': size,
       'text-line-height': labelLineHeight / size,
@@ -123,7 +127,8 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
       ...(top ? { 'symbol-sort-key': ['get', 'sort'] } : { 'symbol-z-order': 'viewport-y' }),
     },
     paint: {
-      'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], colors.highlight, ['get', 'ink']],
+      // The selected place keeps its red name; any other name turns the highlight colour under the pointer.
+      'text-color': ['case', ['all', ['!=', ['get', 'sort'], 1], ['boolean', ['feature-state', 'hover'], false]], colors.highlight, ['get', 'ink']],
       'text-halo-color': colors.halo,
       'text-halo-width': 1.6,
       'text-halo-blur': 0.3,
@@ -168,7 +173,8 @@ function drawPin({ glyph, theme, selected }: PinImage) {
   const colors = themeColors[theme];
   const color = poiSymbol(glyph.kind, glyph.campus).color;
   const shape = pinShape(glyph, selected);
-  const scale = poiMarkerSize / 30 * (selected ? 1.15 : 1) * imagePixelRatio;
+  // Every pin, the selected one included, is drawn at one size.
+  const scale = poiMarkerSize / 30 * imagePixelRatio;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(30 * scale);
   canvas.height = Math.ceil(36 * scale);
@@ -180,11 +186,27 @@ function drawPin({ glyph, theme, selected }: PinImage) {
     context.ellipse(pinShadow.cx, pinShadow.cy, pinShadow.rx, pinShadow.ry, 0, 0, Math.PI * 2);
     context.fillStyle = `rgba(0, 0, 0, ${colors.shadow})`;
     context.fill();
+  }
+  if (shape === 'selected') {
+    // A red map pin with a dark red dot and no icon, as Google Maps marks the place you picked.
+    const marker = new Path2D(selectedPinPath);
+    context.fillStyle = selectedPinColors.fill;
+    context.fill(marker);
+    context.strokeStyle = selectedPinColors.edge;
+    context.lineWidth = 1;
+    context.stroke(marker);
+    context.beginPath();
+    context.arc(selectedPinDot.cx, selectedPinDot.cy, selectedPinDot.r, 0, Math.PI * 2);
+    context.fillStyle = selectedPinColors.dot;
+    context.fill();
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  }
+  if (shape === 'pin') {
     const outline = new Path2D(pinOutlinePath);
-    context.fillStyle = selected ? colors.selected : color;
+    context.fillStyle = color;
     context.fill(outline);
     context.strokeStyle = '#ffffff';
-    context.lineWidth = selected ? 2.25 : 2;
+    context.lineWidth = 2;
     context.stroke(outline);
   } else if (shape === 'parking') {
     context.beginPath();
@@ -204,7 +226,7 @@ function drawPin({ glyph, theme, selected }: PinImage) {
     context.lineWidth = 1.4;
     context.stroke(badge);
   }
-  const ink = selected ? colors.selectedInk : shape !== 'parking' ? '#ffffff'
+  const ink = shape !== 'parking' ? '#ffffff'
     : theme === 'dark' ? mixColor(color, '#ffffff', 0.45) : color;
   context.save();
   context.translate(7, 6.5);
