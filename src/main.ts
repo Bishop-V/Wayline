@@ -1370,8 +1370,9 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     else if (isLocality(place)) {
       mapView?.clearMark();
       if (fly && isPopulatedPlace(record)) mapView?.fitPoints([record.point], () => {});
-    }
-    else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
+    } else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
+    // A selected city, town or neighbourhood keeps its name on the map, as in Google Maps.
+    if (isLocality(place) || isLocality(record)) mapView?.selectTitle(record);
   } finally {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
@@ -3155,9 +3156,12 @@ async function startMap() {
   syncSearchArea();
   mapView.setLocation(devicePoint);
   if (view === 'route' && activeJourney) drawJourneyOnMap();
-  else if (selectedArea) mapView.showArea(selectedArea);
-  else if (selected && !isLocality(selected)) {
-    mapView.mark(selected.point, true, selected.id.startsWith('pin:') ? undefined : selected);
+  else {
+    if (selectedArea) mapView.showArea(selectedArea);
+    else if (selected && !isLocality(selected)) {
+      mapView.mark(selected.point, true, selected.id.startsWith('pin:') ? undefined : selected);
+    }
+    if (selected && isLocality(selected)) mapView.selectTitle(selected);
   }
   mapView.whenReady(() => {
     finish();

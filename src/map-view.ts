@@ -2,7 +2,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
 import { LngLatBounds, Map, Marker, ScaleControl, addProtocol, setWorkerUrl } from 'maplibre-gl';
 import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
-import type { FeatureCollection, MultiPolygon, Point as GeoJSONPoint, Polygon } from 'geojson';
+import type { Feature, FeatureCollection, MultiPolygon, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
@@ -10,7 +10,7 @@ import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style'
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, selectedTitleColor, selectedTitleSize, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
 import { measurePointElement } from './map-renderer';
@@ -37,6 +37,7 @@ const measureId = 'measure-path';
 const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
 const centredNeighbourhoodLayer = 'neighbourhood-centres';
+const titleId = 'selected-place-title';
 const areaLabelLayers = [centredNeighbourhoodLayer, neighbourhoodLayer, 'places_locality'];
 const tilePoiLayer = 'pois';
 const uncoveredPoiLayer = 'pois-outside-catalog';
@@ -105,6 +106,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   let routeChoices: Journey[] = [];
   let selectRoute: ((journey: Journey) => void) | undefined;
   let area: MapArea | undefined;
+  let title: Feature<GeoJSONPoint, { name: string; size: number }> | undefined;
   let areaDim: MultiPolygon | undefined;
   let searchArea: Polygon | undefined;
   let indoor: IndoorPlan | undefined;
@@ -401,8 +403,27 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#1f1f1f', 'line-width': 2.5 },
     });
+    // The selected city or neighbourhood's name goes on top, so it stays put while other labels make way for it.
+    map.addSource(titleId, { type: 'geojson', data: titleData() });
+    map.addLayer({
+      id: titleId, source: titleId, type: 'symbol',
+      layout: {
+        'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': ['get', 'size'],
+        'text-max-width': 10, 'text-allow-overlap': true,
+      },
+      paint: { 'text-color': selectedTitleColor[theme], 'text-halo-color': theme === 'dark' ? '#191a19' : '#ffffff', 'text-halo-width': 1.6 },
+    });
+    basemapLabels.add(titleId);
     poi.scheduleLayout();
   });
+  function titleData(): FeatureCollection<GeoJSONPoint> {
+    return { type: 'FeatureCollection', features: title ? [title] : [] };
+  }
+  function setTitle(place?: Place) {
+    title = place && { type: 'Feature', geometry: { type: 'Point', coordinates: [...place.point] },
+      properties: { name: place.name, size: selectedTitleSize(place) } };
+    (map.getSource(titleId) as GeoJSONSource | undefined)?.setData(titleData());
+  }
   // One pointer handler for pins and area names, so a pin's preview and an area's preview never fight.
   let pointerFrame: number | undefined;
   let pointer: [number, number] | undefined;
@@ -576,6 +597,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     },
     centerOn,
     mark(point: Point, fly = true, place) {
+      setTitle();
       setArea();
       marker.remove();
       poi.select(place);
@@ -583,6 +605,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       if (fly) centerOn(point);
     },
     showArea(next, fly = true) {
+      setTitle();
       marker.remove();
       poi.select();
       setArea(next);
@@ -590,7 +613,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
         padding: mapPadding(22), maxZoom: 15, duration: mapNavigationDurationMs, linear: true,
       });
     },
+    selectTitle: setTitle,
     clearMark() {
+      setTitle();
       setArea();
       marker.remove();
       poi.select();
@@ -614,6 +639,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       if (focusedBadge >= 0 && routeBadges[focusedBadge]) routeBadges[focusedBadge].getElement().focus({ preventScroll: true });
       if (!routeData.features.length) return;
       setArea();
+      setTitle();
       marker.remove();
       poi.select();
       const first = routeData.features[0].geometry.coordinates[0];
