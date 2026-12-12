@@ -106,19 +106,10 @@
         <button id="sidebar-menu-button" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
-        <button type="button" id="sidebar-recents" popovertarget="recents-panel" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
-        <div id="sidebar-recent-list" class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
+        <button type="button" class="sidebar-recents" data-view-link="recents" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
+        <div class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
         <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
-      <section id="recents-panel" class="recents-panel" popover aria-labelledby="recents-title">
-        <div class="recents-head">
-          <h2 id="recents-title">Recents</h2>
-          <button type="button" class="icon-button" popovertarget="recents-panel" popovertargetaction="hide" aria-label="Close recents"><i data-lucide="x"></i></button>
-        </div>
-        <p id="recents-empty" class="muted">Places, cities and regions you open show up here. They stay in this browser.</p>
-        <ul id="recents-list" class="recents-list"></ul>
-        <button type="button" id="recents-clear" class="recents-clear"><i data-lucide="trash-2"></i> Clear all</button>
-      </section>
       <aside id="results-panel" class="results-panel side-panel" aria-label="Map panel">
         <div id="panel-content" class="sidebar-body side-card">
           <section id="view-explore" aria-label="Explore">
@@ -217,6 +208,18 @@
             <p id="route-status" class="muted" role="status"></p>
             <div id="route-results"></div>
             <div id="route-details" hidden></div>
+          </section>
+          <section id="view-recents" class="recents-view" aria-labelledby="recents-title" hidden>
+            <h1 id="recents-title" tabindex="-1">Recents</h1>
+            <p id="recents-empty" class="muted">Places, cities and regions you open show up here. They stay in this browser.</p>
+            <div id="recents-groups" class="recents-groups"></div>
+            <button type="button" id="recents-clear" class="recents-clear"><i data-lucide="trash-2"></i> Clear all</button>
+            <div id="recents-actions" class="recents-actions" role="group" aria-label="Selected places">
+              <button type="button" id="recents-copy" class="recents-action" disabled><i data-lucide="link"></i> Copy links</button>
+              <button type="button" id="recents-directions" class="recents-action" disabled><i data-lucide="corner-up-right"></i> Directions</button>
+              <button type="button" id="recents-select-all" class="text-button recents-select-all">Select all</button>
+              <span id="recents-selection-status" class="sr-only" role="status"></span>
+            </div>
           </section>
           <section id="view-saved" aria-label="Saved places" hidden>
             <h1 id="saved-heading" tabindex="-1">Saved places</h1>
@@ -391,19 +394,10 @@
         <button id="photo-viewer-menu" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
-        <button type="button" id="sidebar-recents" popovertarget="recents-panel" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
-        <div id="sidebar-recent-list" class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
+        <button type="button" class="sidebar-recents" data-view-link="recents" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
+        <div class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
         <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
-      <section id="recents-panel" class="recents-panel" popover aria-labelledby="recents-title">
-        <div class="recents-head">
-          <h2 id="recents-title">Recents</h2>
-          <button type="button" class="icon-button" popovertarget="recents-panel" popovertargetaction="hide" aria-label="Close recents"><i data-lucide="x"></i></button>
-        </div>
-        <p id="recents-empty" class="muted">Places, cities and regions you open show up here. They stay in this browser.</p>
-        <ul id="recents-list" class="recents-list"></ul>
-        <button type="button" id="recents-clear" class="recents-clear"><i data-lucide="trash-2"></i> Clear all</button>
-      </section>
       <aside id="photo-viewer-panel" class="photo-viewer-panel side-panel" aria-label="Place photos">
         <div class="side-card">
           <header class="photo-viewer-panel-header">

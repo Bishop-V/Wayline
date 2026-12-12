@@ -99,11 +99,11 @@ function storeLocal(key: string, value: unknown) {
   try { localStorage.setItem('wayline:' + key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
-type View = 'explore' | 'route' | 'saved';
+type View = 'explore' | 'route' | 'saved' | 'recents';
 type Destination = 'to' | `stop-${number}`;
 type Endpoint = 'from' | Destination;
 type RecentSearch = { query: string } | { place: Place };
-const views: View[] = ['explore', 'route', 'saved'];
+const views: View[] = ['explore', 'route', 'saved', 'recents'];
 const searchInput = byId<HTMLInputElement>('search-input');
 const searchLoading = byId('search-loading');
 const cancelNearbySearch = byId<HTMLButtonElement>('cancel-nearby-search');
@@ -310,7 +310,7 @@ function syncSearchPanelToggle() {
     }
   }
   const hasQuery = searchInput.value.length > 0;
-  const hasPanelToClose = !draftingSearch && (hasFullResults() || Boolean(detail) || view === 'saved');
+  const hasPanelToClose = !draftingSearch && (hasFullResults() || Boolean(detail) || view === 'saved' || view === 'recents');
   toggle.hidden = !hasPanelToClose;
   byId('tab-route').hidden = hasPanelToClose;
   const label = detail && !hasSeparatePlacePane() && !hasResultsBehindDetail() ? 'Close details'
@@ -323,7 +323,7 @@ function syncSearchPanelToggle() {
   toggle.replaceChildren(icon(open || hasQuery ? 'x' : 'panel-left-open'));
 }
 function visiblePlaceDetail() {
-  if (resultsPanel.hidden || view === 'route') return;
+  if (resultsPanel.hidden || view === 'route' || view === 'recents') return;
   const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
   if (!detail.hidden) return detail;
 }
@@ -380,8 +380,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const recentsOpen = byId('recents-panel').matches(':popover-open');
-  const places = view === 'explore' ? recentsOpen && (activeBrowse || submittedSearch) ? [] : explorePins : view === 'saved' ? saved : [];
+  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : view === 'recents' ? recents.places() : [];
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -403,6 +402,11 @@ function switchView(next: View, openPanel = true) {
   if (next !== 'route') closeRouteSuggestions();
   for (const item of views) {
     byId('view-' + item).hidden = item !== next;
+  }
+  // The side bar marks Saved or Recents while its panel is open, as Google's left rail does.
+  for (const link of document.querySelectorAll<HTMLButtonElement>('.map-sidebar [data-view-link]')) {
+    if (link.dataset.viewLink === next && (next === 'saved' || next === 'recents')) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
   if (!nearbyChooser) searchInput.placeholder = 'Search Wayline';
   if (next === 'saved') renderSaved();
@@ -484,10 +488,10 @@ function dismissSearchExtras() {
   syncSearchExtras();
 }
 
-function renderRecentSearches(showAll = false) {
-  if (!showAll && renderedRecentSearches === recentSearches) return;
+function renderRecentSearches() {
+  if (renderedRecentSearches === recentSearches) return;
   renderedRecentSearches = recentSearches;
-  const entries = showAll ? recentSearches : recentSearches.slice(0, 5);
+  const entries = recentSearches.slice(0, 5);
   const rows = entries.map((entry) => {
     const title = 'query' in entry ? entry.query : entry.place.name;
     const place = 'place' in entry ? entry.place : undefined;
@@ -505,15 +509,15 @@ function renderRecentSearches(showAll = false) {
       searchInput.focus({ preventScroll: true });
     });
   });
-  if (!showAll && recentSearches.length > entries.length) {
-    const more = element('button', 'text-button more-recent-searches', 'More recent searches');
-    more.type = 'button';
-    more.addEventListener('click', () => {
-      renderRecentSearches(true);
-      recentSearchPanel.querySelectorAll('button')[entries.length]?.focus();
-    });
-    rows.push(more);
-  }
+  // As on Google Maps, the list ends with a way into the full Recents panel.
+  const more = element('button', 'text-button more-recent-searches', 'More from recent history');
+  more.type = 'button';
+  more.addEventListener('click', () => {
+    if (searchClosePending) closeSearchPanel();
+    dismissSearchExtras();
+    openView('recents');
+  });
+  rows.push(more);
   recentSearchPanel.replaceChildren(...rows);
 }
 
@@ -599,7 +603,7 @@ async function copyToClipboard(value: string, prompt: string, trigger: HTMLButto
   }
 }
 
-function share(place: Place, button: HTMLButtonElement) {
+function placeLink(place: Place) {
   const url = new URL(location.href);
   url.search = '';
   const [lon, lat] = place.point;
@@ -607,7 +611,10 @@ function share(place: Place, button: HTMLButtonElement) {
   const reference = placeReference(place);
   if (reference) params.set('place', reference);
   url.hash = params.toString();
-  return copyToClipboard(url.href, 'Copy this map link', button);
+  return url.href;
+}
+function share(place: Place, button: HTMLButtonElement) {
+  return copyToClipboard(placeLink(place), 'Copy this map link', button);
 }
 
 function focusMap() {
@@ -746,10 +753,17 @@ function stopMeasuring(restoreFocus = false) {
   if (restoreFocus || wasFocused) focusMap();
 }
 byId('measure-close').addEventListener('click', () => stopMeasuring(true));
-const recents = setupRecents((place) => void selectPlace(place), (query) => {
-  searchInput.value = query;
-  searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-  byId<HTMLFormElement>('search-form').requestSubmit();
+const recents = setupRecents({
+  open: (place) => void selectPlace(place),
+  search: (query) => {
+    searchInput.value = query;
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    byId<HTMLFormElement>('search-form').requestSubmit();
+  },
+  directions: (places) => directionsThrough(places),
+  copyLinks: (places, button) => void copyToClipboard(places.length === 1 ? placeLink(places[0])
+    : places.map((place) => place.name + '\n' + placeLink(place)).join('\n\n'), 'Copy these map links', button),
+  changed: () => { if (view === 'recents') syncResultPins(); },
 });
 
 /** The words a list of results came from, for the search tag. */
@@ -762,7 +776,7 @@ function searchTagText() {
 
 /** Is the side panel showing something other than the results, such as Saved or Recents? */
 function resultsSetAside() {
-  return Boolean(activeBrowse || submittedSearch) && !draftingSearch && (view === 'saved' || byId('recents-panel').matches(':popover-open'));
+  return Boolean(activeBrowse || submittedSearch) && !draftingSearch && (view === 'saved' || view === 'recents');
 }
 
 /**
@@ -780,13 +794,7 @@ function syncSearchTag() {
     setControlLabel(searchTag, 'Show results for ' + text);
   }
 }
-byId('recents-panel').addEventListener('toggle', () => {
-  syncSearchTag();
-  syncResultPins();
-});
 byId('search-tag').addEventListener('click', () => {
-  const recentsPanel = byId('recents-panel');
-  if (recentsPanel.matches(':popover-open')) recentsPanel.hidePopover();
   if (view !== 'explore' || resultsPanel.hidden) switchView('explore');
   syncSearchTag();
   syncResultPins();
@@ -818,6 +826,28 @@ function directionsFrom(place: Place) {
   if (planSelectedEndpoints()) return;
   const next = routeSides().find((side) => !routeInputs[side].value.trim());
   routeInputs[next ?? 'from'].focus();
+}
+/**
+ * Directions through places picked in Recents, as Google's Recents does: one place is a trip from where you are,
+ * and several make a trip from the first through the rest in the order they were picked.
+ */
+function directionsThrough(places: Place[]) {
+  if (places.length === 1) {
+    void openDirections(places[0]);
+    return;
+  }
+  const [start, ...stops] = places.slice(0, maxDestinations + 1);
+  // Transit plans one destination, so several stops are driven, as on Google Maps.
+  if (stops.length > 1 && mode() === 'TRANSIT') routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="CAR"]')!.checked = true;
+  pendingRouteOrigin = undefined;
+  resetRoute();
+  routeStatus.textContent = '';
+  switchView('route');
+  setRouteStopCount(stops.length);
+  setEndpoint('from', start);
+  stops.forEach((place, index) => setEndpoint(routeStops[index], place));
+  editRouteStops();
+  planSelectedEndpoints();
 }
 /** Google's "Directions to here": with directions already open, the start stays; otherwise it starts where you are. */
 function directionsToHere(place: Place) {
@@ -1431,6 +1461,8 @@ function clearAreaTrail() {
 }
 
 async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail = true) {
+  // Recents only lists places; a place opened from it gets its page in the explore panel, as on Google Maps.
+  if (view === 'recents') switchView('explore', !isPanelCollapsed());
   cancelInitialLocationCentering();
   stopPanelFrameMotion();
   if (draftingSearch) {
@@ -2334,6 +2366,11 @@ function bindRouteStop(side: Endpoint) {
 
 function addRouteStop() {
   if (routeAddStop.disabled) return;
+  appendRouteStop();
+  editRouteStops();
+  routeInputs[routeStops.at(-1)!].focus();
+}
+function appendRouteStop() {
   const side: Destination = `stop-${routeStops.length}`;
   const row = routeRow('to').cloneNode(true) as HTMLElement;
   const input = row.querySelector('input')!;
@@ -2345,8 +2382,17 @@ function addRouteStop() {
   routeInputs[side] = input;
   bindRouteInput(side);
   bindRouteStop(side);
-  editRouteStops();
-  input.focus();
+}
+/** Clears the directions form down to, or up to, this many destinations. */
+function setRouteStopCount(count: number) {
+  clearRouteStops();
+  while (routeStops.length > Math.max(1, count)) {
+    const last = routeStops.pop()!;
+    routeRow(last).remove();
+    delete routeInputs[last];
+    delete endpoints[last];
+  }
+  while (routeStops.length < Math.min(count, maxDestinations)) appendRouteStop();
 }
 
 /**
@@ -2628,9 +2674,9 @@ function openView(next: View) {
     return;
   }
   switchView(next);
-  byId(next === 'explore' ? 'place-detail' : 'saved-detail').hidden = true;
+  if (next !== 'recents') byId(next === 'explore' ? 'place-detail' : 'saved-detail').hidden = true;
   syncSearchPanelToggle();
-  (next === 'explore' ? searchInput : byId('saved-heading')).focus();
+  (next === 'explore' ? searchInput : byId(next === 'recents' ? 'recents-title' : 'saved-heading')).focus();
 }
 
 async function openDirections(destination?: Place) {
