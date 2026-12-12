@@ -45,6 +45,15 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('pin names push the map\'s own labels out of the way instead of drawing over them', () => {
+  for (const layer of pins.pinLayers('light', 16)) {
+    // Allowed to overlap, so pins and names always show, but still placed, so labels under them are hidden.
+    assert.equal(layer.layout?.['text-allow-overlap'], true);
+    assert.ok(!layer.layout?.['text-ignore-placement']);
+    assert.ok(!layer.layout?.['icon-ignore-placement']);
+  }
+});
+
 test('labels sit beside, under or on their pins as the layout chose', () => {
   let next = 0;
   const { features } = pins.pinFeatures(frame(), 'light', () => ++next);

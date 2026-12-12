@@ -279,12 +279,13 @@ private fun addWaylineLayers(context: Context, style: Style, accent: Int) {
     // Routes draw under the labels, so street names stay readable.
     val below = firstLabelLayer(style)
     for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    // The pin always shows, and map labels under it are hidden rather than drawn beneath it, as on the web map.
     style.addLayer(
         SymbolLayer("wayline-pin", PIN_SOURCE).withProperties(
             PropertyFactory.iconImage(PIN_IMAGE),
             PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
             PropertyFactory.iconAllowOverlap(true),
-            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.iconIgnorePlacement(false),
         ),
     )
 }

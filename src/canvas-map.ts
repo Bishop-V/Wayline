@@ -306,6 +306,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         minX: (origin.x + left) * scale, minY: (origin.y + top) * scale,
         maxX: (origin.x + right) * scale, maxY: (origin.y + bottom) * scale,
       }, Infinity) ?? false,
+      // Map labels are drawn into the tiles, under the page-element pins, so they can't make way for a pin's name.
+      basemapYields: false,
       areaLabelIds: () => Array.from(labels?.searchBbox({
         minX: origin.x * scale, minY: origin.y * scale,
         maxX: (origin.x + size.x) * scale, maxY: (origin.y + size.y) * scale,
