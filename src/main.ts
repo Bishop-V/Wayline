@@ -36,6 +36,8 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus } from './region';
+import { saveLocation, saveView, startView } from './start-view';
+import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
@@ -1592,6 +1594,7 @@ function centerOnInitialLocation() {
 function updateDeviceLocation(coords?: GeolocationCoordinates) {
   const point: Point | undefined = coords && [coords.longitude, coords.latitude];
   devicePoint = point && onMap(point) ? point : undefined;
+  saveLocation(devicePoint);
   mapView?.setLocation(devicePoint);
   centerOnInitialLocation();
 }
@@ -3119,10 +3122,31 @@ window.addEventListener('keydown', (event) => {
   searchInput.focus();
 });
 
+/**
+ * Where to open the map. With location allowed it opens where the person last was, as Google Maps does, so the map
+ * doesn't start on a whole continent and then rush in. With no position kept yet, it waits a moment for one.
+ */
+async function chooseStartView(): Promise<StartView | undefined> {
+  const allowed = (await locationPermission)?.state === 'granted';
+  const remembered = startView(allowed);
+  if (remembered || !allowed || !navigator.geolocation) return remembered;
+  const coords = await new Promise<GeolocationCoordinates | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), 1500);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { clearTimeout(timer); resolve(coords); },
+      () => { clearTimeout(timer); resolve(undefined); },
+      { timeout: 1500, maximumAge: Infinity },
+    );
+  });
+  if (coords) updateDeviceLocation(coords);
+  return startView(true);
+}
+
 async function startMap() {
   const finish = beginSearchLoading();
   showMapStatus(onlineBasemap ? 'Loading the ' + onlineBasemap.name + ' map…' : 'Loading the map…');
   void loadAreas();
+  const start = await chooseStartView();
   const container = byId('map');
   container.addEventListener('pointerdown', cancelInitialLocationCentering, { capture: true, once: true });
   container.addEventListener('wheel', cancelInitialLocationCentering, { capture: true, passive: true, once: true });
@@ -3156,7 +3180,7 @@ async function startMap() {
   };
   try {
     const { createMap } = await import('./map-view');
-    mapView = createMap(theme, click, hover);
+    mapView = createMap(theme, click, hover, start);
     container.dataset.renderer = 'webgl';
   } catch (error) {
     console.warn('Wayline is switching to the 2D map.', error);
@@ -3164,7 +3188,7 @@ async function startMap() {
     try {
       const { createCanvasMap } = await import('./canvas-map');
       const initialTheme = theme;
-      mapView = await createCanvasMap(initialTheme, click, hover);
+      mapView = await createCanvasMap(initialTheme, click, hover, start);
       if (theme !== initialTheme) mapView.setTheme(theme);
       container.dataset.renderer = 'canvas';
     } catch (fallbackError) {
@@ -3182,6 +3206,7 @@ async function startMap() {
   mapView.showStopNames(stopNames);
   mapView.onMoveEnd(refreshBrowseArea);
   mapView.onMoveEnd(refreshAreaWeather);
+  mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
   syncSearchArea();
   mapView.setLocation(devicePoint);

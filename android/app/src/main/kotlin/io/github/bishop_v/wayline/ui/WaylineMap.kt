@@ -29,7 +29,6 @@ import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.Region
-import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -60,7 +59,7 @@ private const val TRAFFIC_SIGNAL_IMAGE = "wayline-traffic-signal"
 private const val PARKING_HATCH_IMAGE = "wayline-parking-hatch"
 
 /** What the rest of the app needs to ask the map. */
-class MapController internal constructor(private val map: MapLibreMap) {
+class MapController internal constructor(private val map: MapLibreMap, private val view: MapView) {
     val center: LonLat
         get() = map.cameraPosition.target?.let { LonLat(it.longitude, it.latitude) } ?: LonLat(0.0, 0.0)
 
@@ -68,6 +67,10 @@ class MapController internal constructor(private val map: MapLibreMap) {
         runCatching {
             val component = map.locationComponent
             if (component.isLocationComponentActivated) {
+                // From far away, go straight there first, so tracking doesn't rush across the map.
+                component.lastKnownLocation?.let {
+                    moveToLocation(map, maxOf(view.width, view.height).toDouble(), LonLat(it.longitude, it.latitude), 15.0)
+                }
                 component.cameraMode = CameraMode.TRACKING
                 component.zoomWhileTracking(15.0)
             }
@@ -86,6 +89,7 @@ fun WaylineMap(
     journeys: List<Journey>,
     selectedJourney: Int,
     locationGranted: Boolean,
+    myLocation: LonLat?,
     insets: MapInsets,
     onReady: (MapController) -> Unit,
     onLongPress: (LonLat) -> Unit,
@@ -97,6 +101,9 @@ fun WaylineMap(
     val mapView = remember { MapView(context).apply { onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
+    // Once the person pans or zooms, the map no longer moves to them on its own.
+    var userMoved by remember { mutableStateOf(false) }
+    var centeredOnLocation by remember { mutableStateOf(false) }
     var locationActive by remember { mutableStateOf(false) }
     val longPress by rememberUpdatedState(onLongPress)
     val labelTap by rememberUpdatedState(onLabelTap)
@@ -124,7 +131,13 @@ fun WaylineMap(
             val bounds = region.mapBounds
             loaded.setLatLngBoundsForCameraTarget(bounds.toLatLngBounds())
             loaded.setMinZoomPreference(region.config.minZoom)
-            loaded.cameraPosition = CameraPosition.Builder().target(region.center.toLatLng()).zoom(11.0).build()
+            // Open where the person is, or where they left the map, as Google Maps does, not on a default view
+            // that then rushes in once the location arrives.
+            loaded.cameraPosition = startCamera(context, region, locationGranted)
+            loaded.addOnCameraIdleListener { saveView(context, loaded.cameraPosition) }
+            loaded.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) userMoved = true
+            }
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = false
             loaded.uiSettings.isCompassEnabled = true
@@ -142,7 +155,7 @@ fun WaylineMap(
                 hit != null
             }
             map = loaded
-            ready(MapController(loaded))
+            ready(MapController(loaded, mapView))
         }
     }
 
@@ -178,6 +191,15 @@ fun WaylineMap(
 
     LaunchedEffect(map, insets) {
         map?.uiSettings?.setCompassMargins(0, insets.top, insets.side, 0)
+    }
+
+    // When the first position arrives, move to it once: a short ease when close, straight there when far.
+    LaunchedEffect(map, myLocation != null) {
+        val loaded = map ?: return@LaunchedEffect
+        val point = myLocation ?: return@LaunchedEffect
+        if (centeredOnLocation || userMoved || selected != null || journeys.isNotEmpty() || !region.onMap(point)) return@LaunchedEffect
+        centeredOnLocation = true
+        moveToLocation(loaded, maxOf(mapView.width, mapView.height).toDouble(), point)
     }
 
     // Frame the selected place, unless it is already in view.

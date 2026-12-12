@@ -20,6 +20,8 @@ import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import { shortStreetName } from './street-names';
+import { locationZoom, tooFarToAnimate } from './start-view';
+import type { StartView } from './start-view';
 
 const [west, south, east, north] = mapBounds;
 const bounds = L.latLngBounds([south, west], [north, east]);
@@ -146,14 +148,14 @@ function canvasLabels(
   });
 }
 
-export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapPlaceHover): Promise<MapView> {
+export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapPlaceHover, startView?: StartView): Promise<MapView> {
   let navigationMarker: L.Marker | undefined;
   if (!document.createElement('canvas').getContext('2d')) throw new Error('Canvas rendering is unavailable.');
   const archive = new PmtilesSource(basemapArchive, true).p;
   const [header, neighbourhoods] = await Promise.all([archive.getHeader(), centredNeighbourhoods()]);
 
   const map = L.map('map', {
-    center, zoom: defaultZoom,
+    center: startView ? latLng(startView.center) : center, zoom: startView ? startView.zoom + leafletZoomOffset : defaultZoom,
     minZoom: onlineBasemap ? onlineBasemap.minZoom + leafletZoomOffset : Math.floor(mapMinZoom + leafletZoomOffset), maxZoom: 20, zoomSnap: 0.25,
     maxBounds: onlineBasemap?.wrap ? undefined : bounds, maxBoundsViscosity: 1,
     worldCopyJump: onlineBasemap?.wrap ?? false,
@@ -599,9 +601,13 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
 
   function centerOn(point: Point) {
     const currentZoom = map.getZoom();
-    const zoom = Math.max(currentZoom, 15.5);
+    const zoom = Math.max(currentZoom, locationZoom + leafletZoomOffset);
     const target = map.unproject(map.project(latLng(point), zoom).subtract(L.point(mapOffset())), zoom);
-    if (zoom === currentZoom) map.panTo(target, navigationAnimation(mapPanDurationMs));
+    const size = map.getSize();
+    const distance = map.latLngToContainerPoint(latLng(point)).distanceTo(size.divideBy(2));
+    // From far away, go straight there, as if the map had opened there, rather than rushing across the map.
+    if (tooFarToAnimate(distance, Math.max(size.x, size.y), zoom - currentZoom)) map.setView(target, zoom, { animate: false });
+    else if (zoom === currentZoom) map.panTo(target, navigationAnimation(mapPanDurationMs));
     else map.flyTo(target, zoom, navigationAnimation());
   }
 
