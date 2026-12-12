@@ -427,6 +427,21 @@ Without the catalog rebuild everything still works; places are only found by the
 
 **Check:** search the full name of a well-known place, such as an airport or a university. Its page should open with no list. Search `ATM`: a list shows. Open Recents: the list makes way for a tag reading ATM at the top of the map, and pressing it brings the list back.
 
+## Bridges as places
+
+Named bridges (OpenStreetMap `man_made=bridge` or `building=bridge`) now read "Bridge" and get a grey bridge pin, instead of counting as plain buildings with no pin. Place pages outside the catalog pick this up from live OpenStreetMap tags with no data step. Inside the region, rebuild the catalog, then build:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run data:prepare -- --pois
+npm run build
+```
+
+`--pois` also rebuilds the regional traffic light and parking cells from the regional extract, so run `--details-extract` again afterwards if the server uses a wider extract for those (see [Adding traffic lights and parking](#adding-traffic-lights-and-parking)).
+
+**Check:** search a well-known bridge in the region. Its page should say Bridge, and the map should show a grey pin with a bridge icon beside its name.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
