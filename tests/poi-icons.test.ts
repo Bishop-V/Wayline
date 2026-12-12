@@ -86,3 +86,20 @@ test('butchers show the plain shop sign, with no meat icon', () => {
 test('spice shops show the plain shop sign, the same on the pin, the page header and the category line', () => {
   assert.equal(symbols.poiSymbol('spices').glyph, Store);
 });
+
+test('a café or shop takes the space before a small garden, in any city', () => {
+  const place = (kind: string, areaM2?: number) => ({ kind, name: kind, point: [0, 0], areaM2 }) as unknown as Parameters<typeof symbols.poiMinZoom>[0];
+  const rank = (p: ReturnType<typeof place>) => {
+    const minZoom = symbols.poiMinZoom(p);
+    return [symbols.poiPriority(p, minZoom), minZoom];
+  };
+  const before = (a: number[], b: number[]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+  for (const kind of ['cafe', 'restaurant', 'bakery', 'florist']) {
+    assert.ok(before(rank(place(kind)), rank(place('garden'))), kind);
+  }
+  for (const kind of ['cafe', 'restaurant', 'bakery']) {
+    assert.ok(symbols.poiMinZoom(place(kind)) < symbols.poiMinZoom(place('garden')), kind);
+  }
+  // A big botanical garden still shows early.
+  assert.equal(symbols.poiPriority(place('garden', 200_000), symbols.poiMinZoom(place('garden', 200_000))), 0);
+});

@@ -52,8 +52,9 @@ category(Croissant, colors.food, 14.5, ['bakery']);
 category(IceCreamCone, colors.food, 14.5, ['ice_cream']);
 category(Trees, colors.nature, 13.25, ['park'], 11.5);
 category(Trees, colors.nature, 12.5, ['nature_reserve', 'national_park'], 10.75);
-category(Trees, colors.nature, 14, ['golf_course', 'camp_site', 'garden']);
-category(Trees, colors.nature, 15, ['playground']);
+category(Trees, colors.nature, 14, ['golf_course', 'camp_site']);
+// Small gardens and playgrounds come in with the shops, not before the cafés around them.
+category(Trees, colors.nature, 15, ['garden', 'playground']);
 category(TramFront, colors.transit, 12.75, ['station', 'railway_station', 'ferry_terminal'], 12.25);
 category(TramFront, colors.transit, 13.5, ['tram_stop', 'light_rail']);
 category(BusFront, colors.transit, 16, ['bus_station', 'bus_stop', 'platform', 'stop', 'stop_position']);
@@ -249,9 +250,14 @@ export function poiMinZoom(place: Place) {
   return place.wikidata ? style.landmarkZoom ?? style.zoom : style.zoom;
 }
 
-export function poiPriority(place: Place, minZoom: number) {
+// Small outdoor spots make way for businesses when pins compete for room, as on Google Maps.
+// Big gardens and parks still come first, because their size gives them an early zoom.
+const minorOutdoorKinds = new Set(['garden', 'playground']);
+
+export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: number) {
   if (minZoom < 14) return 0;
   if (place.campus) return 1;
+  if (minorOutdoorKinds.has(place.kind)) return 4;
   if (minZoom < 15) return 2;
   return 3;
 }
