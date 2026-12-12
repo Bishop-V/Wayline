@@ -8,6 +8,8 @@ Wayline uses Google Maps as a reference for where search, results, map controls,
 
 The browser draws the map from vector tiles and reads just the parts of the archive needed for the current view. MapLibre GL JS uses WebGL, with a Leaflet and Canvas fallback. The worldwide design pairs an online basemap with regional downloads and services. Inside the configured region, place suggestions and category filters run locally, the regional download supports offline browsing and place search, and directions and departure boards use the local MOTIS service. Outside it, place pages read details live from OpenStreetMap and search falls back to named places on the visible map.
 
+The [Google Maps reference](docs/google-maps/README.md) records how Google Maps looks and behaves, with sources, and what Wayline already matches. Update it whenever a change matches Google Maps.
+
 See the [architecture guide](docs/architecture.md) for how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
 
 ## Tools

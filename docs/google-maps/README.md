@@ -1,0 +1,48 @@
+# Google Maps reference
+
+Wayline aims to feel familiar to people who use Google Maps, while keeping its own colours, icons and map style. These notes describe how Google Maps looks and behaves today, area by area, so a change to Wayline can be checked against it. Each page also says what Wayline already has.
+
+Last checked: **2026-12-12**. Every claim links to the page it came from, and each page lists its sources with the date they were read. The notes summarise those pages in our own words; nothing here is copied from Google's text or images.
+
+## Pages
+
+| Area | What it covers |
+|---|---|
+| [The map](map.md) | Zoom scale, when details appear, colours, place pins, 3D buildings, dark mode |
+| [Layers and Street View](layers-and-street-view.md) | The Layers button, map types, map details panel, legends, Street View, Immersive View |
+| [Search](search.md) | Search box, suggestions, category chips, results list, filters, ads, Ask Maps |
+| [Place pages](place-pages.md) | Header, actions, tabs, hours, reviews, popular times, photos, suggest an edit |
+| [Saved, Recents and sharing](saved-recents-sharing.md) | Saved places, lists, the Recents side bar, You tab, share links, URL formats, location sharing |
+| [Directions and navigation](directions-and-navigation.md) | Travel modes, stops, route options, time of travel, transit options, turn-by-turn, Immersive Navigation |
+| [Map menu and measuring](map-menu-and-measure.md) | The right-click menu, dropped pins, coordinates, measuring distance |
+| [Contributions](contributions.md) | Suggest an edit, add a place, road edits, reviews, Local Guides, edit status |
+| [Accessibility and keyboard](accessibility-and-keyboard.md) | Screen readers, keyboard map mode, shortcuts, wheelchair information |
+| [Settings, Timeline and offline](settings-timeline-offline.md) | Units, theme, language, history, incognito, Timeline, offline maps |
+| [Observations](observations.md) | What Ash has seen in Google Maps and pointed out with screenshots, and what Wayline did about each |
+| [Changes in 2025 and 2026](changes-2025-2026.md) | Gemini, Ask Maps, Immersive Navigation, the high-visibility map style |
+
+## How to use these notes
+
+- **Check the area before changing it.** When you work on search, place pages, the map style or any other area here, read its page first and keep Wayline's behaviour close to what people already know, in Wayline's own look.
+- **Web first, Android where it differs.** Wayline's main client is the web app, so each page describes the web version of Google Maps first and notes the Android app where it behaves differently. The Android app in [android/](../../android/README.md) can follow the Android notes.
+- **Trust Google's own pages most.** Sources are marked by kind. Google's Help Center, blog and developer docs come first. News sites (9to5Google, Android Authority, TechCrunch and others) fill gaps and report recent changes. A few lines rest on forums, blogs or app teardowns, and they say so.
+- **"Wayline today" is a snapshot.** It was written from the code on `main` at commit `3a2dec7` and [docs/migration.md](../migration.md). Update it when you change a feature.
+- **Always document what you match.** Google doesn't publish its source or most of its rules, so these pages are the reference. Any change that matches a Google Maps behaviour records that behaviour here in the same pull request, with a source link or, when it came from looking at Google Maps or a screenshot, as an entry in [Observations](observations.md) with the date. This rule is also in [CLAUDE.md](../../CLAUDE.md).
+- **Don't copy Google.** Match the behaviour and the place of things, not Google's wording, icons, colours or images. Wayline must stay city-agnostic, so no example here should become a Calgary-only rule.
+
+## Gaps: things these notes could not confirm
+
+No public Google page documents these, so they need a look at google.com/maps itself before anyone relies on them:
+
+- The full right-click menu, item by item and in order. Only coordinates at the top and "Measure distance" are documented.
+- The zoom levels at which labels, house numbers, POI pins, parking and transit stops first appear in Google Maps. Only Google's general zoom scale and the 3D building threshold (zoom 17) are documented.
+- Exact colours of the current Google palette.
+- The current "Search this area" button and whether results refresh as the map moves.
+- The full list of result filter chips (only Price, Hours and Hotel information are documented) and of place page tabs (only Overview, Reviews and About are documented together).
+- Whether the web app has a dark theme (only Android is documented).
+- Everything in the Ctrl+/ shortcut dialog beyond the seven keys on the accessibility page.
+- Whether Immersive Navigation has reached countries outside the US.
+
+## Updating these notes
+
+When you check a fact again, update the claim, its source and the "checked" date in that page's Sources list. If Google changes something Wayline copied, note it in the page and open an issue, rather than changing Wayline silently.
