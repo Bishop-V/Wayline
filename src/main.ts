@@ -1,7 +1,8 @@
 import './style.css';
 
 import region from '../config/region.json';
-import { areaAt, areaByReference, areaForPlace, isLocality, isPopulatedPlace, loadAreas } from './areas';
+import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, loadAreas } from './areas';
+import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
 import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
@@ -1337,9 +1338,11 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
   finishPlaceLoading = finish;
   const stillSelected = () => request === shareRequest && view === selectedView;
   try {
-    if (!area && !isLocality(place)) mapView?.mark(place.point, false, place);
-    if (isLocality(place) && !area) {
+    if (!area && !isNameOnly(place)) mapView?.mark(place.point, false, place);
+    if (isNameOnly(place) && !area) {
       area = await areaForPlace(place).catch(() => undefined);
+      // Outside Wayline's own area data, look the boundary up from OpenStreetMap by the label's place and kind.
+      if (!area) area = await remoteArea(place);
       if (!stillSelected()) return;
       place = area?.properties.place ?? place;
     }
@@ -1347,7 +1350,8 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     if (!stillSelected()) return;
     const [photos, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
-      record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined),
+      record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
+        .then((overview) => overview ?? (isNameOnly(record) ? liveOverview(record.wikidata).catch(() => undefined) : undefined)),
     ]);
     if (!stillSelected()) return;
     dismissDroppedPin();
@@ -1356,7 +1360,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     }
     selected = record;
     selectedArea = area;
-    if (!areaOrigin && (isLocality(place) || place.areaM2 || record.areaM2)) areaOrigin = record;
+    if (!areaOrigin && (isNameOnly(place) || place.areaM2 || record.areaM2)) areaOrigin = record;
     if (!active?.closest('.place-detail')) {
       detailReturnFocus = active instanceof HTMLElement && active.matches('button, input') ? active : undefined;
     }
@@ -1375,12 +1379,12 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     detail.scrollTop = 0;
     if (focusDetail && !resultsPanel.hidden && restoreFocus) detail.querySelector('h2')?.focus({ preventScroll: true });
     if (area) mapView?.showArea(area, fly);
-    else if (isLocality(place)) {
+    else if (isNameOnly(place)) {
       mapView?.clearMark();
       if (fly && isPopulatedPlace(record)) mapView?.fitPoints([record.point], () => {});
     } else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
     // A selected city, town or neighbourhood keeps its name on the map, as in Google Maps.
-    if (isLocality(place) || isLocality(record)) mapView?.selectTitle(record);
+    if (isNameOnly(place) || isNameOnly(record)) mapView?.selectTitle(record);
   } finally {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
@@ -3188,10 +3192,10 @@ async function startMap() {
   if (view === 'route' && activeJourney) drawJourneyOnMap();
   else {
     if (selectedArea) mapView.showArea(selectedArea);
-    else if (selected && !isLocality(selected)) {
+    else if (selected && !isNameOnly(selected)) {
       mapView.mark(selected.point, true, selected.id.startsWith('pin:') ? undefined : selected);
     }
-    if (selected && isLocality(selected)) mapView.selectTitle(selected);
+    if (selected && isNameOnly(selected)) mapView.selectTitle(selected);
   }
   mapView.whenReady(() => {
     finish();

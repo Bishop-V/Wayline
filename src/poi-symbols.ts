@@ -1,7 +1,7 @@
 import {
   Armchair, Baby, Backpack, Banknote, Bath, BedDouble, Beer, Bike, Blinds, BookOpen, Building2, BusFront, Cake,
   Camera, Candy, CarFront, Caravan, Clapperboard, Coffee, CookingPot, Croissant, CupSoda, Dices, DoorOpen, Drama,
-  Droplets, Dumbbell, Ear, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
+  Droplets, Dumbbell, Ear, Feather, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
   GlassWater, Glasses, GraduationCap, Guitar, Hammer, HandCoins, HandHeart, IceCreamCone, Info, Key, Lamp, Landmark,
   Laptop, Leaf, Library, Luggage, Mail, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
   PaintBucket, Paintbrush, Palette, PawPrint, PenTool, PencilRuler, Pill, Plane, PlugZap, Plus, Printer, Sailboat,
@@ -104,6 +104,8 @@ category(Palette, colors.sights, 14, ['gallery', 'arts_centre']);
 category(Landmark, colors.sights, 14, ['memorial', 'monument']);
 // Churches and temples are everywhere, so they come in late and make way for other places, as on Google Maps.
 category(Landmark, colors.worship, 16, ['place_of_worship']);
+// First Nations reserves and other Indigenous lands. They show as a name, like a city; the icon is for lists.
+category(Feather, colors.civic, 12, ['aboriginal_lands']);
 category(GraduationCap, colors.education, 12.75, ['university'], 11.25);
 category(GraduationCap, colors.education, 13.5, ['college']);
 category(GraduationCap, colors.school, 14.5, ['school', 'kindergarten']);

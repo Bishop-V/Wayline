@@ -89,11 +89,11 @@ const labelPadding = 3;
 export const labelGap = pinPadding + labelPadding;
 const parkKinds = new Set(['park', 'nature_reserve', 'national_park', 'garden', 'dog_park']);
 /**
- * A park mapped as an area is just its green name until it's selected, as on Google Maps.
+ * A park mapped as an area, and Indigenous lands, are just their name until selected, as on Google Maps.
  * One mapped as a single point keeps its pin. OSM ways and relations are areas; nodes are points.
  */
-export const isParkArea = (place: Pick<Place, 'kind' | 'osm' | 'areaM2'>) =>
-  parkKinds.has(place.kind) && (place.areaM2 != null || /^(way|relation)\//.test(place.osm ?? ''));
+export const isParkArea = (place: Pick<Place, 'kind' | 'osm' | 'areaM2'>) => place.kind === 'aboriginal_lands' ||
+  (parkKinds.has(place.kind) && (place.areaM2 != null || /^(way|relation)\//.test(place.osm ?? '')));
 const stopKinds = new Set(['bus_stop', 'stop', 'stop_position']);
 
 /** One finished layout: the pins to show, in screen pixels, for a renderer to draw. */
@@ -967,5 +967,5 @@ export function measurePointElement(index: number, count: number, remove: () => 
 
 /** A selected locality's name: larger for a city or town than for a neighbourhood or district. */
 export const selectedTitleSize = (place: Pick<Place, 'kind'>) =>
-  ['locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind) ? 18 : 15;
+  ['country', 'region', 'state', 'province', 'locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind) ? 18 : 15;
 export const selectedTitleColor = { light: '#c5221f', dark: '#f28b82' } as const;

@@ -54,7 +54,13 @@ import org.maplibre.geojson.Point
 private const val ROUTE_SOURCE = "wayline-route"
 private const val PIN_SOURCE = "wayline-pin"
 private const val PIN_IMAGE = "wayline-pin"
-private const val TAPPABLE_LABELS = "pois"
+// Places and the map's own names: neighbourhoods, cities, provinces, states and countries can all be tapped.
+private val TAPPABLE_LABELS = arrayOf("pois", "places_subplace", "places_locality", "places_region", "places_country")
+// These are only ever a name on the map, never a pin, even when selected.
+private val NAME_ONLY_KINDS = setOf(
+    "country", "region", "state", "province", "locality", "city", "town", "village", "hamlet",
+    "suburb", "neighbourhood", "quarter", "macrohood", "aboriginal_lands",
+)
 // Images that the map style's traffic light and parking layers name (src/map-details.ts).
 private const val TRAFFIC_SIGNAL_IMAGE = "wayline-traffic-signal"
 private const val PARKING_HATCH_IMAGE = "wayline-parking-hatch"
@@ -136,7 +142,7 @@ fun WaylineMap(
                 val screen = loaded.projection.toScreenLocation(point)
                 val slop = 12 * context.resources.displayMetrics.density
                 val hit = loaded.queryRenderedFeatures(
-                    RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop), TAPPABLE_LABELS,
+                    RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop), *TAPPABLE_LABELS,
                 ).firstNotNullOfOrNull { it.toPlace() }
                 if (hit != null) labelTap(hit)
                 hit != null
@@ -167,7 +173,7 @@ fun WaylineMap(
 
     LaunchedEffect(style, selected) {
         val source = style?.getSourceAs<GeoJsonSource>(PIN_SOURCE) ?: return@LaunchedEffect
-        val features = listOfNotNull(selected?.let { Feature.fromGeometry(it.point.toGeoPoint()) })
+        val features = listOfNotNull(selected?.takeIf { it.kind !in NAME_ONLY_KINDS }?.let { Feature.fromGeometry(it.point.toGeoPoint()) })
         source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 

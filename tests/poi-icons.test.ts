@@ -122,3 +122,8 @@ test('a park mapped as an area is a name only; one mapped as a point keeps its p
   assert.equal(renderer.isParkArea({ kind: 'dog_park', osm: 'node/5' }), false);
   assert.equal(renderer.isParkArea({ kind: 'cafe', osm: 'way/6' }), false);
 });
+
+test('Indigenous lands are a name on the map, never a pin', () => {
+  assert.equal(renderer.isParkArea({ kind: 'aboriginal_lands', osm: 'relation/1' }), true);
+  assert.equal(renderer.isParkArea({ kind: 'aboriginal_lands', osm: 'node/1' }), true);
+});

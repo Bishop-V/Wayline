@@ -19,7 +19,15 @@ const maxLabelDistance = (5 / 111.195) ** 2;
 export const neighbourhoodKinds = ['suburb', 'neighbourhood', 'quarter', 'macrohood'];
 export const isNeighbourhood = (place: Place) => neighbourhoodKinds.includes(place.kind);
 export const isPopulatedPlace = (place: Place) => ['locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind);
-export const isLocality = (place: Place) => isNeighbourhood(place) || isPopulatedPlace(place) || place.kind === 'administrative';
+// Countries, provinces and states are only ever names on the map, like cities, never pins.
+export const adminAreaKinds = ['country', 'region', 'state', 'province'];
+export const isAdminArea = (place: Pick<Place, 'kind'>) => adminAreaKinds.includes(place.kind);
+// Places that are only ever a name on the map, never a pin, even when selected. First Nations reserves and other
+// Indigenous lands come from Wayline's own place data rather than the map's labels.
+export const boundaryKinds = ['aboriginal_lands'];
+export const isNameOnly = (place: Place) => isLocality(place) || boundaryKinds.includes(place.kind);
+export const isLocality = (place: Place) => isNeighbourhood(place) || isPopulatedPlace(place) || isAdminArea(place)
+  || place.kind === 'administrative';
 
 let areas: Promise<MapArea[]> | undefined;
 function areaSize({ bbox: [west, south, east, north] }: MapArea) {
@@ -108,6 +116,8 @@ export async function areaForPlace(place: Place) {
   const osm = osmFeature(place);
   const exact = areas.find(({ properties }) => properties.place.id === place.id || properties.osm === osm);
   if (exact) return exact;
+  // A country, province or state is found by where its label is and what it is, never by its name.
+  if (isAdminArea(place) || boundaryKinds.includes(place.kind)) return areas.find((area) => area.properties.place.kind === place.kind && contains(area, place.point));
   const name = normalize(place.name);
   const distanceTo = proximityTo(place.point);
   const named = areas.filter(({ properties }) => normalize(properties.place.name) === name

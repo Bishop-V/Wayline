@@ -39,7 +39,8 @@ const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
 const centredNeighbourhoodLayer = 'neighbourhood-centres';
 const titleId = 'selected-place-title';
-const areaLabelLayers = [centredNeighbourhoodLayer, neighbourhoodLayer, 'places_locality'];
+// Every place name on the map can be clicked: neighbourhoods, cities, provinces, states and countries.
+const areaLabelLayers = [centredNeighbourhoodLayer, neighbourhoodLayer, 'places_locality', 'places_region', 'places_country'];
 const tilePoiLayer = 'pois';
 const uncoveredPoiLayer = 'pois-outside-catalog';
 const poiLayers = [tilePoiLayer, uncoveredPoiLayer];
