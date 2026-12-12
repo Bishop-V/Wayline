@@ -46,3 +46,22 @@ test('tile pins carry their own colour and icon, with no hidden selected marker'
     assert.equal(icon.getAttribute('fill'), 'none', kind);
   }
 });
+
+test('the red result marker carries its own colours, so lists and images draw it the same as the map', () => {
+  for (const svg of [symbols.resultDotSvg(), symbols.resultDotSvg(24)]) {
+    const circles = [...svg.querySelectorAll('circle')];
+    assert.equal(circles.length, 3);
+    assert.deepEqual(circles.map((circle) => circle.getAttribute('fill')),
+      [symbols.resultDot.fill, symbols.resultDot.ring, symbols.resultDot.dot]);
+    assert.equal(circles[0].getAttribute('stroke'), '#ffffff');
+  }
+  assert.equal(symbols.resultDotSvg().getAttribute('viewBox'), '0 0 30 36');
+  assert.equal(symbols.resultDotSvg(24).getAttribute('width'), '24');
+});
+
+test('the pin\'s shadow is blurred within the svg, so it is soft on the page and in images alike', () => {
+  const svg = new win.DOMParser().parseFromString(symbols.tilePoiSvg('cafe'), 'image/svg+xml').documentElement;
+  const shadow = svg.querySelector('.map-pin-shadow')!;
+  const id = shadow.getAttribute('filter')!.match(/^url\(#(.+)\)$/)![1];
+  assert.ok(Number(svg.querySelector(`[id="${id}"] feGaussianBlur`)!.getAttribute('stdDeviation')) > 0);
+});

@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { kindLabel, osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol } from './poi-symbols';
+import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg } from './poi-symbols';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
@@ -92,6 +92,15 @@ const poiCellCacheSize = 256;
 const poiLayoutZoomSteps = 4;
 const labelPadding = 3;
 export const labelGap = pinPadding + labelPadding;
+/**
+ * How far a search result's red marker sits below where a pin's head would be. The marker is centred on the place,
+ * so placement lays it out as a pin standing this much lower, and the renderers move the drawing down to match.
+ */
+export const resultDotDrop = poiMarkerHeight - pinHeadCenter;
+/** True for a search result drawn as Google's red marker: one of several results, and not the selected place. */
+export function isResultDot(id: string, resultKeys: ReadonlySet<string>, selectedKey?: string) {
+  return resultKeys.size > 1 && resultKeys.has(id) && id !== selectedKey;
+}
 const parkKinds = new Set(['park', 'nature_reserve', 'national_park', 'garden', 'dog_park']);
 /**
  * A park mapped as an area, and Indigenous lands, are just their name until selected, as on Google Maps.
@@ -640,9 +649,11 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     const required = selected ? [selected, ...results] : results;
     const newRequired: PositionedPlace[] = [];
     for (const place of required) {
-      const pin = { place, ...project(place.point) };
-      if (!inBuffer(pin)) continue;
       const id = placeKey(place);
+      const point = project(place.point);
+      // A red result marker is centred on the place, so it is laid out as a pin standing lower down.
+      const pin = { place, x: point.x, y: point.y + (isResultDot(id, resultKeys, selectedKey) ? resultDotDrop : 0) };
+      if (!inBuffer(pin)) continue;
       const previous = panning ? markers.get(id) : undefined;
       if (previous && previous.selected === (id === selectedKey)) {
         foreground.keep({ ...pin, id, label: previous.layout });
@@ -795,6 +806,7 @@ export function poiOverlay<Marker>(
         button.style.setProperty('--poi-pin-height', `${poiMarkerHeight}px`);
         button.style.setProperty('--poi-pin-head', `${pinHeadCenter}px`);
         button.style.setProperty('--poi-label-gap', `${labelGap}px`);
+        button.style.setProperty('--result-dot-drop', `${resultDotDrop}px`);
         const symbol = document.createElement('span');
         symbol.className = 'map-pin-symbol';
         const label = document.createElement('span');
@@ -822,9 +834,11 @@ export function poiOverlay<Marker>(
         move(entry.marker, place.point);
         entry.point = place.point;
       }
+      const dot = isResultDot(id, resultKeys, selectedKey);
       if (!entry.symbol.firstChild || entry.place.kind !== place.kind || entry.place.campus !== place.campus
-        || entry.place.religion !== place.religion) {
-        entry.symbol.replaceChildren(poiPinSymbol(place));
+        || entry.place.religion !== place.religion || entry.button.classList.contains('result-dot-map-pin') !== dot) {
+        entry.button.classList.toggle('result-dot-map-pin', dot);
+        entry.symbol.replaceChildren(dot ? resultDotSvg() : poiPinSymbol(place));
         entry.button.style.setProperty('--poi-color', poiSymbol(place.kind, place.campus).color);
         entry.button.classList.toggle('parking-map-pin', place.kind === 'parking');
         entry.button.classList.toggle('bus-stop-map-pin', place.kind === 'bus_stop');

@@ -1,10 +1,12 @@
 import type { GeoJSONSource, Map as MapLibreMap, PointLike, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
 import type { IconNode } from 'lucide';
-import { labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement } from './map-renderer';
+import { isResultDot, labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement, resultDotDrop } from './map-renderer';
 import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
 import type { Theme } from './map-palette';
-import { pinOutlinePath, pinShadow, poiGlyph, poiSymbol, selectedPinColors, selectedPinDot, selectedPinPath } from './poi-symbols';
+import {
+  pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, selectedPinColors, selectedPinDot, selectedPinPath,
+} from './poi-symbols';
 import type { Place } from './places';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
@@ -20,7 +22,7 @@ const imagePixelRatio = 2;
 const labelLineHeight = 16;
 
 type Glyph = Pick<Place, 'kind' | 'campus' | 'religion'>;
-type PinImage = { glyph: Glyph; theme: Theme; selected: boolean };
+type PinImage = { glyph: Glyph; theme: Theme; selected: boolean; dot?: boolean };
 export type PinProperties = {
   icon: string;
   name: string;
@@ -28,6 +30,8 @@ export type PinProperties = {
   detail: string;
   anchor: 'left' | 'right' | 'top' | 'bottom' | 'center';
   offset: [number, number];
+  /** Pixels the drawing moves down: a search result's red marker is centred on the place, not standing on it. */
+  iconOffset: [number, number];
   ink: string;
   dim: boolean;
   top: boolean;
@@ -35,7 +39,7 @@ export type PinProperties = {
 };
 
 const themeColors = {
-  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#007687', selectedLabel: '#c5221f', shadow: 0.2 },
+  light: { panel: '#ffffff', halo: '#ffffff', highlight: '#007687', selectedLabel: '#c5221f', shadow: 0.28 },
   dark: { panel: '#232323', halo: '#191a19', highlight: '#77d0dc', selectedLabel: '#f28b82', shadow: 0.45 },
 } satisfies Record<Theme, Record<string, string | number>>;
 
@@ -51,12 +55,14 @@ export function pinInk(color: string, theme: Theme) {
   return theme === 'dark' ? mixColor(color, '#ffffff', 0.38) : mixColor(color, '#171717', 0.92);
 }
 
-function pinShape(glyph: Glyph, selected: boolean) {
+function pinShape(glyph: Glyph, selected: boolean, dot = false) {
   if (selected) return 'selected';
+  if (dot) return 'result';
   return glyph.kind === 'parking' ? 'parking' : glyph.kind === 'bus_stop' ? 'bus' : 'pin';
 }
 
-export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean) {
+export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean, dot = false) {
+  if (dot && !selected) return `${imagePrefix}${theme}:result`;
   const faith = kind === 'place_of_worship' ? religion ?? '' : '';
   return `${imagePrefix}${theme}:${pinShape({ kind }, selected)}:${kind}:${campus ? 'campus' : ''}:${faith}`;
 }
@@ -71,23 +77,25 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
   for (const { id, place, label } of frame.pins) {
     const selected = id === frame.selectedKey;
     const result = frame.resultKeys.has(id);
+    const dot = isResultDot(id, frame.resultKeys, frame.selectedKey);
+    const drop = dot ? resultDotDrop : 0;
     const title = label.side === 'center' && !selected;
     const where = label.side === 'center' && selected ? 'right' : label.side;
     const [anchor, offset]: [PinProperties['anchor'], [number, number]] =
-      where === 'left' ? ['right', [-em(side), em(head)]]
-        : where === 'below' ? ['top', [0, em(labelGap)]]
-          : where === 'above' ? ['bottom', [0, em(-poiMarkerHeight - labelGap)]]
+      where === 'left' ? ['right', [-em(side), em(head + drop)]]
+        : where === 'below' ? ['top', [0, em(labelGap + drop)]]
+          : where === 'above' ? ['bottom', [0, em(-poiMarkerHeight - labelGap + drop)]]
             : where === 'center' ? ['center', [0, 0]]
-              : ['left', [em(side), em(head)]];
+              : ['left', [em(side), em(head + drop)]];
     features.push({
       type: 'Feature',
       id: featureId(id),
       geometry: { type: 'Point', coordinates: [...place.point] },
       properties: {
-        icon: title ? '' : pinImageId(place, theme, selected),
+        icon: title ? '' : pinImageId(place, theme, selected, dot),
         name: label.side ? label.text : '',
         detail: label.side && label.detail ? '\n' + label.detail : '',
-        anchor, offset,
+        anchor, offset, iconOffset: [0, drop],
         ink: selected ? themeColors[theme].selectedLabel : pinInk(poiSymbol(place.kind, place.campus).color, theme),
         dim: frame.emphasize && !result && !selected,
         top: result || selected,
@@ -111,6 +119,7 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
     layout: {
       'icon-image': ['get', 'icon'],
       'icon-anchor': 'bottom',
+      'icon-offset': ['array', 'number', 2, ['get', 'iconOffset']],
       // Pins always show, and the map's own names make way for them rather than the other way round.
       // That keeps a pin and its name where they are while street and area names come and go.
       'icon-allow-overlap': true,
@@ -169,10 +178,10 @@ function glyphPath(icon: IconNode) {
 }
 
 /** Draws a pin in the same 30 by 36 frame as the page-element pins, at twice the pixel density. */
-function drawPin({ glyph, theme, selected }: PinImage) {
+function drawPin({ glyph, theme, selected, dot }: PinImage) {
   const colors = themeColors[theme];
   const color = poiSymbol(glyph.kind, glyph.campus).color;
-  const shape = pinShape(glyph, selected);
+  const shape = pinShape(glyph, selected, dot);
   // Every pin, the selected one included, is drawn at one size.
   const scale = poiMarkerSize / 30 * imagePixelRatio;
   const canvas = document.createElement('canvas');
@@ -182,10 +191,18 @@ function drawPin({ glyph, theme, selected }: PinImage) {
   context.scale(scale, scale);
   context.lineJoin = 'round';
   if (shape === 'pin' || shape === 'selected') {
+    // A soft, blurred shadow, as under Google's pins. The ellipse is drawn off the canvas and only its blurred
+    // shadow lands on it, which works in every browser; shadow sizes ignore the canvas scale, so they are scaled here.
+    const away = 100;
+    context.save();
+    context.shadowColor = `rgba(0, 0, 0, ${colors.shadow})`;
+    context.shadowBlur = pinShadow.blur * 2 * scale;
+    context.shadowOffsetX = away * scale;
     context.beginPath();
-    context.ellipse(pinShadow.cx, pinShadow.cy, pinShadow.rx, pinShadow.ry, 0, 0, Math.PI * 2);
-    context.fillStyle = `rgba(0, 0, 0, ${colors.shadow})`;
+    context.ellipse(pinShadow.cx - away, pinShadow.cy, pinShadow.rx, pinShadow.ry, 0, 0, Math.PI * 2);
+    context.fillStyle = '#000';
     context.fill();
+    context.restore();
   }
   if (shape === 'selected') {
     // A red map pin with a dark red dot and no icon, as Google Maps marks the place you picked.
@@ -199,6 +216,27 @@ function drawPin({ glyph, theme, selected }: PinImage) {
     context.arc(selectedPinDot.cx, selectedPinDot.cy, selectedPinDot.r, 0, Math.PI * 2);
     context.fillStyle = selectedPinColors.dot;
     context.fill();
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  }
+  if (shape === 'result') {
+    // Google's marker for one of several search results: the same for every kind of place.
+    const disc = (radius: number, fill: string) => {
+      context.beginPath();
+      context.arc(resultDot.cx, resultDot.cy, radius, 0, Math.PI * 2);
+      context.fillStyle = fill;
+      context.fill();
+    };
+    context.save();
+    context.shadowColor = `rgba(0, 0, 0, ${colors.shadow})`;
+    context.shadowBlur = 2.5 * scale;
+    context.shadowOffsetY = 0.6 * scale;
+    disc(resultDot.r, resultDot.fill);
+    context.restore();
+    context.strokeStyle = resultDot.edgeColor;
+    context.lineWidth = resultDot.edge;
+    context.stroke();
+    disc(resultDot.ringR, resultDot.ring);
+    disc(resultDot.dotR, resultDot.dot);
     return context.getImageData(0, 0, canvas.width, canvas.height);
   }
   if (shape === 'pin') {
@@ -288,8 +326,10 @@ export function mapPinLayer(
     highlighted = source ? next : undefined;
   }
 
-  function pinRect({ place, label }: PlacedPoi, selected: boolean) {
-    const { x, y } = map.project(place.point);
+  function pinRect({ id, place, label }: PlacedPoi, selected: boolean) {
+    const projected = map.project(place.point);
+    const x = projected.x;
+    const y = projected.y + (frame && isResultDot(id, frame.resultKeys, frame.selectedKey) ? resultDotDrop : 0);
     if (label.side === 'center' && !selected && label.bounds) {
       const { left, top, right, bottom } = label.bounds;
       return { left: x + left, top: y + top, width: right - left, height: bottom - top };
@@ -383,7 +423,8 @@ export function mapPinLayer(
     placesById = new Map(next.pins.map((pin) => [featureId(pin.id), pin]));
     for (const { id, place } of next.pins) {
       const selected = id === next.selectedKey;
-      ensureImage(pinImageId(place, theme, selected), { glyph: place, theme, selected });
+      const dot = isResultDot(id, next.resultKeys, next.selectedKey);
+      ensureImage(pinImageId(place, theme, selected, dot), { glyph: place, theme, selected, dot });
     }
     source.setData(data);
   }

@@ -111,3 +111,26 @@ test('the place page and the map pin share one icon for each kind of place', asy
   assert.notEqual(icon('theatre'), icon('museum'));
   assert.notEqual(icon('toilets'), icon('somewhere_unknown'));
 });
+
+test('several search results each show Google\'s red marker, centred on the place', () => {
+  const several = frame({ resultKeys: new Set(['a', 'c']) });
+  const [cafePin, parkTitle, parkingPin] = pins.pinFeatures(several, 'light', () => 1).features.map(({ properties }) => properties);
+  // Every result gets the same marker, whatever kind of place it is.
+  assert.equal(cafePin.icon, parkingPin.icon);
+  assert.match(cafePin.icon, /:result$/);
+  // The drawing and its name move down together, so the disc sits on the place itself.
+  assert.ok(cafePin.iconOffset[1] > 0);
+  assert.ok(cafePin.offset[1] > pins.pinFeatures(frame(), 'light', () => 1).features[0].properties.offset[1]);
+  // A place that isn't a result keeps its own pin or name.
+  assert.deepEqual(parkTitle.iconOffset, [0, 0]);
+  assert.equal(parkTitle.icon, '');
+});
+
+test('a single search result, or the selected one, keeps Wayline\'s own pin', () => {
+  const single = pins.pinFeatures(frame({ resultKeys: new Set(['a']) }), 'light', () => 1).features[0].properties;
+  assert.match(single.icon, /:pin:cafe:/);
+  assert.deepEqual(single.iconOffset, [0, 0]);
+  const chosen = pins.pinFeatures(frame({ resultKeys: new Set(['a', 'c']), selectedKey: 'a' }), 'light', () => 1).features;
+  assert.match(chosen[0].properties.icon, /:selected:cafe:/);
+  assert.match(chosen[2].properties.icon, /:result$/);
+});
