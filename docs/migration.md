@@ -333,6 +333,40 @@ Shared code no longer assumes Calgary. The editor, place pages, opening hours, s
 
 **Moving the region somewhere else.** Edit `config/region.json`: `id`, `name`, `area`, `coverage`, `mapBounds`, `timeZone`, the OpenStreetMap and GTFS sources, `transit` and `featured`. Remove `.data/config.yml` so it's written again for the new region, then run `npm run data:prepare -- --pois` and rebuild. Leave out `gtfsSource` and `transit` for a region without transit data.
 
+## Map layers, travel time and recents
+
+The Layers button at the bottom left now opens Google Maps-style layers and a **Map details** panel, and the side bar lists recently viewed places. Pull main and rebuild:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run build
+```
+
+No new packages. Most layers load straight from outside providers in the browser, so almaz has nothing to run for them. The sources are in `config/map-layers.json`; set one to `null` to turn it off, or point it at your own server.
+
+| Layer | Where it comes from | Notes |
+| --- | --- | --- |
+| Satellite | EOX Sentinel-2 cloudless 2024 | Free for non-commercial use (CC BY-NC-SA 4.0). About 10 m per pixel, so it's soft at street level. |
+| Terrain | Mapzen terrarium tiles on Amazon S3 | Hillshading, free. |
+| Transit, Biking | The basemap's own rail and cycleway lines | Works anywhere the basemap covers. |
+| Street View | Panoramax coverage | Uses `panoramax.api` in `config/contribute.json`. A picture opens in Panoramax's viewer. |
+| Wildfires | NASA GIBS (VIIRS fire hotspots) | Free. |
+| Air Quality | Open-Meteo, US AQI | Free for non-commercial use. |
+| Traffic | None | Shown greyed out: there's no free worldwide live traffic source. |
+
+**Travel time** needs Valhalla (step 7 or 8). It uses a new `/api/valhalla/isochrone` route, which is already in the vite preview proxy and in `config/Caddyfile`. If Caddy serves the site from that file, restart it. Without Valhalla the travel time bar says the routing server isn't answering.
+
+**Globe view** only switches on with a worldwide basemap.
+
+**Check:** open the site, hover the Layers button and turn on Terrain, then open More and switch to Satellite and back. With Valhalla running, choose a place and pick Travel time:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
+  -d '{"locations":[{"lat":49.2827,"lon":-123.1207}],"costing":"pedestrian","contours":[{"time":15}],"polygons":true}' \
+  http://127.0.0.1:4173/api/valhalla/isochrone   # 200 with Valhalla, 502 without
+```
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

@@ -16,6 +16,8 @@ import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapView, MeasureEdit } from './map-renderer';
 import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
 import type { MenuItem } from './map-context-menu';
+import { setupMapLayers } from './map-layers-ui';
+import { setupRecents } from './recents';
 import { formatCoordinates, formatMeasuredDistance, pathLength } from './map-measure';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress } from './motis';
@@ -714,9 +716,9 @@ function drawMeasure() {
   mapView?.setMeasure(measurePoints, measureEdit);
   byId('measure-total').textContent = 'Total distance: ' + formatMeasuredDistance(pathLength(measurePoints));
 }
-function startMeasuring(point: Point) {
+function startMeasuring(point?: Point) {
   dismissDroppedPin();
-  measurePoints = [point];
+  measurePoints = point ? [point] : [];
   byId('measure-hint').textContent = (coarsePointer.matches ? 'Tap' : 'Click') + ' on the map to add to your path';
   measurePanel.hidden = false;
   drawMeasure();
@@ -730,6 +732,15 @@ function stopMeasuring(restoreFocus = false) {
   if (restoreFocus || wasFocused) focusMap();
 }
 byId('measure-close').addEventListener('click', () => stopMeasuring(true));
+const recents = setupRecents((place) => void selectPlace(place));
+const mapLayers = setupMapLayers({
+  map: () => mapView,
+  origin: () => selected && !selected.id.startsWith('pin:') && !byId('place-detail').hidden
+    ? { point: selected.point, label: 'the selected place' }
+    : devicePoint && { point: devicePoint, label: 'your location' },
+  startMeasuring: () => startMeasuring(),
+  stopMeasuring: () => stopMeasuring(),
+});
 
 function clearRouteStops() {
   for (const side of routeSides()) {
@@ -1383,6 +1394,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
     detail.removeAttribute('data-detail-scrolled');
     renderDetail(detail, record, photos, overview);
+    recents.remember(record, photos);
     detail.hidden = false;
     detail.removeAttribute('data-sliding-out');
     detail.inert = false;
@@ -1400,6 +1412,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     } else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
     // A selected city, town or neighbourhood keeps its name on the map, as in Google Maps.
     if (isNameOnly(place) || isNameOnly(record)) mapView?.selectTitle(record);
+    mapLayers.moved();
   } finally {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
@@ -3036,14 +3049,6 @@ byId('toggle-stop-names').addEventListener('click', () => {
   applyStopNames();
 });
 applyStopNames();
-byId('toggle-trains').addEventListener('click', () => {
-  if (!mapView) return;
-  const button = byId('toggle-trains');
-  const visible = button.getAttribute('aria-pressed') !== 'true';
-  button.setAttribute('aria-pressed', String(visible));
-  byId('train-legend').hidden = !visible;
-  mapView.showTrains(visible);
-});
 themeSelect.value = themePreference;
 themeSelect.addEventListener('change', () => {
   themePreference = themeSelect.value as Theme | 'system';
@@ -3093,7 +3098,7 @@ window.addEventListener('keydown', (event) => {
     && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
     focusRecentSearchInput();
   }
-  if (event.key === 'Escape' && !byId('map-layer-options').matches(':popover-open')) {
+  if (event.key === 'Escape' && byId('map-details-panel').hidden) {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {
       event.preventDefault();
@@ -3220,6 +3225,8 @@ async function startMap() {
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
   setupLiveTransit(mapView);
   setupIndoorMap(mapView);
+  mapLayers.attach();
+  mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
   mapView.onMoveEnd(refreshBrowseArea);
   mapView.onMoveEnd(refreshAreaWeather);

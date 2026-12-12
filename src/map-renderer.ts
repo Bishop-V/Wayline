@@ -11,6 +11,7 @@ import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol } from '.
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
+import type { MapLayerState } from './map-layers';
 
 export type MapClick = (point: Point, place?: Place, keyboard?: boolean) => void;
 export type MapPlaceHover = {
@@ -62,6 +63,10 @@ export interface MapView {
   placeAt(x: number, y: number): Place | undefined;
   /** Draws the measure tool's path, or removes it when there are no points. */
   setMeasure(points: Point[], edit?: MeasureEdit): void;
+  /** What the Layers menu shows: map type, labels, globe and map details. */
+  setMapLayers?(state: MapLayerState): void;
+  /** The area reachable in the chosen travel time, or nothing to take it away. */
+  setTravelTime?(area?: FeatureCollection): void;
   /** A picture of the map as drawn now, for printing, when the renderer can make one. */
   snapshot(): Promise<string | undefined>;
 }

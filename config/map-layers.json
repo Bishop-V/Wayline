@@ -1,0 +1,29 @@
+{
+  "satellite": {
+    "tiles": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg",
+    "tileScheme": "zyx",
+    "maxzoom": 14,
+    "credit": "Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)",
+    "creditUrl": "https://s2maps.eu",
+    "license": "CC BY-NC-SA 4.0"
+  },
+  "terrain": {
+    "tiles": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+    "encoding": "terrarium",
+    "maxzoom": 15,
+    "credit": "Terrain tiles from Mapzen and AWS Open Data",
+    "creditUrl": "https://registry.opendata.aws/terrain-tiles/"
+  },
+  "wildfires": {
+    "wms": "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi",
+    "layers": "VIIRS_NOAA20_Thermal_Anomalies_375m_All,VIIRS_SNPP_Thermal_Anomalies_375m_All",
+    "credit": "Fire hotspots from NASA FIRMS",
+    "creditUrl": "https://firms.modaps.eosdis.nasa.gov/"
+  },
+  "airQuality": {
+    "api": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    "credit": "Air quality from Open-Meteo and CAMS",
+    "creditUrl": "https://open-meteo.com/en/docs/air-quality-api"
+  },
+  "traffic": null
+}

@@ -26,6 +26,7 @@ import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
+import { createMapOverlays } from './map-overlays';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -318,6 +319,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     });
   }
   map.on('moveend', showMapDetails);
+  // Made at the end of createMap, so its style.load handler runs after this one and its layers go in above Wayline's.
+  let overlays: ReturnType<typeof createMapOverlays>;
   map.on('style.load', () => {
     const style = map.style;
     const tilePois = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
@@ -463,6 +466,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   map.on('click', ({ lngLat, point, originalEvent }) => {
     // A click on a measured point removes the point; it is not a click on the map.
     if ((originalEvent.target as Element | null)?.closest?.('.measure-point')) return;
+    // Street View coverage handles its own clicks, as on Google Maps.
+    if (overlays.click(point)) return;
     const coordinate: Point = lngLat.wrap().toArray();
     const pinned = poi.placeAt(point);
     if (pinned) {
@@ -522,7 +527,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     });
   }
 
+  overlays = createMapOverlays(map, () => theme);
+
   return {
+    setMapLayers: (state) => overlays.set(state),
+    setTravelTime: (area) => overlays.setTravelTime(area),
     center(): Point { return map.getCenter().wrap().toArray(); },
     namedPlacesNearby() {
       const found = new globalThis.Map<string, Place>();

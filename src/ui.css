@@ -82,8 +82,8 @@ h1, h2 { margin: 0; letter-spacing: -0.035em; line-height: 1.18; }
 h1 { font-size: 1.3rem; }
 h2 { font-size: 1.25rem; }
 svg.lucide { flex: none; width: 18px; height: 18px; stroke-width: 1.8; vertical-align: middle; }
-:where(.search-field, .map-sidebar, .category-bar, .result-icon, .browse-actions, .place-detail, .map-navigation, .map-layer-options, .map-menu, #view-route) .lucide { color: var(--control-icon); }
-:where(.primary-button, .map-layer-options button[aria-pressed="true"], .mode-list input:checked + span) .lucide { color: var(--accent-text); }
+:where(.search-field, .map-sidebar, .category-bar, .result-icon, .browse-actions, .place-detail, .map-navigation, .map-transit-options, .travel-modes, .map-menu, #view-route) .lucide { color: var(--control-icon); }
+:where(.primary-button, .mode-list input:checked + span) .lucide { color: var(--accent-text); }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

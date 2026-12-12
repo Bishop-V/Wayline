@@ -1,5 +1,5 @@
 /* Turn-by-turn guidance: the map fills the window, with the next maneuver above and the trip summary below. */
-:root.navigating #app :is(.search-dock, .map-sidebar, .results-panel, .panel-edge-toggle, .map-layers, .map-controls,
+:root.navigating #app :is(.search-dock, .map-sidebar, .results-panel, .panel-edge-toggle, .map-layers-control, .map-details-panel, .travel-time-bar, .map-controls,
   .dropped-pin, .search-result-area, #map-status) { display: none !important; }
 :root.navigating #app .map-shell { visibility: visible !important; inset: 0; left: 0; }
 

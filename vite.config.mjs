@@ -10,7 +10,7 @@ import { createTransitGateway } from './scripts/transit-gateway.mjs';
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
 const api = {
-  '^/api/valhalla/(route|status)$': {
+  '^/api/valhalla/(route|status|isochrone)$': {
     target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),
   },
   '/api/v1/geocode': { target: motis, changeOrigin: true },
