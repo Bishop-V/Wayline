@@ -286,6 +286,12 @@ export function poiSymbol(kind: string, campus?: true): Pick<SymbolStyle, 'glyph
   return styles.get(kind) ?? tileOnlySymbols.get(kind) ?? generic;
 }
 
+/** The colour of a kind's own category, or undefined for a kind with none, such as a town or an unknown tag. */
+export function poiCategoryColor(kind: string, campus?: true) {
+  if (campus && kind === 'building') return campusBuilding.color;
+  return (styles.get(kind) ?? tileOnlySymbols.get(kind))?.color;
+}
+
 // Google Maps puts a kind line under the names of places to eat, shops and hotels, not under services,
 // health care, schools or parks.
 const subtitleColors = new Set<string>([colors.food, colors.shopping, colors.lodging]);
