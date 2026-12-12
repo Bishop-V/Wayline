@@ -403,7 +403,7 @@ function switchView(next: View, openPanel = true) {
   for (const item of views) {
     byId('view-' + item).hidden = item !== next;
   }
-  searchInput.placeholder = next === 'explore' && activeBrowse?.category ? categories[activeBrowse.category].title : 'Search Wayline';
+  if (!nearbyChooser) searchInput.placeholder = 'Search Wayline';
   if (next === 'saved') renderSaved();
   if (openPanel) setPanelOpen(true);
   if (changed) panelContent.scrollTop = 0;
@@ -1554,7 +1554,7 @@ function searchNearPlace(place: Place, search: BrowseQuery | string, radius?: nu
   byId('place-detail').hidden = true;
   const text = typeof search === 'string' ? search : undefined;
   searchBeforePlace = undefined;
-  searchInput.value = text ?? '';
+  searchInput.value = text ?? browseText(search as BrowseQuery);
   updateBrowse(typeof search === 'string' ? undefined : { ...search, nearMe: false });
   setBrowseLocation({ point: place.point, name: place.name, radius });
   submittedSearch = text;
@@ -1630,10 +1630,18 @@ function syncBrowseFilters() {
     cuisine.textContent = label + ' ×';
     cuisine.setAttribute('aria-label', 'Clear ' + label + ' filter');
   }
-  searchInput.placeholder = category ? categories[category].title : 'Search Wayline';
+  searchInput.placeholder = 'Search Wayline';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
     button.setAttribute('aria-pressed', String(button.dataset.category === category));
   }
+}
+
+// The words a browse search shows in the search box, as if they had been typed.
+function browseText(browse?: BrowseQuery) {
+  if (!browse) return '';
+  if (browse.cuisine) return browseCuisineLabel(browse.cuisine);
+  if (browse.category) return categories[browse.category].title;
+  return browse.kind ? kindLabel({ kind: browse.kind }) : '';
 }
 
 function browseCuisineLabel(cuisine: string) {
@@ -2833,16 +2841,25 @@ for (const button of document.querySelectorAll('[data-about]')) {
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
   button.addEventListener('click', () => {
-    clearTimeout(searchTimer);
-    clearAreaTrail();
-    switchView('explore');
     const category = button.dataset.category as Category;
-    updateBrowse(activeBrowse?.category === category ? undefined : { category, openNow: activeBrowse?.openNow });
-    byId('place-detail').hidden = true;
-    searchBeforePlace = undefined;
-    searchInput.value = '';
-    syncSearchPanelToggle();
-    void runExplore(false, Boolean(activeBrowse));
+    if (activeBrowse?.category === category) {
+      // Pressing the chip again clears the search, like the clear button.
+      clearTimeout(searchTimer);
+      clearAreaTrail();
+      switchView('explore');
+      updateBrowse();
+      byId('place-detail').hidden = true;
+      searchBeforePlace = undefined;
+      searchInput.value = '';
+      syncSearchPanelToggle();
+      void runExplore();
+      return;
+    }
+    // A chip types its word into the search box and searches, exactly as if the person had typed it.
+    closeNearbyChooser();
+    searchInput.value = categories[category].title;
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    byId<HTMLFormElement>('search-form').requestSubmit();
   });
 }
 browseType.addEventListener('change', () => {
@@ -2864,6 +2881,7 @@ browseCategory.addEventListener('change', () => {
   const category = (browseCategory.value || undefined) as Category | undefined;
   activeBrowse = { ...activeBrowse, category, kind: undefined, cuisine: category === 'food' ? activeBrowse?.cuisine : undefined };
   browseType.value = '';
+  searchInput.value = browseText(activeBrowse);
   syncBrowseFilters();
   void runExplore();
 });
@@ -2882,6 +2900,7 @@ browsePrice.addEventListener('change', () => {
 byId('browse-cuisine').addEventListener('click', () => {
   activeBrowse = { ...activeBrowse, cuisine: undefined, kind: undefined };
   browseType.value = '';
+  searchInput.value = browseText(activeBrowse);
   syncBrowseFilters();
   browseCategory.focus();
   void runExplore();
