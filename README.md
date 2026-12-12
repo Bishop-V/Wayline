@@ -39,7 +39,7 @@ Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreet
 
 Run `npm run data:prepare -- --details` to extract traffic lights, parking lots and parking aisles from OpenStreetMap with Osmium. The basemap leaves them out, so the map draws them from `public/maps/map-details.geojson` at street zooms. Rebuilding the place catalog also refreshes them.
 
-Place pages show when each place was last checked and let people suggest edits. Reports become public OpenStreetMap Notes, and people signed in to OpenStreetMap can edit place details directly once the server's OAuth client ID is set. "Add a missing place" walks newcomers through adding a place in plain language; it is tried on OpenStreetMap's test server (`?osm=test`) before it is turned on. See [place contributions](docs/contributions.md).
+Place pages show when each place was last checked and let people suggest edits. Reports become public OpenStreetMap Notes, and people signed in to OpenStreetMap can edit place details directly once the server's OAuth client ID is set. "Add a missing place" walks newcomers through adding a place in plain language, and changes can be tried on OpenStreetMap's test server with `?osm=test`. See [place contributions](docs/contributions.md).
 
 ## Search filters
 

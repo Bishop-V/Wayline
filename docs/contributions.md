@@ -25,7 +25,7 @@ Place pages let people fix what Wayline shows. Every change goes to OpenStreetMa
 
 Each place is added by a person who reviews it one at a time, so these are not automated or mass edits under OpenStreetMap's [Automated Edits code of conduct](https://wiki.openstreetmap.org/wiki/Automated_Edits_code_of_conduct). Changesets carry `created_by=Wayline`, the person's comment and `source=survey`.
 
-Adding places is off on the live map (`addPlaces: false`) until it has been tried on OpenStreetMap's test server, as below.
+Adding places is on for the live map (`addPlaces: true`). Set it to `false` to hide it, or try changes on OpenStreetMap's test server first, as below.
 
 ## Moving a place's pin
 
@@ -35,13 +35,13 @@ Adding places is off on the live map (`addPlaces: false`) until it has been trie
 - Moves over 50 m get a warning that it might be another branch or a place that moved.
 - Moves over 500 m, places drawn as outlines (buildings and areas), and people who aren't signed in send a Note at the new spot instead.
 
-Moving is off on the live map (`movePlaces: false`) until it has been tried on the test server.
+Moving is on for the live map (`movePlaces: true`).
 
 ## Questions that fit the place
 
 Suggest an edit also asks up to five plain questions that fit the kind of place, the same ones "Add a missing place" asks: a café gets cuisines, outdoor seating, wifi, delivery and dietary options, a bench gets backrest and material. Wayline finds the kind of place from its tags using iD's presets and starts each question from what OpenStreetMap already has. "Not sure" leaves a tag as it is, values that the question doesn't list (such as a rare cuisine) are kept, and only unticking a box removes something. The review lists the changes in words ("Cuisines: Coffee Shop → Coffee Shop, Sandwich").
 
-These questions are off on the live map (`placeQuestions: false`) until tried on the test server.
+These questions are on for the live map (`placeQuestions: true`).
 
 ## Trying edits on the test server
 
@@ -53,7 +53,7 @@ The test server has its own accounts and applications:
 2. Register an OAuth 2 application there exactly as in the steps below, with the same redirect URIs.
 3. Put its client ID in `testClientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_TEST_CLIENT_ID`.
 
-When an edit looks right on the test server, set `addPlaces`, `movePlaces` or `placeQuestions` to `true` and rebuild to turn it on for everyone.
+`addPlaces`, `movePlaces` and `placeQuestions` turn each feature on or off for everyone; rebuild after changing them.
 
 ## Where answers go
 
@@ -92,9 +92,9 @@ To test against OpenStreetMap's development server, register an application at `
 - `osmWebsite`, `osmApi`: the OpenStreetMap server to use.
 - `clientId`: the OAuth 2 client ID. Empty keeps sign-in hidden.
 - `staleAfterDays`: when to ask whether a place is still open.
-- `addPlaces`: shows "Add a missing place" on the live map. Off until tried on the test server.
-- `movePlaces`: shows "Fix where it is on the map" on the live map. Off until tried on the test server.
-- `placeQuestions`: adds questions that fit the kind of place to Suggest an edit. Off until tried on the test server.
+- `addPlaces`: shows "Add a missing place" on the live map. On.
+- `movePlaces`: shows "Fix where it is on the map" on the live map. On.
+- `placeQuestions`: adds questions that fit the kind of place to Suggest an edit. On.
 - `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data
