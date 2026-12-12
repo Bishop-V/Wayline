@@ -109,6 +109,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   let indoor: IndoorPlan | undefined;
   let vehicles: Vehicles = { type: 'FeatureCollection', features: [] };
   let showTrains = false;
+  let stopNames = false;
   let hasPlaceOverlay = false;
   let poiImages: ReturnType<typeof tilePoiImages> | undefined;
   let basemapLabels: Set<string> = new Set();
@@ -160,6 +161,15 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     updateNeighbourhoodLabels();
   });
 
+  // The map's own stop names, shown outside Wayline's place list, follow the same Bus stop names switch.
+  let placeNames: unknown;
+  function updateStopNames() {
+    if (placeNames === undefined) return;
+    const field = (stopNames ? placeNames : ['case', ['==', ['get', 'kind'], 'bus_stop'], '', placeNames]) as ExpressionSpecification;
+    for (const layer of poiLayers) {
+      if (map.getLayer(layer)) map.setLayoutProperty(layer, 'text-field', field);
+    }
+  }
   function updateBasemapPois() {
     if (!hasPlaceOverlay || map.getLayer(uncoveredPoiLayer)) return;
     const original = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
@@ -288,6 +298,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
   }
   map.on('style.load', () => {
     const style = map.style;
+    const tilePois = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
+    placeNames = tilePois?.type === 'symbol' ? tilePois.layout?.['text-field'] : undefined;
+    updateStopNames();
     poiImages ??= tilePoiImages();
     void poiImages.then((images) => {
       if (map.style !== style) return;
@@ -507,6 +520,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     },
     reset() { map.easeTo({ center, zoom: 12.4 }); },
     showTrains(value: boolean) { showTrains = value; updateTrainLayer(); },
+    showStopNames(value: boolean) {
+      stopNames = value;
+      poi.setStopNames(value);
+      updateStopNames();
+    },
     setVehicles(data) {
       vehicles = data;
       (map.getSource('transit-vehicles') as GeoJSONSource | undefined)?.setData(vehicles);

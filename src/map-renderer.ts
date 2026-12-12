@@ -33,6 +33,8 @@ export interface MapView {
   zoomOut(): void;
   reset(): void;
   showTrains(visible: boolean): void;
+  /** Bus stop names are off unless the person turns them on in the Layers menu. */
+  showStopNames(visible: boolean): void;
   setVehicles(data: Vehicles): void;
   setTheme(theme: Theme): void;
   setResultPins(places: Place[], emphasize?: boolean): void;
@@ -79,6 +81,7 @@ const poiLayoutZoomSteps = 4;
 const labelPadding = 3;
 export const labelGap = pinPadding + labelPadding;
 const parkKinds = new Set(['park', 'nature_reserve', 'national_park']);
+const stopKinds = new Set(['bus_stop', 'stop', 'stop_position']);
 
 /** One finished layout: the pins to show, in screen pixels, for a renderer to draw. */
 export type PinFrame = {
@@ -196,6 +199,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
   let emphasizeResults = false;
   let selected: Place | undefined;
   let indoorRooms: ReadonlySet<string> | undefined;
+  let stopNames = false;
   let layoutFrame: number | undefined;
   let panTimer: number | undefined;
   let lastLayoutAttempt = -Infinity;
@@ -351,6 +355,8 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const id = placeKey(place);
       const group = displayGroups.get(id);
       if (group && groupsWithAreaLabels.has(group) && id !== selectedKey) return hidden;
+      // Stops show as pins alone unless stop names are turned on; the selected stop and search results keep theirs.
+      if (!stopNames && stopKinds.has(place.kind) && id !== selectedKey && !resultKeys.has(id)) return hidden;
       if (!required && hasNearbyName(pin)) return hidden;
       const padding = labelPadding;
       const campus = isCampus(place);
@@ -670,6 +676,15 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       indoorRooms = places;
       scheduleLayout();
     },
+    setStopNames(visible: boolean) {
+      if (stopNames === visible) return;
+      stopNames = visible;
+      // Forget earlier layouts so every stop's name is placed or dropped afresh.
+      tileLayouts.clear();
+      carriedPins.clear();
+      markers = new Map();
+      scheduleLayout();
+    },
     setResults(next: Place[], emphasize = false) {
       results = next.filter((place) => !isLocality(place));
       emphasizeResults = emphasize;
@@ -775,6 +790,7 @@ export function poiOverlay<Marker>(
     scheduleLayout: placement.scheduleLayout,
     schedulePan: placement.schedulePan,
     setIndoorRooms: placement.setIndoorRooms,
+    setStopNames: placement.setStopNames,
     setResults: placement.setResults,
     select: placement.select,
   };

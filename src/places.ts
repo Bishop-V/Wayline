@@ -118,6 +118,16 @@ function loadCatalog() {
   return catalog;
 }
 
+/** Tells whether a mapped feature, such as a shop unit drawn as a room, is a place that gets its own pin. */
+export async function pinnedPlaceOsm() {
+  const data = await loadCatalog();
+  const { byOsm } = catalogLookup(data);
+  return (osm: string) => {
+    const place = byOsm.get(osm);
+    return !!place && (!data.poiOrder || data.poiOrder.has(place));
+  };
+}
+
 async function catalogDetails(osm: string) {
   const shard = osm.slice(-1);
   let request = detailShards.get(shard);
