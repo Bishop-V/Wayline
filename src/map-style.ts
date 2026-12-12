@@ -7,7 +7,7 @@ import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, trafficSignalLayer } from './map-details';
-import { areaLabelHoverColor, mapPalette } from './map-palette';
+import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
 export type { Theme };
@@ -177,6 +177,12 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
     }
     if (layer.type !== 'symbol' || !layer.layout?.['text-font']) continue;
     layer.layout['text-font'] = ['Noto Sans Regular'];
+    if (layer.paint?.['text-halo-color'] !== undefined) {
+      // A soft glow under every name, except on water, where names go without, as on Google Maps.
+      const water = layer.id.startsWith('water_');
+      layer.paint = { ...layer.paint, 'text-halo-width': water ? labelGlow.water : labelGlow.width,
+        ...(water ? {} : { 'text-halo-blur': labelGlow.blur }) };
+    }
     if (layer.id === 'pois') {
       if (layer.filter) layer.filter = ['all', layer.filter as ExpressionSpecification, ['!=', ['get', 'kind'], 'building']];
       layer.layout['symbol-sort-key'] = ['number', ['get', 'min_zoom'], 24];

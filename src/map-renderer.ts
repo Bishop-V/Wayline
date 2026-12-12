@@ -5,9 +5,10 @@ import { mapDetail } from './map-detail';
 import { decodeLine } from './motis';
 import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
-import { kindLabel, osmFeature, poiPlaceIndex } from './places';
+import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg } from './poi-symbols';
+import { hasKindLine, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg } from './poi-symbols';
+import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
@@ -165,6 +166,9 @@ function translatedBounds(rect: Rect, x: number, y: number): Rect {
   return { left: rect.left + x, top: rect.top + y, right: rect.right + x, bottom: rect.bottom + y };
 }
 type LabelLayout = { text: string; width: number; lines: number };
+/** The widest a line of a place's name gets, in rem: about Google Maps' width, so long names wrap and then end in "…". */
+export const placeLineLimit = 9.5;
+
 export function labelLayouts(name: string, width: (text: string) => number, rem: number, campus: boolean) {
   const line = name.trim().replace(/\s+/g, ' ');
   const single = { text: line, width: width(line), lines: 1 };
@@ -188,10 +192,12 @@ export function labelLayouts(name: string, width: (text: string) => number, rem:
     if (!wrapped || widest < wrapped.width) wrapped = { text: first + '\n' + second, width: widest, lines: 2 };
   }
   const layouts = single.width <= rem * 9 ? [single, wrapped] : [wrapped, single];
-  const fitting = layouts.filter((layout): layout is LabelLayout => !!layout && layout.width <= rem * 13);
+  // Like Google Maps, a place name keeps to two short lines; campus titles over their grounds may run wider.
+  const lineLimit = campus ? rem * 13 : placeLineLimit * rem;
+  const fitting = layouts.filter((layout): layout is LabelLayout => !!layout && layout.width <= lineLimit);
   if (campus) return fitting.slice(0, 1);
-  // Like Google Maps, a long name that won't fit in two lines is cut short with an ellipsis rather than left out.
-  const short = truncatedLayout(words, width, rem * 9.5);
+  // A longer name is cut short at the end of its second line with an ellipsis rather than left out.
+  const short = truncatedLayout(words, width, rem * placeLineLimit);
   if (short && !fitting.some((layout) => layout.lines === 2 && layout.width <= rem * 9.5)) fitting.push(short);
   return fitting;
 }
@@ -221,15 +227,30 @@ const detailScale = 0.85;
 // Kinds whose name says enough, or whose kind would only repeat the pin: these get no second line.
 const plainKinds = new Set(['building', 'yes', 'shop', 'office', 'company', 'commercial', 'place', 'vacant', 'unknown',
   'park', 'parking', 'bus_stop', 'stop', 'stop_position', 'platform', 'station', 'tram_stop', 'locality']);
+const subtitleNames = placeSubtitles as { kinds: Record<string, string>; shops: string[]; cuisines: Record<string, string> };
+const subtitleShops = new Set(subtitleNames.shops);
+const servesFood = new Set(['restaurant', 'fast_food', 'food_court', 'cafe', 'ice_cream', 'bar', 'pub', 'biergarten', 'bakery']);
+const plainCuisines = new Set(['regional', 'local', 'other', 'yes', 'no']);
+const words = (value: string) => value.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase());
 
-/** What kind of place this is, for the small line under its name, unless its name already says so. */
-export function placeDetail(place: Pick<Place, 'kind' | 'name' | 'campus'>) {
-  if (place.campus || plainKinds.has(place.kind) || place.kind.includes(':')) return;
-  const detail = kindLabel(place);
-  const name = place.name.toLowerCase();
-  const stem = (word: string) => word.toLowerCase().slice(0, Math.max(4, word.length - 2));
-  if (detail.length < 3 || detail.split(' ').some((word) => word.length > 3 && name.includes(stem(word)))) return;
-  return detail;
+/**
+ * What kind of place this is, for the small line under its name, as Google Maps shows from its zoom 18:
+ * the cuisine for places to eat ("Pizza", "Chinese"), otherwise the kind ("Convenience store").
+ * Like Google, it shows for food, shops and hotels, and even when the name says the same ("Pizza Hut", "Pizza").
+ */
+export function placeDetail(place: Pick<Place, 'kind' | 'name' | 'campus' | 'cuisine'>) {
+  const kind = place.kind.split(';')[0].trim();
+  if (place.campus || plainKinds.has(kind) || kind.includes(':') || !/^[a-z][a-z0-9_-]*$/.test(kind)) return;
+  if (!hasKindLine(kind) && !subtitleShops.has(kind)) return;
+  if (servesFood.has(kind)) {
+    for (const cuisine of place.cuisine?.split(';') ?? []) {
+      const value = cuisine.trim().toLowerCase().replaceAll(' ', '_');
+      if (!value || plainCuisines.has(value)) continue;
+      const name = subtitleNames.cuisines[value] ?? (/^[a-z][a-z_-]*$/.test(value) ? words(value) : undefined);
+      if (name) return name;
+    }
+  }
+  return subtitleNames.kinds[kind] ?? words(kind);
 }
 
 function screenSpace() {

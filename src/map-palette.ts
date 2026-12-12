@@ -157,3 +157,10 @@ const night = {
 
 export const mapPalette = (theme: Theme) => theme === 'dark' ? night : day;
 export const areaLabelHoverColor = (theme: Theme) => theme === 'dark' ? '#77d0dc' : '#007687';
+
+/**
+ * Map names sit on a soft glow in the land colour rather than a hard outline, as on Google Maps: the halo is
+ * solid next to the letters and fades out over `blur` pixels. Water names have none (`water` width 0), so they
+ * read as part of the river or lake they name. The halo colours above stay, so names keep WCAG AA contrast.
+ */
+export const labelGlow = { width: 2, blur: 1.5, water: 0 } as const;

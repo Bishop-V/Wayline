@@ -1,4 +1,4 @@
-The place types in src/place-types.json and the editor's feature types in src/editor-presets.json are generated from iD's tagging schema (@openstreetmap/id-tagging-schema) by scripts/build-place-types.mjs and scripts/build-editor-presets.mjs.
+The place types in src/place-types.json, the editor's feature types in src/editor-presets.json and the map's kind and cuisine names in src/place-subtitles.json are generated from iD's tagging schema (@openstreetmap/id-tagging-schema) by scripts/build-place-types.mjs, scripts/build-editor-presets.mjs and scripts/build-place-subtitles.mjs.
 
 ---
 

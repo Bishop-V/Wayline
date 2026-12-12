@@ -249,6 +249,16 @@ export function poiSymbol(kind: string, campus?: true): Pick<SymbolStyle, 'glyph
   return styles.get(kind) ?? tileOnlySymbols.get(kind) ?? generic;
 }
 
+// Google Maps puts a kind line under the names of places to eat, shops and hotels, not under services,
+// health care, schools or parks.
+const subtitleColors = new Set<string>([colors.food, colors.shopping, colors.lodging]);
+
+/** Whether a place of this kind gets the small line under its name saying what it is. */
+export function hasKindLine(kind: string) {
+  const style = styles.get(kind);
+  return !!style && subtitleColors.has(style.color);
+}
+
 export function poiMinZoom(place: Place) {
   const style = poiStyle(place.kind, place.campus);
   if (place.campus && place.kind === 'parking') return 16.25;

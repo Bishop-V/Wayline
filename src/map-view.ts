@@ -11,6 +11,7 @@ import { areaLabelHoverColor, mapStyle, neighbourhoodFilter } from './map-style'
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
+import { labelGlow } from './map-palette';
 import { browseMaxZoom, selectedTitleColor, selectedTitleSize, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
@@ -418,7 +419,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': ['get', 'size'],
         'text-max-width': 10, 'text-allow-overlap': true,
       },
-      paint: { 'text-color': selectedTitleColor[theme], 'text-halo-color': theme === 'dark' ? '#191a19' : '#ffffff', 'text-halo-width': 1.6 },
+      paint: { 'text-color': selectedTitleColor[theme], 'text-halo-color': theme === 'dark' ? '#191a19' : '#ffffff',
+        'text-halo-width': labelGlow.width, 'text-halo-blur': labelGlow.blur },
     });
     basemapLabels.add(titleId);
     poi.scheduleLayout();
