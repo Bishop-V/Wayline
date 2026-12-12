@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { createScaleBar } from './map-scale';
 import 'leaflet/dist/leaflet.css';
 import MapboxPoint from '@mapbox/point-geometry';
 import { CenteredTextSymbolizer, CircleSymbolizer, GeomType, GroupSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, OffsetTextSymbolizer, paintRules, PmtilesSource, PolygonSymbolizer } from 'protomaps-leaflet';
@@ -160,7 +161,18 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const navigationAnimation = (durationMs = mapNavigationDurationMs) => ({ animate: !reducedMotion.matches, duration: durationMs / 1000 });
-  L.control.scale({ imperial: false, maxWidth: 80 }).addTo(map);
+  const scaleBar = createScaleBar();
+  map.getContainer().append(scaleBar.element);
+  function updateScaleBar() {
+    const { x, y } = map.getSize();
+    if (!x || !y) return;
+    const left = map.containerPointToLatLng([x / 2 - 50, y / 2]);
+    const right = map.containerPointToLatLng([x / 2 + 50, y / 2]);
+    scaleBar.update(map.distance(left, right) / 100);
+  }
+  // Only once the map settles, so the bar jumps to its new size instead of creeping while you zoom.
+  map.on('moveend resize', updateScaleBar);
+  map.whenReady(updateScaleBar);
   map.createPane('train-lines').style.zIndex = '350';
   map.createPane('selected-area-outline').style.zIndex = '220';
   map.createPane('indoor-rooms').style.zIndex = '225';

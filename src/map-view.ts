@@ -1,6 +1,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
-import { LngLatBounds, Map, Marker, ScaleControl, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import { LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import { createScaleBar } from './map-scale';
 import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
 import type { Feature, FeatureCollection, MultiPolygon, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -490,7 +491,19 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
       showMapStatus('');
     }
   });
-  map.addControl(new ScaleControl({ unit: 'metric', maxWidth: 80 }), 'bottom-left');
+  const scaleBar = createScaleBar();
+  map.getContainer().append(scaleBar.element);
+  function updateScaleBar() {
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    const left = map.unproject([width / 2 - 50, height / 2]);
+    const right = map.unproject([width / 2 + 50, height / 2]);
+    scaleBar.update(left.distanceTo(right) / 100);
+  }
+  // Only once the map settles, so the bar jumps to its new size instead of creeping while you zoom.
+  map.on('moveend', updateScaleBar);
+  map.on('resize', updateScaleBar);
+  map.once('load', updateScaleBar);
+  updateScaleBar();
 
   function centerOn(point: Point) {
     const currentZoom = map.getZoom();
