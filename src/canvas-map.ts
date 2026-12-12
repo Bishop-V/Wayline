@@ -8,7 +8,7 @@ import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojso
 import region from '../config/region.json';
 import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing } from './map-detail';
 import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
-import { areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
+import { adminAreaKinds, areaBounds, areaDimGeometry, areaDimOpacity, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
 import { browseMaxZoom, selectedTitleSize, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
@@ -133,7 +133,7 @@ function canvasLabels(
           const centre = id === undefined ? undefined : neighbourhoods.get(id);
           const anchors = centre ? [[project(centre.point, layout.zoom)]] : geom;
           const labels = rule.symbolizer.place(layout, anchors, feature);
-          if (typeof name === 'string' && typeof kind === 'string' && (kind === 'locality' || neighbourhoodKinds.includes(kind))) {
+          if (typeof name === 'string' && typeof kind === 'string' && (kind === 'locality' || neighbourhoodKinds.includes(kind) || adminAreaKinds.includes(kind))) {
             // Protomaps keeps the draw callback when it indexes a visible label.
             labels?.forEach((label, index) => {
               const drawHighlight = highlight &&

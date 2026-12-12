@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import polylabel from 'polylabel';
 
-export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'garden', 'dog_park', 'college', 'university'];
+export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'garden', 'dog_park', 'aboriginal_lands', 'college', 'university'];
 
 function run(osmium, args) {
   const result = spawnSync(osmium, args, { stdio: 'inherit' });
@@ -100,7 +100,9 @@ function placeRecord(feature, localityKind) {
   const tags = feature.properties;
   const name = tags['name:en'] || tags.name;
   if (!name) return;
-  const kind = tags.tourism || tags.amenity || tags.shop || tags.leisure
+  // First Nations reserves and other Indigenous lands, tagged either way OpenStreetMap allows.
+  const indigenous = tags.boundary === 'aboriginal_lands' || (tags.boundary === 'protected_area' && tags.protect_class === '24');
+  const kind = (indigenous ? 'aboriginal_lands' : undefined) || tags.tourism || tags.amenity || tags.shop || tags.leisure
     || (tags.highway === 'bus_stop' ? 'bus_stop' : undefined) || tags.railway || tags.public_transport
     || (tags.aeroway === 'aerodrome' ? 'aerodrome' : undefined)
     || (tags.building && tags.building !== 'no' ? 'building' : undefined)
