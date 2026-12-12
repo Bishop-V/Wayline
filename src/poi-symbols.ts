@@ -1,8 +1,8 @@
 import {
   Armchair, Baby, Banknote, Beef, BedDouble, Beer, Bike, BookOpen, Building2, BusFront, Camera, CarFront, Circle, Coffee,
-  Croissant, Droplets, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, Mail,
-  MoonStar, Mountain, PawPrint, Pill, Plane, Plus, Sailboat, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa,
-  Sparkles, Toilet, TramFront, Trees, Umbrella, Utensils, WashingMachine, Wine, Wrench, createElement,
+  Croissant, Drama, Droplets, Film, Flower2, Footprints, Fuel, Gem, Gift, Glasses, GraduationCap, Hammer, IceCreamCone, Landmark, Library, Mail,
+  MoonStar, Mountain, Palette, PawPrint, Pill, Plane, Plus, Sailboat, Scissors, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa,
+  Sparkles, Toilet, TramFront, Trees, Trophy, Umbrella, Utensils, WashingMachine, Wine, Wrench, createElement,
 } from 'lucide';
 import type { IconNode } from 'lucide';
 import type { Place } from './places';
@@ -84,20 +84,26 @@ category(hospitalSign, colors.hospital, 12.5, ['hospital'], 11.5);
 category(Plus, colors.health, 14.5, ['clinic']);
 category(Plus, colors.health, 15, ['doctors', 'dentist']);
 category(Pill, colors.health, 15, ['pharmacy', 'chemist']);
-category(BookOpen, colors.civic, 14, ['library', 'community_centre']);
+category(Library, colors.civic, 14, ['library']);
+category(BookOpen, colors.civic, 14, ['community_centre']);
 category(PawPrint, colors.sights, 12, ['zoo'], 10.75);
 category(Camera, colors.sights, 12, ['aquarium', 'theme_park'], 10.75);
 category(Camera, colors.sights, 13.5, ['attraction'], 11.75);
 category(Camera, colors.sights, 14.5, ['viewpoint', 'artwork']);
-category(Landmark, colors.sights, 13.25, ['museum', 'stadium'], 12);
-category(Landmark, colors.sights, 14, ['gallery', 'theatre', 'cinema', 'arts_centre', 'memorial', 'monument']);
+category(Landmark, colors.sights, 13.25, ['museum'], 12);
+category(Trophy, colors.sights, 13.25, ['stadium'], 12);
+category(Film, colors.sights, 14, ['cinema']);
+category(Drama, colors.sights, 14, ['theatre']);
+category(Palette, colors.sights, 14, ['gallery', 'arts_centre']);
+category(Landmark, colors.sights, 14, ['memorial', 'monument']);
 category(Landmark, colors.worship, 14, ['place_of_worship']);
 category(GraduationCap, colors.education, 12.75, ['university'], 11.25);
 category(GraduationCap, colors.education, 13.5, ['college']);
 category(GraduationCap, colors.school, 14.5, ['school', 'kindergarten']);
 category(Baby, colors.school, 17.5, ['childcare']);
 category(Bike, colors.nature, 15, ['sports_centre', 'fitness_centre', 'bicycle_rental']);
-category(Building2, colors.services, 16, ['building', 'office', 'post_office']);
+category(Building2, colors.services, 16, ['building', 'office']);
+category(Mail, colors.services, 16, ['post_office']);
 category(Banknote, colors.services, 16, ['bank']);
 category(parkingSign, colors.parking, 17.5, ['parking']);
 
@@ -109,7 +115,6 @@ const tileOnlySymbols = new Map<string, Pick<SymbolStyle, 'glyph' | 'color'>>([
   ['forest', { glyph: Trees, color: colors.nature }],
   ['marina', { glyph: Sailboat, color: colors.transit }],
   ['peak', { glyph: Mountain, color: colors.nature }],
-  ['post_office', { glyph: Mail, color: colors.services }],
   ['toilets', { glyph: Toilet, color: colors.services }],
   ['townhall', { glyph: Landmark, color: colors.services }],
 ]);
@@ -127,6 +132,12 @@ const worshipCharacters = new Map([['hindu', 'ॐ'], ['sikh', '☬'], ['taoist',
 export function poiStyle(kind: string, campus?: true) {
   if (campus && kind === 'building') return campusBuilding;
   return styles.get(kind) ?? generic;
+}
+
+/** The glyph and colour a kind is drawn with, the same on the map, in lists and on the place page. */
+export function poiSymbol(kind: string, campus?: true): Pick<SymbolStyle, 'glyph' | 'color'> {
+  if (campus && kind === 'building') return campusBuilding;
+  return styles.get(kind) ?? tileOnlySymbols.get(kind) ?? generic;
 }
 
 export function poiMinZoom(place: Place) {
@@ -161,7 +172,7 @@ export function poiLabelKey(place: Place) {
 export function poiGlyph({ kind, campus, religion }: Pick<Place, 'kind' | 'campus' | 'religion'>): { icon: IconNode } | { character: string } {
   const faith = kind === 'place_of_worship' ? religion ?? '' : '';
   const character = worshipCharacters.get(faith);
-  return character ? { character } : { icon: worshipIcons.get(faith) ?? poiStyle(kind, campus).glyph };
+  return character ? { character } : { icon: worshipIcons.get(faith) ?? poiSymbol(kind, campus).glyph };
 }
 
 export function poiIcon(place: Pick<Place, 'kind' | 'campus' | 'religion'>) {
@@ -227,7 +238,7 @@ export const tilePoiPixelRatio = 2;
 export async function tilePoiImages() {
   const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
   return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
-    const { glyph, color } = tileOnlySymbols.get(kind) ?? poiStyle(kind);
+    const { glyph, color } = poiSymbol(kind);
     const icon = createElement(glyph, { color: '#fff', 'stroke-width': 2.25 });
     const pin = poiPinSymbol({ kind }, icon);
     const outline = pin.querySelector('.map-pin-outline')!;

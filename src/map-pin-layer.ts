@@ -4,7 +4,7 @@ import type { IconNode } from 'lucide';
 import { labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement } from './map-renderer';
 import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
 import type { Theme } from './map-palette';
-import { poiGlyph, poiStyle } from './poi-symbols';
+import { poiGlyph, poiSymbol } from './poi-symbols';
 import type { Place } from './places';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
@@ -86,7 +86,7 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
         icon: title ? '' : pinImageId(place, theme, selected),
         name: label.side ? label.text : '',
         anchor, offset,
-        ink: selected ? themeColors[theme].highlight : pinInk(poiStyle(place.kind, place.campus).color, theme),
+        ink: selected ? themeColors[theme].highlight : pinInk(poiSymbol(place.kind, place.campus).color, theme),
         dim: frame.emphasize && !result && !selected,
         top: result || selected,
         sort: selected ? 1 : 0,
@@ -169,7 +169,7 @@ const pinOutline = 'M13.8 33.7C9.6 29.8 2 21.9 2 14.5a13 13 0 1 1 26 0c0 7.4-7.6
 /** Draws a pin in the same 30 by 36 frame as the page-element pins, at twice the pixel density. */
 function drawPin({ glyph, theme, selected }: PinImage) {
   const colors = themeColors[theme];
-  const color = poiStyle(glyph.kind, glyph.campus).color;
+  const color = poiSymbol(glyph.kind, glyph.campus).color;
   const shape = pinShape(glyph, selected);
   const scale = poiMarkerSize / 30 * (selected ? 1.15 : 1) * imagePixelRatio;
   const canvas = document.createElement('canvas');

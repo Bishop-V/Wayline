@@ -77,3 +77,16 @@ test('label colours match the page-element pins', () => {
   assert.equal(pins.mixColor('#000000', '#ffffff', 0.5), '#808080');
   assert.equal(pins.pinInk('#d9650b', 'light'), pins.mixColor('#d9650b', '#171717', 0.8));
 });
+
+test('the place page and the map pin share one icon for each kind of place', async () => {
+  const symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof import('../src/poi-symbols.ts');
+  for (const kind of ['cinema', 'theatre', 'museum', 'library', 'post_office', 'townhall', 'toilets', 'peak']) {
+    const glyph = symbols.poiGlyph({ kind });
+    assert.ok('icon' in glyph);
+    assert.equal(glyph.icon, symbols.poiSymbol(kind).glyph, kind);
+  }
+  const icon = (kind: string) => (symbols.poiGlyph({ kind }) as { icon: unknown }).icon;
+  assert.notEqual(icon('cinema'), icon('museum'));
+  assert.notEqual(icon('theatre'), icon('museum'));
+  assert.notEqual(icon('toilets'), icon('somewhere_unknown'));
+});

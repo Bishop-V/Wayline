@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiStyle } from './poi-symbols';
+import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol } from './poi-symbols';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
@@ -721,7 +721,7 @@ export function poiOverlay<Marker>(
       if (!entry.symbol.firstChild || entry.place.kind !== place.kind || entry.place.campus !== place.campus
         || entry.place.religion !== place.religion) {
         entry.symbol.replaceChildren(poiPinSymbol(place));
-        entry.button.style.setProperty('--poi-color', poiStyle(place.kind, place.campus).color);
+        entry.button.style.setProperty('--poi-color', poiSymbol(place.kind, place.campus).color);
         entry.button.classList.toggle('parking-map-pin', place.kind === 'parking');
         entry.button.classList.toggle('bus-stop-map-pin', place.kind === 'bus_stop');
       }
