@@ -16,6 +16,8 @@ import {
 import type { Answers, PlaceType, PlaceTypes, TypeQuestion } from './place-types';
 import { labelled, questionControl, select } from './type-questions';
 import { element, externalLink, icon, iconAction } from './ui';
+import { countryAt, phoneBox } from './phone';
+import type { PhoneResult } from './phone';
 
 export type MapPicker = {
   viewport(): { center: Point; zoom: number };
@@ -240,10 +242,13 @@ export function describeDraft(types: PlaceTypes, draft: Draft & { type: PlaceTyp
   return lines;
 }
 
-export function defaultComment(type: PlaceType, name: string) {
+/** The hint in the empty "Describe your change" box. The person writes the description themselves. */
+export function commentExample(type: PlaceType, name: string) {
   const kind = type.name.toLowerCase();
-  return name.trim() ? `Add ${kind} ${name.trim()}` : `Add ${kind}`;
+  return 'For example: ' + (name.trim() ? `added ${kind} ${name.trim()}, seen on a walk today` : `added the ${kind} I saw today`);
 }
+
+const commentNeeded = 'Describe your change in your own words. Other mappers see it with your edit.';
 
 function noteText(types: PlaceTypes, draft: Draft & { type: PlaceType }) {
   const details = describeDraft(types, draft).map(([label, value]) => `${label}: ${value}`).join('\n');
@@ -389,6 +394,7 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     name.value = draft.name;
     form.append(kind, labelled('Name', name, 'As written on its sign. Leave it empty if it has none.'));
     const reads: (() => void)[] = [() => { draft.name = name.value; }];
+    const phoneChecks: (() => PhoneResult)[] = [];
     for (const id of type.fields ?? []) {
       const question = loaded.fields[id];
       if (!question) continue;
@@ -403,13 +409,18 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
       phone.type = 'tel';
       phone.maxLength = 255;
       phone.value = draft.phone;
+      // Typed any normal way; saved in the format OpenStreetMap uses in the country where the pin is.
+      const phoneCheck = phoneBox(phone, countryAt(point));
+      phoneChecks.push(phoneCheck.check);
       const website = element('input');
       website.type = 'url';
       website.maxLength = 255;
       website.value = draft.website;
       website.placeholder = 'https://';
       const access = select(stepFree, draft.wheelchair);
-      form.append(hours.element, labelled('Phone', phone), labelled('Website', website), labelled('Step-free entry', access));
+      const phoneField = labelled('Phone', phone);
+      phoneField.append(phoneCheck.message);
+      form.append(hours.element, phoneField, labelled('Website', website), labelled('Step-free entry', access));
       const editor = hours;
       reads.push(() => {
         draft.hours = editor.value();
@@ -433,6 +444,11 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
       draft.survey = survey.checked;
       const problem = hours?.problem();
       if (problem) return setStatus(problem);
+      for (const check of phoneChecks) {
+        const result = check();
+        if (result.problem !== undefined) return setStatus(result.problem);
+        draft.phone = result.value;
+      }
       if (draft.website.trim() && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(draft.website.trim())) {
         return setStatus('Enter the full website address, starting with https://');
       }
@@ -498,13 +514,20 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
     const notices = warnings.map((text) => element('p', 'place-editor-warning', text));
     const comment = element('input');
     comment.maxLength = 255;
-    comment.value = draft.comment ?? defaultComment(type, draft.name);
+    comment.required = true;
+    comment.value = draft.comment ?? '';
+    comment.placeholder = commentExample(type, draft.name);
     comment.addEventListener('input', () => { draft.comment = comment.value; });
     const user = signedInUser();
     const controls: HTMLElement[] = [];
     if (user) {
       const save = button('Save to OpenStreetMap', () => {
-        const text = comment.value.trim() || defaultComment(type, draft.name);
+        const text = comment.value.trim();
+        if (!text) {
+          setStatus(commentNeeded);
+          comment.focus();
+          return;
+        }
         save.disabled = true;
         setStatus('Saving to OpenStreetMap…');
         createPlace(point, tags, text, true).then((result) => {
@@ -637,14 +660,19 @@ export function openMoveDialog(hooks: EditorHooks, place: PlaceToMove, point: Po
     surveyLabel.append(survey, ' I’ve been there and seen where it is');
     const comment = element('input');
     comment.maxLength = 255;
-    comment.value = `Move ${place.name} to its entrance`;
+    comment.required = true;
+    comment.placeholder = `For example: moved ${place.name} to its entrance`;
     const controls: HTMLElement[] = [];
     if (user && movable && !tooFar) {
       const save = button('Save to OpenStreetMap', () => {
         if (!survey.checked) return setStatus('Wayline only moves places that you have seen yourself.');
+        if (!comment.value.trim()) {
+          comment.focus();
+          return setStatus(commentNeeded);
+        }
         save.disabled = true;
         setStatus('Saving to OpenStreetMap…');
-        movePlace(loaded!, point, comment.value.trim() || `Move ${place.name}`, true).then((result) => {
+        movePlace(loaded!, point, comment.value.trim(), true).then((result) => {
           finished = true;
           const where = testServer ? 'It’s moved on the OpenStreetMap test server.' : 'OpenStreetMap has the new spot now, and Wayline shows it after its next map update.';
           render(element('p', '', `Thanks for fixing ${place.name}. ${where}`));

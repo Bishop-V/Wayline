@@ -713,6 +713,8 @@
 .contribute-choices button:hover { background: var(--soft); }
 .contribute-field { display: grid; gap: 0.3rem; font-size: 0.875rem; font-weight: 600; }
 .contribute-field small { margin: 0; font-weight: 400; }
+.contribute-field .phone-problem { color: var(--closed-status); }
+.contribute-field .phone-problem[hidden] { display: none; }
 .contribute-field :is(input, select, textarea) { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; }
 .contribute-field textarea { resize: vertical; }
 .names-editor { min-width: 0; margin: 0; padding: 0; border: 0; }

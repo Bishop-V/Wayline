@@ -383,6 +383,21 @@ No new packages, services or Caddy routes. It is on with `fullEditor: true` in `
 
 **Check:** open the site, zoom in on any street, open the menu and choose Edit the map. Roads and buildings should be drawn over the map after a moment, and clicking a road should open it in the side panel. To try a save without touching the real map, open the site with `?osm=test` first (see [contributions](contributions.md#trying-edits-on-the-test-server)).
 
+## Phone numbers in the local format
+
+Phone numbers typed in Suggest an edit, Add a missing place and the full editor are now saved in the format OpenStreetMap uses in the place's country (for example `+1-604-873-7000` in Canada and the US, `+33 1 23 45 67 89` in France). This adds two packages, `libphonenumber-js` and `@rapideditor/country-coder`, so almaz installs them before building:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm ci
+npm run build
+```
+
+No new services, settings or Caddy routes. The "Describe your change" box in every form now starts empty and must be filled in before saving; nothing on almaz changes for that.
+
+**Check:** open a place, choose Suggest an edit, type `(604) 873 7000` in Phone and click elsewhere. The box should change to `+1-604-873-7000`. Typing `311` should show a message under the box instead. Use `?osm=test` to try a save without touching the real map.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

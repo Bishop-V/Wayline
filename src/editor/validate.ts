@@ -3,6 +3,8 @@
 import type { AreaKeys, Changes, Entity, Graph, OsmWay } from './osm-graph';
 import { hasDescriptiveTags, isArea, isClosed, isNew } from './osm-graph';
 import { lineLength, ringArea, segmentsCross } from './geometry';
+import { countryAt, isPhoneKey, normalizePhone } from '../phone';
+import type { Point } from '../phone';
 
 export type Issue = { severity: 'error' | 'warning'; entity: string; message: string };
 type Describe = (entity: Entity) => { name: string; type: string };
@@ -37,6 +39,36 @@ function crossings(graph: Graph, way: OsmWay) {
     }
   }
   return [...found];
+}
+
+/** A point on a feature, to tell which country it is in. Relations use their first member that has one. */
+export function entityPoint(graph: Graph, entity: Entity, seen = new Set<string>()): Point | undefined {
+  if (entity.type === 'node') return entity.loc;
+  if (entity.type === 'way') return graph.wayPoints(entity)[0];
+  seen.add(entity.id);
+  for (const member of entity.members) {
+    const part = seen.has(member.ref) ? undefined : graph.entity(member.ref);
+    const point = part && entityPoint(graph, part, seen);
+    if (point) return point;
+  }
+}
+
+/**
+ * Phone tags that were added or changed and can't be a valid number where the feature is. Numbers saved to
+ * OpenStreetMap follow the country's format (the editor tidies them as they are typed), so a number that can't
+ * be tidied has to be fixed before saving. Numbers that were already on OpenStreetMap are left alone.
+ */
+export function phoneProblems(entity: Entity, before: Record<string, string>, point: Point | undefined) {
+  const problems: string[] = [];
+  let country: string | undefined | null = null;
+  for (const [key, value] of Object.entries(entity.tags)) {
+    if (!isPhoneKey(key) || value === before[key]) continue;
+    if (country === null) country = countryAt(point);
+    const result = normalizePhone(value, country, before[key] ?? '');
+    if (result.problem !== undefined) problems.push(result.problem);
+    else if (result.value !== value) problems.push(`“${value}” isn’t in the phone format OpenStreetMap uses here. Use ${result.value}.`);
+  }
+  return problems;
 }
 
 /** Every issue with the features that were added or changed. */
@@ -76,6 +108,9 @@ export function validate(graph: Graph, changes: Changes, areaKeys: AreaKeys, des
           issues.push({ severity: 'warning', entity: entity.id, message: `${name} crosses ${otherName} without joining it. If they meet, add a shared corner where they cross; if one goes over the other, mark it as a bridge.` });
         }
       }
+    }
+    for (const message of phoneProblems(entity, graph.base.entities.get(entity.id)?.tags ?? {}, entityPoint(graph, entity))) {
+      issues.push({ severity: 'error', entity: entity.id, message: `${name}: ${message}` });
     }
     const value = entity.tags.name?.trim().toLowerCase();
     if (value && value === type.toLowerCase()) {
