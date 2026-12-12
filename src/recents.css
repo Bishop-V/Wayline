@@ -1,26 +1,38 @@
 /* Recently viewed places down the side bar, and the full list it opens. */
 .sidebar-recent-list { display: grid; gap: 0.35rem; padding-block: 0.35rem; border-block: 1px solid var(--border); }
 .sidebar-recent-list[hidden] { display: none; }
-.map-sidebar .sidebar-recent { gap: 0.15rem; min-height: 0; padding: 0.15rem 0; color: var(--ink); font-weight: 500; }
-.sidebar-recent-picture {
+.map-sidebar .sidebar-recent { gap: 0.2rem; min-height: 0; padding: 0.2rem 0; color: var(--ink); font-weight: 500; }
+/*
+ * Tiles stand out from the rail: a category's tile is filled with its colour behind a white glyph, like the place's map
+ * pin, and other places get a white tile with a visible edge, so the icon passes WCAG's 3:1 for graphics in both themes.
+ */
+.sidebar-recent-picture, .recents-picture {
+  --recent-tile-edge: color-mix(in srgb, var(--ink) 22%, var(--panel));
   display: grid;
   place-items: center;
-  width: min(2.4rem, calc(var(--sidebar-width) - 0.5rem));
-  aspect-ratio: 1;
   overflow: hidden;
+  border: 1px solid var(--recent-tile-edge);
   border-radius: 8px;
-  background: var(--soft);
+  background: var(--panel);
   color: var(--control-icon);
 }
+.sidebar-recent-picture { width: min(2.75rem, calc(var(--sidebar-width) - 0.75rem)); aspect-ratio: 1; }
+:is(.sidebar-recent-picture, .recents-picture).recent-category { border-color: transparent; background: var(--poi-color); color: #fff; }
+:is(.sidebar-recent-picture, .recents-picture):has(img) { border-color: transparent; }
 .sidebar-recent-picture img, .recents-picture img { width: 100%; height: 100%; object-fit: cover; }
-.sidebar-recent-picture svg { width: 1.1rem; height: 1.1rem; }
+.sidebar-recent-picture svg { width: 1.25rem; height: 1.25rem; }
+.recent-category .lucide { color: inherit; }
+/* Names wrap only between words (recents.ts cuts a word too long for the rail), up to two lines, then "…". */
 .sidebar-recent-name {
   display: -webkit-box;
-  max-width: calc(var(--sidebar-width) - 0.3rem);
+  width: calc(var(--sidebar-width) - 0.4rem);
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: 0.6875rem;
+  line-height: 0.875rem;
   text-align: center;
 }
 
@@ -47,17 +59,7 @@
   text-align: start;
 }
 .recents-open:hover, .recents-open:focus-visible { background: var(--soft); }
-.recents-picture {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 4rem;
-  height: 4rem;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--soft);
-  color: var(--control-icon);
-}
+.recents-picture { flex: none; width: 4rem; height: 4rem; }
 .recents-picture svg { width: 1.4rem; height: 1.4rem; }
 .recents-text { display: grid; gap: 0.1rem; min-width: 0; }
 .recents-text strong, .recents-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

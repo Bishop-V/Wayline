@@ -1343,7 +1343,7 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
 .offline-area p { margin-top: 0.4rem; color: var(--muted); font-size: 0.875rem; }
 
 @media (max-width: 600px) {
-  :root { --edge: 0.65rem; --sidebar-width: 3rem; }
+  :root { --edge: 0.65rem; --sidebar-width: 3.5rem; }
   #app { --dock-width: calc(100% - var(--sidebar-offset) - 2 * var(--edge)); --sheet-height: 38dvh; --after-categories: calc(var(--second-row) + var(--chip-height) + 0.75rem); }
   .category-bar { top: var(--second-row); left: var(--dock-left); max-width: var(--dock-width); }
   #app:has(.nearby-suggestions:not([hidden]), .search-dropdown:not([hidden])) .category-bar { visibility: hidden; }

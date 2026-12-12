@@ -34,7 +34,8 @@
   --search-height: var(--field-height);
   --search-button-size: 2.125rem;
   --second-row: calc(var(--edge) + var(--search-height) + var(--stack-gap));
-  --sidebar-width: clamp(2.75rem, 4.5vw, 3.5rem);
+  /* Wide enough for most words in a recent place's name at the rail's text size. */
+  --sidebar-width: clamp(3.5rem, 5.5vw, 4.5rem);
   --search-width: clamp(20rem, 30vw, 24.5rem);
   --search-pane-width: min(50vw, 26.5rem);
   --dock-width: calc(var(--search-pane-width) - 2 * var(--edge));

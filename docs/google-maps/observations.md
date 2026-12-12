@@ -59,7 +59,7 @@ Zoom numbers here are Google's. MapLibre's zoom is one lower for the same scale,
 | Seen in Google Maps | Seen | Wayline today |
 |---|---|---|
 | "More" under recent history, or Recents in the side bar, opens a full Recents panel. Entries are grouped by day, each has a checkbox, and the panel offers Select all, Copy links and Directions for the selected places. | 2026-12-12 | **Matches** on the web (PR #52, [recents.ts](../../src/recents.ts)): grouped by day, a checkbox and a remove button on each, Select all, copy links and directions. The Android app has no Recents. |
-| Recents shows each place with its category icon, the same icons the map uses. | 2026-12-12 | **Doesn't match** yet; being worked on with the pins task. |
+| Recents shows each place with its category icon, the same icons the map uses. | 2026-12-12 | **Partly.** In the side bar and the Recents panel, a place with a category shows that category's map glyph in white on a tile of its pin colour; towns, areas and uncategorised places get a plain icon on a white tile (PR #64, [recents.ts](../../src/recents.ts)). A place with a photo still shows the photo instead. |
 
 ## OpenStreetMap conventions checked the same day
 

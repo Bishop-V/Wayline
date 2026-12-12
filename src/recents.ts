@@ -5,6 +5,7 @@
 import './recents.css';
 import type { Place, PlacePhoto } from './places';
 import { samePlace } from './places';
+import { poiCategoryColor, poiIcon } from './poi-symbols';
 import { byId, element, icon } from './ui';
 
 const storageKey = 'wayline:recent-places';
@@ -21,10 +22,61 @@ export type RecentGroup = { label: string; entries: Recent[] };
 
 const areaKinds = new Set(['country', 'region', 'state', 'province', 'county', 'macroregion', 'aboriginal_lands']);
 const townKinds = new Set(['locality', 'city', 'town', 'village', 'hamlet', 'neighbourhood', 'suburb', 'borough', 'macrohood', 'quarter']);
-function glyph(place: Place) {
-  if (areaKinds.has(place.kind)) return 'earth';
-  if (townKinds.has(place.kind)) return 'building-2';
-  return 'map-pin';
+/**
+ * A place's icon, as in search results: its category's glyph on a tile in the category's colour, like the head of its
+ * map pin, so it reads at a glance. Towns, areas and places with no category get a plain icon on a light tile.
+ */
+function placeIcon(place: Place, frame: HTMLElement) {
+  const color = areaKinds.has(place.kind) || townKinds.has(place.kind) ? undefined : poiCategoryColor(place.kind, place.campus);
+  frame.classList.toggle('recent-category', !!color);
+  if (color) {
+    frame.style.setProperty('--poi-color', color);
+    return poiIcon(place);
+  }
+  frame.style.removeProperty('--poi-color');
+  if (areaKinds.has(place.kind)) return icon('earth');
+  if (townKinds.has(place.kind)) return icon('building-2');
+  return icon('map-pin');
+}
+
+/**
+ * Names in the side bar wrap only between words, never inside one. A single word wider than the rail, which happens
+ * with long compound names in any language, is cut to fit with "…" instead of breaking onto the next line;
+ * the full name stays in the button's label and tooltip. Two lines then "…" is left to the style sheet.
+ */
+export function fitWords(name: string, width: number, measure: (text: string) => number) {
+  if (!(width > 0)) return name;
+  return name.split(' ').map((word) => {
+    if (measure(word) <= width) return word;
+    // A hyphenated word may still break after its hyphens, so only parts that are too wide are cut.
+    if (word.includes('-')) return word.split('-').map((part, index, parts) => {
+      const piece = index < parts.length - 1 ? part + '-' : part;
+      return measure(piece) <= width ? piece : cut(piece);
+    }).join('');
+    return cut(word);
+  }).join(' ');
+
+  function cut(word: string) {
+    const letters = [...word];
+    let keep = letters.length - 1;
+    while (keep > 1 && measure(letters.slice(0, keep).join('') + '…') > width) keep--;
+    return letters.slice(0, keep).join('') + '…';
+  }
+}
+
+let measuringContext: CanvasRenderingContext2D | null | undefined;
+function fitRailNames(rail: HTMLElement) {
+  for (const label of rail.querySelectorAll<HTMLElement>('.sidebar-recent-name')) {
+    const name = label.dataset.name ?? label.textContent ?? '';
+    const width = label.clientWidth;
+    if (measuringContext === undefined) {
+      try { measuringContext = document.createElement('canvas').getContext('2d'); } catch { measuringContext = null; }
+    }
+    if (!width || !measuringContext) { label.textContent = name; continue; }
+    measuringContext.font = getComputedStyle(label).font;
+    const context = measuringContext;
+    label.textContent = fitWords(name, width, (text) => context.measureText(text).width);
+  }
 }
 
 function read(): Recent[] {
@@ -73,9 +125,9 @@ function picture(recent: Recent, className: string) {
     image.referrerPolicy = 'no-referrer';
     image.src = recent.photo;
     // A picture that no longer loads falls back to the place's icon.
-    image.addEventListener('error', () => image.replaceWith(icon(glyph(recent.place))), { once: true });
+    image.addEventListener('error', () => image.replaceWith(placeIcon(recent.place, frame)), { once: true });
     frame.append(image);
-  } else frame.append(icon(glyph(recent.place)));
+  } else frame.append(placeIcon(recent.place, frame));
   return frame;
 }
 
@@ -181,12 +233,15 @@ export function setupRecents({ open, search, directions, copyLinks, changed }: R
         button.type = 'button';
         button.setAttribute('aria-label', recent.place.name);
         button.dataset.tooltip = recent.place.name;
-        button.append(picture(recent, 'sidebar-recent-picture'), element('span', 'sidebar-recent-name', recent.place.name));
+        const name = element('span', 'sidebar-recent-name', recent.place.name);
+        name.dataset.name = recent.place.name;
+        button.append(picture(recent, 'sidebar-recent-picture'), name);
         button.addEventListener('click', () => open(recent.place));
         return button;
       }));
       rail.hidden = !places.length;
     }
+    fitNames();
     groups.replaceChildren(...groupRecents(recents).map((group, index) => {
       const section = element('section', 'recents-group');
       const heading = element('h2', '', `${group.label} (${group.entries.length})`);
@@ -224,6 +279,21 @@ export function setupRecents({ open, search, directions, copyLinks, changed }: R
     render();
     byId('recents-title').focus();
   });
+  let fitQueued = false;
+  /** Fits the rail's names once the browser has laid them out, and again when the rail's width or font changes. */
+  function fitNames() {
+    if (fitQueued || typeof requestAnimationFrame !== 'function') return;
+    fitQueued = true;
+    requestAnimationFrame(() => {
+      fitQueued = false;
+      for (const rail of rails) fitRailNames(rail);
+    });
+  }
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(fitNames);
+    for (const rail of rails) observer.observe(rail);
+  }
+  document.fonts?.ready?.then(fitNames, () => {});
   render();
 
   return {

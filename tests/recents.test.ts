@@ -184,3 +184,32 @@ test('keeps list searches such as ATM beside places, and runs them again', () =>
   doc().querySelector<HTMLButtonElement>('[aria-label="Remove sushi from recents"]')!.click();
   assert.equal(doc().querySelectorAll('.recents-row').length, 2);
 });
+
+test('side bar names wrap only between words, and a word too wide for the rail is cut with "…"', () => {
+  // One unit per letter, so the rail here is ten letters wide.
+  const measure = (text: string) => [...text].length;
+  assert.equal(recents.fitWords('Nose Hill Park Off-Leash Area', 10, measure), 'Nose Hill Park Off-Leash Area');
+  assert.equal(recents.fitWords('Beddington', 10, measure), 'Beddington');
+  assert.equal(recents.fitWords('Hauptbahnhofsvorplatz Süd', 10, measure), 'Hauptbahn… Süd');
+  // A hyphen still lets a long name break after it, so only the part that is too wide is cut.
+  assert.equal(recents.fitWords('Somerset-Bridlewood', 10, measure), 'Somerset-Bridlewood');
+  assert.equal(recents.fitWords('Somerset-Bridlewoodstation', 10, measure), 'Somerset-Bridlewoo…');
+  assert.equal(recents.fitWords('Anything', 0, measure), 'Anything');
+});
+
+test('the side bar shows a category place with its category icon on a tile in its colour, and a town plainly', () => {
+  const { api } = setup();
+  api.remember(lisbon);
+  api.remember(place('relation/7', 'Kyoto', [135.768, 35.0116]));
+  const tiles = [...doc().querySelectorAll<HTMLElement>('.sidebar-recent-list:first-child .sidebar-recent-picture')];
+  assert.equal(tiles.length, 2);
+  // Both are cafes in this fixture, so both get the food colour.
+  assert.ok(tiles.every((tile) => tile.classList.contains('recent-category')));
+  assert.ok(tiles[1].style.getPropertyValue('--poi-color'));
+  const name = doc().querySelector<HTMLElement>('.sidebar-recent-name')!;
+  assert.equal(name.dataset.name, 'Kyoto');
+  api.remember({ ...place('relation/8', 'Lyon', [4.8357, 45.764]), kind: 'city' } as Place);
+  const first = doc().querySelector<HTMLElement>('.sidebar-recent-picture')!;
+  assert.equal(first.classList.contains('recent-category'), false);
+  assert.equal(first.style.getPropertyValue('--poi-color'), '');
+});
