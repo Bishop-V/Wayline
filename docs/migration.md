@@ -183,7 +183,7 @@ VALHALLA_REBUILD=True docker compose -f config/valhalla/compose.yml up -d
 docker compose -f config/valhalla/compose.yml logs -f
 ```
 
-Leave `VALHALLA_PBF_URL` unset; the default is the North America extract.
+Leave `VALHALLA_PBF_URL` unset; the default is the North America extract. If your user isn't in the `docker` group, run the `docker` commands with `sudo`. If the North America extract is already on disk from [Adding traffic lights and parking](#adding-traffic-lights-and-parking), copy it into `.data/valhalla` first (`cp --reflink=auto`) so it isn't downloaded again.
 
 **Check:** the same three commands as step 7, then a long route, such as Calgary to Vancouver, on the site. Once it works:
 
@@ -281,9 +281,11 @@ The map draws traffic lights from zoom 16, parking lots with diagonal hatching f
 **Check:**
 
 ```sh
-node -e 'const d=require("./public/maps/map-details.geojson");const n=k=>d.features.filter(f=>f.properties.detail===k).length;console.log(n("traffic_signals"),"junctions,",n("parking"),"lots,",n("parking_aisle"),"aisles")'
+node -e 'const d=JSON.parse(require("fs").readFileSync("public/maps/map-details.geojson","utf8"));const n=k=>d.features.filter(f=>f.properties.detail===k).length;console.log(n("traffic_signals"),"junctions,",n("parking"),"lots,",n("parking_aisle"),"aisles")'
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/map-details.geojson   # 200
 ```
+
+On a server that serves the site with `npm start`, use `http://127.0.0.1:4173` in place of `http://127.0.0.1:8088` here and in the other checks.
 
 Then zoom to a signalled junction in the region and in another city the extract covers, such as Vancouver: a small traffic light should appear at zoom 16, and nearby parking lots should be hatched with grey aisles.
 
