@@ -11,9 +11,11 @@ export const trafficSignalImage = 'wayline-traffic-signal';
 export const parkingHatchImage = 'wayline-parking-hatch';
 
 // MapLibre zoom levels. Google shows these one step later on its 256 px tile scale.
+// Google draws lots, aisles and traffic lights from its zoom 17 (MapLibre 16), and none at 16, so they fade
+// in over the half step before.
 export const mapDetailZoom = {
-  parking: 14.5,
-  parkingAisle: 15,
+  parking: 15.5,
+  parkingAisle: 15.5,
   trafficSignal: 16,
 };
 /** The web map fetches the details once the view gets close to the first zoom that shows them. */
@@ -21,10 +23,11 @@ export const mapDetailsFetchZoom = mapDetailZoom.parking - 1;
 
 export function mapDetailColors(theme: Theme) {
   return theme === 'dark' ? {
-    parking: '#222830', hatch: 'rgba(255, 255, 255, 0.09)', aisle: '#38404b',
+    parking: '#242a32', hatch: 'rgba(255, 255, 255, 0.05)', parkingEdge: '#2f3640', aisle: '#38404b',
     signalCase: '#f1f3f4', signalBody: '#3c4043',
   } : {
-    parking: '#f9fafb', hatch: 'rgba(150, 158, 172, 0.55)', aisle: '#d6dbe3',
+    // Sampled from Google Maps: a near-white lot with soft grey stripes, a faint edge and blue-grey aisles.
+    parking: '#fdfdfe', hatch: '#eaecf0', parkingEdge: '#e2e5ea', aisle: '#dbe0e8',
     signalCase: '#ffffff', signalBody: '#3c4043',
   };
 }
@@ -109,6 +112,10 @@ export function parkingLayers(theme: Theme): LayerSpecification[] {
       id: 'parking_hatch', type: 'fill', source: mapDetailsSource, minzoom: mapDetailZoom.parking, filter: kind('parking'),
       paint: { 'fill-pattern': parkingHatchImage, 'fill-opacity': fade },
     },
+    {
+      id: 'parking_outline', type: 'line', source: mapDetailsSource, minzoom: mapDetailZoom.parking, filter: kind('parking'),
+      paint: { 'line-color': colors.parkingEdge, 'line-width': 0.75, 'line-opacity': fade },
+    },
   ];
 }
 
@@ -119,7 +126,7 @@ export function parkingAisleLayer(theme: Theme): LayerSpecification {
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
       'line-color': mapDetailColors(theme).aisle,
-      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], mapDetailZoom.parkingAisle, 2.5, 16, 4, 17, 6, 18, 9.5, 20, 22],
+      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], mapDetailZoom.parkingAisle, 3, 16, 4, 17, 6, 18, 9.5, 20, 22],
       'line-opacity': ['interpolate', ['linear'], ['zoom'], mapDetailZoom.parkingAisle, 0, mapDetailZoom.parkingAisle + 0.5, 1],
     },
   };
@@ -169,11 +176,11 @@ export function drawTrafficSignal(context: Drawing, theme: Theme) {
   });
 }
 
-/** Draws one tile of the lot hatching in CSS pixels: a thin diagonal that joins up with its neighbours. */
+/** Draws one tile of the lot hatching in CSS pixels: a soft diagonal stripe, a third of the tile wide, that joins up with its neighbours. */
 export function drawParkingHatch(context: Drawing, theme: Theme) {
   const size = parkingHatchSize;
   context.strokeStyle = mapDetailColors(theme).hatch;
-  context.lineWidth = 0.7;
+  context.lineWidth = 1.6;
   context.lineCap = 'square';
   for (const offset of [-size, 0, size]) {
     context.beginPath();

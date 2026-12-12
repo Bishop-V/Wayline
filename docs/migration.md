@@ -266,7 +266,7 @@ Other settings are in the [README](../README.md#transit-trip-planning).
 
 ## Adding traffic lights and parking
 
-The map draws traffic lights from zoom 16, parking lots with diagonal hatching from 14.5 and parking aisles from 15. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
+The map draws traffic lights from zoom 16, and parking lots, with soft diagonal stripes, and their aisles from the same zoom. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
 
 1. Make Osmium available for this run. On a NixOS host without it installed, use `nix shell nixpkgs#osmium-tool`, or set `OSMIUM_BIN` to an Osmium binary.
 2. Build the details. On its own, `--details` uses the extract already in `.data` for the region (`<region id>-metro.osm.pbf` if present, otherwise `<region id>.osm.pbf`). To cover every city on the map, give it a wider extract with `--details-extract`, a file or a URL:

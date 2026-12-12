@@ -1715,7 +1715,7 @@
    "id": "parking",
    "type": "fill",
    "source": "map-details",
-   "minzoom": 14.5,
+   "minzoom": 15.5,
    "filter": [
     "==",
     [
@@ -1725,7 +1725,7 @@
     "parking"
    ],
    "paint": {
-    "fill-color": "#f9fafb",
+    "fill-color": "#fdfdfe",
     "fill-opacity": [
      "interpolate",
      [
@@ -1734,9 +1734,9 @@
      [
       "zoom"
      ],
-     14.5,
+     15.5,
      0,
-     15,
+     16,
      1
     ]
    }
@@ -1745,7 +1745,7 @@
    "id": "parking_hatch",
    "type": "fill",
    "source": "map-details",
-   "minzoom": 14.5,
+   "minzoom": 15.5,
    "filter": [
     "==",
     [
@@ -1764,9 +1764,40 @@
      [
       "zoom"
      ],
-     14.5,
+     15.5,
      0,
-     15,
+     16,
+     1
+    ]
+   }
+  },
+  {
+   "id": "parking_outline",
+   "type": "line",
+   "source": "map-details",
+   "minzoom": 15.5,
+   "filter": [
+    "==",
+    [
+     "get",
+     "detail"
+    ],
+    "parking"
+   ],
+   "paint": {
+    "line-color": "#e2e5ea",
+    "line-width": 0.75,
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16,
      1
     ]
    }
@@ -2725,7 +2756,7 @@
    "id": "parking_aisles",
    "type": "line",
    "source": "map-details",
-   "minzoom": 15,
+   "minzoom": 15.5,
    "filter": [
     "==",
     [
@@ -2739,7 +2770,7 @@
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#d6dbe3",
+    "line-color": "#dbe0e8",
     "line-width": [
      "interpolate",
      [
@@ -2749,8 +2780,8 @@
      [
       "zoom"
      ],
-     15,
-     2.5,
+     15.5,
+     3,
      16,
      4,
      17,
@@ -2768,9 +2799,9 @@
      [
       "zoom"
      ],
-     15,
-     0,
      15.5,
+     0,
+     16,
      1
     ]
    }
