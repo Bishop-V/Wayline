@@ -9,6 +9,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [README](../README.md#transit-trip-planning) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
+| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -261,6 +262,31 @@ Other settings are in the [README](../README.md#transit-trip-planning).
    ```
 
    It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Menu → Account** should appear, and **Sign in with OpenStreetMap** there should come back signed in.
+
+## Adding traffic lights and parking
+
+The map draws traffic lights from zoom 16, parking lots with diagonal hatching from 14.5 and parking aisles from 15. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
+
+1. Make Osmium available for this run. On a NixOS host without it installed, use `nix shell nixpkgs#osmium-tool`, or set `OSMIUM_BIN` to an Osmium binary.
+2. Build the details from the extract already in `.data` (`calgary-metro.osm.pbf` if present, otherwise `calgary.osm.pbf`):
+
+   ```sh
+   npm run data:prepare -- --details
+   ```
+
+   It writes `public/maps/map-details.geojson` and prints how many signalled junctions, parking lots and parking aisles it found. `--pois` rebuilds the file too, so a later catalog refresh keeps it current.
+3. Rebuild the site: `npm run build`, or `WAYLINE_BASEMAP=north-america npm run build` for the North America map.
+
+**Check:**
+
+```sh
+node -e 'const d=require("./public/maps/map-details.geojson");const n=k=>d.features.filter(f=>f.properties.detail===k).length;console.log(n("traffic_signals"),"junctions,",n("parking"),"lots,",n("parking_aisle"),"aisles")'
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/map-details.geojson   # 200
+```
+
+Then zoom to a signalled junction in Calgary: a small traffic light should appear at zoom 16, and nearby parking lots should be hatched with grey aisles.
+
+Like the place catalog, the details cover the service area in `config/region.json`, not the whole North America basemap.
 
 ## Not covered here
 

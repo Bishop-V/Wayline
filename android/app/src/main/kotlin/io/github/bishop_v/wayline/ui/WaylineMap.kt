@@ -2,6 +2,7 @@ package io.github.bishop_v.wayline.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -54,6 +55,9 @@ private const val ROUTE_SOURCE = "wayline-route"
 private const val PIN_SOURCE = "wayline-pin"
 private const val PIN_IMAGE = "wayline-pin"
 private const val TAPPABLE_LABELS = "pois"
+// Images that the map style's traffic light and parking layers name (src/map-details.ts).
+private const val TRAFFIC_SIGNAL_IMAGE = "wayline-traffic-signal"
+private const val PARKING_HATCH_IMAGE = "wayline-parking-hatch"
 
 /** What the rest of the app needs to ask the map. */
 class MapController internal constructor(private val map: MapLibreMap) {
@@ -258,6 +262,9 @@ private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is Sym
 private fun addWaylineLayers(context: Context, style: Style) {
     hideStopNames(style)
     style.addImage(PIN_IMAGE, selectedPinBitmap(context))
+    val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    style.addImage(TRAFFIC_SIGNAL_IMAGE, trafficSignalBitmap(context, dark))
+    style.addImage(PARKING_HATCH_IMAGE, parkingHatchBitmap(context, dark))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
     val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
@@ -332,6 +339,43 @@ private fun selectedPinBitmap(context: Context): Bitmap {
     }
     canvas.drawPath(path, edge)
     canvas.drawCircle(15f, 12.5f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFA50E0E.toInt() })
+    return bitmap
+}
+
+/** A small traffic light, as on the web map: a dark housing with red, yellow and green lights and a light edge. */
+private fun trafficSignalBitmap(context: Context, dark: Boolean): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val width = 7f
+    val height = 15f
+    val bitmap = Bitmap.createBitmap((width * density).toInt(), (height * density).toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(density, density)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = if (dark) 0xFFF1F3F4.toInt() else android.graphics.Color.WHITE
+    canvas.drawRoundRect(RectF(0.25f, 0.25f, width - 0.25f, height - 0.25f), (width - 0.5f) / 2, (width - 0.5f) / 2, paint)
+    paint.color = 0xFF3C4043.toInt()
+    canvas.drawRoundRect(RectF(1.25f, 1.25f, width - 1.25f, height - 1.25f), (width - 2.5f) / 2, (width - 2.5f) / 2, paint)
+    listOf(0xFFEA4335, 0xFFFBBC04, 0xFF34A853).forEachIndexed { index, color ->
+        paint.color = color.toInt()
+        canvas.drawCircle(width / 2, 4f + index * 3.5f, 1.3f, paint)
+    }
+    return bitmap
+}
+
+/** One tile of the diagonal hatching on parking lots. */
+private fun parkingHatchBitmap(context: Context, dark: Boolean): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = 6f
+    val bitmap = Bitmap.createBitmap((size * density).toInt(), (size * density).toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(density, density)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (dark) 0x17FFFFFF else 0x8C969EAC.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 0.7f
+        strokeCap = Paint.Cap.SQUARE
+    }
+    for (offset in listOf(-size, 0f, size)) canvas.drawLine(offset, size, offset + size, 0f, paint)
     return bitmap
 }
 

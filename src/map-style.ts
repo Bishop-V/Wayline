@@ -5,6 +5,7 @@ import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, r
 import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
+import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, trafficSignalLayer } from './map-details';
 import { areaLabelHoverColor, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -87,6 +88,8 @@ const symbolPriority: Record<string, number> = {
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
+  // Traffic lights are placed first, so street names and pins make room for them.
+  traffic_signals: -1,
 };
 
 
@@ -106,12 +109,27 @@ const trunkColors: Record<string, 'highway' | 'highway_casing_early' | 'highway_
   roads_bridges_major_casing: 'bridges_highway_casing',
 };
 
-/** `webPins` is false for the native apps, which draw the basemap's own sprite icons for places. */
-export function mapStyle(theme: Theme, { webPins = true } = {}): StyleSpecification {
+// Major roads and highways draw their casing a second time above minor roads at overview zooms.
+// From this zoom only the lower copy draws, so casings sit under every road fill and junctions merge into one shape.
+const mergedCasingZoom = 12;
+const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
+const stackedRoad = /^roads_(?:bridges|tunnels)_/;
+
+/**
+ * `webPins` is false for the native apps, which draw the basemap's own sprite icons for places.
+ * `lazyDetails` starts the traffic light and parking source empty, for the web map to fill as the view nears street level.
+ */
+export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = {}): StyleSpecification {
   const palette = mapPalette(theme);
   const basemapLayers = layers('basemap', palette, { lang: 'en' });
   for (const layer of basemapLayers) {
     if (featureZoom[layer.id] !== undefined) layer.minzoom = featureZoom[layer.id];
+    if (raisedCasings.includes(layer.id)) layer.maxzoom = mergedCasingZoom;
+    if (layer.type === 'line' && layer.id.startsWith('roads_') && !layer.paint?.['line-dasharray']) {
+      // Round joins and ends let roads meet as one smooth shape. Bridges and tunnels keep square ends,
+      // so their casing doesn't draw an arc across the road where they meet the ground.
+      layer.layout = { ...layer.layout, 'line-join': 'round', ...(stackedRoad.test(layer.id) ? {} : { 'line-cap': 'round' }) };
+    }
     const trunkColor = trunkColors[layer.id];
     if (trunkColor && layer.type === 'line') {
       // Trunk roads are tagged major_road, but read as highways: draw them in the highway colours.
@@ -188,17 +206,22 @@ export function mapStyle(theme: Theme, { webPins = true } = {}): StyleSpecificat
     }
   }
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
+    if (layer.id === 'roads_minor_service') return [...roadLayers(layer), parkingAisleLayer(theme)];
     if (layer.id === 'buildings' && layer.type === 'fill') return [
+      ...parkingLayers(theme),
       { ...layer, filter: ['==', 'kind', 'building'] },
       { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart, filter: ['==', 'kind', 'building_part'] },
     ];
     return roadLayers(layer);
-  });
+  }).concat(trafficSignalLayer());
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
     sprite: asset('sprites/' + theme),
-    sources: { basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive } },
+    sources: {
+      basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive },
+      [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
+    },
     layers: [
       ...styled.filter(layer => layer.type !== 'symbol'),
       // MapLibre places symbols from the top of the style stack first.
