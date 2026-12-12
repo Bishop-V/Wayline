@@ -1,8 +1,10 @@
 // Small map details that the Protomaps basemap leaves out: traffic lights, parking lots and parking aisles.
-// They come from the same OpenStreetMap extract as the place catalog and draw as one GeoJSON overlay.
+// They come from an OpenStreetMap extract of any size: the web map loads them in grid cells around the view
+// (map-details/), so a province or a continent works the same as one city. The regional file
+// map-details.geojson stays for the Android app and offline packs.
 import { spawnSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -26,6 +28,18 @@ const roundLine = (line) => line.map(([lon, lat]) => [round(lon), round(lat)]);
 
 function inside([lon, lat], [west, south, east, north]) {
   return lon >= west && lon <= east && lat >= south && lat <= north;
+}
+
+/** Grid cells in degrees; src/map-details.ts reads the size from cells.json. */
+export const detailCellSize = 0.25;
+export const detailCell = ([lon, lat]) => Math.floor(lon / detailCellSize) + '_' + Math.floor(lat / detailCellSize);
+const world = [-180, -90, 180, 90];
+
+/** The first coordinate of any geometry, which decides the feature's grid cell. */
+function firstPoint(geometry) {
+  let value = geometry.coordinates;
+  while (Array.isArray(value?.[0])) value = value[0];
+  return value;
 }
 
 /** One point for each signalled junction: the middle of the signal nodes that lie within a short walk of each other. */
@@ -65,7 +79,7 @@ export function signalJunctions(points) {
 }
 
 /** Turns Osmium's exported features into the overlay. `features` holds GeoJSON features with OSM tags as properties. */
-export function mapDetailFeatures(features, bounds) {
+export function mapDetailFeatures(features, bounds = world) {
   const signals = [];
   const parking = [];
   const aisles = new Map();
@@ -107,23 +121,72 @@ export function mapDetailFeatures(features, bounds) {
   };
 }
 
-export async function prepareMapDetails({ osmium, extract, dataDir, output, bounds }) {
+/**
+ * Builds the details from `extract`. `output` is the regional file, limited to `bounds`; `cellsDirectory`
+ * gets one file per grid cell for everything in the extract, however large, plus cells.json.
+ */
+export async function prepareMapDetails({ osmium, extract, dataDir, output, bounds, cellsDirectory }) {
   const temp = await mkdtemp(join(dataDir, 'map-details-'));
   const filtered = join(temp, 'details.osm.pbf');
   const geometry = join(temp, 'details.geojsonseq');
+  const buckets = join(temp, 'cells');
   try {
     run(osmium, ['tags-filter', extract, 'n/highway=traffic_signals', 'wr/amenity=parking', 'w/service=parking_aisle', '-o', filtered]);
     run(osmium, ['export', filtered, '--geometry-types=point,linestring,polygon', '-a', 'type,id',
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
-    const features = [];
+    // Sort the raw features into cells on disk first, so a continent's worth never sits in memory at once.
+    await mkdir(buckets);
+    const pending = new Map();
+    let buffered = 0;
+    const flush = async () => {
+      for (const [cell, lines] of pending) await appendFile(join(buckets, cell + '.geojsonseq'), lines.join('\n') + '\n');
+      pending.clear();
+      buffered = 0;
+    };
     for await (const line of createInterface({ input: createReadStream(geometry), crlfDelay: Infinity })) {
-      if (line) features.push(JSON.parse(line));
+      if (!line) continue;
+      const point = firstPoint(JSON.parse(line).geometry);
+      if (!point) continue;
+      const cell = detailCell(point);
+      const lines = pending.get(cell);
+      if (lines) lines.push(line);
+      else pending.set(cell, [line]);
+      if (++buffered >= 50_000) await flush();
     }
-    const details = mapDetailFeatures(features, bounds);
+    await flush();
+
+    const staging = cellsDirectory && cellsDirectory + '.part';
+    if (staging) {
+      await rm(staging, { force: true, recursive: true });
+      await mkdir(staging, { recursive: true });
+    }
+    const regional = [];
+    const cells = [];
+    for (const file of (await readdir(buckets)).sort()) {
+      const features = [];
+      for await (const line of createInterface({ input: createReadStream(join(buckets, file)), crlfDelay: Infinity })) {
+        if (line) features.push(JSON.parse(line));
+      }
+      const details = mapDetailFeatures(features);
+      if (!details.features.length) continue;
+      const cell = file.replace(/\.geojsonseq$/, '');
+      if (staging) {
+        await writeFile(join(staging, cell + '.json'), JSON.stringify(details) + '\n');
+        cells.push(cell);
+      }
+      for (const feature of details.features) if (!bounds || inside(firstPoint(feature.geometry), bounds)) regional.push(feature);
+    }
+    const details = { type: 'FeatureCollection', features: regional };
     await writeFile(output + '.part', JSON.stringify(details) + '\n');
     await rename(output + '.part', output);
+    if (staging) {
+      await writeFile(join(staging, 'cells.json'), JSON.stringify({ size: detailCellSize, cells }) + '\n');
+      await rm(cellsDirectory, { force: true, recursive: true });
+      await rename(staging, cellsDirectory);
+      console.log(`Wrote map details for ${cells.length.toLocaleString()} grid cells`);
+    }
     const count = (kind) => details.features.filter(({ properties }) => properties.detail === kind).length.toLocaleString();
-    console.log(`Prepared ${count('traffic_signals')} signalled junctions, ${count('parking')} parking lots and ${count('parking_aisle')} parking aisles`);
+    console.log(`Prepared ${count('traffic_signals')} signalled junctions, ${count('parking')} parking lots and ${count('parking_aisle')} parking aisles in the region`);
   } finally {
     await rm(temp, { force: true, recursive: true });
   }

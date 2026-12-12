@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+
+// Wayline has to work the same in every city, not only inside the prepared region (Calgary for now).
+// These load the browser modules through Vite with a happy-dom window, and answer every request with a
+// fake server: nothing is sent to openstreetmap.org.
+type Request = { method: string; url: string };
+let server: ViteDevServer;
+let win: Window;
+let requests: Request[] = [];
+let routes: [RegExp, () => Response][] = [];
+let places: typeof import('../src/places.ts');
+let contribute: typeof import('../src/contribute.ts');
+let hours: typeof import('../src/place-hours.ts');
+let time: typeof import('../src/region-time.ts');
+let presentation: typeof import('../src/place-presentation.ts');
+let details: typeof import('../src/map-details.ts');
+
+const vancouver: [number, number] = [-123.1207, 49.2827];
+const seattle: [number, number] = [-122.3321, 47.6062];
+const london: [number, number] = [-0.1276, 51.5072];
+const calgary: [number, number] = [-114.0719, 51.0447];
+// Protomaps tile ids keep the OpenStreetMap type above bit 44: 1 for nodes, 2 for ways.
+const tileNode = (id: number) => 2 ** 44 + id;
+const tileWay = (id: number) => 2 * 2 ** 44 + id;
+
+function install(target: Record<string, unknown>) {
+  const globals = globalThis as Record<string, unknown>;
+  for (const key of ['window', 'document', 'location', 'localStorage', 'sessionStorage', 'DOMParser', 'XMLSerializer',
+    'HTMLElement', 'HTMLDialogElement', 'Element', 'Node', 'Event', 'KeyboardEvent', 'MessageEvent', 'StorageEvent', 'BroadcastChannel',
+    'getComputedStyle', 'requestAnimationFrame']) {
+    if (target[key] !== undefined) Object.defineProperty(globals, key, { value: target[key], configurable: true, writable: true });
+  }
+}
+
+const osmNode = (id: number, tags: Record<string, string>) => new Response(
+  `<osm><node id="${id}" version="3" visible="true" timestamp="2026-10-02T12:00:00Z" lat="49.28" lon="-123.12">`
+  + Object.entries(tags).map(([k, v]) => `<tag k="${k}" v="${v}"/>`).join('') + '</node></osm>',
+  { headers: { 'Content-Type': 'application/xml' } });
+
+before(async () => {
+  win = new Window({ url: 'http://127.0.0.1:5173/' });
+  install(win as unknown as Record<string, unknown>);
+  (globalThis as Record<string, unknown>).fetch = async (input: string | URL, init: RequestInit = {}) => {
+    const request = { method: init.method ?? 'GET', url: String(input) };
+    requests.push(request);
+    const route = routes.find(([pattern]) => pattern.test(request.method + ' ' + request.url));
+    return route ? route[1]() : new Response('not found', { status: 404 });
+  };
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  places = await server.ssrLoadModule('/src/places.ts') as typeof places;
+  contribute = await server.ssrLoadModule('/src/contribute.ts') as typeof contribute;
+  hours = await server.ssrLoadModule('/src/place-hours.ts') as typeof hours;
+  time = await server.ssrLoadModule('/src/region-time.ts') as typeof time;
+  presentation = await server.ssrLoadModule('/src/place-presentation.ts') as typeof presentation;
+  details = await server.ssrLoadModule('/src/map-details.ts') as typeof details;
+});
+after(async () => {
+  await server?.close();
+  await win?.happyDOM.close();
+});
+beforeEach(() => {
+  requests = [];
+  routes = [];
+  document.body.replaceChildren();
+});
+
+test('places picked from the map in any city link to their OpenStreetMap feature', () => {
+  const cafe = { id: 'pois:' + tileNode(123), name: 'Harbour Café', point: vancouver, kind: 'cafe', source: 'map' as const };
+  const market = { id: 'pois:' + tileWay(456), name: 'Pike Place Market', point: seattle, kind: 'marketplace', source: 'map' as const };
+  const pub = { id: 'pois:' + tileNode(789), name: 'The Lamb', point: london, kind: 'pub', source: 'map' as const };
+  assert.equal(places.osmFeature(cafe), 'node/123');
+  assert.equal(places.osmFeature(market), 'way/456');
+  assert.equal(places.osmFeature(pub), 'node/789');
+  // A tile id without a type, and a dropped pin, stay unlinked.
+  assert.equal(places.osmFeature({ ...cafe, id: 'pois:42' }), undefined);
+  assert.equal(places.osmFeature(places.pin(vancouver)), undefined);
+});
+
+test('a Vancouver café gets "Suggest an edit", like a Calgary one', () => {
+  for (const point of [vancouver, seattle, london, calgary]) {
+    const panel = document.createElement('div');
+    contribute.renderPlaceContribution(panel, { id: 'pois:' + tileNode(123), name: 'Harbour Café', point, kind: 'cafe', source: 'map' });
+    assert.ok(panel.querySelector('.place-suggest-edit'), 'Suggest an edit at ' + point.join(','));
+  }
+});
+
+test('outside the prepared catalog, a place page reads its details from OpenStreetMap', async () => {
+  routes.push([/GET .*\/api\/0\.6\/node\/123$/, () => osmNode(123, {
+    amenity: 'cafe', name: 'Harbour Café', opening_hours: 'Mo-Su 07:00-18:00', phone: '+1 604 555 0100',
+    'addr:housenumber': '200', 'addr:street': 'Burrard Street', 'addr:city': 'Vancouver', 'addr:province': 'BC',
+    wheelchair: 'yes', check_date: '2026-05-01',
+  })]);
+  const place = { id: 'pois:' + tileNode(123), name: 'Harbour Café', point: vancouver, kind: 'cafe', source: 'map' as const };
+  const record = await places.placeDetails(place);
+  assert.equal(record.osm, 'node/123');
+  assert.equal(record.openingHours, 'Mo-Su 07:00-18:00');
+  assert.equal(record.phone, '+1 604 555 0100');
+  assert.equal(record.address, '200 Burrard Street, Vancouver, BC');
+  assert.equal(record.wheelchair, 'yes');
+  assert.equal(record.checkDate, '2026-05-01');
+  assert.equal(record.lastEdited, '2026-10-02');
+  assert.equal(record.id, place.id);
+  assert.ok(requests.some(({ url }) => url.endsWith('/api/0.6/node/123')));
+  // The quick search path doesn't reach OpenStreetMap.
+  requests = [];
+  await places.placeDetails({ ...place, id: 'pois:' + tileNode(124) }, false);
+  assert.ok(!requests.some(({ url }) => url.includes('/api/0.6/')));
+});
+
+test('opening hours use the place\'s own clock, and claim none where it isn\'t known', () => {
+  assert.equal(time.timeZoneAt(calgary), 'America/Edmonton');
+  assert.equal(time.timeZoneAt(vancouver), undefined);
+  assert.equal(time.timeZoneAt(london), undefined);
+  // 16:30 UTC on a Wednesday is 09:30 in Vancouver: a 10:00 opening is still ahead there.
+  const now = new Date('2026-07-15T16:30:00Z');
+  const vancouverHours = hours.placeHours('Mo-Su 10:00-18:00', now, true, 'America/Vancouver');
+  assert.equal(vancouverHours?.open, false);
+  assert.equal(vancouverHours?.transition, 'Opens 10:00');
+  assert.equal(hours.placeHours('Mo-Su 10:00-18:00', now, true, null), undefined);
+  assert.equal(hours.openingStatusAt(now, 'Europe/London')('Mo-Su 10:00-18:00'), true);
+});
+
+test('a city outside the region isn\'t labelled with the region\'s province', () => {
+  const city = (point: [number, number], name: string) => ({ id: 'places:' + tileNode(1), name, point, kind: 'city' });
+  assert.equal(presentation.localitySubtitle(city(vancouver, 'Vancouver')), '');
+  assert.equal(presentation.localitySubtitle(city(seattle, 'Seattle')), '');
+  assert.equal(presentation.localitySubtitle(city(calgary, 'Calgary')), 'Alberta');
+});
+
+test('traffic lights and parking load from the grid cells around the view, in any city', async () => {
+  const signal = (point: [number, number]) => ({ type: 'Feature', properties: { detail: 'traffic_signals' }, geometry: { type: 'Point', coordinates: point } });
+  const cell = ([lon, lat]: [number, number]) => Math.floor(lon / 0.25) + '_' + Math.floor(lat / 0.25);
+  routes.push([/map-details\/cells\.json$/, () => Response.json({ size: 0.25, cells: [cell(seattle), cell(vancouver)] })]);
+  routes.push([new RegExp('map-details/' + cell(seattle) + '\\.json$'), () => Response.json({ type: 'FeatureCollection', features: [signal(seattle)] })]);
+  routes.push([new RegExp('map-details/' + cell(vancouver) + '\\.json$'), () => Response.json({ type: 'FeatureCollection', features: [signal(vancouver)] })]);
+  const around = ([lon, lat]: [number, number]) => [lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01] as const;
+  const inSeattle = await details.mapDetailsAround(around(seattle));
+  assert.deepEqual(inSeattle.features.map(({ geometry }) => (geometry as { coordinates: number[] }).coordinates), [seattle]);
+  const inVancouver = await details.mapDetailsAround(around(vancouver));
+  assert.deepEqual(inVancouver.features.map(({ geometry }) => (geometry as { coordinates: number[] }).coordinates), [vancouver]);
+  assert.notEqual(inSeattle.key, inVancouver.key);
+  // Zoomed out over a continent, nothing loads.
+  assert.deepEqual((await details.mapDetailsAround([-130, 30, -60, 60])).features, []);
+});

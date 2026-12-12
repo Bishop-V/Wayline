@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { basename, resolve, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { VectorTile } from '@mapbox/vector-tile';
@@ -29,7 +29,7 @@ const prepareElevation = process.argv.includes('--elevation');
 if (prepareElevation && !routing) throw new Error('Use --elevation together with --routing.');
 const preparePois = process.argv.includes('--pois');
 const refreshAreas = process.argv.includes('--areas');
-const refreshDetails = process.argv.includes('--details');
+const refreshDetails = process.argv.some((arg) => arg === '--details' || arg.startsWith('--details-extract='));
 const photoOption = process.argv.find((arg) => arg === '--photos' || arg.startsWith('--photos='));
 const photoSource = photoOption === '--photos' ? 'local' : photoOption?.slice('--photos='.length);
 if (photoSource !== undefined && photoSource !== 'local' && photoSource !== 'wikimedia') {
@@ -39,7 +39,24 @@ const prepareOverviews = process.argv.includes('--overviews');
 const prepareReviews = process.argv.includes('--reviews');
 const refresh = process.argv.includes('--refresh');
 const refreshRouting = refresh || process.argv.includes('--refresh-routing');
-const featured = ['Calgary Tower', "Prince's Island Park", 'Studio Bell', 'Calgary Zoo', 'Fish Creek Provincial Park'];
+// Every region-specific value comes from config/region.json, so preparing another city means
+// editing that file. File names use the region's id (calgary.osm.pbf for the Calgary pilot).
+const featured = region.featured ?? [];
+const osmExtract = join(dataDir, region.id + '.osm.pbf');
+const metroExtract = join(dataDir, region.id + '-metro.osm.pbf');
+const gtfsFeed = join(dataDir, region.id + '-gtfs.zip');
+const feedName = region.transit?.feed || region.id;
+
+/** Fills config/motis.yml's {region} and {feed} placeholders, and drops the timetable without a GTFS feed. */
+function motisConfig(template) {
+  const prefix = metro ? '../' : '';
+  let config = template
+    .replaceAll('{region}.osm.pbf', prefix + basename(metro ? metroExtract : osmExtract))
+    .replaceAll('{region}-gtfs.zip', prefix + basename(gtfsFeed))
+    .replaceAll('{feed}', feedName);
+  if (!region.gtfsSource) config = config.replace(/^timetable:\n(?:[ \t]+.*\n?)*/m, '');
+  return config;
+}
 
 async function exists(path) {
   return stat(path).then((file) => file.isFile(), () => false);
@@ -153,8 +170,9 @@ async function extractArchive(archive) {
 }
 
 async function prepareRegionalGraph() {
-  const input = join(dataDir, 'alberta.osm.pbf');
-  const output = join(dataDir, 'calgary-metro.osm.pbf');
+  if (!region.regionalOsmSource) throw new Error('Set regionalOsmSource in config/region.json to use --metro-routing.');
+  const input = join(dataDir, basename(new URL(region.regionalOsmSource).pathname).replace(/-latest(?=\.osm\.pbf$)/, ''));
+  const output = metroExtract;
   if (!refreshRouting && await exists(output)) return;
   await download(region.regionalOsmSource, input, refreshRouting);
   const [west, south, east, north] = serviceBounds;
@@ -231,24 +249,29 @@ if (!await exists(provenance)) {
   }
 }
 await prepareAssets();
-const trainLines = new URL('https://data.calgary.ca/resource/hpnd-riq4.geojson');
-trainLines.search = new URLSearchParams({
-  '$select': 'route_category,route_short_name,route_long_name,multilinestring',
-  '$where': "route_category = 'LRT'",
-}).toString();
-await download(trainLines.href, join(publicDir, 'ctrain.geojson'));
+// The rail line overlay (ctrain.geojson, named after the Calgary pilot) comes from the region's open
+// data portal when region.transit.lineShapes names one; otherwise it stays empty.
+const railLines = join(publicDir, 'ctrain.geojson');
+if (region.transit?.lineShapes) {
+  const trainLines = new URL(region.transit.lineShapes);
+  trainLines.search = new URLSearchParams({
+    '$select': 'route_category,route_short_name,route_long_name,multilinestring',
+    '$where': "route_category = 'LRT'",
+  }).toString();
+  await download(trainLines.href, railLines);
+} else if (!await exists(railLines)) {
+  await writeFile(railLines, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');
+}
 
 if (routing) {
   const workDir = routingDirectory(metro);
   await mkdir(workDir, { recursive: true });
   if (metro) await prepareRegionalGraph();
-  else await download(region.osmSource, join(dataDir, 'calgary.osm.pbf'), refreshRouting);
-  await download(region.gtfsSource, join(dataDir, 'calgary-gtfs.zip'), refreshRouting);
+  else await download(region.osmSource, osmExtract, refreshRouting);
+  if (region.gtfsSource) await download(region.gtfsSource, gtfsFeed, refreshRouting);
   const routingConfig = join(workDir, 'config.yml');
   if (!await exists(routingConfig)) {
-    const settings = await readFile('config/motis.yml', 'utf8');
-    const config = metro ? settings.replace('calgary.osm.pbf', '../calgary-metro.osm.pbf').replace('calgary-gtfs.zip', '../calgary-gtfs.zip') : settings;
-    await writeFile(routingConfig, config);
+    await writeFile(routingConfig, motisConfig(await readFile('config/motis.yml', 'utf8')));
   }
   if (prepareElevation) {
     const config = await readFile(routingConfig, 'utf8');
@@ -275,13 +298,23 @@ const rebuildCatalog = preparePois || metro || ((photoSource || prepareOverviews
 const detailsPath = join(publicDir, 'map-details.geojson');
 if (rebuildCatalog || refreshAreas || refreshDetails) {
   await mkdir(dataDir, { recursive: true });
-  const regional = join(dataDir, 'calgary-metro.osm.pbf');
-  const extract = await exists(regional) ? regional : join(dataDir, 'calgary.osm.pbf');
+  const regional = metroExtract;
+  const extract = await exists(regional) ? regional : osmExtract;
   if (extract !== regional) await download(region.osmSource, extract);
   const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: serviceBounds };
   if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath, indoorOutput: join(publicDir, 'indoor.geojson') });
   if (rebuildCatalog || refreshAreas) await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
-  if (rebuildCatalog || refreshDetails) await prepareMapDetails({ ...options, output: detailsPath });
+  if (rebuildCatalog || refreshDetails) {
+    // --details-extract=<file or URL> builds the details from a wider extract than the place catalog,
+    // such as a province or north-america-latest.osm.pbf, so traffic lights show in every city on the map.
+    const wider = process.argv.find((arg) => arg.startsWith('--details-extract='))?.slice('--details-extract='.length);
+    let detailsExtract = extract;
+    if (wider && /^https?:/.test(wider)) {
+      detailsExtract = join(dataDir, basename(new URL(wider).pathname));
+      await download(wider, detailsExtract, refresh);
+    } else if (wider) detailsExtract = resolve(wider);
+    await prepareMapDetails({ ...options, extract: detailsExtract, output: detailsPath, cellsDirectory: join(publicDir, 'map-details') });
+  }
 }
 if (!await exists(detailsPath)) {
   await writeFile(detailsPath, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');

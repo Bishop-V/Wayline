@@ -2,18 +2,23 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import bindings from 'gtfs-realtime-bindings';
+import region from '../config/region.json' with { type: 'json' };
+
+// The GTFS Realtime feeds come from config/region.json, so another region only needs its own URLs.
+const transit = region.transit ?? {};
+const agency = transit.agency || region.name + ' transit';
 
 const outputDirectory = '.data/realtime';
 const once = process.argv.includes('--once');
 const lifetime = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => lifetime.abort());
 
-async function readFeed(dataset) {
+async function readFeed(url) {
   const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]);
-  const response = await fetch('https://data.calgary.ca/download/' + dataset + '/application%2Foctet-stream', {
-    signal, headers: { 'User-Agent': 'Wayline/0.1 (Calgary transit map)' },
+  const response = await fetch(url, {
+    signal, headers: { 'User-Agent': 'Wayline/0.1 (https://github.com/Bishop-V/Wayline)' },
   });
-  if (!response.ok) throw new Error('Calgary Transit feed returned HTTP ' + response.status);
+  if (!response.ok) throw new Error(agency + ' feed returned HTTP ' + response.status);
   return bindings.transit_realtime.FeedMessage.decode(new Uint8Array(await response.arrayBuffer()));
 }
 
@@ -26,7 +31,8 @@ async function writeSnapshot(filename, data) {
 }
 
 async function updateVehicles() {
-  const feed = await readFeed('am7c-qe3u');
+  if (!transit.vehiclePositions) return;
+  const feed = await readFeed(transit.vehiclePositions);
   const timestamp = Number(feed.header.timestamp);
   if (!timestamp) throw new Error('The vehicle feed has no timestamp');
 
@@ -44,7 +50,7 @@ async function updateVehicles() {
     });
   }
   await writeSnapshot('vehicles.geojson', { type: 'FeatureCollection', timestamp, features });
-  console.log(`Calgary Transit reported ${features.length} fresh vehicles at ${new Date(timestamp * 1000).toISOString()}`);
+  console.log(`${agency} reported ${features.length} fresh vehicles at ${new Date(timestamp * 1000).toISOString()}`);
 }
 
 function englishText(value) {
@@ -68,7 +74,8 @@ function alertText(html = '') {
 }
 
 async function updateAlerts() {
-  const feed = await readFeed('jhgn-ynqj');
+  if (!transit.serviceAlerts) return;
+  const feed = await readFeed(transit.serviceAlerts);
   const alerts = feed.entity.flatMap(({ alert, isDeleted }) => {
     const lines = alertText(englishText(alert?.descriptionText));
     const title = alertText(englishText(alert?.headerText)).join(' ') || lines.shift();
@@ -88,7 +95,7 @@ async function updateAlerts() {
     return [{ title, description: lines.join('\n\n'), periods, entities }];
   });
   await writeSnapshot('alerts.json', { fetchedAt: Date.now(), alerts });
-  console.log('Calgary Transit published ' + alerts.length + ' service alerts');
+  console.log(agency + ' published ' + alerts.length + ' service alerts');
 }
 
 while (!lifetime.signal.aborted) {

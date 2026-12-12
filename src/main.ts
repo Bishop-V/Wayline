@@ -19,6 +19,7 @@ import { formatCoordinates, formatMeasuredDistance, pathLength } from './map-mea
 import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress } from './motis';
 import { planRoute } from './routing';
+import { valhallaServes } from './valhalla';
 import type { Journey, Mode, RouteOptions } from './motis';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
@@ -35,7 +36,7 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus } from './region';
-import { regionalDateFormat } from './region-time';
+import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
@@ -877,18 +878,24 @@ function renderHoursStatus(label: HTMLElement, open: boolean, transition: string
   if (transition) label.append(' · ' + transition);
 }
 
-function openingHoursLabel(value: string, now = new Date()) {
-  const status = placeHours(value, now, clock24h);
+/** The place's clock for opening hours, kept on the element so a clock-format change can redraw it. */
+const hoursZone = (point: Point) => timeZoneAt(point) ?? '-';
+const zoneFromData = (value = '-') => value === '-' ? null : value;
+
+function openingHoursLabel(value: string, point: Point, now = new Date()) {
+  const zone = hoursZone(point);
+  const status = placeHours(value, now, clock24h, zoneFromData(zone));
   if (!status) return;
   const label = element('span');
   label.dataset.openingStatus = value;
+  label.dataset.hoursZone = zone;
   renderHoursStatus(label, status.open, status.transition);
   return label;
 }
 
 function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   const summary = element('summary');
-  const current = placeHours(value, new Date(), clock24h);
+  const current = placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone));
   hours.replaceChildren();
   if (current) {
     const label = element('span');
@@ -909,13 +916,14 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   summary.append(icon('chevron-down'));
 }
 
-function addHoursRow(list: HTMLElement, value: string) {
+function addHoursRow(list: HTMLElement, value: string, point: Point) {
   if (value.trim() === '24/7') {
     addDetailRow(list, 'clock', element('span', 'hours-open', 'Open 24 hours'));
     return;
   }
   const hours = element('details', 'detail-hours');
   hours.dataset.openingHours = value;
+  hours.dataset.hoursZone = hoursZone(point);
   renderHoursSchedule(hours, value);
   addDetailRow(list, 'clock', hours);
 }
@@ -1229,7 +1237,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   osm.append(icon('external-link'));
   const contactInfo = element('ul', 'detail-info');
   if (!locality && place.address) addCopyDetailRow(contactInfo, 'map-pin', 'Address', place.address);
-  if (place.openingHours) addHoursRow(contactInfo, place.openingHours);
+  if (place.openingHours) addHoursRow(contactInfo, place.openingHours, place.point);
   const website = websiteUrl(place.website);
   if (website) addWebsiteRow(contactInfo, website);
   if (place.phone) addPhoneRows(contactInfo, place.phone);
@@ -1748,7 +1756,7 @@ function renderBrowseRows(places: Place[], append = false) {
       const hours = record.openingHours?.trim();
       if (hours === '24/7') availability.append(element('span', 'hours-open', 'Open 24 hours'));
       else if (hours) {
-        const label = openingHoursLabel(hours, now);
+        const label = openingHoursLabel(hours, record.point, now);
         if (label) availability.append(label);
       }
       const phone = record.phone ? phoneNumbers(record.phone).next().value?.number : undefined;
@@ -2011,7 +2019,9 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       } else displayLiveMatches(result);
     };
     const limit = textSearch ? Infinity : liveMatchLimit;
-    const local = await searchPlaces(query, center, [], limit, bounds);
+    // Where the place index doesn't reach, search the named places on the map around the view instead.
+    const onMapNearby = coverageAt(center, 'search') ? [] : mapView?.namedPlacesNearby?.() ?? [];
+    const local = await searchPlaces(query, center, onMapNearby, limit, bounds);
     if (controller.signal.aborted) return;
     present(local, !remote);
     if (!remote) {
@@ -2020,7 +2030,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     }
     const matches = await remote;
     if (controller.signal.aborted) return;
-    const result = matches.length ? await searchPlaces(query, center, matches, limit, bounds) : local;
+    const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
     if (controller.signal.aborted) return;
     if (matches.length) present(result, true, true);
     else if (textSearch) {
@@ -2190,19 +2200,33 @@ function addRouteStop() {
   input.focus();
 }
 
+/**
+ * Trip times use the clock where the trip starts: the region's own inside it, and the device's
+ * elsewhere, because Wayline doesn't know every city's time zone.
+ */
+let tripZone = timeZoneAt([region.center[0], region.center[1]]) ?? deviceTimeZone();
 function clockFormat(dated = false) {
-  return regionalDateFormat('en-CA', {
+  return zonedDateFormat('en-CA', {
     ...(dated ? { month: 'short', day: 'numeric' } : {}),
     hour: 'numeric', minute: '2-digit', hourCycle: clock24h ? 'h23' : 'h12',
-  });
+  }, tripZone);
 }
 let clock = clockFormat();
 let datedClock = clockFormat(true);
 const time = (value: string) => clock.format(Date.parse(value));
-const zonedDate = regionalDateFormat('sv-SE', {
+const zonedDateFormatter = () => zonedDateFormat('sv-SE', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-});
+}, tripZone);
+let zonedDate = zonedDateFormatter();
 const regionDateTime = (utc: number) => zonedDate.format(utc).replace(' ', 'T');
+function useTripClock(point: Point) {
+  const zone = timeZoneAt(point) ?? deviceTimeZone();
+  if (zone === tripZone) return;
+  tripZone = zone;
+  clock = clockFormat();
+  datedClock = clockFormat(true);
+  zonedDate = zonedDateFormatter();
+}
 function syncRouteTiming() {
   const scheduled = routeTiming.value !== 'now';
   byId('route-date-field').hidden = !scheduled;
@@ -2330,12 +2354,13 @@ function saveJourney(journey: Journey, currentMode: Mode) {
   const file = new Blob([
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="Wayline" xmlns="http://www.topografix.com/GPX/1/1">',
-    '<metadata><name>Wayline route</name><desc>Map data from OpenStreetMap contributors. Transit shapes from the City of Calgary.</desc></metadata>',
+    '<metadata><name>Wayline route</name><desc>Map data from OpenStreetMap contributors.'
+      + (currentMode === 'TRANSIT' && region.transit?.credit ? ' ' + region.transit.credit.replace(/[<>&]/g, '') : '') + '</desc></metadata>',
     '<trk><name>Wayline route</name>' + segments.join('') + '</trk></gpx>',
   ], { type: 'application/gpx+xml' });
   const url = URL.createObjectURL(file);
   const link = element('a');
-  link.download = 'wayline-calgary-' + currentMode.toLowerCase() + '.gpx';
+  link.download = 'wayline-' + currentMode.toLowerCase() + '.gpx';
   link.href = url;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -2387,6 +2412,7 @@ async function runDirections() {
     preference: (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'],
   };
   try {
+    useTripClock(biasPoint());
     const timing = routeTiming.value;
     const schedule = timing === 'depart' || timing === 'arrive'
       ? { kind: timing, time: routeInstant(routeDate.value) } as const : { kind: 'now' } as const;
@@ -2400,7 +2426,10 @@ async function runDirections() {
         ? new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.')
         : undefined;
     // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
-    if (coverageError && currentMode !== 'TRANSIT') throw coverageError;
+    // Valhalla routes wherever its own tiles reach (North America on the live server), so street
+    // routes are only held to the region's coverage when MOTIS has to plan them.
+    if (coverageError && currentMode !== 'TRANSIT' && !await valhallaServes(currentMode)) throw coverageError;
+    useTripClock(places[0].point);
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
       rememberRoutePlace(place);
@@ -2719,7 +2748,8 @@ function openAbout() {
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
   if (onlineBasemap) {
-    provenance.textContent = `Basemap covers ${onlineBasemap.name}. Place search, street directions, and transit cover ${region.area}.`;
+    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map. `
+      + `The full place index, address search and local transit cover ${region.area}.`;
     provenance.hidden = false;
     return;
   }
@@ -3017,7 +3047,7 @@ clockSwitch.addEventListener('change', () => {
   }
   const now = new Date();
   for (const label of document.querySelectorAll<HTMLElement>('[data-opening-status]')) {
-    const status = placeHours(label.dataset.openingStatus!, now, clock24h);
+    const status = placeHours(label.dataset.openingStatus!, now, clock24h, zoneFromData(label.dataset.hoursZone));
     if (status) renderHoursStatus(label, status.open, status.transition);
   }
 });

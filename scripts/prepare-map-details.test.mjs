@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mapDetailFeatures, signalJunctions } from './prepare-map-details.mjs';
+import { detailCell, mapDetailFeatures, signalJunctions } from './prepare-map-details.mjs';
 
 const bounds = [-114.62, 50.66, -113.71, 51.39];
 const point = (coordinates, tags) => ({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties: tags });
@@ -31,4 +31,16 @@ test('the overlay keeps junction signals, surface lots and parking aisles inside
   ], bounds);
   const kinds = details.features.map(({ properties: { detail }, geometry: { type } }) => detail + ':' + type);
   assert.deepEqual(kinds, ['parking:Polygon', 'parking_aisle:LineString', 'parking_aisle:LineString', 'traffic_signals:Point']);
+});
+
+test('without a region, the overlay keeps details from any city, sorted into grid cells', () => {
+  const london = [-0.1276, 51.5072];
+  const seattle = [-122.3321, 47.6062];
+  const details = mapDetailFeatures([
+    point(london, { highway: 'traffic_signals' }),
+    point(seattle, { highway: 'traffic_signals' }),
+  ]);
+  assert.equal(details.features.length, 2);
+  assert.equal(detailCell(london), '-1_206');
+  assert.equal(detailCell(seattle), '-490_190');
 });

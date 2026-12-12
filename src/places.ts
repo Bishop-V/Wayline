@@ -141,8 +141,12 @@ async function catalogDetails(osm: string) {
   return (await request.catch(() => undefined))?.[osm];
 }
 
+/**
+ * The OpenStreetMap feature behind a place. Places picked from the basemap carry it in their tile
+ * id, so this works for any place on the map, not only those in the prepared place catalog.
+ */
 export function osmFeature(place: Place) {
-  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1];
+  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1] ?? baseOsmReference(place.id);
   return id && osmReference.test(id) ? id : undefined;
 }
 
@@ -163,6 +167,11 @@ export async function placeDetails(place: Place, includeDetails = true) {
   const match = byId.get(place.id) ?? (osm ? byOsm.get(osm) : undefined);
   // Only tagged POI records enrich the caller's metadata. The lookup also
   // contains tile-derived records so their original share links resolve.
+  if (!match && osm && includeDetails) {
+    // Outside the prepared catalog, read the place's tags from OpenStreetMap itself.
+    const { liveOsmDetails } = await import('./osm-details');
+    return { ...place, osm, ...await liveOsmDetails(osm), id: place.id };
+  }
   if (!match || (data.poiOrder && !data.poiOrder.has(match))) return place;
   const metadata = includeDetails && match.osm && data.detailed?.has(match) ? await catalogDetails(match.osm) : undefined;
   return match === place && !metadata ? place : { ...place, ...match, ...metadata, id: place.id };

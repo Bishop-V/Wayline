@@ -1,6 +1,7 @@
 // Traffic lights, parking lots and parking aisles, which the Protomaps basemap leaves out.
-// scripts/prepare-map-details.mjs builds them from OpenStreetMap into one GeoJSON file.
+// scripts/prepare-map-details.mjs builds them from OpenStreetMap, in grid cells and as one regional file.
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
+import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { Theme } from './map-palette';
 import { asset } from './region';
 
@@ -33,6 +34,62 @@ export const trafficSignalSize = { width: 7, height: 15 };
 export const parkingHatchSize = 6;
 
 const kind = (value: string): ExpressionSpecification => ['==', ['get', 'detail'], value];
+
+type DetailFeature = Feature<Geometry, { detail: string }>;
+type DetailCollection = FeatureCollection<Geometry, { detail: string }>;
+const readDetails = (file: string) => fetch(asset(file)).then(async (response) => {
+  if (!response.ok) throw new Error('Map details are unavailable');
+  return (await response.json() as DetailCollection).features;
+});
+let grid: Promise<{ size: number; cells: Set<string> } | undefined> | undefined;
+let regional: Promise<DetailFeature[]> | undefined;
+const cells = new Map<string, Promise<DetailFeature[]>>();
+/** More cells than this means the view is too far out to show details anyway. */
+const maxCells = 36;
+
+function regionalDetails() {
+  regional ??= readDetails(mapDetailsFile).catch(() => []);
+  return regional;
+}
+
+/**
+ * The traffic lights and parking around a view (west, south, east, north). Servers that prepared
+ * grid cells (map-details/cells.json) serve any city the extract covers; older ones, and offline
+ * packs, have the regional map-details.geojson. `key` changes only when the loaded set changes.
+ */
+export async function mapDetailsAround([west, south, east, north]: readonly [number, number, number, number]) {
+  grid ??= fetch(asset('map-details/cells.json'))
+    .then(async (response) => {
+      if (!response.ok) return undefined;
+      const manifest = await response.json() as { size: number; cells: string[] };
+      return { size: manifest.size, cells: new Set(manifest.cells) };
+    })
+    .catch(() => undefined);
+  const index = await grid;
+  if (!index) return { key: 'regional', features: await regionalDetails() };
+  // A feature belongs to the cell of its first point, so look one cell further west and south.
+  const [left, bottom] = [Math.floor(west / index.size) - 1, Math.floor(south / index.size) - 1];
+  const [right, top] = [Math.floor(east / index.size), Math.floor(north / index.size)];
+  if ((right - left + 1) * (top - bottom + 1) > maxCells) return { key: '', features: [] };
+  const wanted: string[] = [];
+  for (let x = left; x <= right; x++) for (let y = bottom; y <= top; y++) if (index.cells.has(x + '_' + y)) wanted.push(x + '_' + y);
+  try {
+    const loaded = await Promise.all(wanted.map((cell) => {
+      let request = cells.get(cell);
+      if (!request) {
+        request = readDetails('map-details/' + cell + '.json');
+        request.catch(() => cells.delete(cell));
+        cells.set(cell, request);
+      }
+      return request;
+    }));
+    // Keep a few screens' worth of cells in memory.
+    for (const cell of cells.keys()) if (cells.size > maxCells * 2 && !wanted.includes(cell)) cells.delete(cell);
+    return { key: wanted.join(','), features: loaded.flat() };
+  } catch {
+    return { key: 'regional', features: await regionalDetails() };
+  }
+}
 
 /** `data` is a URL for the native apps; the web map starts empty and loads the file as the view nears street level. */
 export function mapDetailsSourceSpec(data: GeoJSONSourceSpecification['data'] = asset(mapDetailsFile)): GeoJSONSourceSpecification {

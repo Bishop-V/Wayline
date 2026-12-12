@@ -20,7 +20,7 @@ import type { MapArea } from './areas';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
-import { mapDetailImages, mapDetailsFetchZoom, mapDetailsFile, mapDetailsSource } from './map-details';
+import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
 
@@ -297,21 +297,21 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     });
     updateTrainLayer();
   }
-  // Traffic lights and parking load once, when the view first nears street level, and survive theme changes.
-  let mapDetails: Promise<FeatureCollection> | undefined;
-  let mapDetailsShown = false;
+  // Traffic lights and parking load for the view as it nears street level, wherever the map is.
+  let mapDetailsKey: string | undefined;
+  let mapDetailsRequest = 0;
   function showMapDetails() {
-    if (mapDetailsShown || map.getZoom() < mapDetailsFetchZoom) return;
-    mapDetailsShown = true;
-    mapDetails ??= fetch(asset(mapDetailsFile))
-      .then((response) => response.ok ? response.json() as Promise<FeatureCollection> : emptyArea)
-      .catch(() => emptyArea);
+    if (map.getZoom() < mapDetailsFetchZoom) return;
     const style = map.style;
-    void mapDetails.then((data) => {
-      if (map.style === style) (map.getSource(mapDetailsSource) as GeoJSONSource | undefined)?.setData(data);
+    const request = ++mapDetailsRequest;
+    const bounds = map.getBounds();
+    void mapDetailsAround([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]).then(({ key, features }) => {
+      if (request !== mapDetailsRequest || map.style !== style || key === mapDetailsKey) return;
+      mapDetailsKey = key;
+      (map.getSource(mapDetailsSource) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
     });
   }
-  map.on('zoomend', showMapDetails);
+  map.on('moveend', showMapDetails);
   map.on('style.load', () => {
     const style = map.style;
     const tilePois = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
@@ -319,7 +319,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
     updateStopNames();
     const details = mapDetailImages(theme);
     for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio: details.pixelRatio });
-    mapDetailsShown = false;
+    mapDetailsKey = undefined;
     showMapDetails();
     poiImages ??= tilePoiImages();
     void poiImages.then((images) => {
@@ -482,6 +482,16 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover): 
 
   return {
     center(): Point { return map.getCenter().wrap().toArray(); },
+    namedPlacesNearby() {
+      const found = new globalThis.Map<string, Place>();
+      for (const sourceLayer of ['pois', 'places']) {
+        for (const feature of map.querySourceFeatures('basemap', { sourceLayer })) {
+          const place = featurePlace(feature as MapGeoJSONFeature);
+          if (place && !found.has(place.id)) found.set(place.id, place);
+        }
+      }
+      return [...found.values()];
+    },
     browseViewport() {
       const canvas = map.getCanvas();
       const padding = mapPadding();

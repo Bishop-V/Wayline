@@ -28,6 +28,8 @@ export type MeasureEdit = { move(index: number, point: Point): void; remove(inde
 export interface MapView {
   center(): Point;
   browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds };
+  /** Named places in the basemap tiles loaded around the view, for searching where no place index reaches. */
+  namedPlacesNearby?(): Place[];
   fitPoints(points: Point[], onSettled: () => void): void;
   zoomIn(): void;
   zoomOut(): void;

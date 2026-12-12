@@ -1,0 +1,62 @@
+// Place details read live from OpenStreetMap, for places outside the prepared place catalog.
+// The catalog is cut to the configured region, so this is what fills a place page anywhere else.
+import { loadElement } from './osm-api';
+import type { Place } from './places';
+
+const datePattern = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
+const closedShop = new Set(['no', 'vacant', 'disused', 'abandoned']);
+
+/** The most recent in-person check, from check_date and its older spellings (matches scripts/prepare-places.mjs). */
+export function checkDateFromTags(tags: Record<string, string>) {
+  return ['check_date', 'check_date:opening_hours', 'survey:date', 'survey_date']
+    .flatMap((key) => tags[key]?.split(';') ?? []).map((value) => value.trim())
+    .filter((value) => datePattern.test(value)).sort().at(-1);
+}
+
+/** Maps OpenStreetMap tags to the fields a place page shows, the same way the place catalog does. */
+export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: string | null): Partial<Place> {
+  const fields: Partial<Place> = {};
+  const set = <K extends keyof Place>(key: K, value: Place[K] | undefined | '') => {
+    if (value !== undefined && value !== '') fields[key] = value;
+  };
+  const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+  const unit = tags['addr:unit'];
+  const region = [tags['addr:province'] || tags['addr:state'], tags['addr:postcode']].filter(Boolean).join(' ');
+  set('address', [street && unit ? street + ' #' + unit : street, tags['addr:city'], region].filter(Boolean).join(', '));
+  if (street) {
+    set('street', tags['addr:street']);
+    set('houseNumber', tags['addr:housenumber']);
+  }
+  set('phone', tags['contact:phone'] || tags.phone);
+  set('website', tags['contact:website'] || tags.website);
+  set('description', tags['description:en'] || tags.description);
+  set('openingHours', tags.opening_hours);
+  set('checkDate', checkDateFromTags(tags));
+  if (typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(timestamp)) fields.lastEdited = timestamp.slice(0, 10);
+  set('wheelchair', tags.wheelchair);
+  set('operator', tags.operator);
+  set('network', tags.network);
+  set('cuisine', tags.cuisine);
+  if (tags.amenity === 'place_of_worship') set('religion', tags.religion);
+  if (/^Q\d+$/.test(tags.wikidata ?? '')) fields.wikidata = tags.wikidata;
+  if (tags.shop && !closedShop.has(tags.shop)) fields.isShop = true;
+  return fields;
+}
+
+const cache = new Map<string, Promise<Partial<Place>>>();
+
+/** Reads a feature's current tags from the OpenStreetMap API. Fails quietly to no details. */
+export function liveOsmDetails(feature: string) {
+  let request = cache.get(feature);
+  if (!request) {
+    request = loadElement(feature)
+      .then(({ tags, element }) => placeFieldsFromTags(tags, element.getAttribute('timestamp')))
+      .catch(() => {
+        cache.delete(feature);
+        return {};
+      });
+    if (cache.size >= 200) cache.clear();
+    cache.set(feature, request);
+  }
+  return request;
+}

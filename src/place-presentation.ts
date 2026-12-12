@@ -1,5 +1,6 @@
 import region from '../config/region.json';
 import type { Place } from './places';
+import { inRegion } from './region';
 import { placeRatings } from './reviews';
 import { element, icon } from './ui';
 
@@ -21,5 +22,6 @@ export async function placeRating(place: Place) {
 }
 
 export function localitySubtitle(place: Place) {
-  return place.area || [region.administrativeArea, place.address].filter(Boolean).join(' · ');
+  // The region's province or state only describes places inside the region.
+  return place.area || [inRegion(place.point) ? region.administrativeArea : undefined, place.address].filter(Boolean).join(' · ');
 }

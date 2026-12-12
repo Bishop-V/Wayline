@@ -12,7 +12,7 @@ type PlacePreviewOptions = {
   showDetails: (place: Place, keyboard: boolean) => void;
   directionsTo: (place: Place) => void;
   saveButton: (place: Place, notice: HTMLElement) => HTMLButtonElement;
-  openingHoursLabel: (value: string) => HTMLElement | undefined;
+  openingHoursLabel: (value: string, point: Place['point']) => HTMLElement | undefined;
 };
 
 export function createPlaceHover({ shell, searchDock, showDetails, directionsTo, saveButton, openingHoursLabel }: PlacePreviewOptions): MapPlaceHover {
@@ -131,7 +131,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
         showMetadata(record);
         const label = record.openingHours?.trim() === '24/7'
           ? element('span', 'hours-open', 'Open 24 hours')
-          : record.openingHours && openingHoursLabel(record.openingHours);
+          : record.openingHours && openingHoursLabel(record.openingHours, record.point);
         if (label) {
           hours.append(label);
           hours.hidden = false;

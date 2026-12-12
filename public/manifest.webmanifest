@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Wayline · Calgary",
+  "name": "Wayline",
   "short_name": "Wayline",
-  "description": "Explore Calgary with open map data and private routing.",
+  "description": "Explore any city with open map data and private routing.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,5 +1,8 @@
 import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
+import region from '../config/region.json';
+
+const feedPrefix = ((region as { transit?: { feed?: string } }).transit?.feed ?? region.id) + '_';
 
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
 export type RouteTiming = { kind: 'now' } | { kind: 'depart' | 'arrive'; time: string };
@@ -234,7 +237,9 @@ export async function departureAlerts(place: Place, departures: Departure[]) {
   const now = Date.now();
   if (!Number.isFinite(fetchedAt) || now - fetchedAt > 5 * 60_000) return [];
   const seconds = now / 1000;
-  const localId = (id: string) => id.replace(/^calgary_/, '');
+  // MOTIS prefixes ids with the feed's name from config/motis.yml (the region's id).
+  const prefix = feedPrefix;
+  const localId = (id: string) => id.startsWith(prefix) ? id.slice(prefix.length) : id;
   const routeNumber = (id: string) => localId(id).split('-')[0];
   const knownStops = new Set(place.stopIds?.map(localId));
   return alerts.filter(({ periods, entities }) => {
@@ -245,7 +250,7 @@ export async function departureAlerts(place: Place, departures: Departure[]) {
       return departures.some((row) => (!stopId || (row.place.stopId && localId(row.place.stopId) === localId(stopId)))
         && (!routeId || routeNumber(routeId) === routeNumber(row.routeId || row.routeShortName))
         && (directionId == null || String(directionId) === row.directionId)
-        && (!tripId || row.tripId?.split('calgary_').at(-1) === localId(tripId))
+        && (!tripId || row.tripId?.split(prefix).at(-1) === localId(tripId))
         && (routeType == null || routeType === row.routeType));
     });
   });
