@@ -1,6 +1,6 @@
 # Directions and navigation
 
-How Google Maps plans routes on the web and guides people turn by turn on Android. Checked 2026-12-12.
+How Google Maps plans routes on the web and guides people turn by turn on Android. Checked 2026-12-12. [Google's developer docs](developer-docs.md) add more detail from Google's own API documentation.
 
 ## Travel modes
 

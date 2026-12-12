@@ -1,6 +1,6 @@
 # The map
 
-How Google Maps draws the base map: its zoom scale, when detail appears, its colours and its place pins. Checked 2026-12-12.
+How Google Maps draws the base map: its zoom scale, when detail appears, its colours and its place pins. Checked 2026-12-12. [Google's developer docs](developer-docs.md) add more detail from Google's own API documentation.
 
 ## Zoom scale
 
@@ -17,7 +17,7 @@ How Google Maps draws the base map: its zoom scale, when detail appears, its col
 |---|---|---|
 | On vector maps, buildings switch to 3D from zoom 17 by default. Buildings only show at all once you are zoomed in far enough; Google gives no number. | [Building style docs][dev-buildings] | **Partly.** Buildings fade in from MapLibre 15.5 and are fully drawn at 16, which is Google's 17 (PR #50, [map-detail.ts](../../src/map-detail.ts)). No 3D buildings yet. |
 | Tilt 0 looks straight down; how far you can tilt depends on zoom. People tilt and rotate with Shift and a mouse drag, or Shift and the arrow keys. | [Vector map docs][dev-vector] | **Partly.** MapLibre supports pitch and bearing; no 3D buildings to look at yet. |
-| **Not confirmed:** the zoom at which labels, house numbers, POI pins, parking and transit stops first appear. No Google source gives these numbers. | | Wayline's own thresholds live in [map-detail.ts](../../src/map-detail.ts) and [poi-symbols.ts](../../src/poi-symbols.ts). Buildings, parking and traffic lights were matched to Google z17 from Ash's screenshots; see [Observations](observations.md). |
+| **Not confirmed:** the zoom at which labels, house numbers, POI pins, parking and transit stops first appear. No Google source gives these numbers, the developer docs included; they say each layer shows "whenever the zoom level permits" ([Google's developer docs](developer-docs.md)). | | Wayline's own thresholds live in [map-detail.ts](../../src/map-detail.ts) and [poi-symbols.ts](../../src/poi-symbols.ts). Buildings, parking and traffic lights were matched to Google z17 from Ash's screenshots; see [Observations](observations.md). |
 
 ## Colours
 

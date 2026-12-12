@@ -1,6 +1,6 @@
 # Search
 
-How searching works in Google Maps on the web, and on Android where it differs. Checked 2026-12-12.
+How searching works in Google Maps on the web, and on Android where it differs. Checked 2026-12-12. [Google's developer docs](developer-docs.md) add more detail from Google's own API documentation.
 
 ## Search box and suggestions
 
