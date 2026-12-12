@@ -1,4 +1,4 @@
-The place types in src/place-types.json are generated from iD's tagging schema (@openstreetmap/id-tagging-schema) by scripts/build-place-types.mjs.
+The place types in src/place-types.json and the editor's feature types in src/editor-presets.json are generated from iD's tagging schema (@openstreetmap/id-tagging-schema) by scripts/build-place-types.mjs and scripts/build-editor-presets.mjs.
 
 ---
 

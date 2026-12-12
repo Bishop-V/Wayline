@@ -367,6 +367,20 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/j
   http://127.0.0.1:4173/api/valhalla/isochrone   # 200 with Valhalla, 502 without
 ```
 
+## The full map editor
+
+"Edit the map" (in the menu and on right-click) opens a full map editor for roads, paths, buildings, parks and points, in any city. It talks to OpenStreetMap straight from the browser with the sign-in that's already set up (step 4), so almaz has nothing new to run. Pull main and rebuild:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run build
+```
+
+No new packages, services or Caddy routes. It is on with `fullEditor: true` in `config/contributions.json`; set it to `false` and rebuild to hide it.
+
+**Check:** open the site, zoom in on any street, open the menu and choose Edit the map. Roads and buildings should be drawn over the map after a moment, and clicking a road should open it in the side panel. To try a save without touching the real map, open the site with `?osm=test` first (see [contributions](contributions.md#trying-edits-on-the-test-server)).
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

@@ -6,7 +6,7 @@ import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
 import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
-import { addPlacesEnabled, contributionsEnabled, osmWebsite } from './osm-api';
+import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
 import { setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
@@ -786,6 +786,34 @@ function searchNearbySpot(place: Place) {
 }
 
 /** Google's "Add a missing place": the guided editor where it is on, otherwise OpenStreetMap's editor at this spot. */
+/**
+ * Opens the full map editor where the map is now, or at a point. It loads only when first used.
+ * #edit in the address opens it too, and #edit=zoom/latitude/longitude opens it at a spot.
+ */
+function openMapEditor(at?: Point, zoom?: number) {
+  const map = mapView;
+  if (!fullEditorEnabled || !map) return;
+  hoverPreview?.hide();
+  const viewport = map.browseViewport();
+  const center = at ?? viewport.center;
+  void import('./editor/editor').then(({ openEditor }) => openEditor({
+    center, zoom: zoom ?? Math.max(viewport.zoom, at ? 18 : 17), theme,
+    onClose: (closed) => {
+      if (new URLSearchParams(location.hash.slice(1)).has('edit')) history.replaceState(history.state, '', location.pathname + location.search);
+      map.centerOn(closed.center);
+      focusMap();
+    },
+  })).catch(() => showMapStatus('The map editor could not load. Check your connection and try again.'));
+}
+
+function openEditorFromAddress() {
+  const value = new URLSearchParams(location.hash.slice(1)).get('edit');
+  if (value === null) return;
+  const [zoom, lat, lon] = value.split('/').map(Number);
+  const spot = Number.isFinite(lat) && Number.isFinite(lon) && value.includes('/') ? [lon, lat] as Point : undefined;
+  openMapEditor(spot, spot && Number.isFinite(zoom) ? zoom : undefined);
+}
+
 function addMissingPlaceAt(point: Point) {
   if (addPlacesEnabled) { addMissingPlace(point); return; }
   window.open(`${osmWebsite}/edit#map=19/${point[1].toFixed(6)}/${point[0].toFixed(6)}`, '_blank', 'noopener');
@@ -838,6 +866,7 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
     { label: 'Search nearby', run: () => searchNearbySpot(place ?? pin(point, 'this spot')) },
     { label: 'Print', run: () => { void printMap(); } },
     { label: 'Add a missing place', run: () => addMissingPlaceAt(point) },
+    ...(fullEditorEnabled ? [{ label: 'Edit the map here', run: () => openMapEditor(point) }] : []),
     { label: 'Report a data problem', run: () => reportProblem(point, place) },
     { label: 'Measure distance', run: () => startMeasuring(point) },
   ];
@@ -3029,6 +3058,9 @@ byId('swap-route').addEventListener('click', () => {
 });
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
+const editMapButton = byId<HTMLButtonElement>('edit-map');
+editMapButton.hidden = !fullEditorEnabled;
+editMapButton.addEventListener('click', () => closeMapMenu(() => openMapEditor()));
 const addPlaceButton = byId<HTMLButtonElement>('add-place');
 addPlaceButton.hidden = !addPlacesEnabled;
 addPlaceButton.addEventListener('click', () => addMissingPlace());
@@ -3244,8 +3276,9 @@ async function startMap() {
   }
   mapView.whenReady(() => {
     finish();
-    window.addEventListener('hashchange', () => { void openSharedPlace(); });
+    window.addEventListener('hashchange', () => { void openSharedPlace(); openEditorFromAddress(); });
     if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    openEditorFromAddress();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || categoryViewport) return;
