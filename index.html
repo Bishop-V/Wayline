@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Explore Calgary with a locally hosted, privacy-first map.">
+    <meta name="description" content="Explore with Wayline, a locally hosted map based on OpenStreetMap.">
     <meta name="theme-color" content="#ffffff">
-    <title>Wayline · Calgary</title>
-    <link rel="icon" href="/icons/wayline.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/icons/wayline-192.png">
-    <link rel="manifest" href="/manifest.webmanifest">
+    <title>Wayline</title>
+    <link rel="icon" href="./icons/wayline.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./icons/wayline-192.png">
+    <link rel="manifest" href="./manifest.webmanifest">
   </head>
   <body>
     <div id="app">
@@ -105,7 +105,7 @@
         <button id="sidebar-menu-button" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
-        <button type="button" data-about aria-label="Data sources and offline map"><i data-lucide="info"></i> About</button>
+        <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="results-panel" class="results-panel side-panel" aria-label="Map panel">
         <div id="panel-content" class="sidebar-body side-card">
@@ -143,14 +143,16 @@
               <div id="route-endpoints" class="route-endpoints">
                 <div class="route-row" data-route-stop>
                   <button class="icon-button route-reorder" type="button" aria-label="Reorder starting point" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
+                  <span class="route-waypoint route-origin-marker" aria-hidden="true"></span>
                   <label class="sr-only" for="route-from">From</label>
-                  <div class="route-field route-start"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click on the map…" data-tooltip="Choose starting point, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
+                  <div class="route-field"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
                 </div>
                 <div id="route-destinations">
                   <div class="route-row" data-route-stop>
                     <button class="icon-button route-reorder" type="button" aria-label="Reorder destination" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
+                    <span class="route-waypoint" aria-hidden="true"><i data-lucide="map-pin"></i></span>
                     <label class="sr-only" for="route-to">To</label>
-                    <div class="route-field route-destination"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
+                    <div class="route-field"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
                     <button class="icon-button route-remove" type="button" hidden><i data-lucide="x"></i></button>
                   </div>
                 </div>
@@ -216,7 +218,7 @@
       <button id="panel-edge-toggle" class="panel-edge-toggle" type="button" aria-label="Collapse map panel" data-tooltip="Collapse map panel" aria-controls="results-panel" aria-expanded="true">
         <i data-lucide="chevron-left"></i>
       </button>
-      <main class="map-shell" aria-label="Calgary map">
+      <main class="map-shell" aria-label="Map">
         <div id="map"></div>
         <section id="dropped-pin" class="dropped-pin" aria-labelledby="dropped-pin-title" hidden>
           <span class="dropped-pin-symbol"><i data-lucide="map-pin" aria-hidden="true"></i></span>
@@ -293,7 +295,7 @@
           <button type="button" data-view-link="route"><i data-lucide="corner-up-right"></i> Directions</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
-          <button type="button" data-about><i data-lucide="info"></i> Data sources and offline map</button>
+          <button type="button" data-about><i data-lucide="info"></i> About this map</button>
           <button type="button" disabled><i data-lucide="languages"></i> Language <small>Coming soon</small></button>
         </nav>
         <footer class="map-menu-project-links">
@@ -328,7 +330,7 @@
         <button id="photo-viewer-menu" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
-        <button type="button" data-about aria-label="Data sources and offline map"><i data-lucide="info"></i> About</button>
+        <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="photo-viewer-panel" class="photo-viewer-panel side-panel" aria-label="Place photos">
         <div class="side-card">
@@ -394,6 +396,6 @@
         </div>
       </div>
     </dialog>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

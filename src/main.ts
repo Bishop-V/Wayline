@@ -25,13 +25,15 @@ import {
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
-import { asset, showMapStatus, supportedPoint } from './region';
+import { asset, basemapPoint, onlineBasemap, showMapStatus, supportedPoint } from './region';
 import { regionalDateFormat } from './region-time';
 import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail } from './route-presentation';
 import { setupTooltips } from './tooltips';
-import { action, byId, drawIcons, element, externalLink, icon, iconAction, message, setControlLabel, websiteUrl } from './ui';
+import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell } from './weather';
+
+initializeIcons();
 
 function setupChipScroll(bar: HTMLElement, list: HTMLElement, previous: HTMLButtonElement, next: HTMLButtonElement) {
 
@@ -183,6 +185,7 @@ let clock24h = readLocal('clock-24h', false);
 let view: View = 'explore';
 let currentSearch: AbortController | undefined;
 let currentRoute: AbortController | undefined;
+let pendingRouteOrigin: symbol | undefined;
 let currentRouteSuggestions: AbortController | undefined;
 let routeSuggestionSide: Endpoint | undefined;
 let routeSuggestionTimer: number | undefined;
@@ -209,6 +212,11 @@ let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
+let devicePoint: Point | undefined;
+let mapReadyForLocation = false;
+let initialLocationPending = true;
+const deviceLocationLabel = 'Your location';
+const locationPermission = navigator.permissions?.query({ name: 'geolocation' }).catch(() => undefined);
 let activeJourney: Journey | undefined;
 let routeAlternatives: Journey[] = [];
 let cyclingElevation = false;
@@ -268,7 +276,6 @@ function setPanelOpen(open: boolean, collapsed = false) {
   syncSearchPanelToggle();
   const directions = byId('tab-route');
   directions.setAttribute('aria-pressed', String(open && view === 'route'));
-  drawIcons();
   syncSearchExtras();
 }
 function syncSearchPanelToggle() {
@@ -297,7 +304,6 @@ function syncSearchPanelToggle() {
   setControlLabel(toggle, label);
   toggle.setAttribute('aria-expanded', String(open));
   toggle.replaceChildren(icon(open || hasQuery ? 'x' : 'panel-left-open'));
-  drawIcons();
 }
 function visiblePlaceDetail() {
   if (resultsPanel.hidden || view === 'route') return;
@@ -358,7 +364,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
 }, { passive: true });
 function syncResultPins() {
   const places = view === 'explore' ? explorePins : view === 'saved' ? saved : [];
-  mapView?.setResultPins(places.filter((place) => supportedPoint(place.point)), view === 'explore' && activeBrowse?.category === 'food');
+  mapView?.setResultPins(places.filter((place) => basemapPoint(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
   if (draftingSearch) updateBrowse();
@@ -366,8 +372,10 @@ function switchView(next: View, openPanel = true) {
   dismissDroppedPin();
   const changed = next !== view;
   if (changed) {
+    cancelInitialLocationCentering();
     cancelPlaceSelection();
     clearAreaTrail();
+    pendingRouteOrigin = undefined;
     if (view === 'route' && currentRoute) {
       resetRoute();
       routeStatus.textContent = '';
@@ -476,7 +484,6 @@ function renderRecentSearches(showAll = false) {
     rows.push(more);
   }
   recentSearchPanel.replaceChildren(...rows);
-  drawIcons(recentSearchPanel);
 }
 
 function refreshAreaWeather() {
@@ -493,7 +500,6 @@ function refreshAreaWeather() {
   condition.textContent = 'Loading weather…';
   credit.hidden = true;
   byId('area-weather-icon').replaceChildren(icon('cloud'));
-  drawIcons();
   void areaForecast(cell).then((forecast) => {
     if (weatherRequest !== request) return;
     request.until = Date.now() + 15 * 60_000;
@@ -501,7 +507,6 @@ function refreshAreaWeather() {
     condition.textContent = forecast.label;
     credit.hidden = false;
     byId('area-weather-icon').replaceChildren(icon(forecast.icon));
-    drawIcons();
   }).catch(() => {
     if (weatherRequest === request) condition.textContent = 'Weather unavailable';
   });
@@ -510,10 +515,11 @@ function showTheme() {
   const root = document.documentElement;
   root.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--panel').trim());
-  drawIcons();
 }
 function applyTheme() {
-  theme = preferredTheme();
+  const next = preferredTheme();
+  if (theme === next) return;
+  theme = next;
   showTheme();
   mapView?.setTheme(theme);
   const elevation = byId('route-results').querySelector<HTMLElement>('.journey-elevation');
@@ -614,7 +620,6 @@ function showDroppedPin(place: Place, fly: boolean) {
   copy.dataset.tooltip = 'Share';
   droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, copy);
   droppedPin.hidden = false;
-  drawIcons();
   mapView?.mark(place.point, fly);
   if (fly) byId('dropped-pin-title').focus({ preventScroll: true });
   const lookup = new AbortController();
@@ -665,7 +670,7 @@ function addWebsiteRow(list: HTMLElement, website: URL) {
   link.dataset.tooltip = 'Open website';
   link.dataset.tooltipAlign = 'start';
   const outbound = icon('external-link');
-  outbound.className = 'detail-website-outbound';
+  outbound.classList.add('detail-website-outbound');
   link.append(icon('globe'), element('span', '', website.hostname.replace(/^www\./, '')), outbound);
   const copy = action('', 'copy', () => { void copyToClipboard(website.href, 'Copy website link', copy); }, 'detail-website-copy');
   copy.setAttribute('aria-label', 'Copy website link');
@@ -747,18 +752,26 @@ function addPhoneRows(list: HTMLElement, value: string) {
   }
 }
 
-function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto[], image?: HTMLImageElement) {
-  if (!image) {
+function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto[]) {
+  function showPlaceholder() {
     if (isBusiness(place)) {
       const placeholder = element('div', 'detail-cover-placeholder');
       placeholder.setAttribute('aria-hidden', 'true');
       placeholder.append(icon('store'));
       heading.before(placeholder);
     }
+  }
+  if (!photos.length) {
+    showPlaceholder();
     return;
   }
+  const image = new Image();
+  image.alt = place.name;
+  image.decoding = 'async';
+  setPlacePhoto(image, photos[0]);
   const preview = element('button', 'detail-photo');
   preview.type = 'button';
+  preview.disabled = true;
   preview.addEventListener('click', () => gallery.open(place, photos, preview));
   preview.setAttribute('aria-label', 'See photos of ' + place.name);
   preview.setAttribute('aria-haspopup', 'dialog');
@@ -767,6 +780,13 @@ function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto
   prompt.append(icon('images'), 'See photos');
   preview.append(image, prompt);
   heading.before(preview);
+  void image.decode().then(() => {
+    image.dataset.loaded = '';
+    preview.disabled = false;
+  }, () => {
+    preview.remove();
+    showPlaceholder();
+  });
 }
 
 const descriptionSentences = new Intl.Segmenter('en', { granularity: 'sentence' });
@@ -960,7 +980,7 @@ function savePlaceButton(place: Place, notice: HTMLElement, compact = false) {
   return button;
 }
 
-function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], overview: PlaceOverview | undefined, cover?: HTMLImageElement) {
+function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], overview: PlaceOverview | undefined) {
   const title = element('h2', '', place.name);
   title.id = detail.id + '-title';
   title.title = place.name;
@@ -1073,13 +1093,12 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
       (item) => { void selectPlace(item); },
       (radius) => searchNearPlace(place, { category: 'hotels' }, radius));
   }
-  renderPlaceCover(heading, place, photos, cover);
+  renderPlaceCover(heading, place, photos);
   detail.replaceChildren(header, notice, overviewPanel, reviewsPanel, aboutPanel);
   if (transit) {
     detail.append(transit.panel);
     void transit.load().catch(() => {});
   }
-  drawIcons();
   void renderPlaceReviews(reviewsPanel, place);
 }
 function clearAreaTrail() {
@@ -1093,6 +1112,7 @@ function clearAreaTrail() {
 }
 
 async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail = true) {
+  cancelInitialLocationCentering();
   stopPanelFrameMotion();
   if (draftingSearch) {
     updateBrowse();
@@ -1126,16 +1146,6 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
       record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined),
     ]);
     if (!stillSelected()) return;
-    let cover: HTMLImageElement | undefined;
-    if (photos[0]) {
-      const image = new Image();
-      image.alt = record.name;
-      setPlacePhoto(image, photos[0]);
-      cover = await image.decode().then(() => image, () => undefined);
-      if (!stillSelected()) return;
-      if (cover) cover.dataset.loaded = '';
-    }
-
     dismissDroppedPin();
     if (view === 'explore' && hasFullResults() && (hasSeparatePlacePane() || !visiblePlaceDetail())) {
       resultsScrollBeforeDetail = resultsList.scrollTop;
@@ -1149,7 +1159,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     const restoreFocus = document.activeElement === active || document.activeElement === document.body;
     const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
     detail.removeAttribute('data-detail-scrolled');
-    renderDetail(detail, record, photos, overview, cover);
+    renderDetail(detail, record, photos, overview);
     detail.hidden = false;
     detail.removeAttribute('data-sliding-out');
     detail.inert = false;
@@ -1180,12 +1190,13 @@ async function openSharedPlace() {
   const reference = params.get('place');
   const fallback = parseCoordinates(params.get('pin') ?? '');
   if (!reference && !fallback) return;
+  cancelInitialLocationCentering();
   const finish = beginSearchLoading();
   finishPlaceLoading = finish;
   try {
     const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference) : undefined;
-    const place = match && supportedPoint(match.point) ? match : fallback;
-    if (request !== shareRequest || previousView !== view || !place || !supportedPoint(place.point)) return;
+    const place = match && basemapPoint(match.point) ? match : fallback;
+    if (request !== shareRequest || previousView !== view || !place || !basemapPoint(place.point)) return;
     if (view !== 'explore') switchView('explore');
     await selectPlace(place, true, undefined, false);
   } finally {
@@ -1198,10 +1209,7 @@ function setEndpoint(side: Endpoint, place: Place) {
   routeInputs[side].value = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? formatPoint(place.point) : place.name;
 }
 function directionsTo(place: Place) {
-  resetRoute();
-  setEndpoint(routeStops.at(-1)!, place);
-  switchView('route');
-  routeInputs.from.focus();
+  void openDirections(place);
 }
 function clickMap(point: Point, place?: Place, fly = true, keyboard = false) {
   if (view === 'route') {
@@ -1305,7 +1313,6 @@ async function renderNearbySuggestions() {
   });
   if (!rows.length) rows.push(action('Search nearby for ' + query, 'search', () => searchNearPlace(place, parsed ?? query)));
   nearbySuggestionsList.replaceChildren(...rows);
-  drawIcons();
 }
 
 function openNearbyChooser(place: Place, trigger: HTMLButtonElement) {
@@ -1367,12 +1374,60 @@ function browseCuisineLabel(cuisine: string) {
   return cuisine.replace(/^./, (first) => first.toUpperCase());
 }
 
-function deviceLocation(): Promise<Point | undefined> {
-  if (!navigator.geolocation) return Promise.resolve(undefined);
-  return new Promise((resolve) => navigator.geolocation.getCurrentPosition(({ coords }) => {
-    const point: Point = [coords.longitude, coords.latitude];
-    resolve(supportedPoint(point) ? point : undefined);
-  }, () => resolve(undefined), { timeout: 5000, maximumAge: 60_000 }));
+function cancelInitialLocationCentering() {
+  initialLocationPending = false;
+}
+
+function centerOnInitialLocation() {
+  if (!initialLocationPending || !mapReadyForLocation || !mapView || !devicePoint) return;
+  cancelInitialLocationCentering();
+  mapView.centerOn(devicePoint);
+}
+
+function updateDeviceLocation(coords?: GeolocationCoordinates) {
+  const point: Point | undefined = coords && [coords.longitude, coords.latitude];
+  devicePoint = point && basemapPoint(point) ? point : undefined;
+  mapView?.setLocation(devicePoint);
+  centerOnInitialLocation();
+}
+
+async function watchSharedLocation() {
+  const permission = await locationPermission;
+  if (!permission || !navigator.geolocation) return;
+  let watch: number | undefined;
+  const sync = () => {
+    if (permission.state === 'granted') {
+      watch ??= navigator.geolocation.watchPosition(({ coords }) => updateDeviceLocation(coords), (error) => {
+        if (error.code === error.PERMISSION_DENIED) updateDeviceLocation();
+      }, { maximumAge: 60_000 });
+    } else {
+      if (watch !== undefined) navigator.geolocation.clearWatch(watch);
+      watch = undefined;
+      updateDeviceLocation();
+    }
+  };
+  permission.addEventListener('change', sync);
+  sync();
+}
+
+function readDeviceLocation(timeout: number): Promise<GeolocationCoordinates> {
+  return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
+    ({ coords }) => resolve(coords), reject, { timeout, maximumAge: 60_000 },
+  ));
+}
+
+async function deviceLocation(): Promise<Point | undefined> {
+  if (!navigator.geolocation) return;
+  try {
+    updateDeviceLocation(await readDeviceLocation(5000));
+    return devicePoint;
+  } catch {
+    return undefined;
+  }
+}
+
+function isDeviceEndpoint(place?: Place) {
+  return place?.kind === 'Coordinates' && place.name === deviceLocationLabel;
 }
 
 function closeRouteSuggestions() {
@@ -1398,7 +1453,7 @@ function chooseRoutePlace(side: Endpoint, place: Place) {
   closeRouteSuggestions();
   setEndpoint(side, place);
   rememberRoutePlace(place);
-  mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place);
+  if (!isDeviceEndpoint(place)) mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place);
   const next = routeSides().find((endpoint) => !routeInputs[endpoint].value.trim());
   routeStatus.textContent = '';
   if (next) routeInputs[next].focus();
@@ -1413,6 +1468,7 @@ function showRouteSuggestions(side: Endpoint) {
   routeSuggestions.hidden = false;
   document.documentElement.classList.add('picking');
   const query = endpoints[side] ? '' : routeInputs[side].value.trim();
+  routeLocation.hidden = routeSides().some((endpoint) => endpoint !== side && isDeviceEndpoint(endpoints[endpoint]));
   routeLocation.disabled = false;
   routeSuggestionStatus.textContent = '';
   const controller = new AbortController();
@@ -1508,7 +1564,6 @@ function renderBrowseRows(places: Place[], append = false) {
         website.prepend(icon('globe'));
         actions.prepend(website);
       }
-      drawIcons(card);
     });
     void placeRating(place).then((summary) => {
       if (!summary || !card.isConnected) return;
@@ -1528,7 +1583,6 @@ function renderBrowseRows(places: Place[], append = false) {
   else list.replaceChildren(...rows);
   restoreFocus?.focus({ preventScroll: true });
   syncBrowseSelection();
-  drawIcons();
 }
 
 function syncBrowseSelection() {
@@ -1624,7 +1678,7 @@ async function loadSearchSuggestions(query: string) {
   const controller = new AbortController();
   currentSearch = controller;
   const coordinates = parseCoordinates(query);
-  const result = coordinates ? (supportedPoint(coordinates.point) ? [coordinates] : [])
+  const result = coordinates ? (basemapPoint(coordinates.point) ? [coordinates] : [])
     : await searchPlaces(query, biasPoint(), [], liveMatchLimit).catch(() => []);
   if (!controller.signal.aborted && draftingSearch) displayLiveMatches(result);
 }
@@ -1646,6 +1700,7 @@ function refreshBrowseArea() {
   }
 }
 async function runExplore(submit = false, frame = false, searchArea = false, parseInput = false) {
+  cancelInitialLocationCentering();
   currentSearch?.abort();
   const controller = new AbortController();
   currentSearch = controller;
@@ -1733,12 +1788,12 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     const coordinates = parseCoordinates(query);
     if (coordinates) {
       if (!submit) {
-        displayLiveMatches(supportedPoint(coordinates.point) ? [coordinates] : []);
+        displayLiveMatches(basemapPoint(coordinates.point) ? [coordinates] : []);
         return;
       }
-      if (!supportedPoint(coordinates.point)) {
+      if (!basemapPoint(coordinates.point)) {
         displayPlaces('Search results', []);
-        exploreStatus.textContent = 'These coordinates are outside the Calgary map.';
+        exploreStatus.textContent = 'These coordinates are outside the map.';
         return;
       }
       displayPlaces('Search results', [coordinates]);
@@ -1812,10 +1867,9 @@ function updateRouteStops() {
     const destination = index === routeStops.length - 1;
     const label = routeWaypointName(side);
     row.classList.toggle('route-intermediate', !destination);
-    row.querySelector<HTMLElement>('.route-field')!.dataset.number = String(index + 1);
+    row.querySelector<HTMLElement>('.route-waypoint')!.dataset.number = String(index + 1);
     row.querySelector('label')!.textContent = destination && !multiple ? 'To' : label;
     routeInputs[side].placeholder = 'Choose ' + label + ', or click on the map…';
-    routeInputs[side].dataset.tooltip = routeInputs[side].placeholder;
     row.querySelector('.route-search')!.setAttribute('aria-label', 'Search for ' + label);
     const reorder = row.querySelector<HTMLButtonElement>('.route-reorder')!;
     reorder.setAttribute('aria-label', 'Reorder ' + label);
@@ -2058,7 +2112,6 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     list.append(card);
   });
   chooseJourney(journeys[0], false);
-  drawIcons();
 }
 
 function saveJourney(journey: Journey, currentMode: Mode) {
@@ -2091,8 +2144,10 @@ async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
   return match;
 }
 function resetRoute() {
+  pendingRouteOrigin = undefined;
   currentRoute?.abort();
   currentRoute = undefined;
+  if (activeJourney) mapView?.setRoute();
   activeJourney = undefined;
   routeAlternatives = [];
   chooseJourney = returnToJourneys = undefined;
@@ -2102,7 +2157,6 @@ function resetRoute() {
   detail.replaceChildren();
   byId<HTMLButtonElement>('route-submit').disabled = false;
   byId('route-results').replaceChildren();
-  mapView?.setRoute();
 }
 function planSelectedEndpoints() {
   if (view !== 'route' || !routeForm.checkValidity() || !routeSides().every((side) => endpoints[side])) return false;
@@ -2171,15 +2225,55 @@ function openView(next: View) {
     return;
   }
   clearAreaTrail();
-  switchView(next);
   if (next === 'route') {
-    if (byId('route-details').hidden) routeInputs.from.focus();
-    else byId('route-details').querySelector('button')?.focus();
+    void openDirections();
     return;
   }
+  switchView(next);
   byId(next === 'explore' ? 'place-detail' : 'saved-detail').hidden = true;
   syncSearchPanelToggle();
   (next === 'explore' ? searchInput : byId('saved-heading')).focus();
+}
+
+async function openDirections(destination?: Place) {
+  if (destination) {
+    resetRoute();
+    routeStatus.textContent = '';
+    setEndpoint(routeStops.at(-1)!, destination);
+  }
+  switchView('route');
+  if (!byId('route-details').hidden) {
+    byId('route-details').querySelector('button')?.focus();
+    return;
+  }
+
+  const origin = routeInputs.from;
+  if (isDeviceEndpoint(endpoints.from)) {
+    delete endpoints.from;
+    origin.value = '';
+  }
+  if (!destination && origin.value.trim()) {
+    origin.focus();
+    return;
+  }
+
+  const request = Symbol();
+  pendingRouteOrigin = request;
+  let point = devicePoint;
+  if (!point) {
+    origin.focus();
+    if ((await locationPermission)?.state === 'granted' && pendingRouteOrigin === request) {
+      point = devicePoint ?? await deviceLocation();
+    }
+  }
+  if (pendingRouteOrigin !== request) return;
+  pendingRouteOrigin = undefined;
+  if (!point) return;
+
+  setEndpoint('from', pin(point, deviceLocationLabel));
+  if (planSelectedEndpoints()) return;
+  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  if (next) routeInputs[next].focus();
 }
 byId('tab-route').addEventListener('click', () => openView('route'));
 function closeDirections() {
@@ -2400,6 +2494,11 @@ function openAbout() {
   about.showModal();
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
+  if (onlineBasemap) {
+    provenance.textContent = `Basemap covers ${onlineBasemap.name}. Place search, street directions, and transit cover ${region.area}.`;
+    provenance.hidden = false;
+    return;
+  }
   void fetch(asset('provenance.json')).then(async (response) => {
     if (!response.ok) return;
     const { coverage, snapshot } = await response.json();
@@ -2627,7 +2726,7 @@ routeLocation.addEventListener('click', async () => {
   try {
     const point = await deviceLocation();
     if (signal.aborted) return;
-    if (point) chooseRoutePlace(side, pin(point, 'Your location'));
+    if (point) chooseRoutePlace(side, pin(point, deviceLocationLabel));
     else routeSuggestionStatus.textContent = 'Could not find your location within the Calgary map.';
   } finally {
     if (!signal.aborted) routeLocation.disabled = false;
@@ -2682,21 +2781,21 @@ clockSwitch.addEventListener('change', () => {
     const status = placeHours(label.dataset.openingStatus!, now, clock24h);
     if (status) renderHoursStatus(label, status.open, status.transition);
   }
-  drawIcons();
 });
-byId('locate').addEventListener('click', () => {
+byId('locate').addEventListener('click', async () => {
   if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.'); return; }
-  navigator.geolocation.getCurrentPosition(({ coords }) => {
-    const point: Point = [coords.longitude, coords.latitude];
-    if (!supportedPoint(point)) { showMapStatus('Your location is outside the Calgary map.'); return; }
+  try {
+    if (mapView) cancelInitialLocationCentering();
+    updateDeviceLocation(await readDeviceLocation(7000));
+    if (!devicePoint) { showMapStatus('Your location is outside the available map coverage.'); return; }
     showMapStatus('');
+    mapView?.centerOn(devicePoint);
     if (view === 'route') {
-      chooseRoutePlace(routeSuggestionSide ?? 'from', pin(point, 'Your location'));
-    } else {
-      switchView('explore');
-      selectPlace(pin(point, 'Current location'));
+      chooseRoutePlace(routeSuggestionSide ?? 'from', pin(devicePoint, deviceLocationLabel));
     }
-  }, () => showMapStatus('Could not read your location. Check browser permissions.'), { timeout: 7000 });
+  } catch {
+    showMapStatus('Could not read your location. Check browser permissions.');
+  }
 });
 window.addEventListener('keydown', (event) => {
   if (mapMenu.open || about.open || photoViewer.open || settings.open) return;
@@ -2748,9 +2847,17 @@ window.addEventListener('keydown', (event) => {
 
 async function startMap() {
   const finish = beginSearchLoading();
-  showMapStatus('Loading the Calgary map…');
+  showMapStatus('Loading the ' + (onlineBasemap?.name ?? region.name) + ' map…');
   void loadAreas();
   const container = byId('map');
+  container.addEventListener('pointerdown', cancelInitialLocationCentering, { capture: true, once: true });
+  container.addEventListener('wheel', cancelInitialLocationCentering, { capture: true, passive: true, once: true });
+  container.addEventListener('keydown', (event) => {
+    if (event.key.startsWith('Arrow') || ['+', '=', '-'].includes(event.key)) cancelInitialLocationCentering();
+  }, { capture: true });
+  for (const id of ['zoom-in', 'zoom-out', 'reset-map']) {
+    byId(id).addEventListener('click', cancelInitialLocationCentering, { once: true });
+  }
   const hover = createPlaceHover({
     shell: container.parentElement!,
     searchDock,
@@ -2793,6 +2900,7 @@ async function startMap() {
   mapView.onMoveEnd(refreshAreaWeather);
   syncResultPins();
   syncSearchArea();
+  mapView.setLocation(devicePoint);
   if (view === 'route' && activeJourney) drawJourneyOnMap();
   else if (selectedArea) mapView.showArea(selectedArea);
   else if (selected && !isLocality(selected)) {
@@ -2802,6 +2910,8 @@ async function startMap() {
     finish();
     window.addEventListener('hashchange', () => { void openSharedPlace(); });
     if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    mapReadyForLocation = true;
+    centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || categoryViewport) return;
     if (activeBrowse) void runExplore(false, true);
     if (submittedSearch && explorePins.length) frameBrowseResults(explorePins);
@@ -2821,8 +2931,9 @@ if ('ResizeObserver' in window) {
   observer.observe(resultsPanel);
   observer.observe(footer);
 }
-setupOffline();
+if (!onlineBasemap) setupOffline();
 syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
 void startMap();
+void watchSharedLocation();

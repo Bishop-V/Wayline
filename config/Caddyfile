@@ -5,6 +5,7 @@
 http://127.0.0.1:8088 {
 	root * dist
 	header Referrer-Policy no-referrer
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 
 	handle /api/vehicles {
 		root * .data/realtime

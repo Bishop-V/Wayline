@@ -1,0 +1,14 @@
+{
+  "name": "North America",
+  "archive": "north-america-20261201.pmtiles",
+  "source": "https://build.protomaps.com/20261201.pmtiles",
+  "boundaries": [
+    "https://download.geofabrik.de/north-america.geojson",
+    "https://download.geofabrik.de/central-america.geojson"
+  ],
+  "maxZoom": 15,
+  "center": [-99, 46],
+  "zoom": 3.4,
+  "minZoom": 2,
+  "wrap": true
+}

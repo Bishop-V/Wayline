@@ -3,7 +3,7 @@ import { setPlacePhoto, photoAttribution } from './place-photos';
 import type { Place, PlacePhoto, Point } from './places';
 import { createPhotoZoom } from './photo-zoom';
 import { supportedPoint } from './region';
-import { byId, drawIcons, element, icon, setControlLabel } from './ui';
+import { byId, element, icon, setControlLabel } from './ui';
 
 type PhotoViewerOptions = {
   theme: () => Theme;
@@ -99,7 +99,6 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
     galleryToggle.setAttribute('aria-expanded', String(!collapsed));
     setControlLabel(galleryToggle, collapsed ? 'Show photo gallery' : 'Hide photo gallery');
     galleryToggle.replaceChildren(icon(collapsed ? 'chevron-right' : 'chevron-left'));
-    drawIcons(galleryToggle);
   }
 
   function open({ name, point }: Place, photos: PlacePhoto[], trigger: HTMLButtonElement) {

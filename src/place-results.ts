@@ -1,7 +1,7 @@
 import { kindLabel, osmFeature } from './places';
 import type { Place } from './places';
 import { poiIcon } from './poi-symbols';
-import { drawIcons, element } from './ui';
+import { element } from './ui';
 
 export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void) {
   const button = element('button', 'result-row');
@@ -30,5 +30,4 @@ export function renderRows(list: HTMLElement, places: Place[], choose: (place: P
     return row;
   }));
   restoreFocus?.focus({ preventScroll: true });
-  drawIcons(list);
 }

@@ -218,8 +218,11 @@
 .search-field input { flex: 1; padding: 0.25rem 0.1rem 0.25rem 0.5rem; }
 .search-field input::placeholder { color: var(--muted); opacity: 1; }
 .search-field input::-webkit-search-cancel-button { display: none; }
-.route-field:focus-within, .search-field:has(input:focus-visible) { border-color: var(--focus); }
+.route-field:focus-within, #photo-viewer-search:has(input:focus-visible) { border-color: var(--focus); }
 .search-field input:focus, .route-field input:focus { outline: 0; }
+@media (forced-colors: active) {
+  #search-input:focus-visible { outline: 2px solid Highlight; }
+}
 .search-field button { display: grid; place-items: center; flex: none; width: var(--search-button-size); height: var(--search-button-size); padding: 0; border: 0; border-radius: 8px; background: transparent; }
 .search-field button[aria-pressed="true"] { background: var(--soft); }
 .search-field button:focus-visible { outline-offset: -2px; }
@@ -730,6 +733,17 @@
 
 .map-shell { position: absolute; inset: 0; background: var(--canvas); }
 #map { position: absolute; inset: 0; z-index: 0; }
+#map .location-marker {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #3478e5;
+  box-shadow: 0 0 0 7px rgb(52 120 229 / 23%), 0 1px 3px #0004;
+  pointer-events: none;
+  z-index: 3;
+}
 #map .maplibregl-canvas-container.maplibregl-interactive, #map.leaflet-grab { cursor: default; }
 .maplibregl-canvas.neighbourhood-hover, #map.leaflet-container.neighbourhood-hover { cursor: pointer; }
 #map .maplibregl-canvas-container.maplibregl-interactive:active, .leaflet-dragging #map.leaflet-grab { cursor: move; }

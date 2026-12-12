@@ -61,22 +61,28 @@ async function preparePack(report) {
   const cache = await caches.open(contentName);
   const keys = new Set();
   let count = 0;
-  for (const [href, hash] of Object.entries(files)) {
-    const url = new URL(href);
-    const key = cachedFileUrl(url, hash);
-    keys.add(key.href);
-    if (!(await cache.match(key))) {
-      const oldUrl = new URL(url);
-      oldUrl.pathname = oldUrl.pathname.replace(archivePattern, '.pmtiles');
-      let file = await legacy?.match(oldUrl);
-      if (!(await matchesDigest(file, hash))) {
-        file = await fetch(url, { cache: 'no-store', redirect: 'error' });
-        if (!(await matchesDigest(file, hash))) throw new Error('An offline map file changed during the download. Try updating again.');
+  const entries = Object.entries(files);
+  let cursor = 0;
+  const downloaders = Array.from({ length: Math.min(6, entries.length) }, async () => {
+    while (cursor < entries.length) {
+      const [href, hash] = entries[cursor++];
+      const url = new URL(href);
+      const key = cachedFileUrl(url, hash);
+      keys.add(key.href);
+      if (!(await cache.match(key))) {
+        const oldUrl = new URL(url);
+        oldUrl.pathname = oldUrl.pathname.replace(archivePattern, '.pmtiles');
+        let file = await legacy?.match(oldUrl);
+        if (!(await matchesDigest(file, hash))) {
+          file = await fetch(url, { cache: 'no-store', redirect: 'error' });
+          if (!(await matchesDigest(file, hash))) throw new Error('An offline map file changed during the download. Try updating again.');
+        }
+        await cache.put(key, file);
       }
-      await cache.put(key, file);
+      report({ progress: ++count, total: manifest.files.length });
     }
-    report({ progress: ++count, total: manifest.files.length });
-  }
+  });
+  await Promise.all(downloaders);
 
   const storage = await caches.open(metadataName);
   await storage.put(pointerUrl, Response.json(pack));

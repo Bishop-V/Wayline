@@ -230,7 +230,12 @@ export async function departureAlerts(place: Place, departures: Departure[]) {
   });
 }
 
-export function decodeLine({ points, precision, length }: EncodedLine): Point[] {
+const decodedLines = new WeakMap<EncodedLine, Point[]>();
+
+export function decodeLine(line: EncodedLine): Point[] {
+  const cached = decodedLines.get(line);
+  if (cached) return cached;
+  const { points, precision, length } = line;
   const factor = 10 ** precision;
   const result: Point[] = [];
   let offset = 0;
@@ -253,5 +258,6 @@ export function decodeLine({ points, precision, length }: EncodedLine): Point[] 
     lon += readDelta();
     result.push([lon / factor, lat / factor]);
   }
+  decodedLines.set(line, result);
   return result;
 }
