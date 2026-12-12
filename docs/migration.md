@@ -398,6 +398,18 @@ No new services, settings or Caddy routes. The "Describe your change" box in eve
 
 **Check:** open a place, choose Suggest an edit, type `(604) 873 7000` in Phone and click elsewhere. The box should change to `+1-604-873-7000`. Typing `311` should show a message under the box instead. Use `?osm=test` to try a save without touching the real map.
 
+## Clearer map contrast
+
+The map now reads as clearly as Google Maps: local streets are a light slate with a darker edge, main roads are white with a grey edge and a step wider, street and place names are dark slate (all pass WCAG AA), and parks and water are a little stronger. Buildings now appear at zoom 16, where Google Maps first draws them, instead of fading in from 14.5. This is the same on the 3D map, the 2D map and Android. Nothing new to install:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run build
+```
+
+**Check:** open the site over a residential area and zoom in until street names appear. Streets should show as clear grey-blue lines with dark names, and no building shapes yet. Zoom in about two steps more: buildings should appear.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

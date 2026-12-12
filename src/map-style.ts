@@ -1,7 +1,8 @@
 import { layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, sidewalkKinds, trailKinds } from './map-detail';
+import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt } from './map-detail';
+import type { WidthStops } from './map-detail';
 import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
@@ -112,6 +113,17 @@ const trunkColors: Record<string, 'highway' | 'highway_casing_early' | 'highway_
 // Major roads and highways draw their casing a second time above minor roads at overview zooms.
 // From this zoom only the lower copy draws, so casings sit under every road fill and junctions merge into one shape.
 const mergedCasingZoom = 12;
+
+const widthCurve = (stops: WidthStops, at: (width: number, zoom: number) => ExpressionSpecification | number = (width) => width) =>
+  ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
+/** Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. */
+const majorWidth = widthCurve(roadWidth.major, (width, zoom) =>
+  ['case', ['==', ['get', 'kind_detail'], 'trunk'], Math.max(width, widthAt(roadWidth.highway, zoom)), width]);
+const roadWidths: [RegExp, ExpressionSpecification][] = [
+  [/^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/, widthCurve(roadWidth.local)],
+  [/^roads_(?:(?:tunnels|bridges)_)?major(?:_casing(?:_early|_late)?)?$/, majorWidth],
+  [/^roads_(?:(?:tunnels|bridges)_)?highway(?:_casing(?:_early|_late)?)?$/, widthCurve(roadWidth.highway)],
+];
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
 
@@ -130,6 +142,11 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       // so their casing doesn't draw an arc across the road where they meet the ground.
       layer.layout = { ...layer.layout, 'line-join': 'round', ...(stackedRoad.test(layer.id) ? {} : { 'line-cap': 'round' }) };
     }
+    const width = layer.type === 'line' ? roadWidths.find(([pattern]) => pattern.test(layer.id))?.[1] : undefined;
+    if (width && layer.type === 'line') {
+      // Casings draw around the fill, so they take the fill width as their gap.
+      layer.paint = { ...layer.paint, [layer.id.includes('_casing') ? 'line-gap-width' : 'line-width']: width };
+    }
     const trunkColor = trunkColors[layer.id];
     if (trunkColor && layer.type === 'line') {
       // Trunk roads are tagged major_road, but read as highways: draw them in the highway colours.
@@ -147,7 +164,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       layer.paint = {
         'fill-color': palette.buildings,
         'fill-outline-color': palette.buildingEdge,
-        'fill-opacity': ['interpolate', ['linear'], ['zoom'], mapDetail.building, 0.2, 15, 0.4, 16, 0.76, 18, 0.94],
+        // Buildings appear where Google Maps first shows them, fading in over half a zoom like parking lots.
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'], mapDetail.building, 0, mapDetail.building + 0.5, 0.85, 18, 0.95],
       };
     }
     if (layer.id === 'roads_other' && layer.type === 'line') {
@@ -182,7 +200,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
     }
     if (layer.id === 'roads_labels_minor') {
       layer.minzoom = roadBands.local.labelZoom;
-      layer.layout['text-size'] = 11;
+      layer.layout['text-size'] = 12;
       layer.layout['symbol-spacing'] = 325;
     }
     if (layer.id === 'roads_labels_major') layer.layout['symbol-spacing'] = [
