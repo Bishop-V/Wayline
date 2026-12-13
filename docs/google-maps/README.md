@@ -35,7 +35,7 @@ Last checked: **2026-12-12**. Every claim links to the page it came from, and ea
   - **Not checked**: nobody has compared Wayline with this yet.
 
   Wayline doesn't need to match Google Maps exactly. When a change chooses not to follow a Google behaviour, mark it **Won't match** with the reason, so nobody later "fixes" it back. A blank entry means the row is background or not confirmed. The entries were written from the code on `main` at commit `46c3bd4` and [docs/migration.md](../migration.md); update them when you change a feature.
-- **Always document what you match.** Google doesn't publish its source or most of its rules, so these pages are the reference. Any change that matches a Google Maps behaviour records that behaviour here in the same pull request, with a source link or, when it came from looking at Google Maps or a screenshot, as an entry in [Observations](observations.md) with the date. This rule is also in [CLAUDE.md](../../CLAUDE.md).
+- **Always document what you match.** Google doesn't publish its source or most of its rules, so these pages are the reference. Any change that matches a Google Maps behaviour records that behaviour here in the same pull request, with a source link or, when it came from looking at Google Maps or a screenshot, as an entry in [Observations](observations.md) with the date. This rule is also in [AGENTS.md](../../AGENTS.md).
 - **Don't copy Google.** Match the behaviour and the place of things, not Google's wording, icons, colours or images. Wayline must stay city-agnostic, so no example here should become a Calgary-only rule.
 
 ## Gaps: things these notes could not confirm
