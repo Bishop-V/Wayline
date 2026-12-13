@@ -65,7 +65,8 @@ const colors = {
   services: '#5f6b78',
   // Google Maps marks cash machines in a blue violet of their own.
   cash: '#5c6bc0',
-  // Google Maps puts casinos, event centres and historic landmarks in a purple family; this violet is Wayline's own.
+  // Google Maps puts casinos, event centres, historic landmarks, museums, galleries and theatres in a purple family;
+  // this violet is Wayline's own.
   attractions: '#8a4bc2',
   parking: '#4a6aa6',
   worship: '#6a6f78',
@@ -133,11 +134,11 @@ category(PawPrint, colors.nature, 12, ['zoo'], 10.75);
 category(Camera, colors.sights, 12, ['aquarium', 'theme_park'], 10.75);
 category(Camera, colors.sights, 13.5, ['attraction'], 11.75);
 category(Camera, colors.sights, 14.5, ['viewpoint', 'artwork']);
-category(Landmark, colors.sights, 13.25, ['museum'], 12);
+category(Landmark, colors.attractions, 13.25, ['museum'], 12);
 category(venueSign, colors.attractions, 13.25, ['stadium'], 12);
 category(Film, colors.sights, 14, ['cinema']);
-category(Drama, colors.sights, 14, ['theatre']);
-category(Palette, colors.sights, 14, ['gallery', 'arts_centre']);
+category(Drama, colors.attractions, 14, ['theatre']);
+category(Palette, colors.attractions, 14, ['gallery', 'arts_centre']);
 category(Castle, colors.attractions, 14, ['monument', 'castle', 'fort', 'ruins', 'archaeological_site', 'ship'], 13);
 // Other historic places are often just old houses, so they wait a little longer.
 category(Castle, colors.attractions, 15, ['historic'], 13.5);
