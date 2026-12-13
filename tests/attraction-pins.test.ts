@@ -44,7 +44,9 @@ test('each kind has its own sign', () => {
 
 test('colour families follow Google Maps: purple for casinos, venues and history, green for the outdoors', () => {
   const purple = symbols.poiSymbol('casino').color;
-  for (const kind of ['events_venue', 'stadium', 'monument', 'historic']) assert.equal(symbols.poiSymbol(kind).color, purple, kind);
+  for (const kind of ['events_venue', 'stadium', 'monument', 'historic', 'museum', 'gallery', 'arts_centre', 'theatre']) {
+    assert.equal(symbols.poiSymbol(kind).color, purple, kind);
+  }
   const green = symbols.poiSymbol('park').color;
   for (const kind of ['golf_course', 'zoo', 'camp_site', 'trailhead', 'nature_reserve']) {
     assert.equal(symbols.poiSymbol(kind).color, green, kind);
