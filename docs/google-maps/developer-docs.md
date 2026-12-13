@@ -43,8 +43,10 @@ These pages are reference only. Don't copy Google's icons, images, colours or te
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Google's ready-made full place card can show name, address, rating, type, price, an accessible entrance icon, hours, popular times, website, phone, AI summary, highlights, review summary, reviews, features and photos, always in Google's own order (not listed). | [Place Details element][dev-ui-details] | **Partly.** No popular times or AI summaries; see [Place pages](place-pages.md). |
-| The compact card shows one photo, name, rating, type, price, accessibility icon and whether it's open now. | [Place Details element][dev-ui-details] | **Not checked.** Compare the map place preview ([map-place-preview.ts](../../src/map-place-preview.ts)). |
+| Google's ready-made full place card can show name, address, rating, type, price, an accessible entrance icon, hours, popular times, website, phone, AI summary, highlights, review summary, reviews, features and photos. | [Place Details element][dev-ui-details] | **Partly.** No popular times or AI summaries; see [Place pages](place-pages.md). |
+| The full card always shows its parts in one fixed order, whatever order the developer lists them in: address, rating, type, price, accessible entrance icon, hours, website, phone, AI summary (or Google's editorial summary when there is none), highlights for that kind of place, review summary, reviews, then features. Checked 2026-12-13. Recommended width 250 to 400 px; the card scrolls inside the height it's given. This is the closest thing Google publishes to the order of a place page. | [Place Details element][dev-ui-details] | **Not checked.** Compare the order of the Overview tab in [main.ts](../../src/main.ts) before reordering it. |
+| The compact card shows one photo, name, rating, type, price, accessibility icon and whether it's open now. It can lie horizontal or vertical; below 350 px wide the horizontal card drops its picture, and long lines can be cut to one line instead of wrapping. Google meant it for info windows, sharing a place in a chat and mentioning a place in an article. | [Place Details element][dev-ui-details] | **Partly.** The map's hover preview shows photos, name, rating, kind, wheelchair access and whether it's open, but no price ([map-place-preview.ts](../../src/map-place-preview.ts)). |
+| Google's set of ready-made place parts (Places UI Kit, marked experimental, page updated 2026-10-23): a details card and a compact card, a search list fed by a nearby or text search, a list for a set of chosen places, and a simple autocomplete box that returns the picked place. Paid "advanced" versions add action buttons and let people search and filter reviews and photos. | [Places UI Kit][dev-ui-kit] | Background only. The "search and filter reviews and photos" part matches the review topics described in [Place pages](place-pages.md). |
 
 ## Routes
 
@@ -58,6 +60,30 @@ These pages are reference only. Don't copy Google's icons, images, colours or te
 | Transit can prefer buses, subways, trains, light rail or rail, and less walking or fewer transfers. It takes no stops and no avoid options, and plans from 7 days back to 100 days ahead. A fare shows only when every part can be priced. | [Transit routes][dev-transit] | **Matches** the preferences. **Not checked:** the date range and fares. |
 | Fuel-efficient routes are offered when they take about as long, in 48 countries. | [Eco routes][dev-eco] | **Doesn't match.** |
 | Each step has one of 22 manoeuvre types, which picks its icon, and ready-made distance and time text. | [Compute routes][dev-compute-routes] | **Not checked.** Compare the navigation steps ([navigation-core.ts](../../src/navigation-core.ts)). |
+
+## Searching along a route
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| A text search can be limited to a route by sending the route's line. Results are the matching places that add the least detour between the route's start and end. A different start can be given to skip the part already driven. A route that starts and ends in nearly the same spot may find nothing. Checked 2026-12-13. | [Search along route][dev-sar] | **Doesn't match.** Wayline can't search along a route, in directions or during navigation ([navigation.ts](../../src/navigation.ts)). |
+
+## Air quality and pollen
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Google's air quality map tiles come in eight kinds: its own Universal Air Quality Index in two colour schemes, a fine-dust (PM2.5) map, and the national indices of the US, Canada, the UK, Germany and France. Pollen tiles cover tree, grass and weed pollen. The tiles show current conditions, and a value read from them may be kept for up to an hour. Checked 2026-12-13. | [Air quality and pollen guide][dev-aq-pollen] | **Partly.** Wayline's Air quality layer uses the US AQI everywhere ([map-layers.ts](../../src/map-layers.ts)). Using the local index where there is one fits Wayline's any-city rule. No pollen layer. |
+
+## AI answers with maps
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Google offered developers a "Contextual View" in November 2025: an AI chat answer shown with places, 2D and 3D maps with markers, photos and reviews. It was withdrawn on 15 June 2026 and replaced by the "Maps Agentic UI Toolkit", whose parts are a compact place card, an embedded map, a map with routes, and a map with background details and pictures. Answers that use Google's map data must show their Google Maps sources right after the text they support. Both are experimental. Checked 2026-12-13. | [Contextual View announcement][dev-contextual-blog], [Agentic UI Toolkit][dev-agentic] | **Doesn't match.** No AI answers. This is the closest published picture of how Ask Maps lays out an answer: text with place cards and a map. |
+
+## Light and dark styles
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Since September 2025 (preview), a developer's map style can follow the system's light or dark setting, switch at once while the app runs, and keep its changes when moving between the road map and satellite. | [Styles for map types and modes][dev-style-modes] | **Matches.** Settings > Appearance follows the system or forces light or dark ([index.html](../../index.html)). |
 
 ## Links
 
@@ -99,6 +125,15 @@ All checked 2026-12-12, on developers.google.com. Dates are each page's own "las
 - [Eco routes][dev-eco] (2026-11-19)
 - [Maps URLs][dev-urls] (2026-12-02)
 
+Read 2026-12-13:
+
+- [Places UI Kit][dev-ui-kit] (2026-10-23)
+- [Search along route][dev-sar] (read on Google's China mirror, since the main site blocked the reader)
+- [Air quality and pollen guide][dev-aq-pollen]
+- [Contextual View announcement][dev-contextual-blog] (Google Maps Platform blog, 2025-11-10, with a June 2026 editor's note)
+- [Agentic UI Toolkit][dev-agentic] (2026-11-10)
+- [Styles for map types and modes][dev-style-modes] (Google Maps Platform blog, 2025-09-29)
+
 [dev-home]: https://developers.google.com/maps/documentation
 [dev-place-types]: https://developers.google.com/maps/documentation/places/web-service/place-types
 [dev-places-ref]: https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places
@@ -128,3 +163,9 @@ All checked 2026-12-12, on developers.google.com. Dates are each page's own "las
 [dev-transit]: https://developers.google.com/maps/documentation/routes/transit-route
 [dev-eco]: https://developers.google.com/maps/documentation/routes/eco-routes
 [dev-urls]: https://developers.google.com/maps/documentation/urls/get-started
+[dev-ui-kit]: https://developers.google.com/maps/documentation/javascript/places-ui-kit/overview
+[dev-sar]: https://developers.google.cn/maps/documentation/places/web-service/search-along-route
+[dev-aq-pollen]: https://developers.google.com/maps/architecture/air-quality-pollen-areas-routes
+[dev-contextual-blog]: https://mapsplatform.google.com/resources/blog/introducing-contextual-view-in-google-maps-ai-kit-bring-your-ai-chat-to-life-with-interactive-google-maps-experiences/
+[dev-agentic]: https://developers.google.cn/maps/documentation/javascript/maps-contextual-view
+[dev-style-modes]: https://mapsplatform.google.com/intl/es-419_mx/resources/blog/customizing-styles-for-map-types-and-modes-is-now-in-preview/

@@ -28,7 +28,21 @@ What Google Maps shows when you open a place, and how people add to it. Checked 
 | Reviews are public and show the writer's name. Anonymous reviews aren't allowed. An edited review shows the date of its last edit. | [Reviews help (Android)][hc-reviews-android] | **Not checked.** |
 | Since late 2024 (US, mobile), Gemini writes a summary of reviews under the rating breakdown, and a box lets people ask questions about the place; answers quote reviews. | [9to5Google, Oct 2024][9to5-gemini-2024] | **Doesn't match.** No summaries. |
 | The old Questions and answers section was phased out in December 2025, replaced by an "Ask" button that answers from the business profile, its reviews and its website. Reported by a blog quoting Google's forum, not by Google directly. | [Capconvert][capconvert-qa] (blog) | **Doesn't match.** No Q&A. |
-| **Not confirmed:** today's review sort options and topic filters. | | |
+| On a computer, "Helpful" votes for a review; the writer is told, but not who voted. Click again to take the vote back. "Flag as inappropriate" under More reports a review. Checked 2026-12-13. | [Reviews help (computer)][hc-reviews] | **Doesn't match.** Mangrove reviews are shown read-only; votes and reports happen on Mangrove. |
+| Editing a review changes its date to the date of the last edit. Your own reviews are edited or deleted from Menu > Your contributions > Reviews. | [Reviews help (computer)][hc-reviews] | **Not checked.** Wayline shows the date Mangrove gives (`issued`); whether an edited Mangrove review gets a new date wasn't checked. |
+| Since November 2025, on Android, iOS and the computer, people can post reviews under a nickname and their own picture instead of their real name. Reviews stay tied to the Google account. | [Google blog, Nov 2025][blog-nov-2025-holiday], [9to5Google, Nov 2025][9to5-nicknames] | **Matches.** Mangrove reviews show the writer's chosen nickname, or "Mangrove reviewer" when there is none ([main.ts](../../src/main.ts)). |
+| **Place topics:** with enough reviews, Google picks short keywords and phrases that people often mention. They show as chips that filter the reviews to that topic, and may show whether people felt good or bad about it. Owners can't set them. | [Business summaries help][hc-summaries] | **Doesn't match.** Few places have enough Mangrove reviews for topics to mean anything yet. |
+| **Review snippets:** quotes picked from reviews, with often-mentioned words in bold and a count of how many other people said the same. | [Business summaries help][hc-summaries] | **Doesn't match.** |
+| Hotels on the computer get one reviews section that mixes Google reviews with reviews from other sites, with summaries licensed from a review company. | [Business summaries help][hc-summaries] | **Won't match:** Wayline uses open reviews only and has no licensed review data. |
+| **Not confirmed:** today's review sort options. No Google page lists them; only reseller and scraper sites do. | | **Doesn't match.** Wayline lists reviews in the order Mangrove returns them, with no sort control. |
+
+## Summaries and tips
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| A place can have three kinds of short text: a description the owner writes, an editorial summary written by Google's own writers (shown on the map and by the rating), and snippets built from reviews. A wrong summary can be reported from More > Report summary. Checked 2026-12-13. | [Business summaries help][hc-summaries] | **Partly.** Places linked to Wikidata show a short overview with "Read more" ([places.ts](../../src/places.ts), `renderPlaceDescription` in [main.ts](../../src/main.ts)). No owner descriptions. |
+| **Know before you go** (November 2025, US, Android and iOS): Gemini reads reviews and other sources and lists tips such as how to book, dishes people like and where to park. Each tip opens for more detail. | [Google blog, Nov 2025][blog-nov-2025-holiday] | **Doesn't match.** No AI summaries. |
+| **Menu highlights:** a restaurant's popular dishes with photos and reviews. **Reserve:** book a table through a booking partner. **Directory** tab at airports: restaurants, shops, lounges, parking and car hire inside. All listed in Google's February 2025 post; platforms not stated. | [Google blog, Feb 2025][blog-20-features] | **Won't match** menu highlights and Reserve: OpenStreetMap has no dish data, and Wayline has no booking partners. Directory: **Not checked** against Wayline's indoor maps ([indoor.ts](../../src/indoor.ts)). |
 
 ## Popular times and wait times
 
@@ -61,10 +75,11 @@ More on editing in [Contributions](contributions.md).
 
 ## Sources
 
-All checked 2026-12-12.
+All checked 2026-12-12, except the pages marked 2026-12-13.
 
-- Google Help Center: [Suggest an edit help][hc-edit], [Reviews help (computer)][hc-reviews], [Reviews help (Android)][hc-reviews-android], [Business Profile help][hc-popular], [Claim help][hc-claim], [Accessibility help (Android)][hc-a11y-android]
-- News: [9to5Google, Jan 2025][9to5-sheets], [9to5Google, Sep 2025][9to5-m3], [9to5Google, Oct 2024][9to5-gemini-2024], [Android Authority, Jul 2025][aa-teardown], [Search Engine Roundtable, 2022][ser-tabs]
+- Google Help Center: [Suggest an edit help][hc-edit], [Reviews help (computer)][hc-reviews], [Reviews help (Android)][hc-reviews-android], [Business Profile help][hc-popular], [Claim help][hc-claim], [Accessibility help (Android)][hc-a11y-android], [Business summaries help][hc-summaries] (2026-12-13)
+- Google blog: [Feb 2025][blog-20-features], [Nov 2025][blog-nov-2025-holiday] (both 2026-12-13)
+- News: [9to5Google, Jan 2025][9to5-sheets], [9to5Google, Sep 2025][9to5-m3], [9to5Google, Oct 2024][9to5-gemini-2024], [Android Authority, Jul 2025][aa-teardown], [Search Engine Roundtable, 2022][ser-tabs], [9to5Google, Nov 2025][9to5-nicknames] (2026-12-13)
 - Blog: [Capconvert][capconvert-qa]
 
 [hc-edit]: https://support.google.com/maps/answer/7084895
@@ -78,4 +93,8 @@ All checked 2026-12-12.
 [9to5-gemini-2024]: https://9to5google.com/2024/10/31/google-maps-gemini/
 [aa-teardown]: https://www.androidauthority.com/google-maps-listing-page-ui-tweaks-3579240/
 [ser-tabs]: https://www.seroundtable.com/google-maps-new-local-panel-with-images-tabs-33673.html
+[hc-summaries]: https://support.google.com/business/answer/6088158
+[blog-20-features]: https://blog.google/products/maps/20-years-google-maps-20-features/
+[blog-nov-2025-holiday]: https://blog.google/products-and-platforms/products/maps/holiday-gemini-tips-new-explore-tab/
+[9to5-nicknames]: https://9to5google.com/2025/11/19/google-maps-review-nicknames/
 [capconvert-qa]: https://www.capconvert.com/learn/blog/google-s-new-ask-button-is-replacing-q-a-in-maps-how-to-optimize-for-it
