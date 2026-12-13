@@ -9,6 +9,7 @@ let server: ViteDevServer;
 let mapStyle: typeof import('../src/map-style.ts').mapStyle;
 let mapPalette: typeof import('../src/map-palette.ts').mapPalette;
 let poiStyle: typeof import('../src/poi-symbols.ts').poiStyle;
+let filterKinds: typeof import('../src/map-style.ts').filterKinds;
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
@@ -16,7 +17,7 @@ before(async () => {
     root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
     server: { middlewareMode: true },
   });
-  ({ mapStyle } = await server.ssrLoadModule('/src/map-style.ts'));
+  ({ mapStyle, filterKinds } = await server.ssrLoadModule('/src/map-style.ts'));
   ({ mapPalette } = await server.ssrLoadModule('/src/map-palette.ts'));
   ({ poiStyle } = await server.ssrLoadModule('/src/poi-symbols.ts'));
 });
@@ -167,4 +168,18 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
     assert.ok(widthAt('roads_major', zoom) > widthAt('roads_minor', zoom), `zoom ${zoom}`);
     assert.ok(widthAt('roads_highway', zoom) > widthAt('roads_major', zoom), `zoom ${zoom}`);
   }
+});
+
+test('a selected area\'s own map label can be found by kind in every place label layer', () => {
+  // The WebGL map copies the selected city or neighbourhood's label above the pins, limited to the kinds its layer draws.
+  const layers = mapStyle('light').layers;
+  const kinds = (id: string) => filterKinds(layers.find((layer) => layer.id === id)?.filter);
+  assert.deepEqual(kinds('places_locality'), ['locality']);
+  assert.deepEqual(kinds('places_region'), ['region']);
+  assert.deepEqual(kinds('places_country'), ['country']);
+  assert.ok(kinds('places_subplace')?.includes('neighbourhood'));
+  assert.deepEqual(filterKinds(['in', 'kind', 'neighbourhood', 'macrohood']), ['neighbourhood', 'macrohood']);
+  assert.deepEqual(filterKinds(['==', ['get', 'kind'], 'locality']), ['locality']);
+  assert.equal(filterKinds(['==', 'name', 'Calgary']), undefined);
+  assert.equal(filterKinds(undefined), undefined);
 });

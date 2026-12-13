@@ -1014,7 +1014,3 @@ export function measurePointElement(index: number, count: number, remove: () => 
   return point;
 }
 
-/** A selected locality's name: larger for a city or town than for a neighbourhood or district. */
-export const selectedTitleSize = (place: Pick<Place, 'kind'>) =>
-  ['country', 'region', 'state', 'province', 'locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind) ? 18 : 15;
-export const selectedTitleColor = { light: '#c5221f', dark: '#f28b82' } as const;

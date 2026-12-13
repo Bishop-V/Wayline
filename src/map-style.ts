@@ -17,6 +17,26 @@ export const campusKinds = ['college', 'university'];
 export const neighbourhoodFilter = [
   'all', ['in', ['get', 'kind'], ['literal', neighbourhoodKinds]], ['has', 'name'],
 ] satisfies ExpressionSpecification;
+/** The place kinds a label layer's filter lets through, read from the simple kind filters map styles use. */
+export function filterKinds(filter: unknown): string[] | undefined {
+  if (!Array.isArray(filter)) return;
+  const [op, subject, ...values] = filter as unknown[];
+  if (op === 'all') {
+    for (const part of filter.slice(1)) {
+      const kinds = filterKinds(part);
+      if (kinds) return kinds;
+    }
+    return;
+  }
+  const strings = (list: unknown[]) => list.filter((value): value is string => typeof value === 'string');
+  // Old-style filters: ['==', 'kind', 'locality'] and ['in', 'kind', 'neighbourhood', 'macrohood'].
+  if (subject === 'kind') return op === '==' || op === 'in' ? strings(values) : undefined;
+  // Expressions: ['==', ['get', 'kind'], 'locality'] and ['in', ['get', 'kind'], ['literal', [...]]].
+  if (!Array.isArray(subject) || subject[0] !== 'get' || subject[1] !== 'kind') return;
+  const [value] = values;
+  if (op === '==' && typeof value === 'string') return [value];
+  if (op === 'in' && Array.isArray(value) && value[0] === 'literal' && Array.isArray(value[1])) return strings(value[1]);
+}
 const localRoadLayer = /^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/;
 const otherRoadLayer = /^roads_(?:(?:tunnels|bridges)_)?other(?:_casing)?$/;
 const accessRoadLayer = /^roads_minor_service(?:_casing)?$/;
