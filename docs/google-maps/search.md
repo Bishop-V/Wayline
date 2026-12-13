@@ -8,7 +8,8 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 |---|---|---|
 | Type an address, place or kind of place, then press Enter or click the search icon. | [Search help][hc-search] | **Matches.** The search bar is at the top left, and `/` focuses it ([main.ts](../../src/main.ts)). |
 | Suggestions appear while you type, and can include places that are "relevant to you". | [Search help][hc-search] | **Matches.** Recent searches and live suggestions share one dropdown; up to five matching places while typing ([architecture.md](../architecture.md)). |
-| You can remove a suggestion: on the web hover and click Delete, on Android press and hold, then Delete. | [Search help][hc-search] | **Not checked.** Check whether recent searches can be removed one by one. |
+| You can remove a suggestion: on the web hover and click Delete, on Android press and hold, then Delete. | [Search help][hc-search] | **Doesn't match.** Recent searches in the search dropdown have no remove button; they can only be replaced by newer ones. Places in the Recents panel can be removed one by one ([recents.ts](../../src/recents.ts)). |
+| The web's Recents list keeps recent searches grouped by location. From there they can be saved to a list or copied, and each can be deleted by hovering and clicking Delete. Checked 2026-12-13. | [Search help][hc-search] | **Partly.** Wayline's Recents panel groups places by day, not by location, and copies links; there are no lists to save to ([recents.ts](../../src/recents.ts)). |
 | **Not confirmed:** how the suggestion list is laid out (places, categories, recent searches and query predictions mixed or grouped). | | |
 
 ## Category chips
@@ -33,7 +34,7 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | In 2016 the web results list refreshed itself as you moved the map, with a checkbox to turn that off. | [Search Engine Roundtable, 2016][ser-2016] | **Partly.** Results stay put while the map moves, and a **Search this area** button replaces them with the current view ([architecture.md](../architecture.md)). |
-| **Not confirmed:** today's "Search this area" behaviour on google.com/maps. | | |
+| **Not confirmed:** today's "Search this area" behaviour on google.com/maps. Google's computer search help, read again on 2026-12-13, still doesn't mention it. | [Search help][hc-search] | |
 
 ## Filters
 
@@ -41,6 +42,12 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 |---|---|---|
 | The web help names Price, Hours and Hotel information filters. | [Search help][hc-search] | **Partly.** Price ($ to $$$$, where places have price tiers), Rating (3+, 4+, 4.5+ stars, from Mangrove reviews), Open now, and a Category menu. |
 | **Not confirmed:** the full chip list (Open now, Top rated, Rating and others) as it appears today. | | |
+
+## How results are ranked
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Local results are ranked mainly by relevance, distance and prominence. Google says payment doesn't change the ranking and that paid content is labelled. Ask Maps uses the same three factors. Checked 2026-12-13. | [Search help][hc-search], [Ask Maps help][hc-ask-maps] | **Not checked.** Wayline ranks with its own rules in [place-search.ts](../../src/place-search.ts); nobody has compared them with these three factors. Wayline has no paid placement. |
 
 ## Ads
 
@@ -52,13 +59,26 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 
 See [Changes in 2025 and 2026](changes-2025-2026.md) for the full story. In short: since March 2026 on mobile, and later on the computer through Menu > Ask Maps, people can ask questions in plain words and get a chat-style answer with places, a custom map and directions ([Ask Maps help][hc-ask-maps], [Google blog][blog-ask-maps]). Wayline has no AI search.
 
+What Google's help says about Ask Maps on a computer, read 2026-12-13 ([Ask Maps help][hc-ask-maps]):
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Opened from Menu > Ask Maps. Needs WebGL. You type a question and can ask follow-ups. Naming a destination gives ways to get there by driving, transit, cycling or walking, plus other transport services where available. | [Ask Maps help][hc-ask-maps] | **Doesn't match.** No AI search. |
+| History keeps past chats. A chat can only be deleted whole, not in part. | [Ask Maps help][hc-ask-maps] | **Doesn't match.** |
+| Share makes a public link to a chat. Follow-ups asked after sharing aren't in the shared copy, and deleting the link leaves the private chat. | [Ask Maps help][hc-ask-maps] | **Doesn't match.** |
+| Each answer has thumbs up and down, with a reason and details for thumbs down, and a way to report a problem. Google warns that answers can be wrong and suggests checking the linked sources. | [Ask Maps help][hc-ask-maps] | **Doesn't match.** |
+| A Local Guides forum post from 10 April 2026 says Ask Maps had reached desktops in the US, that it takes text or voice, and (from a reply in Mexico) that it only showed when Maps was set to English. This is a forum post, not Google. The [changes page](changes-2025-2026.md) also cites a blog that dates the desktop rollout to mid-October 2026; the two don't agree. | [Local Guides Connect][lgc-ask-desktop] (forum) | |
+
+Any Wayline version would need a privacy design that fits Wayline's "stays in your browser" promise, and its own name.
+
 ## Sources
 
-All checked 2026-12-12.
+All checked 2026-12-12; Search help and Ask Maps help read again 2026-12-13.
 
 - Google Help Center: [Search help][hc-search], [Ads help][hc-ads], [Ask Maps help][hc-ask-maps]
 - Google blog: [Ask Maps announcement][blog-ask-maps]
 - News: [Android Police][ap-ask-maps], [9to5Google][9to5-ask-maps], [Search Engine Roundtable, 2016][ser-2016]
+- Forum: [Local Guides Connect, Apr 2026][lgc-ask-desktop] (checked 2026-12-13)
 
 [hc-search]: https://support.google.com/maps/answer/3092445
 [hc-ads]: https://support.google.com/maps/answer/9947218
@@ -67,3 +87,4 @@ All checked 2026-12-12.
 [ap-ask-maps]: https://www.androidpolice.com/google-maps-immersive-navigation-ask-maps-chat-rollout/
 [9to5-ask-maps]: https://9to5google.com/2026/03/12/google-ask-maps/
 [ser-2016]: https://www.seroundtable.com/google-maps-updates-search-interface-22888.html
+[lgc-ask-desktop]: https://www.localguidesconnect.com/t/ask-maps-has-arrived-on-desktop/514123

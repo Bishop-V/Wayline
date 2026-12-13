@@ -12,6 +12,7 @@ How Google Maps keeps places you care about, remembers what you looked at, and s
 | Since September 2023 (mobile), a list's icon can be any emoji, and every place in that list shows that emoji on the map. Several lists can show at once. | [9to5Google, Sep 2023][9to5-emoji] | **Doesn't match.** Saved places show with the normal pins. |
 | Shared lists can have collaborators who add places and notes; everyone sees who added what. Since November 2023 (mobile), a group list can be started from a shared place, with heart and thumbs-down votes. | [Lists help][hc-lists], [Google blog, Nov 2023][blog-nov-2023] | **Doesn't match.** No accounts sync for saved places yet; accounts exist ([accounts.md](../accounts.md)) but saved places stay in the browser. |
 | Lists can be exported with Google Takeout. | [Lists help][hc-lists] | **Doesn't match.** |
+| Someone who opens a shared list's link can "Save list"; it then shows under "Lists you saved". There is no separate follow feature. Android orders places by hand with Edit > "Customize list order". Checked 2026-12-13; the help page only gives Android steps. | [Lists help][hc-lists] | **Doesn't match.** |
 
 ## Recents
 
@@ -40,6 +41,22 @@ How Google Maps keeps places you care about, remembers what you looked at, and s
 | Menu > "Share or embed map" shares the current view. You can't share saved places, a map with a measurement on it, or an image of the map. | [Share help][hc-share] | **Matches.** The address bar keeps the view (`#map=zoom/lat/lon`). |
 | The right-click menu also offers Share this location. | See [Map menu](map-menu-and-measure.md) | **Matches.** "Share this location" in the map menu. |
 
+### Embedding a map
+
+Google's Maps Embed API turns a map into an iframe address with no JavaScript. It has five modes ([Embed API guide][dev-embed], [Embed API quick reference][dev-embed-ref], checked 2026-12-13):
+
+| Mode | Needs | Can also take |
+|---|---|---|
+| `place` | `q`: a name, address, plus code or place ID | `center`, `zoom` (0 to 21), `maptype` (`roadmap` or `satellite`), `language`, `region` |
+| `view` | `center` | `zoom`, `maptype`, `language`, `region` |
+| `directions` | `origin`, `destination` | up to 20 `waypoints`; `mode` (driving, walking, bicycling, transit, flying; left out, the embed shows the most relevant modes); `avoid` tolls, ferries, highways (prefers other roads rather than forbidding them); `units` (left out, the origin's country decides) |
+| `streetview` | `location` or `pano` | `heading`, `pitch`, `fov` (10° to 100°, default 90°) |
+| `search` | `q`, which may name the area ("in Seattle") | the same as `view` |
+
+The embed must be at least 200 px each way, Google suggests letting it go full screen, and it may show ads. The `language` setting changes labels only where that region's tiles support it; `region` decides borders and labels.
+
+**Doesn't match.** Wayline has no embed. A Wayline embed could reuse its own hash links (`#map=…`, `#pin=…`) on a stripped-down page, with no key needed, since its data is open. It would show no ads, and it would need OpenStreetMap's credit line kept visible.
+
 ### Google's public link formats
 
 Google documents stable links that open Maps without an API key. They need `api=1` and must stay under 2,048 characters ([Maps URLs docs][dev-urls]):
@@ -64,7 +81,7 @@ Google documents stable links that open Maps without an API key. They need `api=
 All checked 2026-12-12.
 
 - Google Help Center: [Save places help][hc-save], [Lists help][hc-lists], [Search help][hc-search], [You tab help][hc-you], [Get started help][hc-start], [Share help][hc-share], [Location sharing help][hc-location-sharing]
-- Google developer docs: [Maps URLs docs][dev-urls]
+- Google developer docs: [Maps URLs docs][dev-urls], [Embed API guide][dev-embed] and [quick reference][dev-embed-ref] (2026-12-13)
 - Google blog: [Jun 2023][blog-jun-2023], [Nov 2023][blog-nov-2023]
 - News: [9to5Google, Mar 2023][9to5-sidebar], [Chrome Unboxed, 2023][cu-sidebar], [9to5Google, Sep 2023][9to5-emoji], [Android Authority][aa-recent-places]
 
@@ -76,6 +93,8 @@ All checked 2026-12-12.
 [hc-share]: https://support.google.com/maps/answer/72644
 [hc-location-sharing]: https://support.google.com/maps/answer/15437054
 [dev-urls]: https://developers.google.com/maps/documentation/urls/get-started
+[dev-embed]: https://developers.google.com/maps/documentation/embed/embedding-map
+[dev-embed-ref]: https://developers.google.com/maps/documentation/embed/quick-reference
 [blog-jun-2023]: https://blog.google/products/maps/google-maps-updates-immersive-view-trip-planning/
 [blog-nov-2023]: https://blog.google/products/maps/google-maps-updates-november-2023/
 [9to5-sidebar]: https://9to5google.com/2023/03/17/google-maps-sidebar/
