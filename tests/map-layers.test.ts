@@ -72,6 +72,11 @@ test('air quality uses European AQI in Europe and US AQI elsewhere', async () =>
   }
 });
 
+test('air quality legend scale follows the map centre in Paris and Vancouver', () => {
+  assert.equal(layers.aqiScaleAt([2.35, 48.86]), 'european');
+  assert.equal(layers.aqiScaleAt([-123.12, 49.28]), 'us');
+});
+
 test('travel time asks Valhalla for one area around the chosen place', () => {
   const request = layers.isochroneRequest([-0.1276, 51.5072], 'WALK', 15);
   assert.equal(request.costing, 'pedestrian');

@@ -23,7 +23,7 @@ How Google Maps switches map types and extra layers, what each layer's colours m
 | Street View | Blue lines show where Street View imagery exists. | **Won't match:** Google's imagery isn't open, so Wayline's **Street photos** layer shows Panoramax coverage instead, and a picture opens in Panoramax's viewer. |
 | Name of the street-level layer | Google calls it "Street View". | **Won't match: name.** "Street View" is Google's trademark, so Wayline calls its layer **Street photos** and never uses Google's name for its own features. |
 | Globe view | Shows the Earth as a globe when zoomed out. In Satellite, a 3D button at the lower right (below the compass) adds 3D buildings and imagery. Needs WebGL; weaker computers get a 2D mode. | **Partly.** Globe view with the worldwide basemap. No 3D buildings. |
-| Air quality | Shows air quality on the map. | **Partly.** From Open-Meteo, European AQI in European countries and US AQI elsewhere. |
+| Air quality | Shows air quality on the map. | **Partly.** From Open-Meteo, European AQI in European countries and US AQI elsewhere. The legend shows only the scale for the map centre and updates as the map moves. |
 | Travel time | Shows the area you can reach within a set time. | **Matches.** Valhalla isochrone, 15 or 30 minutes, walking or driving. |
 | Wildfires | Shows active fires. | **Matches.** NASA GIBS fire hotspots. |
 

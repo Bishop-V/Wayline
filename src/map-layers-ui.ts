@@ -7,7 +7,7 @@ import type { Point } from './places';
 import { onlineBasemap } from './region';
 import { byId, element, externalLink, icon } from './ui';
 import {
-  aqiBands, chooseType, detailChoices, isochroneRequest, layerSources, quickChoices, readLayerState, satellitePreview, toggleDetail,
+  aqiBands, aqiScaleAt, chooseType, detailChoices, isochroneRequest, layerSources, quickChoices, readLayerState, satellitePreview, toggleDetail,
 } from './map-layers';
 import type { AqiScale, LayerChoice, MapDetail, MapLayerState, MapType, TravelMinutes, TravelMode } from './map-layers';
 
@@ -58,6 +58,7 @@ export function setupMapLayers(options: MapLayersOptions) {
   const trainLegend = byId('train-legend');
   const airLegend = byId('air-quality-legend');
   const coarse = matchMedia('(pointer: coarse)');
+  let airLegendScale: AqiScale | undefined;
 
   // Live vehicles only exist where the server has a vehicle feed for its own region.
   byId('toggle-live').hidden = !transit?.vehiclePositions;
@@ -171,20 +172,21 @@ export function setupMapLayers(options: MapLayersOptions) {
   }
   function renderAirLegend() {
     airLegend.hidden = !state.airQuality;
-    if (airLegend.hidden || airLegend.childElementCount || !layerSources.airQuality) return;
-    airLegend.append(element('strong', '', 'Air quality'));
-    for (const scale of ['european', 'us'] as AqiScale[]) {
-      airLegend.append(element('strong', '', scale === 'european' ? 'European AQI' : 'US AQI'));
-      let minimum = 0;
-      for (const band of aqiBands[scale]) {
-        const entry = element('span');
-        const swatch = element('b');
-        swatch.style.background = band.color;
-        const range = Number.isFinite(band.max) ? `${minimum}–${band.max}` : `${minimum}+`;
-        entry.append(swatch, ` ${band.label} (${range})`);
-        airLegend.append(entry);
-        minimum = band.max + 1;
-      }
+    if (airLegend.hidden || !layerSources.airQuality) return;
+    const map = options.map();
+    const scale = map ? aqiScaleAt(map.center()) : 'us';
+    if (scale === airLegendScale) return;
+    airLegendScale = scale;
+    airLegend.replaceChildren(element('strong', '', `Air quality (${scale === 'european' ? 'European' : 'US'} AQI)`));
+    let minimum = 0;
+    for (const band of aqiBands[scale]) {
+      const entry = element('span');
+      const swatch = element('b');
+      swatch.style.background = band.color;
+      const range = Number.isFinite(band.max) ? `${minimum}–${band.max}` : `${minimum}+`;
+      entry.append(swatch, ` ${band.label} (${range})`);
+      airLegend.append(entry);
+      minimum = band.max + 1;
     }
     airLegend.append(externalLink('Open-Meteo · CAMS', layerSources.airQuality.creditUrl));
   }
@@ -312,6 +314,7 @@ export function setupMapLayers(options: MapLayersOptions) {
     /** The view moved or the selection changed: refresh the button's picture and follow a new travel time origin. */
     moved() {
       refreshPreview();
+      renderAirLegend();
       const origin = options.origin()?.point;
       const same = origin && travel.from && origin[0] === travel.from[0] && origin[1] === travel.from[1];
       if (travel.active && !same && (origin || travel.from)) void drawTravelTime();
