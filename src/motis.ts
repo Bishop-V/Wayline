@@ -1,14 +1,17 @@
 import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
+import type { DriveAvoidOption } from './drive-options';
 import region from '../config/region.json';
 
 const feedPrefix = ((region as { transit?: { feed?: string } }).transit?.feed ?? region.id) + '_';
 
+export type { DriveAvoidOption };
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
 export type RouteTiming = { kind: 'now' } | { kind: 'depart' | 'arrive'; time: string };
 export type RouteOptions = {
   transitServices: string[];
   preference: 'recommended' | 'transfers' | 'walking' | 'accessible' | 'climbing' | 'shortest';
+  avoid?: readonly DriveAvoidOption[];
 };
 type Match = { id: string; name: string; lat: number; lon: number; type: string; category?: string; areas?: { name: string }[];
   street?: string; houseNumber?: string; modes?: string[] };

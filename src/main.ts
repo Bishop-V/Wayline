@@ -21,6 +21,8 @@ import { setupRecents } from './recents';
 import { formatCoordinates, formatMeasuredDistance, pathLength } from './map-measure';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress } from './motis';
+import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
+import type { DriveAvoidOption } from './drive-options';
 import { planRoute } from './routing';
 import { valhallaServes } from './valhalla';
 import type { Journey, Mode, RouteOptions } from './motis';
@@ -2266,6 +2268,11 @@ function updateRouteStops() {
   });
   const currentMode = mode();
   byId('route-transit-options').hidden = currentMode !== 'TRANSIT';
+  const avoidGroup = byId('route-drive-avoid');
+  avoidGroup.hidden = currentMode !== 'CAR';
+  for (const input of avoidGroup.querySelectorAll<HTMLInputElement>('input')) {
+    input.disabled = avoidGroup.hidden;
+  }
   const preferenceModes: [string, Mode[]][] = [
     ['transit', ['TRANSIT']], ['accessible', ['TRANSIT', 'WALK']], ['bike', cyclingElevation ? ['BIKE'] : []], ['drive', ['CAR']],
   ];
@@ -2602,9 +2609,11 @@ async function runDirections() {
   button.disabled = true;
   routeStatus.textContent = 'Planning route…';
   const form = new FormData(routeForm);
+  const avoid = parseDriveAvoid(form.getAll('drive-avoid'));
   const options: RouteOptions = {
     transitServices: form.getAll('transit-service').map(String),
     preference: (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'],
+    ...(currentMode === 'CAR' && avoid.length ? { avoid } : {}),
   };
   try {
     useTripClock(biasPoint());
@@ -3129,8 +3138,15 @@ routeForm.addEventListener('submit', (event) => { event.preventDefault(); void r
 routeForm.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const modeChanged = input.name === 'mode';
-  const preferenceChanged = input.name === 'route-preference' || input.name === 'transit-service';
+  const avoidChanged = input.name === 'drive-avoid';
+  const preferenceChanged = input.name === 'route-preference' || input.name === 'transit-service' || avoidChanged;
   if (!modeChanged && !preferenceChanged && event.target !== routeDate && event.target !== routeTiming) return;
+  if (avoidChanged) {
+    saveDriveAvoid(
+      [...routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]:checked')]
+        .map((choice) => choice.value as DriveAvoidOption),
+    );
+  }
   if (event.target === routeTiming) syncRouteTiming();
   if (modeChanged) updateRouteStops();
   if (planSelectedEndpoints()) return;
@@ -3431,6 +3447,10 @@ async function startMap() {
 }
 setupTooltips(byId('control-tooltip'));
 showTheme();
+const rememberedAvoid = new Set(readDriveAvoid());
+for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
+  input.checked = rememberedAvoid.has(input.value as DriveAvoidOption);
+}
 updateRouteStops();
 setPanelOpen(true);
 if ('ResizeObserver' in window) {

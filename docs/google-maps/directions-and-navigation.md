@@ -16,9 +16,9 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 | Web: "Add destination" adds stops, up to 9 including the last one. Drag a stop to reorder. Several stops work in every mode except transit and flights. | [Directions help (computer)][hc-dir] | **Matches.** "Add destination" up to 9, off for transit; stops reorder by dragging or with the arrow keys; a button swaps start and end ([main.ts](../../src/main.ts)). Matches Google. |
 | Android: Directions > More > Edit stops, reordered by a drag handle. | [Directions help (Android)][hc-dir-android] | **Not checked.** |
 | The best route is drawn in blue and the others in grey, each labelled with its travel time. Click a grey route to switch to it. | [Directions help (computer)][hc-dir] | **Not checked.** Compare Wayline's alternative routes with this. |
-| Web Options: tick "Tolls" or "Highways" to avoid them. | [Directions help (computer)][hc-dir] | **Doesn't match.** No avoid options. |
+| Web Options: tick "Tolls" or "Highways" to avoid them. | [Directions help (computer)][hc-dir] | **Matches.** Driving Options has Avoid checkboxes for Tolls, Highways and Ferries ([index.html](../../index.html), [valhalla.ts](../../src/valhalla.ts)), remembered in the browser. |
 | Android adds "Prefer HOV" and a way to save a driving or transit trip. | [Directions help (Android)][hc-dir-android] | **Doesn't match.** |
-| **Not confirmed:** an "Avoid ferries" option. No Google page we read mentions it. | | |
+| **Not confirmed:** an "Avoid ferries" option on the web app. No consumer Google help page we read mentions it, though Google's Routes API includes it ([Google's developer docs](developer-docs.md#routes)). | | Wayline includes Ferries in its driving Avoid options ([index.html](../../index.html)). |
 
 ## Time of travel
 
