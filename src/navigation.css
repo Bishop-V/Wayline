@@ -9,7 +9,6 @@
   z-index: 50;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 0.5rem;
   padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
     max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
@@ -37,7 +36,7 @@
 .nav-distance:empty { display: none; }
 .nav-instruction { font-size: 1.2rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .nav-then {
-  margin-top: -0.35rem;
+  margin-top: -0.5rem;
   padding: 0.45rem 1rem;
   border-radius: 0 0 var(--card-radius) var(--card-radius);
   background: color-mix(in srgb, var(--detail-icon) 78%, black);
@@ -46,7 +45,6 @@
   width: min(30rem, calc(100% - 2rem));
 }
 .nav-notice {
-  margin-block: 0 auto;
   padding: 0.5rem 0.85rem;
   border-radius: 999px;
   background: var(--panel);
@@ -59,6 +57,7 @@
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  margin-top: auto;
   padding: 0.6rem 0.7rem;
   border-radius: var(--card-radius);
   background: var(--panel);
@@ -107,6 +106,7 @@
   box-shadow: var(--shadow);
 }
 .nav-along[hidden] { display: none; }
+.nav-along:not([hidden]) + .nav-footer { margin-top: 0; }
 .nav-along .route-along-results { max-height: min(14rem, 26dvh); overflow: auto; }
 
 .journey-start { font-weight: 650; }
