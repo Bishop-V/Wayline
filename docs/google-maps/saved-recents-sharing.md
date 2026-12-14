@@ -36,7 +36,7 @@ How Google Maps keeps places you care about, remembers what you looked at, and s
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Share a route on the web: pick it, then Share to copy a link, send it to an app, or "Embed a map" to copy HTML. | [Share help][hc-share] | **Partly.** Share copies a link to the place (`#pin=lat,lon&place=…`). Routes can't be shared yet, and there is no embed. |
+| Share a route on the web: pick it, then Share to copy a link, send it to an app, or "Embed a map" to copy HTML. | [Share help][hc-share] | **Partly.** Share copies a link to the place (`#pin=lat,lon&place=…`). Directions have Share directions above the route choices and Share in a route's details, which copy a link to the same stops, mode, trip time and route options ([route-link.ts](../../src/route-link.ts)). There is no "send to an app" and no embed yet. |
 | "Send directions to your phone" sends to a signed-in phone or to email. It doesn't work with more than one destination. | [Share help][hc-share] | **Doesn't match.** |
 | Menu > "Share or embed map" shares the current view. You can't share saved places, a map with a measurement on it, or an image of the map. | [Share help][hc-share] | **Matches.** The address bar keeps the view (`#map=zoom/lat/lon`). |
 | The right-click menu also offers Share this location. | See [Map menu](map-menu-and-measure.md) | **Matches.** "Share this location" in the map menu. |
@@ -68,7 +68,7 @@ Google documents stable links that open Maps without an API key. They need `api=
 | Map view | `https://www.google.com/maps/@?api=1&map_action=map&center=…&zoom=…&basemap=…&layer=…` |
 | Street View | `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=…` |
 
-**Doesn't match.** Wayline uses its own hash links: `#map=zoom/lat/lon`, `#pin=lat,lon&place=…` and `#edit=zoom/lat/lon`. If Wayline ever accepts Google-style links (for example to import a shared place), this table is the shape to read. **Not confirmed:** how `maps.app.goo.gl` short links are built; Google's docs don't cover them.
+**Doesn't match.** Wayline uses its own hash links: `#map=zoom/lat/lon`, `#pin=lat,lon&place=…`, `#edit=zoom/lat/lon`, and for directions `#stop=…&stop=…&mode=…` (one `stop` per point, start first, then optionally `when`/`at` for the trip time, `avoid` and `prefer`). A start of `here` means the reader's own location: Wayline never puts the sender's position in a shared link, where Google's directions links carry whatever origin was typed. If Wayline ever accepts Google-style links (for example to import a shared place), this table is the shape to read. **Not confirmed:** how `maps.app.goo.gl` short links are built; Google's docs don't cover them.
 
 ## Location sharing
 

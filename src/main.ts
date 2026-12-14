@@ -23,6 +23,8 @@ import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
 import type { DriveAvoidOption } from './drive-options';
+import { parseRouteLink, routeLinkHash } from './route-link';
+import type { LinkStop, RouteLink } from './route-link';
 import { createRouteSearchPanel, journeyRouteLine } from './route-search';
 import { planRoute } from './routing';
 import { valhallaServes } from './valhalla';
@@ -620,6 +622,34 @@ function placeLink(place: Place) {
 }
 function share(place: Place, button: HTMLButtonElement) {
   return copyToClipboard(placeLink(place), 'Copy this map link', button);
+}
+/** A link that opens these directions again: the same stops, mode, trip time and route options. */
+function directionsLink() {
+  const sides = routeSides();
+  if (!sides.every((side) => endpoints[side])) return;
+  const stops: LinkStop[] = sides.map((side) => {
+    const place = endpoints[side]!;
+    if (isDeviceEndpoint(place)) return { here: true };
+    const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
+    return { point: place.point, reference: placeReference(place), name };
+  });
+  const form = new FormData(routeForm);
+  const timing = routeTiming.value;
+  const link: RouteLink = {
+    stops,
+    mode: mode(),
+    ...((timing === 'depart' || timing === 'arrive') && routeDate.value ? { timing: { kind: timing, at: routeDate.value } } : {}),
+    avoid: parseDriveAvoid(form.getAll('drive-avoid')),
+    preference: String(form.get('route-preference') ?? ''),
+  };
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = routeLinkHash(link);
+  return url.href;
+}
+function shareDirections(button: HTMLButtonElement) {
+  const link = directionsLink();
+  if (link) return copyToClipboard(link, 'Copy this directions link', button);
 }
 
 function focusMap() {
@@ -1566,6 +1596,60 @@ async function openSharedPlace() {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
   }
+}
+/** Opens a shared directions link: fills in the directions panel and plans the route, as the sender had it. */
+async function openSharedRoute() {
+  const link = parseRouteLink(location.hash);
+  if (!link) return false;
+  cancelPlaceSelection();
+  cancelInitialLocationCentering();
+  const request = ++shareRequest;
+  const finish = beginSearchLoading();
+  finishPlaceLoading = finish;
+  try {
+    const places = await Promise.all(link.stops.map((stop) => stop.here ? undefined : sharedStop(stop)));
+    if (request !== shareRequest) return true;
+    routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="' + link.mode + '"]')!.checked = true;
+    for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
+      input.checked = link.avoid?.includes(input.value as DriveAvoidOption) ?? false;
+    }
+    resetRoute();
+    routeStatus.textContent = '';
+    switchView('route');
+    // Leaving another view cancels pending place requests, so the route waits on its own count from here.
+    const planRequest = shareRequest;
+    setRouteStopCount(places.length - 1);
+    updateRouteStops();
+    const preference = routeForm.querySelector<HTMLInputElement>('input[name="route-preference"][value="' + (link.preference ?? 'recommended') + '"]:not(:disabled)');
+    if (preference) preference.checked = true;
+    routeTiming.value = link.timing?.kind ?? 'now';
+    if (link.timing) routeDate.value = link.timing.at;
+    syncRouteTiming();
+    routeSides().forEach((side, index) => {
+      const place = places[index];
+      if (place) setEndpoint(side, place);
+      else writeRouteField(side, { text: '', place: undefined });
+    });
+    const points = places.filter((place): place is Place => Boolean(place)).map((place) => place.point);
+    // Frame the trip first: trip times are read in the time zone of the map's view.
+    await new Promise<void>((settled) => mapView ? mapView.fitPoints(points, settled) : settled());
+    if (planRequest !== shareRequest || view !== 'route') return true;
+    if (link.stops[0].here) await openDirections();
+    else planSelectedEndpoints();
+    return true;
+  } finally {
+    if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
+    finish();
+  }
+}
+async function sharedStop(stop: Exclude<LinkStop, { here: true }>) {
+  const match = stop.reference
+    ? await findPlaceByReference(stop.reference).catch(() => undefined) ?? await areaByReference(stop.reference).catch(() => undefined)
+    : undefined;
+  if (match && onMap(match.point)) return match;
+  // "Your location" names the reader's own position, so a shared stop never takes that name.
+  const name = stop.name && stop.name !== deviceLocationLabel ? stop.name : undefined;
+  return pin(stop.point, name);
 }
 function setEndpoint(side: Endpoint, place: Place) {
   endpoints[side] = place;
@@ -2534,7 +2618,8 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
   const list = element('ul', 'journeys');
   list.setAttribute('aria-label', 'Route choices');
   const elevation = element('div', 'journey-elevation');
-  results.append(list, elevation);
+  const shareButton: HTMLButtonElement = action('Share directions', 'share-2', () => void shareDirections(shareButton), 'text-button route-share');
+  results.append(shareButton, list, elevation);
   const credit = transitCredit(journeys);
   if (credit) results.append(credit);
   const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
@@ -2559,6 +2644,7 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
       destination: routeInputs[routeStops.at(-1)!].value,
       back: () => returnToJourneys?.(),
       download: () => saveJourney(journey, currentMode),
+      share: (button) => void shareDirections(button),
       start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
     });
     panelContent.scrollTop = 0;
@@ -3498,8 +3584,13 @@ async function startMap() {
   }
   mapView.whenReady(() => {
     finish();
-    window.addEventListener('hashchange', () => { void openSharedPlace(); openEditorFromAddress(); });
-    if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    window.addEventListener('hashchange', () => {
+      if (parseRouteLink(location.hash)) void openSharedRoute();
+      else void openSharedPlace();
+      openEditorFromAddress();
+    });
+    if (parseRouteLink(location.hash)) void openSharedRoute();
+    else if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
     openEditorFromAddress();
     mapReadyForLocation = true;
     centerOnInitialLocation();

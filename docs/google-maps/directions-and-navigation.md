@@ -38,7 +38,8 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| "Send to phone" sends a route to a signed-in phone or email; not for several destinations. | [Send directions help][hc-send] | **Doesn't match.** |
+| Share a route on the web: pick it, then Share to copy a link (see [Saved, Recents and sharing](saved-recents-sharing.md#sharing)). | [Share help][hc-share] | **Partly.** "Share directions" above the route choices and "Share" in a route's details copy a link with every stop (up to nine destinations), the travel mode, "Depart at" or "Arrive by", Avoid and route preference. Opening it fills in Directions and plans the route again. A start at "Your location" becomes the reader's own location rather than the sender's ([route-link.ts](../../src/route-link.ts)). The link doesn't pick which of the route choices was selected. |
+| "Send to phone" sends a route to a signed-in phone or email; not for several destinations. | [Send directions help][hc-send] | **Doesn't match.** A directions link can be copied and sent by any app instead. |
 | Print gives "Print including maps" or "Print text only". | [Send directions help][hc-send] | **Partly.** Print is in the map menu (prints the map, not a route list). |
 
 ## Turn-by-turn navigation (Android)
@@ -82,6 +83,7 @@ All checked 2026-12-12.
 [hc-time]: https://support.google.com/maps/answer/3093448
 [hc-a11y]: https://support.google.com/maps/answer/6396990
 [hc-send]: https://support.google.com/maps/answer/7101463?hl=en
+[hc-share]: https://support.google.com/maps/answer/72644
 [hc-nav]: https://support.google.com/maps/answer/3273406?hl=en
 [hc-speed]: https://support.google.com/maps/answer/9356324?hl=en
 [hc-eco]: https://support.google.com/maps/answer/11470237?hl=en

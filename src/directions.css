@@ -220,6 +220,8 @@
   gap: 0.5rem;
   margin: 0.65rem 0 0.4rem;
 }
+/* Share directions sits at the right edge, above the route choices it links to. */
+.route-share { display: flex; margin: 0.4rem 0 -0.25rem auto; align-items: center; }
 .journeys {
   display: grid;
   gap: 0.5rem;
