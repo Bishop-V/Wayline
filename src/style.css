@@ -1511,10 +1511,27 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   touch-action: none;
 }
 .measure-point-last { width: 14px; height: 14px; }
+.measure-point-closeable { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent); }
 .measure-point:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .measure-point:active { cursor: grabbing; }
+.measure-map-label {
+  padding: 0.14rem 0.42rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  transform: translate(12px, -50%);
+}
 .measure-panel { grid-template-columns: auto minmax(0, 1fr) auto; }
-#measure-total { color: var(--ink); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+#measure-area, #measure-total { color: var(--ink); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+#measure-area { font-weight: 600; }
 @media (max-width: 450px) {
   .measure-panel { grid-template-columns: minmax(0, 1fr) auto; }
 }

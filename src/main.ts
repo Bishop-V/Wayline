@@ -18,7 +18,7 @@ import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
 import type { MenuItem } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
 import { setupRecents } from './recents';
-import { formatCoordinates, formatMeasuredDistance, pathLength } from './map-measure';
+import { formatCoordinates, formatMeasuredArea, formatMeasuredDistance, formatShortMeasuredDistance, pathLength, polygonArea } from './map-measure';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
@@ -761,6 +761,7 @@ function showDroppedPin(place: Place, fly: boolean) {
 const measurePanel = byId('measure-panel');
 const printSheet = byId('print-sheet');
 let measurePoints: Point[] = [];
+let measureClosed = false;
 const contextMenu = createContextMenu(byId('map').parentElement!, (restoreFocus) => { if (restoreFocus) focusMap(); });
 const coarsePointer = matchMedia('(pointer: coarse)');
 
@@ -771,17 +772,35 @@ const measureEdit: MeasureEdit = {
   },
   remove(index) {
     measurePoints = measurePoints.filter((_, i) => i !== index);
+    if (measurePoints.length < 3) measureClosed = false;
     if (measurePoints.length) drawMeasure();
     else stopMeasuring(true);
   },
+  close() {
+    if (measurePoints.length < 3) return;
+    measureClosed = true;
+    drawMeasure();
+  },
 };
 function drawMeasure() {
-  mapView?.setMeasure(measurePoints, measureEdit);
-  byId('measure-total').textContent = 'Total distance: ' + formatMeasuredDistance(pathLength(measurePoints));
+  const closed = measureClosed && measurePoints.length >= 3;
+  const total = pathLength(measurePoints, closed);
+  const label = measurePoints.length > 1 ? formatShortMeasuredDistance(total) : undefined;
+  mapView?.setMeasure(measurePoints, measureEdit, { closed, label });
+  const areaEl = byId('measure-area');
+  if (closed) {
+    areaEl.textContent = 'Total area: ' + formatMeasuredArea(polygonArea(measurePoints));
+    areaEl.hidden = false;
+  } else {
+    areaEl.textContent = '';
+    areaEl.hidden = true;
+  }
+  byId('measure-total').textContent = 'Total distance: ' + formatMeasuredDistance(total);
 }
 function startMeasuring(point?: Point) {
   dismissDroppedPin();
   measurePoints = point ? [point] : [];
+  measureClosed = false;
   byId('measure-hint').textContent = (coarsePointer.matches ? 'Tap' : 'Click') + ' on the map to add to your path';
   measurePanel.hidden = false;
   drawMeasure();
@@ -791,6 +810,8 @@ function stopMeasuring(restoreFocus = false) {
   const wasFocused = measurePanel.contains(document.activeElement);
   measurePanel.hidden = true;
   measurePoints = [];
+  measureClosed = false;
+  byId('measure-area').hidden = true;
   mapView?.setMeasure([]);
   if (restoreFocus || wasFocused) focusMap();
 }
@@ -999,7 +1020,12 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
     { label: 'Add a missing place', run: () => addMissingPlaceAt(point) },
     ...(fullEditorEnabled ? [{ label: 'Edit the map here', run: () => openMapEditor(point) }] : []),
     { label: 'Report a data problem', run: () => reportProblem(point, place) },
-    { label: 'Measure distance', run: () => startMeasuring(point) },
+    ...(measurePanel.hidden
+      ? [{ label: 'Measure distance', run: () => startMeasuring(point) }]
+      : [
+          { label: 'Distance to here', run: () => { measureClosed = false; measurePoints = [...measurePoints, point]; drawMeasure(); } },
+          { label: 'Clear measurement', run: () => stopMeasuring(true) },
+        ]),
   ];
   const { left, top } = byId('map').getBoundingClientRect();
   contextMenu.open(items, { clientX: left + x, clientY: top + y }, keyboard);
@@ -3668,6 +3694,7 @@ async function startMap() {
     // A press that closes the right-click menu only closes it, as on Google Maps.
     if (contextMenu.swallowsClick()) return;
     if (!measurePanel.hidden) {
+      measureClosed = false;
       measurePoints = [...measurePoints, point];
       drawMeasure();
       return;
