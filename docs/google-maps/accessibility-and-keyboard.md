@@ -28,17 +28,17 @@ Published on Google's help page ([Accessibility help (computer)][hc-a11y]) and c
 | + / − | Zoom in and out (Everywhere) | **Matches.** `=` also zooms in. |
 | `/` | Jump to the search box (Everywhere) | **Matches.** Focuses the search box cleanly (in Google Maps, `/` also typed `/` into the box). |
 | Esc | Close popup (Everywhere — closes modal dialogs, not search suggestions, place pages or Directions) | **Won't match** (goes further). Wayline closes popups and open panels (first search suggestions, then place page, then list/directions/Recents/Saved) wherever focus is, leaving zoom unchanged (PR #85, PR #94). |
-| `Ctrl+Shift+L` | Show Your Location (Everywhere) | **Doesn't match.** |
+| `Ctrl+Shift+L` | Show Your Location (Everywhere) | **Matches.** Centres on your location ([keyboard-shortcuts.ts](../../src/keyboard-shortcuts.ts), [main.ts](../../src/main.ts)). |
 | `Ctrl+Shift+H` | Get help (Everywhere) | **Doesn't match.** |
 | `Ctrl+Shift+F` | Send feedback (Everywhere) | **Doesn't match.** |
-| `Ctrl+Shift+E` | Share or embed map (Everywhere) | **Doesn't match.** |
-| `.` | Show/hide menu (Map) | **Doesn't match.** |
-| `,` | Show/hide side panel (Map) | **Doesn't match.** |
-| `Ctrl+Shift+1`..`5` | Show/hide satellite, traffic, transit, bicycling, terrain (Map) | **Doesn't match.** |
-| `Ctrl+Shift+D` | Add destination (Map) | **Doesn't match.** |
+| `Ctrl+Shift+E` | Share or embed map (Everywhere) | **Partly.** Copies a link to the current route, place or map view ([main.ts](../../src/main.ts)). No embed yet. |
+| `.` | Show/hide menu (Map) | **Matches.** Toggles the main menu drawer. |
+| `,` | Show/hide side panel (Map) | **Matches.** Collapses or expands the side panel. |
+| `Ctrl+Shift+1`..`5` | Show/hide satellite, traffic, transit, bicycling, terrain (Map) | **Partly.** `Ctrl+Shift+1` (Satellite), `3` (Transit), `4` (Biking) and `5` (Terrain) toggle those layers ([map-layers-ui.ts](../../src/map-layers-ui.ts)). `2` (Traffic) is omitted because Wayline has no live traffic feed. |
+| `Ctrl+Shift+D` | Add destination (Map) | **Matches.** Opens Directions or adds a stop when Directions is already open. |
 | A number key | Open that numbered place in the highlighted square (`Tab` onto map shows places `1`–`5` and an ARIA alert) | **Doesn't match.** |
 | 9 / 8 | Show more / previous places in the highlighted square | **Doesn't match.** |
-| `Ctrl+/` or `?` | Show the Keyboard Shortcuts dialog (when the map has focus) | **Doesn't match.** |
+| `Ctrl+/` or `?` | Show the Keyboard Shortcuts dialog (when the map has focus) | **Matches.** Opens Wayline's Keyboard shortcuts dialog outside text fields, also reachable from the main menu ([index.html](../../index.html)). |
 
 Other keys in Wayline: Shift+F10 or the menu key opens the map menu for the middle of the map, Left and Right arrows move between place tabs, Up and Down arrows reorder route stops.
 
