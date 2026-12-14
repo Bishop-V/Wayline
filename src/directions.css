@@ -14,16 +14,32 @@
   cursor: pointer;
 }
 .mode-list input { position: absolute; opacity: 0; }
-.mode-list span {
+.mode-list input + span {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.22rem;
   font-size: 0.875rem;
   min-height: 1.875rem;
   padding: 0.25rem 0;
   border-radius: 7px;
 }
+.mode-list .mode-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22rem;
+}
+/* Each tab's travel time for the current trip, filled in as each mode's answer arrives. */
+.mode-list .mode-time {
+  font-size: 0.75rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+.mode-list .mode-time:empty { display: none; }
+.mode-list .mode-time[data-state="loading"] { opacity: 0.55; }
 .mode-list input:checked + span { background: var(--accent); color: var(--accent-text); }
 .mode-list input:disabled + span { opacity: 0.45; cursor: default; }
 .mode-list input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }

@@ -184,6 +184,10 @@ export function stationDepartures(
     return item;
   }
 
+  // The board shows the next few departures; each tab has its own, so a busy kind can't crowd out a rare one.
+  const boardLength = 24;
+
+  // Builds the tabs once per load of departures. Choosing a tab only updates them and the list.
   function renderKinds() {
     const kinds = departureKinds(boardRows);
     if (!selectedKind || !kinds.includes(selectedKind)) selectedKind = kinds[0];
@@ -195,23 +199,28 @@ export function stationDepartures(
       tab.setAttribute('role', 'tab');
       tab.dataset.kind = kind;
       tab.setAttribute('aria-controls', list.id);
-      const selected = kind === selectedKind;
-      tab.setAttribute('aria-selected', String(selected));
-      tab.tabIndex = selected ? 0 : -1;
       tab.append(icon(serviceKindLabels[kind].icon), element('span', '', serviceKindLabels[kind].tab));
       tab.addEventListener('click', () => selectKind(kind));
       return tab;
     }));
     if (tabbed) list.setAttribute('role', 'tabpanel');
     else list.removeAttribute('role');
-    const shown = tabbed ? boardRows.filter((row) => serviceKind(row) === selectedKind) : boardRows;
-    list.replaceChildren(...shown.map(departureRow));
+    showKind();
   }
 
-  function selectKind(kind: ServiceKind, focus = false) {
+  function showKind() {
+    for (const tab of kindTabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+      const selected = tab.dataset.kind === selectedKind;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    const shown = kindTabs.hidden ? boardRows : boardRows.filter((row) => serviceKind(row) === selectedKind);
+    list.replaceChildren(...shown.slice(0, boardLength).map(departureRow));
+  }
+
+  function selectKind(kind: ServiceKind) {
     selectedKind = kind;
-    renderKinds();
-    if (focus) kindTabs.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)?.focus();
+    showKind();
   }
 
   kindTabs.addEventListener('keydown', (event) => {
@@ -223,7 +232,8 @@ export function stationDepartures(
         : event.key === 'ArrowRight' ? (index + 1) % kinds.length : undefined;
     if (next === undefined || index < 0) return;
     event.preventDefault();
-    selectKind(kinds[next], true);
+    selectKind(kinds[next]);
+    kindTabs.querySelector<HTMLButtonElement>(`[data-kind="${kinds[next]}"]`)?.focus();
   });
 
   const button = element('button', 'station-departure-button');

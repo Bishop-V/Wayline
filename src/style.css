@@ -1455,7 +1455,8 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
     &[data-panel-open="true"] { --map-controls-bottom: var(--resting-controls-bottom); }
     & .route-panel-header { min-height: 3.75rem; }
     &:has(#map-sidebar[hidden]) .route-panel-header { padding-inline-start: 3.1rem; }
-    & .mode-list span { font-size: 0.75rem; }
+    & .mode-list input + span { font-size: 0.75rem; }
+    & .mode-list .mode-time { font-size: 0.6875rem; }
     & .route-suggestions { max-height: min(10rem, 20dvh); }
   }
 }
