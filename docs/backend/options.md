@@ -30,7 +30,7 @@ For each big choice: what was considered, what the plan picks, what the pick cos
 | API style | REST and JSON with OpenAPI | gRPC, Connect, GraphQL | Clients need streaming RPCs that WebSocket doesn't cover |
 | Contract | Code-first with utoipa, spec committed and checked | Spec-first with generated server stubs | utoipa can't describe something we need |
 | Search | Own index on tantivy, Photon as optional fallback | Meilisearch, Photon, Nominatim, Pelias | Our index can't reach acceptable quality after phase 4 |
-| Storage | SQLite | PostgreSQL with PostGIS | Several servers must write accounts at once |
+| Storage | PostgreSQL with PostGIS (SQLite only inside phone packs) | SQLite | The database's memory use crowds out the routing engines on a small host |
 | Street routing | Valhalla | OSRM, GraphHopper | Never likely; the trait allows a second engine |
 | Transit | MOTIS | OpenTripPlanner, our own router | MOTIS stops covering a need |
 | Tiles | Static PMTiles | Martin, a tile server | Live tile layers are needed |
@@ -55,7 +55,7 @@ For each big choice: what was considered, what the plan picks, what the pick cos
 
 Wayline picks **one process made of modules** because it runs on one small NixOS machine today, and every extra service is another thing to deploy, monitor and keep in step. The design keeps the door open: modules don't depend on each other, talk through traits and own their own data, so any module can later run as its own process behind the same API with a thin adapter. Radar's geocoder moved the other way, from Elasticsearch and MongoDB to one Rust process, for speed and simpler operations ([Radar](https://radar.com/blog/high-performance-geocoding-in-rust)).
 
-**Cost of the pick:** a crash would take every module down. Mitigated by the panic catcher in the middleware, systemd restarts, and keeping engines (Valhalla, MOTIS) in their own processes.
+**Cost of the pick:** a crash would take every module down. Mitigated by the panic catcher in the middleware, systemd restarts, and keeping engines (Valhalla, MOTIS) and the database in their own processes.
 
 ## Web framework
 
@@ -105,10 +105,10 @@ The hardest choice, because search is Wayline's main product feature and must al
 
 | Option | For | Against |
 | --- | --- | --- |
-| **SQLite (pick)** | No server to run or back up separately, one file per store, fast reads, already used by today's accounts. The same schema runs inside packs on phones. Write-ahead log handles our write load easily | One writer at a time per file, and only one machine can write. Spatial queries need our own R-tree instead of PostGIS |
-| PostgreSQL with PostGIS | Rich spatial queries, many writers, replication. Catenary and Nominatim use it | A database server on the host, more memory, separate backups and upgrades. Little of our data needs writes: search and places are read-only releases |
+| **PostgreSQL with PostGIS (pick)** | Better for the long term: many writers, several servers sharing accounts and sync, replication and standard backup tools. PostGIS gives spatial indexes and queries for reverse lookup, nearby places and areas without our own code, and is what Martin needs if live tile layers are ever added. Catenary and Nominatim use it | A database server on the host: memory, backups and major-version upgrades. Tests need a running database. Phones can't run it, so packs keep SQLite and place data has two schemas |
+| SQLite | No server to run, one file per store, fast reads, already used by today's accounts, and the same schema as phone packs | Only one machine can write. Spatial queries need our own R-tree. Moving to PostgreSQL later would mean a data migration across a live service, which is why the plan starts on PostgreSQL instead |
 
-**Cost of the pick:** accounts stay on one primary machine when there are several regions. The `AccountStore` trait leaves room for PostgreSQL if that becomes a limit.
+**Cost of the pick:** PostgreSQL runs beside Valhalla and MOTIS on the live host, so its memory settings are kept modest and measured in phase 0. Two place schemas (PostgreSQL on the server, SQLite in packs) are kept in step by building both from the same `wayline-model` types, with CI checking that the server and a pack give the same answers. Today's accounts move from their SQLite file once, in phase 1.
 
 ## Street routing engine
 
@@ -149,7 +149,7 @@ The hardest choice, because search is Wayline's main product feature and must al
 
 | Project | What it is | What Wayline takes | What Wayline does differently |
 | --- | --- | --- | --- |
-| [Catenary](https://github.com/catenarytransit/catenary-backend) | Rust transit backend: separate programs for timetable import, realtime ingest and processing, an HTTP API, a WebSocket server and its own router, on PostgreSQL with PostGIS, Elasticsearch and etcd | Rust for the whole server. Keep timetable import, realtime processing and delivery as separate stages. Stream live vehicles over a socket. Match transit stops to OpenStreetMap stations | One process with embedded storage, and MOTIS instead of our own router |
+| [Catenary](https://github.com/catenarytransit/catenary-backend) | Rust transit backend: separate programs for timetable import, realtime ingest and processing, an HTTP API, a WebSocket server and its own router, on PostgreSQL with PostGIS, Elasticsearch and etcd | Rust for the whole server. Keep timetable import, realtime processing and delivery as separate stages. Stream live vehicles over a socket. Match transit stops to OpenStreetMap stations | One server process with PostgreSQL and PostGIS like Catenary, but an embedded search index instead of Elasticsearch and no etcd, and MOTIS instead of our own router |
 | [Headway](https://github.com/headwaymaps/headway) | Self-hostable maps stack: Planetiler tiles, Pelias, Valhalla, OpenTripPlanner and a web frontend | A stack anyone can host. Builds run on a bigger machine than serving | Our own API in front, so clients never see the engines |
 | [MOTIS](https://github.com/motis-project/motis) and [Transitous](https://transitous.org/api/) | C++ transit and street routing, geocoding and tiles with an OpenAPI spec; Transitous is a free community instance | Keep MOTIS. Generate its client from its spec. Keep the Transitous rules | Clients stop calling MOTIS directly |
 | [Valhalla](https://github.com/valhalla/valhalla) | C++ routing with a tiled graph, isochrones, matrices, map matching; runs on phones | Keep it, and use its tiles for offline routing later | Clients stop calling it directly |

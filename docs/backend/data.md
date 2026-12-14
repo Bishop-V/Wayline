@@ -20,7 +20,7 @@
 | `admin-areas` | Boundaries, Who's On First | The area hierarchy for each place and address, and the point-in-polygon index for reverse lookup |
 | `addresses` | Places, OpenAddresses | Address points and street interpolation where house numbers are missing |
 | `search-index` | Places, areas, addresses | The server's tantivy index: all names, alternate and multilingual names, prefixes, categories, importance |
-| `place-store` | Places, areas | The read-only SQLite place store with details |
+| `place-store` | Places, areas | Place and area tables with details and PostGIS geometry, as files ready to load into PostgreSQL |
 | `map-details` | OpenStreetMap | The detail files the map already draws (traffic lights, parking, restrooms, indoor), as today's `data:prepare` makes them |
 | `routing`, `transit` | OpenStreetMap, timetables | Valhalla tiles and MOTIS data for areas that offer them, as today ([moving a server](../migration.md)) |
 | `packs` | Everything above | One folder per pack with its parts and manifest |
@@ -37,8 +37,7 @@ A release is a folder with a manifest:
 releases/2027-01-08-planet-3f2a/
   release.json          id, created, sources with versions and licences, every file with size and hash
   search/               tantivy index
-  places.sqlite         place store
-  areas.bin             admin areas and reverse index
+  places/               place and area tables, ready to load into PostgreSQL
   coverage.json
   packs/<pack-id>/manifest.json
 ```
@@ -64,7 +63,7 @@ Start with full rebuilds, as [the architecture doc](../architecture.md#worldwide
 
 - **A pack is one area's set of parts:** a PMTiles extract, a place database, and later Valhalla tiles and transit data. People can install several packs and update them separately.
 - **Parts are reused between versions.** A pack manifest lists files by hash, so an update downloads only changed parts, as today's offline downloads already do.
-- **The pack's place database** is the same SQLite schema as the server's place store, with an FTS5 text index added. One schema, defined once in `wayline-core`, with a schema version that clients check.
+- **The pack's place database** is SQLite, because phones can't run PostgreSQL, with an FTS5 text index. Its schema is defined once in `wayline-core` with a version that clients check. The server's PostgreSQL tables and the pack's SQLite tables are both written from the same `wayline-model` types by `wayline-build`, so they can't drift apart.
 - **Same answers offline.** Offline search and place details run `wayline-core` against the pack, with the same normalisation, ranking and filters as the server. CI checks that the server and a pack give the same top results for the same queries in the same area.
 - **Offline routing comes later**, after offline search, once pack size and battery use are measured on real phones, as [the native plan](../architecture.md#native-mobile-and-desktop) says.
 
