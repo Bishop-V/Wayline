@@ -45,9 +45,10 @@ No public Google page documents these, and our 2026-12-14 live desktop check ran
 
 - Exact colours of the current Google palette. The developer docs don't publish them; they only show inside Google's style editor (Wayline uses its own palette regardless).
 - Signed-in place page tabs beyond Overview, Reviews and About (such as Menu, Updates and Photos), whether price level appears on place headers and hover cards when signed in, and the review Sort menu options (clicking Sort while signed out prompts sign-in).
-- What happens on `google.com/maps` when a no-location category search finds zero results in the current view.
 - Keyboard controls inside Street View and whether Immersive View exists on the web.
 - Whether Immersive Navigation has reached countries outside the US.
+
+A second signed-out check later on 2026-12-14, in Vancouver, answered what a category search with no match in view does (it lists the nearest matches beyond the view); see [Observations](observations.md#search).
 
 ## Updating these notes
 
