@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
 // The app skips MapLibre's own style validation at runtime, so check the generated style here.
 let server: ViteDevServer;
@@ -162,7 +162,8 @@ test('buildings first show at the zoom Google Maps shows them, and main roads st
     const curve = (layer?.type === 'line' ? layer.paint?.['line-width'] : undefined) as unknown[];
     const index = curve.indexOf(zoom, 3);
     const width = curve[index + 1];
-    return typeof width === 'number' ? width : (width as unknown[])[3] as number;
+    // A road width that depends on the road's class ends with the width for any other road.
+    return typeof width === 'number' ? width : (width as unknown[]).at(-1) as number;
   };
   for (const zoom of [14, 15, 16, 18]) {
     assert.ok(widthAt('roads_major', zoom) > widthAt('roads_minor', zoom), `zoom ${zoom}`);
@@ -182,4 +183,34 @@ test('a selected area\'s own map label can be found by kind in every place label
   assert.deepEqual(filterKinds(['==', ['get', 'kind'], 'locality']), ['locality']);
   assert.equal(filterKinds(['==', 'name', 'Calgary']), undefined);
   assert.equal(filterKinds(undefined), undefined);
+});
+
+test('zoomed out, a highway keeps one look where its class changes, and primary roads show', () => {
+  const style = mapStyle('light');
+  const paint = (id: string, property: 'line-width' | 'line-gap-width') => {
+    const layer = style.layers.find((l) => l.id === id);
+    const value = layer?.type === 'line' ? layer.paint?.[property] : undefined;
+    const parsed = createExpression(value, { type: 'number', 'property-type': 'data-constant', expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+    assert.equal(parsed.result, 'success', id + ' ' + property);
+    return (zoom: number, kind_detail: string) => (parsed.value as { evaluate: (...args: unknown[]) => number })
+      .evaluate({ zoom }, { type: 2, properties: { kind: 'major_road', kind_detail } });
+  };
+  const motorwayWidth = paint('roads_highway', 'line-width');
+  const motorwayEdge = paint('roads_highway_casing_early', 'line-width');
+  const majorWidth = paint('roads_major', 'line-width');
+  const majorEdge = paint('roads_major_casing_early', 'line-width');
+  for (const zoom of [6, 7, 8.5, 10, 11.5]) {
+    // A trunk road draws exactly like a motorway, fill and edge, so Hwy 2 or the Trans-Canada doesn't change look.
+    assert.ok(Math.abs(majorWidth(zoom, 'trunk') - motorwayWidth(zoom, '')) < 0.01, `trunk width at ${zoom}`);
+    assert.ok(Math.abs(majorEdge(zoom, 'trunk') - motorwayEdge(zoom, '')) < 0.01, `trunk edge at ${zoom}`);
+    assert.ok(motorwayWidth(zoom, '') >= 1, `motorway width at ${zoom}`);
+    assert.ok(motorwayEdge(zoom, '') >= 0.75, `motorway edge at ${zoom}`);
+  }
+  for (const zoom of [7, 8, 9]) {
+    // Primary roads are visible from where the basemap first carries them, and stay a step below highways.
+    assert.ok(majorWidth(zoom, 'primary') >= 0.5 && majorEdge(zoom, 'primary') >= 0.5, `primary at ${zoom}`);
+    assert.ok(majorWidth(zoom, 'primary') < majorWidth(zoom, 'trunk'), `primary below trunk at ${zoom}`);
+    // Secondary roads stay quiet until the basemap's own zoom 9 edge.
+    assert.ok(majorWidth(zoom, 'secondary') < majorWidth(zoom, 'primary'), `secondary below primary at ${zoom}`);
+  }
 });

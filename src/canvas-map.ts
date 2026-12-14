@@ -516,7 +516,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         if (localRoadBand(kind, detail) === roadBands.access) return Math.min(4, symbolizer.width.get(zoom, feature));
         if (link) return symbolizer.width.get(zoom, feature);
         if (kind === 'highway' || (kind === 'major_road' && detail === 'trunk')) return widthAt(roadWidth.highway, mapZoom);
-        if (kind === 'major_road') return widthAt(roadWidth.major, mapZoom);
+        if (kind === 'major_road') return widthAt(detail === 'primary' ? roadWidth.primary : roadWidth.major, mapZoom);
         if (kind === 'minor_road') return widthAt(roadWidth.local, mapZoom);
         return symbolizer.width.get(zoom, feature);
       };

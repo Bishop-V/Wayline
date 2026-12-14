@@ -38,7 +38,11 @@ export type WidthStops = readonly (readonly [zoom: number, width: number])[];
 export const roadWidth = {
   local: [[12, 0.4], [13, 0.8], [14, 1.4], [15, 2.8], [16, 6], [17, 10], [18, 16], [20, 56]],
   major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 12], [18, 18], [20, 64]],
-  highway: [[3, 0], [6, 1.1], [12, 2], [14, 4], [15, 6], [16, 9.5], [17, 14], [18, 20], [20, 70]],
+  // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
+  // carries them (zoom 7), instead of fading in with secondary roads.
+  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 12], [18, 18], [20, 64]],
+  // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
+  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 9.5], [17, 14], [18, 20], [20, 70]],
 } satisfies Record<string, WidthStops>;
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`, for the 2D renderer. */

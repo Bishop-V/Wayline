@@ -136,9 +136,29 @@ const mergedCasingZoom = 12;
 
 const widthCurve = (stops: WidthStops, at: (width: number, zoom: number) => ExpressionSpecification | number = (width) => width) =>
   ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
-/** Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. */
-const majorWidth = widthCurve(roadWidth.major, (width, zoom) =>
-  ['case', ['==', ['get', 'kind_detail'], 'trunk'], Math.max(width, widthAt(roadWidth.highway, zoom)), width]);
+const isTrunk: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'trunk'];
+const isPrimary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'primary'];
+/**
+ * Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. Primary roads keep a
+ * thin line at overview zooms. Every major road shares one curve, so the stops line up.
+ */
+const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.highway]
+  .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
+const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops.flatMap((zoom) => {
+  const width = widthAt(roadWidth.major, zoom);
+  return [zoom, ['case', isTrunk, Math.max(width, widthAt(roadWidth.highway, zoom)),
+    isPrimary, Math.max(width, widthAt(roadWidth.primary, zoom)), width]];
+})] as ExpressionSpecification;
+/**
+ * Road edges at overview zooms. Motorways and trunk roads get the same edge from zoom 5, so a highway keeps one look
+ * where its class changes; primary roads get a fine edge from zoom 7, where they first appear, so they show on the land.
+ * Other main roads keep the basemap's edge from zoom 9.
+ */
+const overviewCasing = {
+  highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.75, 7, 1] as ExpressionSpecification,
+  major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
+    7, ['case', isTrunk, 1, isPrimary, 0.5, 0], 9, ['case', isTrunk, 1, isPrimary, 0.75, 0], 9.5, 1] as ExpressionSpecification,
+};
 const roadWidths: [RegExp, ExpressionSpecification][] = [
   [/^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/, widthCurve(roadWidth.local)],
   [/^roads_(?:(?:tunnels|bridges)_)?major(?:_casing(?:_early|_late)?)?$/, majorWidth],
@@ -157,6 +177,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
   for (const layer of basemapLayers) {
     if (featureZoom[layer.id] !== undefined) layer.minzoom = featureZoom[layer.id];
     if (raisedCasings.includes(layer.id)) layer.maxzoom = mergedCasingZoom;
+    if (layer.type === 'line' && layer.id === 'roads_highway_casing_early') layer.paint = { ...layer.paint, 'line-width': overviewCasing.highway };
+    if (layer.type === 'line' && layer.id === 'roads_major_casing_early') layer.paint = { ...layer.paint, 'line-width': overviewCasing.major };
     if (layer.type === 'line' && layer.id.startsWith('roads_') && !layer.paint?.['line-dasharray']) {
       // Round joins and ends let roads meet as one smooth shape. Bridges and tunnels keep square ends,
       // so their casing doesn't draw an arc across the road where they meet the ground.

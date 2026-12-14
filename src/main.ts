@@ -44,6 +44,7 @@ import {
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
+import { liveCoverPhotos } from './commons-live';
 import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus } from './region';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
@@ -1133,7 +1134,12 @@ function addPhoneRows(list: HTMLElement, value: string) {
   }
 }
 
+/** How long a place page waits for a Commons photo before it opens without one; a later photo still becomes the cover. */
+const coverPhotoWaitMs = 1200;
+
 function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto[]) {
+  // A photo found after the page opened takes the place of the placeholder.
+  if (photos.length) heading.parentElement?.querySelector(':scope > .detail-cover-placeholder')?.remove();
   function showPlaceholder() {
     if (isBusiness(place)) {
       const placeholder = element('div', 'detail-cover-placeholder');
@@ -1530,12 +1536,22 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     }
     const record = await placeDetails(place).catch(() => place);
     if (!stillSelected()) return;
-    const [photos, overview] = await Promise.all([
+    const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
       record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
         .then((overview) => overview ?? (isNameOnly(record) ? liveOverview(record.wikidata).catch(() => undefined) : undefined)),
     ]);
     if (!stillSelected()) return;
+    // Places outside the photo index lead with their own Commons photos, as soon as they arrive.
+    let photos = indexed;
+    let latePhotos: Promise<PlacePhoto[]> | undefined;
+    if (!photos.length) {
+      const live = liveCoverPhotos(record);
+      const quick = await Promise.race([live, new Promise<undefined>((resolve) => window.setTimeout(resolve, coverPhotoWaitMs))]);
+      if (!stillSelected()) return;
+      if (quick) photos = quick;
+      else latePhotos = live;
+    }
     dismissDroppedPin();
     if (view === 'explore' && hasFullResults() && (hasSeparatePlacePane() || !visiblePlaceDetail())) {
       resultsScrollBeforeDetail = resultsList.scrollTop;
@@ -1551,6 +1567,14 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     detail.removeAttribute('data-detail-scrolled');
     renderDetail(detail, record, photos, overview);
     recents.remember(record, photos);
+    void latePhotos?.then((found) => {
+      if (!found.length) return;
+      recents.setPhoto(record, found);
+      const heading = detail.querySelector<HTMLElement>(':scope > header .detail-heading');
+      if (selected === record && heading && !heading.parentElement?.querySelector(':scope > .detail-photo')) {
+        renderPlaceCover(heading, record, found);
+      }
+    });
     detail.hidden = false;
     detail.removeAttribute('data-sliding-out');
     detail.inert = false;

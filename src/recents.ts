@@ -307,6 +307,15 @@ export function setupRecents({ open, search, directions, copyLinks, changed }: R
       write(recents);
       render();
     },
+    /** Gives a remembered place the photo that was found after its page opened, without moving it in the list. */
+    setPhoto(place: Place, photos: PlacePhoto[]) {
+      const photo = thumbnail(photos);
+      const entry = recents.find((recent): recent is PlaceRecent => isPlace(recent) && samePlace(recent.place, place));
+      if (!photo || !entry || entry.photo === photo) return;
+      entry.photo = photo;
+      write(recents);
+      render();
+    },
     /** Keeps a search that listed places, such as "ATM", so it can be run again from Recents. */
     rememberSearch(query: string, label?: string) {
       const typed = query.trim();

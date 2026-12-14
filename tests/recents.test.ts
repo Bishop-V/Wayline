@@ -213,3 +213,18 @@ test('the side bar shows a category place with its category icon on a tile in it
   assert.equal(first.classList.contains('recent-category'), false);
   assert.equal(first.style.getPropertyValue('--poi-color'), '');
 });
+
+test('a photo found after a place opened becomes its tile without moving it', () => {
+  const { api } = setup();
+  api.remember(vancouver);
+  api.remember(lisbon);
+  const photo = { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Stanley_Park.jpg/960px-Stanley_Park.jpg' };
+  api.setPhoto(vancouver, [photo as never]);
+  assert.deepEqual(api.places().map(({ name }) => name), ['Café A Brasileira', 'Stanley Park']);
+  const stored = JSON.parse(win.localStorage.getItem('wayline:recent-places')!) as { place?: { name: string }; photo?: string }[];
+  assert.equal(stored.find((entry) => entry.place?.name === 'Stanley Park')?.photo, photo.url);
+  assert.ok([...doc().querySelectorAll('img')].some((image) => image.getAttribute('src') === photo.url));
+  // Only https pictures are kept.
+  api.setPhoto(lisbon, [{ url: 'http://example.com/a.jpg' } as never]);
+  assert.equal(JSON.parse(win.localStorage.getItem('wayline:recent-places')!)[0].photo, undefined);
+});
