@@ -43,6 +43,8 @@ export interface MapView {
   setVehicles(data: Vehicles): void;
   setTheme(theme: Theme): void;
   setResultPins(places: Place[], emphasize?: boolean): void;
+  /** Highlights a place's map pin while its row in a results list is hovered or focused. */
+  highlightPlace?(place?: Place): void;
   setSearchArea(area?: Polygon): void;
   setIndoor(plan?: IndoorPlan): void;
   setLocation(point?: Point): void;

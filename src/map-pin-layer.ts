@@ -1,7 +1,7 @@
 import type { GeoJSONSource, Map as MapLibreMap, PointLike, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
 import type { IconNode } from 'lucide';
-import { isResultDot, labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlacement, resultDotDrop } from './map-renderer';
+import { isResultDot, labelGap, pinHeadCenter, poiMarkerHeight, poiMarkerSize, poiPlaceKey, poiPlacement, resultDotDrop } from './map-renderer';
 import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from './map-renderer';
 import { labelGlow } from './map-palette';
 import type { Theme } from './map-palette';
@@ -147,8 +147,8 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
       'text-halo-width': labelGlow.width,
       'text-halo-blur': labelGlow.blur,
       // While the selected pin grows in, a copy on the page plays the animation and the map's own pin waits unseen.
-      'icon-opacity': ['case', ['boolean', ['feature-state', 'growing'], false], 0, ['get', 'dim'], 0.45, 1],
-      'text-opacity': ['case', ['get', 'dim'], 0.45, 1],
+      'icon-opacity': ['case', ['boolean', ['feature-state', 'growing'], false], 0, ['boolean', ['feature-state', 'hover'], false], 1, ['get', 'dim'], 0.45, 1],
+      'text-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 1, ['get', 'dim'], 0.45, 1],
     },
   });
   return [layer(pinLayerId, false), layer(topPinLayerId, true)];
@@ -309,6 +309,7 @@ export function mapPinLayer(
   const images = new Map<string, PinImage>();
   let hovered: number | undefined;
   let focused: number | undefined;
+  let externalHighlight: number | undefined;
   let highlighted: number | undefined;
   const featureId = (key: string) => {
     let id = ids.get(key);
@@ -379,7 +380,7 @@ export function mapPinLayer(
   }
 
   function setHighlight() {
-    const next = focused ?? hovered;
+    const next = focused ?? hovered ?? externalHighlight;
     if (next === highlighted) return;
     const source = map.getSource(pinSourceId) ? pinSourceId : undefined;
     if (source && highlighted !== undefined) map.setFeatureState({ source, id: highlighted }, { hover: false });
@@ -523,7 +524,7 @@ export function mapPinLayer(
     /** Adds the pin source and layers on top of the current style; call after every style load. */
     addLayers(next: Theme) {
       theme = next;
-      hovered = focused = highlighted = growing = undefined;
+      hovered = focused = externalHighlight = highlighted = growing = undefined;
       const rem = frame?.rem ?? 16;
       layersRem = rem;
       map.addSource(pinSourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -533,6 +534,11 @@ export function mapPinLayer(
     /** The place whose pin or label is under a screen point, if any. */
     placeAt(point: PointLike) {
       return pinAt(point)?.pin.place;
+    },
+    /** Highlights a place's pin from an external list row, or clears that highlight. */
+    highlightPlace(place?: Place) {
+      externalHighlight = place ? ids.get(poiPlaceKey(place)) : undefined;
+      setHighlight();
     },
     /** Highlights the pin under the pointer and returns what a hover preview should anchor to. */
     hoverAt(point?: PointLike) {

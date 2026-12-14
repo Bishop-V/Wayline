@@ -24,7 +24,7 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | A search for a kind of place, such as "restaurants", gives a list of places. | [Search help][hc-search] | **Matches.** Category and text searches show a results list that loads more as you scroll. |
-| On the web the list fills the left side panel. On the map, top results show as red mini-pins and the rest as dots. | [Search help][hc-search] | **Partly.** Results list in the side panel. Several results show as Google-style red result markers and a single result keeps Wayline's own pin (PRs #54 and #56, see [Observations](observations.md)); there are no grey dots for lower results. |
+| On the web the list fills the left side panel. On the map, top results show as red mini-pins and the rest as dots. | [Search help][hc-search] | **Partly.** Results list in the side panel, hovering or focusing a result highlights its map pin ([main.ts](../../src/main.ts), [map-pin-layer.ts](../../src/map-pin-layer.ts)). Several results show as Google-style red result markers and a single result keeps Wayline's own pin (PRs #54 and #56, see [Observations](observations.md)); there are no grey dots for lower results. |
 | An arrow beside the side panel collapses it so the whole map shows. | [Search help][hc-search] | **Matches.** The side panel can be hidden; below 900 px the rail hides. |
 | A Share button at the top of the results list copies a link, shares to a messaging app, or gives HTML to embed the map. | [Search help][hc-search] | **Partly.** Place sharing copies a link; results lists can't be shared, and there is no embed. |
 | **Not confirmed by a Google page:** that a query naming one place opens that place's page instead of a list. Ash saw it happen in Google Maps ([Observations](observations.md)). | | **Matches.** A search matching a place's name or another of its names opens it; kinds of place (such as ATM) and nearby chains give a list, which shrinks to a search tag when you switch to Recents or Saved (PR #53). |
@@ -48,7 +48,7 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| The web help names Price, Hours and Hotel information filters. | [Search help][hc-search] | **Partly.** Price ($ to $$$$, where places have price tiers), Rating (3+, 4+, 4.5+ stars, from Mangrove reviews), Open now, and a Category menu. |
+| The web help names Price, Hours and Hotel information filters. | [Search help][hc-search] | **Partly.** Price ($ to $$$$, hidden when results have no price tiers), Rating (3+, 4+, 4.5+ stars, from Mangrove reviews), Open now, Category and Type menus, plus a Clear filters button when filters return zero results. |
 | **Not confirmed:** the full chip list (Open now, Top rated, Rating and others) as it appears today. | | |
 
 ## How results are ranked
