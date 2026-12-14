@@ -154,6 +154,7 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
     if (transit) meta.push((leg.intermediateStops?.length ?? 0) + 1 + ' stops');
     if (leg.steps?.length || leg.intermediateStops?.length) {
       const details = element('details', 'route-leg-more');
+      if (!transit) details.open = true;
       details.append(element('summary', '', meta.join(' · ')));
       if (leg.steps?.length) {
         const steps = element('ol', 'steps');

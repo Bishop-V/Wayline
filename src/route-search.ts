@@ -6,7 +6,7 @@ import type { BrowseQuery, Place, Point } from './places';
 import { poiIcon } from './poi-symbols';
 import {
   buildRouteLine, defaultCorridorMetres, formatAheadLabel, formatDetourLabel, rankPlacesAlongRoute,
-  routeCorridorBounds, routeOffsets, routeSearchChips, sliceRouteFrom,
+  routeCorridorBounds, routeOffsets, routeSearchChips, routeSearchChipsForMode, sliceRouteFrom,
 } from './route-search-core';
 import type { RoutePlaceMatch, RoutePoint } from './route-search-core';
 import { element, icon, iconAction } from './ui';
@@ -169,6 +169,7 @@ export type RouteSearchPanelOptions = {
     detourContext?: RouteDetourContext;
   } | undefined;
   mapPlaces?: () => Place[];
+  mode?: () => string | undefined;
   addStop: (match: RoutePlaceMatch<Place>) => void;
   canAddStop?: () => boolean;
   onResults?: (places: Place[]) => void;
@@ -238,11 +239,15 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
   container.replaceChildren(header, form, chips, status, list);
 
   function syncChips() {
+    const activeMode = options.mode?.() ?? options.route()?.detourContext?.mode;
+    const allowed = new Set(routeSearchChipsForMode(activeMode).map((chip) => chip.id));
     for (const [id, button] of chipButtons) {
+      button.hidden = !allowed.has(id);
       button.setAttribute('aria-pressed', String(id === activeChipId));
     }
     clearButton.hidden = !activeQuery && !currentMatches.length && !status.textContent;
   }
+  syncChips();
 
   function renderMatches(matches: RoutePlaceMatch<Place>[]) {
     currentMatches = matches;
@@ -347,6 +352,7 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
   return {
     clear,
     refresh() {
+      syncChips();
       if (activeQuery) void run(activeQuery);
     },
     focusInput() {
