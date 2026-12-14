@@ -31,7 +31,7 @@ Google's only published list ([Accessibility help (computer)][hc-a11y]):
 | 8 | Show the previous places | **Doesn't match.** |
 | Ctrl + / | Show the list of shortcuts | **Doesn't match.** |
 
-Other keys in Wayline: `/` focuses the search box, Escape closes the open panel, Shift+F10 or the menu key opens the map menu for the middle of the map, Left and Right arrows move between place tabs, Up and Down arrows reorder route stops.
+Other keys in Wayline: `/` focuses the search box, Escape closes the open panel (first the search suggestions if they are open, then the place page, then the list; it works wherever focus is, and leaves the map's zoom as it was), Shift+F10 or the menu key opens the map menu for the middle of the map, Left and Right arrows move between place tabs, Up and Down arrows reorder route stops.
 
 **Not confirmed:** everything else in Google's Ctrl+/ dialog, whether `?` also opens it, and keys for tilting, rotating or Street View. Google's developer docs say people tilt and rotate vector maps with Shift and the arrow keys or Shift and a mouse drag ([Vector map docs][dev-vector]).
 

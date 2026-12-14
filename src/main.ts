@@ -2181,7 +2181,9 @@ function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: P
   places.forEach((place, index) => {
     const button = buttons[index];
     if (!button || place.kind === 'Coordinates') return;
-    const needsStreet = !(place.address || place.street);
+    // The street needs the place's own tags, which outside the catalog means a live OpenStreetMap request,
+    // so only fetch it for names that repeat in the list. The area comes from local data.
+    const needsStreet = isDuplicate(place) && !(place.address || place.street);
     const needsArea = !place.area;
     if (!needsStreet && !needsArea) return;
     void Promise.all([
@@ -3560,6 +3562,8 @@ window.addEventListener('keydown', (event) => {
     && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
     focusRecentSearchInput();
   }
+  // The full map editor makes the app behind it inert and handles its own Escape; leave the panels behind it alone.
+  if (event.key === 'Escape' && resultsPanel.closest('[inert]')) return;
   if (event.key === 'Escape' && byId('map-details-panel').hidden && !contextMenu.isOpen()) {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {

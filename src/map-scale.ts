@@ -31,16 +31,19 @@ export function scaleBarStep(metresPerPixel: number, maxWidth = scaleBarMaxWidth
   return { metres, label, width: Math.round(metres / metresPerPixel) };
 }
 
-function readScaleUnits(): ScaleUnits {
+function readScaleUnits(fallback: ScaleUnits): ScaleUnits {
   try {
-    return localStorage.getItem(storageKey) === 'imperial' ? 'imperial' : 'metric';
-  } catch {
-    return 'metric';
-  }
+    const stored = localStorage.getItem(storageKey);
+    if (stored === 'imperial' || stored === 'metric') return stored;
+  } catch { /* private browsing */ }
+  return fallback;
 }
 
-/** The scale bar's element, and a way to update it from the map's metres per pixel at its centre. */
-export function createScaleBar() {
+/**
+ * The scale bar's element, and a way to update it from the map's metres per pixel at its centre.
+ * It starts in `defaultUnits` until someone clicks it to pick a unit.
+ */
+export function createScaleBar(defaultUnits: ScaleUnits = 'metric') {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'map-scale-bar';
@@ -51,7 +54,7 @@ export function createScaleBar() {
   bar.className = 'map-scale-line';
   bar.setAttribute('aria-hidden', 'true');
   element.append(text, bar);
-  let units: ScaleUnits = readScaleUnits();
+  let units: ScaleUnits = readScaleUnits(defaultUnits);
   let lastMetresPerPixel: number | undefined;
   let shown = '';
 
