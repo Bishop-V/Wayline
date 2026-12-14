@@ -2,6 +2,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
 import { LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
 import { createScaleBar } from './map-scale';
+import { distanceUnits } from './map-measure';
 import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -527,7 +528,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       showMapStatus('');
     }
   });
-  const scaleBar = createScaleBar();
+  // Start in the unit the routing config uses, until someone clicks the bar.
+  const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric');
   map.getContainer().append(scaleBar.element);
   function updateScaleBar() {
     const { clientWidth: width, clientHeight: height } = map.getContainer();
