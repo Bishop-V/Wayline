@@ -12,7 +12,7 @@ import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, 
 import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
 import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import { mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, trafficSignalSize } from './map-details';
@@ -165,7 +165,24 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     zoomControl: false, attributionControl: false, preferCanvas: true, fadeAnimation: false,
   });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const navigationAnimation = (durationMs = mapNavigationDurationMs) => ({ animate: !reducedMotion.matches, duration: durationMs / 1000 });
+  // Given a target, a pan longer than the map itself jumps straight there instead of animating.
+  function navigationAnimation(durationMs = mapNavigationDurationMs, target?: L.LatLng) {
+    const from = map.getCenter();
+    const { x: width, y: height } = map.getSize();
+    return {
+      animate: !reducedMotion.matches && !(target && isLongMapPan(
+        [from.lng, from.lat], [target.lng, target.lat], map.getZoom() - leafletZoomOffset, width, height,
+      )),
+      duration: durationMs / 1000,
+    };
+  }
+
+  function boundsNavigation(bounds: L.LatLngBounds) {
+    const sw = map.project(bounds.getSouthWest());
+    const ne = map.project(bounds.getNorthEast());
+    return navigationAnimation(mapNavigationDurationMs, map.unproject(sw.add(ne).divideBy(2)));
+  }
+
   // Start in the unit the routing config uses, until someone clicks the bar.
   const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric', {
     read: () => (resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric'),
@@ -681,12 +698,12 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     fitPoints(points, onSettled) {
       if (!points.length) { onSettled(); return; }
       const padding = mapPadding();
+      const bounds = L.latLngBounds(points.map(latLng));
       const options = {
         paddingTopLeft: [padding.left, padding.top], paddingBottomRight: [padding.right, padding.bottom],
         maxZoom: browseMaxZoom + leafletZoomOffset,
-        ...navigationAnimation(),
+        ...boundsNavigation(bounds),
       } satisfies L.FitBoundsOptions;
-      const bounds = L.latLngBounds(points.map(latLng));
       if (options.animate && L.Browser.any3d) {
         // An interrupted pan can emit moveend before the new flight starts.
         map.once('movestart', () => map.once('moveend', onSettled));
@@ -833,10 +850,11 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       if (!fly) return;
       const [sw, ne] = areaBounds(area);
       const padding = mapPadding(22);
-      map.flyToBounds(L.latLngBounds(latLng(sw), latLng(ne)), {
+      const bounds = L.latLngBounds(latLng(sw), latLng(ne));
+      map.flyToBounds(bounds, {
         maxZoom: 15 + leafletZoomOffset,
         paddingTopLeft: [padding.left, padding.top], paddingBottomRight: [padding.right, padding.bottom],
-        ...navigationAnimation(),
+        ...boundsNavigation(bounds),
       });
     },
     // The map's own label for a selected city or neighbourhood stays as it is, as in Google Maps. Here map labels

@@ -172,6 +172,14 @@ const longitudeAt = (x: number) => x * 360 - 180;
 const latitudeAt = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
 const chunkPriority = (column: number, row: number) => (column & 1) + 2 * (row & 1);
 
+export function isLongMapPan(from: Point, to: Point, zoom: number, width: number, height: number, wrap = false) {
+  const worldSize = 512 * 2 ** zoom;
+  const difference = mercatorX(to[0]) - mercatorX(from[0]);
+  const horizontal = wrap ? difference - Math.round(difference) : difference;
+  return Math.abs(horizontal) * worldSize > width
+    || Math.abs(mercatorY(to[1]) - mercatorY(from[1])) * worldSize > height;
+}
+
 function translatedBounds(rect: Rect, x: number, y: number): Rect {
   return { left: rect.left + x, top: rect.top + y, right: rect.right + x, bottom: rect.bottom + y };
 }

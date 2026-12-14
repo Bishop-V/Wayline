@@ -1,10 +1,10 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
-import { LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import { LngLat, LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
 import { createScaleBar } from './map-scale';
 import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
 import { distanceUnits } from './map-measure';
-import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
+import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
@@ -13,7 +13,7 @@ import { areaLabelHoverColor, filterKinds, mapStyle, neighbourhoodFilter } from 
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';
@@ -565,6 +565,14 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   map.once('load', updateScaleBar);
   updateScaleBar();
 
+  function shouldAnimateTo(destination?: LngLatLike) {
+    if (!destination) return true;
+    return !isLongMapPan(
+      map.getCenter().toArray(), LngLat.convert(destination).toArray(), map.getZoom(),
+      canvas.clientWidth, canvas.clientHeight, onlineBasemap?.wrap,
+    );
+  }
+
   function centerOn(point: Point) {
     const currentZoom = map.getZoom();
     const zoom = Math.max(currentZoom, locationZoom);
@@ -613,7 +621,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (!target) { onSettled(); return; }
       map.stop();
       map.once('moveend', onSettled);
-      map.easeTo({ ...target, duration: mapNavigationDurationMs });
+      map.easeTo({ ...target, animate: shouldAnimateTo(target.center), duration: mapNavigationDurationMs });
     },
     zoomIn() { map.zoomIn(); },
     zoomOut() { map.zoomOut(); },
@@ -722,8 +730,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       marker.remove();
       poi.select();
       setArea(next);
-      if (fly) map.fitBounds(areaBounds(next), {
-        padding: mapPadding(22), maxZoom: 15, duration: mapNavigationDurationMs, linear: true,
+      if (!fly) return;
+      const target = map.cameraForBounds(areaBounds(next), { padding: mapPadding(22), maxZoom: 15 });
+      if (target) map.easeTo({
+        ...target, animate: shouldAnimateTo(target.center), duration: mapNavigationDurationMs,
       });
     },
     selectTitle: setTitle,

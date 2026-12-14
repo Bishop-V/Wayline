@@ -61,22 +61,35 @@ async function preparePack(report) {
   const cache = await caches.open(contentName);
   const keys = new Set();
   let count = 0;
-  for (const [href, hash] of Object.entries(files)) {
-    const url = new URL(href);
-    const key = cachedFileUrl(url, hash);
-    keys.add(key.href);
-    if (!(await cache.match(key))) {
-      const oldUrl = new URL(url);
-      oldUrl.pathname = oldUrl.pathname.replace(archivePattern, '.pmtiles');
-      let file = await legacy?.match(oldUrl);
-      if (!(await matchesDigest(file, hash))) {
-        file = await fetch(url, { cache: 'no-store', redirect: 'error' });
-        if (!(await matchesDigest(file, hash))) throw new Error('An offline map file changed during the download. Try updating again.');
+  const entries = Object.entries(files);
+  let cursor = 0;
+  // Six files download at once. After the first failure the others finish the file they're on and stop.
+  let failure;
+  const downloaders = Array.from({ length: Math.min(6, entries.length) }, async () => {
+    while (!failure && cursor < entries.length) {
+      const [href, hash] = entries[cursor++];
+      try {
+        const url = new URL(href);
+        const key = cachedFileUrl(url, hash);
+        keys.add(key.href);
+        if (!(await cache.match(key))) {
+          const oldUrl = new URL(url);
+          oldUrl.pathname = oldUrl.pathname.replace(archivePattern, '.pmtiles');
+          let file = await legacy?.match(oldUrl);
+          if (!(await matchesDigest(file, hash))) {
+            file = await fetch(url, { cache: 'no-store', redirect: 'error' });
+            if (!(await matchesDigest(file, hash))) throw new Error('An offline map file changed during the download. Try updating again.');
+          }
+          await cache.put(key, file);
+        }
+        if (!failure) report({ progress: ++count, total: manifest.files.length });
+      } catch (error) {
+        failure ??= error;
       }
-      await cache.put(key, file);
     }
-    report({ progress: ++count, total: manifest.files.length });
-  }
+  });
+  await Promise.all(downloaders);
+  if (failure) throw failure;
 
   const storage = await caches.open(metadataName);
   await storage.put(pointerUrl, Response.json(pack));
