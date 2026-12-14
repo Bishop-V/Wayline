@@ -1,7 +1,7 @@
 {
   "name": "wayline",
   "private": true,
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
