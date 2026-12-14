@@ -2618,6 +2618,7 @@ const routeAlongPanel = createRouteSearchPanel(routeAlong, {
     };
   },
   mapPlaces: () => mapView?.namedPlacesNearby?.() ?? [],
+  mode: () => mode(),
   canAddStop: () => mode() !== 'TRANSIT' && routeStops.length < maxDestinations,
   addStop: (match) => insertRouteStop(match.place, match.legIndex + 1),
   onResults(places) {
@@ -2864,7 +2865,12 @@ function openView(next: View) {
 async function openDirections(destination?: Place) {
   if (destination) {
     resetRoute();
+    closeRouteSuggestions();
+    showRouteOptions(false, false);
     routeStatus.textContent = '';
+    if (routeStops.length > 1) setRouteStopCount(1);
+    delete endpoints.from;
+    routeInputs.from.value = '';
     setEndpoint(routeStops.at(-1)!, destination);
   }
   switchView('route');
@@ -3327,12 +3333,11 @@ routeForm.addEventListener('change', (event) => {
   routeStatus.textContent = '';
 });
 const optionsToggle = byId('route-options-toggle');
-function showRouteOptions(open: boolean) {
-  if (open) closeRouteSuggestions();
+function showRouteOptions(open: boolean, moveFocus = true) {
   closeRouteSuggestions();
   optionsToggle.setAttribute('aria-expanded', String(open));
   byId('route-options').hidden = !open;
-  (open ? byId('route-options-close') : optionsToggle).focus({ preventScroll: true });
+  if (moveFocus) (open ? byId('route-options-close') : optionsToggle).focus({ preventScroll: true });
 }
 optionsToggle.addEventListener('click', () => showRouteOptions(optionsToggle.getAttribute('aria-expanded') !== 'true'));
 byId('route-options-close').addEventListener('click', () => showRouteOptions(false));

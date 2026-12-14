@@ -10,15 +10,22 @@ export type RouteSearchChip = {
   query: string;
   kind?: string;
   category?: 'food' | 'coffee';
+  /** Travel modes where this quick chip is relevant; omitted means every street mode. */
+  modes?: readonly ('CAR' | 'BIKE' | 'WALK')[];
 };
 
 export const routeSearchChips: readonly RouteSearchChip[] = [
-  { id: 'fuel', label: 'Fuel', icon: 'fuel', query: 'fuel', kind: 'fuel' },
-  { id: 'ev', label: 'EV charging', icon: 'plug-zap', query: 'ev charging', kind: 'charging_station' },
+  { id: 'fuel', label: 'Fuel', icon: 'fuel', query: 'fuel', kind: 'fuel', modes: ['CAR'] },
+  { id: 'ev', label: 'EV charging', icon: 'plug-zap', query: 'ev charging', kind: 'charging_station', modes: ['CAR'] },
   { id: 'food', label: 'Food', icon: 'utensils', query: 'food', category: 'food' },
   { id: 'coffee', label: 'Coffee', icon: 'coffee', query: 'coffee', category: 'coffee' },
   { id: 'toilets', label: 'Toilets', icon: 'toilet', query: 'toilets', kind: 'toilets' },
 ];
+
+export function routeSearchChipsForMode(mode?: string) {
+  if (!mode) return routeSearchChips;
+  return routeSearchChips.filter((chip) => !chip.modes || chip.modes.includes(mode as 'CAR' | 'BIKE' | 'WALK'));
+}
 
 export type RoutePlaceLike = {
   id: string;

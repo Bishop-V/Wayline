@@ -163,6 +163,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       };
     },
     mapPlaces: () => host.map()?.namedPlacesNearby?.() ?? [],
+    mode: () => mode,
     canAddStop: () => destinations.length < 9,
     onResults: (places) => host.map()?.setResultPins(places),
     onClose: () => toggleRouteSearch(false),

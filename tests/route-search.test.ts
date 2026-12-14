@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  buildRouteLine, distanceMetres, formatAheadLabel, formatDetourLabel, rankPlacesAlongRoute, routeSearchChips,
+  buildRouteLine, distanceMetres, formatAheadLabel, formatDetourLabel, rankPlacesAlongRoute,
+  routeSearchChips, routeSearchChipsForMode,
 } from '../src/route-search-core.ts';
 import type { RoutePlaceLike, RoutePoint } from '../src/route-search-core.ts';
 
@@ -89,6 +90,9 @@ test('multi-leg routes report the leg index for inserting stops in order', () =>
 test('route search chips use Wayline words and Lucide icon names', () => {
   assert.deepEqual(routeSearchChips.map((chip) => chip.label), ['Fuel', 'EV charging', 'Food', 'Coffee', 'Toilets']);
   assert.deepEqual(routeSearchChips.map((chip) => chip.icon), ['fuel', 'plug-zap', 'utensils', 'coffee', 'toilet']);
+  assert.deepEqual(routeSearchChipsForMode('CAR').map((chip) => chip.label), ['Fuel', 'EV charging', 'Food', 'Coffee', 'Toilets']);
+  assert.deepEqual(routeSearchChipsForMode('WALK').map((chip) => chip.label), ['Food', 'Coffee', 'Toilets']);
+  assert.deepEqual(routeSearchChipsForMode('BIKE').map((chip) => chip.label), ['Food', 'Coffee', 'Toilets']);
 });
 
 test('detour and ahead labels format geometric and Valhalla-refined detours cleanly', () => {
