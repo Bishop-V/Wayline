@@ -36,7 +36,9 @@ import { createRouteSearchPanel, journeyRouteLine } from './route-search';
 import { planRoute } from './routing';
 import { valhallaServes } from './valhalla';
 import type { StreetMode } from './valhalla';
-import type { Journey, Mode, RouteOptions } from './motis';
+import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
+import { createModeTimes, formatModeTime, noTripReason, travelModes } from './mode-times';
+import type { ModeTime, TravelMode } from './mode-times';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours } from './place-hours';
@@ -201,6 +203,8 @@ const routePlaces = byId('route-place-list');
 const routeLocation = byId<HTMLButtonElement>('route-location');
 const routeSuggestionStatus = byId('route-suggestion-status');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
+/** Travel times on the mode tabs for the trip in the form. */
+const modeTimes = createModeTimes<Journey>({ onChange: showModeTime });
 let saved = readLocal<Place[]>('saved', []);
 const savedHistory = readLocal<RecentSearch[]>('recent-searches', []);
 let recentSearches = Array.isArray(savedHistory) ? savedHistory : [];
@@ -3096,6 +3100,7 @@ async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
   return match;
 }
 function resetRoute() {
+  modeTimes.keep(tripKey());
   stopNavigation();
   pendingRouteOrigin = undefined;
   currentRoute?.abort();
@@ -3118,6 +3123,68 @@ function planSelectedEndpoints() {
   void runDirections();
   return true;
 }
+/** The options a mode plans with; other tabs use each mode's default preference. */
+function routeOptionsFor(travelMode: Mode, preference: RouteOptions['preference'] = 'recommended'): RouteOptions {
+  // Read checked boxes even while their group is hidden, so other tabs keep the saved choices.
+  const checked = (name: string) => [...routeForm.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]:checked')]
+    .map((input) => input.value);
+  const avoid = parseDriveAvoid(checked('drive-avoid'));
+  return {
+    transitServices: checked('transit-service'),
+    preference,
+    ...(travelMode === 'CAR' && avoid.length ? { avoid } : {}),
+  };
+}
+
+/** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
+function tripKey() {
+  const points = routeSides().map((side) => endpoints[side]?.point);
+  if (points.some((point) => !point)) return;
+  const options = routeOptionsFor('CAR');
+  return JSON.stringify([
+    points.map((point) => point!.map((value) => value.toFixed(6))),
+    routeTiming.value === 'depart' || routeTiming.value === 'arrive' ? [routeTiming.value, routeDate.value] : 'now',
+    options.transitServices, options.avoid ?? [],
+  ]);
+}
+
+function showModeTime(travelMode: TravelMode, time: ModeTime) {
+  const label = routeForm.querySelector<HTMLElement>('[data-mode-time="' + travelMode + '"]');
+  if (!label) return;
+  label.dataset.state = time.state;
+  label.removeAttribute('title');
+  if (time.state === 'ready') {
+    label.textContent = formatModeTime(time.seconds);
+  } else if (time.state === 'none') {
+    label.title = time.reason;
+    const dash = element('span', '', '—');
+    dash.setAttribute('aria-hidden', 'true');
+    label.replaceChildren(dash, element('span', 'sr-only', time.reason));
+  } else if (time.state === 'loading') {
+    const dots = element('span', '', '…');
+    dots.setAttribute('aria-hidden', 'true');
+    label.replaceChildren(dots);
+  } else {
+    label.replaceChildren();
+  }
+}
+
+/** Plans one mode, holding street modes to the region's coverage when this server's MOTIS has to plan them. */
+async function planTrip(places: Place[], travelMode: Mode, schedule: RouteTiming, options: RouteOptions,
+  coverageError: Error | undefined, signal: AbortSignal) {
+  // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
+  // Valhalla routes wherever its own tiles reach (North America on the live server), so street
+  // routes are only held to the region's coverage when MOTIS has to plan them.
+  if (coverageError && travelMode !== 'TRANSIT' && !await valhallaServes(travelMode)) throw coverageError;
+  const result = await planRoute(places, travelMode, schedule, signal, options).catch((error) => {
+    if (coverageError && !signal.aborted) throw coverageError;
+    throw error;
+  });
+  signal.throwIfAborted();
+  if (coverageError && !result.length) throw coverageError;
+  return result;
+}
+
 async function runDirections() {
   resetRoute();
   closeRouteSuggestions();
@@ -3128,12 +3195,9 @@ async function runDirections() {
   button.disabled = true;
   routeStatus.textContent = 'Planning route…';
   const form = new FormData(routeForm);
-  const avoid = parseDriveAvoid(form.getAll('drive-avoid'));
-  const options: RouteOptions = {
-    transitServices: form.getAll('transit-service').map(String),
-    preference: (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'],
-    ...(currentMode === 'CAR' && avoid.length ? { avoid } : {}),
-  };
+  const preference = (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'];
+  const options = routeOptionsFor(currentMode, preference);
+  let trip: { key: string; places: Place[]; schedule: RouteTiming; coverageError?: Error } | undefined;
   try {
     useTripClock(biasPoint());
     const timing = routeTiming.value;
@@ -3148,21 +3212,28 @@ async function runDirections() {
       : new Set(areas).size > 1
         ? new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.')
         : undefined;
-    // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
-    // Valhalla routes wherever its own tiles reach (North America on the live server), so street
-    // routes are only held to the region's coverage when MOTIS has to plan them.
-    if (coverageError && currentMode !== 'TRANSIT' && !await valhallaServes(currentMode)) throw coverageError;
     useTripClock(places[0].point);
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
       rememberRoutePlace(place);
     });
-    const result = await planRoute(places, currentMode, schedule, controller.signal, options).catch((error) => {
-      if (coverageError && !controller.signal.aborted) throw coverageError;
-      throw error;
-    });
+    const key = tripKey()!;
+    // Trips that leave now are only reused for a short while, because departures move on.
+    modeTimes.keep(key, schedule.kind === 'now' ? 90_000 : Infinity);
+    trip = { key, places, schedule, coverageError };
+    const reusable = preference === 'recommended';
+    let result = reusable ? modeTimes.cached(key, currentMode) : undefined;
+    if (!result) {
+      modeTimes.pending(key, currentMode);
+      try {
+        result = await planTrip(places, currentMode, schedule, options, coverageError, controller.signal);
+        modeTimes.record(key, currentMode, { trips: result }, reusable);
+      } catch (error) {
+        modeTimes.record(key, currentMode, controller.signal.aborted ? undefined : { error });
+        throw error;
+      }
+    }
     if (controller.signal.aborted) return;
-    if (coverageError && !result.length) throw coverageError;
     routeStatus.textContent = '';
     renderJourneys(result, currentMode, schedule.kind !== 'now');
   } catch (error) {
@@ -3172,7 +3243,20 @@ async function runDirections() {
       currentRoute = undefined;
       button.disabled = false;
     }
+    // Only once the chosen mode has its answer, so the other tabs never hold it up.
+    if (trip) fillModeTimes(trip.key, trip.places, trip.schedule, trip.coverageError);
   }
+}
+
+function fillModeTimes(key: string, places: Place[], schedule: RouteTiming, coverageError: Error | undefined) {
+  // Transit plans one destination, so its tab stays empty for trips with stops.
+  const modes = travelModes.filter((travelMode) => travelMode !== 'TRANSIT' || places.length === 2);
+  void modeTimes.fill(key, modes, (travelMode, signal) =>
+    planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), coverageError, signal)
+      .then((trips) => {
+        if (!trips.length) throw new Error(noTripReason(travelMode));
+        return trips;
+      }));
 }
 
 function closeMapMenu(afterClose?: () => void) {

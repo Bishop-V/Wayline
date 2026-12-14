@@ -141,10 +141,10 @@
             <form id="route-form" class="route-form">
               <fieldset class="mode-list">
                 <legend class="sr-only">Travel mode</legend>
-                <label title="Walk"><input name="mode" type="radio" value="WALK" checked><span><i data-lucide="footprints"></i> Walk</span></label>
-                <label title="Bike"><input name="mode" type="radio" value="BIKE"><span><i data-lucide="bike"></i> Bike</span></label>
-                <label title="Transit"><input name="mode" type="radio" value="TRANSIT"><span><i data-lucide="tram-front"></i> Transit</span></label>
-                <label title="Drive"><input name="mode" type="radio" value="CAR"><span><i data-lucide="car-front"></i> Drive</span></label>
+                <label title="Walk"><input name="mode" type="radio" value="WALK" checked><span><span class="mode-name"><i data-lucide="footprints"></i> Walk</span><small class="mode-time" data-mode-time="WALK"></small></span></label>
+                <label title="Bike"><input name="mode" type="radio" value="BIKE"><span><span class="mode-name"><i data-lucide="bike"></i> Bike</span><small class="mode-time" data-mode-time="BIKE"></small></span></label>
+                <label title="Transit"><input name="mode" type="radio" value="TRANSIT"><span><span class="mode-name"><i data-lucide="tram-front"></i> Transit</span><small class="mode-time" data-mode-time="TRANSIT"></small></span></label>
+                <label title="Drive"><input name="mode" type="radio" value="CAR"><span><span class="mode-name"><i data-lucide="car-front"></i> Drive</span><small class="mode-time" data-mode-time="CAR"></small></span></label>
               </fieldset>
               <div id="route-endpoints" class="route-endpoints">
                 <div class="route-row" data-route-stop>
