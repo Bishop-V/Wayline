@@ -31,6 +31,7 @@ Today a Wayline client has to talk to several separate things, each with its own
 | Map tiles | Caddy serves a PMTiles archive as a static file | `*.pmtiles`, named in `offline-assets.json` |
 | Place search and categories | The browser itself, from prebuilt index files it downloads | [places.ts](../src/places.ts), [place-search.ts](../src/place-search.ts) |
 | Address search and reverse lookup | MOTIS's geocoder | `/api/v1/geocode`, `/api/v1/reverse-geocode` |
+| Search for places beyond the region | The site's server, passing searches on to a public Photon geocoder | `/api/geocode`, [geocoder.mjs](../scripts/geocoder.mjs) |
 | Driving, cycling and walking routes, travel time areas | Valhalla | `/api/valhalla/route`, `/api/valhalla/isochrone` |
 | Transit trips and departure boards | MOTIS, optionally through the Transitous gateway | `/api/v6/plan`, `/api/v6/stoptimes`, [transit-gateway.mjs](../scripts/transit-gateway.mjs) |
 | Live vehicles and alerts | Files written by a poller, served by Caddy | `/api/vehicles`, `/api/transit-alerts`, [live-vehicles.mjs](../scripts/live-vehicles.mjs) |

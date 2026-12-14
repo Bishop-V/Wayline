@@ -35,6 +35,7 @@
             <section id="recent-searches" class="recent-searches search-card-scroll" aria-label="Recent searches" hidden></section>
             <section id="live-search" class="live-search search-card-scroll" aria-label="Search suggestions" hidden>
               <ul id="live-search-matches" class="result-list"></ul>
+              <p id="live-search-credit" class="live-search-credit" hidden>Places beyond this area from <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a> and <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>
             </section>
           </div>
           <section id="area-weather" class="area-weather" aria-labelledby="area-weather-title" hidden>
@@ -448,7 +449,7 @@
       <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
       <p>MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
       <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, and the name and number of any OpenStreetMap account you link. It doesn’t keep your OpenStreetMap password or sign-in.</p>
-      <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. Search suggestions run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Weather requests use the approximate map center.</p>
+      <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. Search suggestions for this area run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Searches for places beyond this area go to this site’s server, which asks <a href="https://photon.komoot.io/">Photon</a> with only the search words and a rounded map position, never your IP address. Weather requests use the approximate map center.</p>
       <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>
       <p>Map layers you turn on load their pictures straight from their providers, which see the area you're looking at: satellite from EOX, terrain shading from Mapzen's tiles on Amazon, fire hotspots from NASA, air quality from Open-Meteo, and street-level coverage from Panoramax. Travel time sends the chosen place to this site's routing server.</p>
       <section id="offline-area" class="offline-area" aria-label="Offline map" hidden>

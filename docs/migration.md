@@ -457,6 +457,26 @@ As with bridges, run `--details-extract` again afterwards if the server uses a w
 
 **Check:** find a casino, a golf course and a campground on the map: a violet die, a green flag and a green tent.
 
+## Search beyond the region
+
+Search now finds cities, stations, streets and other places outside the configured region. The site's own server passes those searches to a worldwide geocoder at `/api/geocode`, sending only the search words and the map position rounded to about 10 km, never the visitor's address. It is part of the preview server, so a pull and a build are enough:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run build
+sudo systemctl restart wayline.service
+```
+
+By default it asks the public [Photon](https://photon.komoot.io/) server, which allows light use only. The server keeps answers for six hours, waits a second between requests and turns searches away when more than four are waiting, so one site stays well inside that. Two settings in the service's environment change this:
+
+- `WAYLINE_GEOCODER`: the address of another Photon-compatible geocoder, such as a self-hosted Photon (`http://127.0.0.1:2322/api/`), or `off` to search only inside the region.
+- `WAYLINE_GEOCODER_INTERVAL_MS`: the wait between requests. It defaults to 1000 for the public server and 0 for any other.
+
+A site served by Caddy alone, without the preview server, uses the `/api/geocode` block in [config/Caddyfile](../config/Caddyfile) instead; restart Caddy after pulling (its admin API is off, so `caddy reload` won't reach it). Caddy can't cache or space requests, so that block expects a self-hosted [Photon](https://github.com/komoot/photon) at `127.0.0.1:2322` and must not be pointed at the public server. Without one, searches beyond the region find nothing there, and everything else works as before.
+
+**Check:** with the map on the region, search `Vancouver`, `Halifax` or `Denver` (or any city outside the region). The city shows in the suggestions with its province or state, and opening it moves the map there. Search a well-known station in that city: its page opens with an address and Directions. Search a street there by name with the city after it. A credit line for Photon shows under the suggestions.
+
 ## Good to know practical details
 
 Place pages now show a **Good to know** section on Overview whenever OpenStreetMap tags at least two practical facts (parking, wheelchair access, toilets, reservations, payment methods, takeaway or delivery, outdoor seating, Wi-Fi, dogs allowed, smoking). Places outside the regional catalog read these tags live from OpenStreetMap after a pull and build. Inside the region, rebuild the place catalog so `poi-details` carries them, then build:

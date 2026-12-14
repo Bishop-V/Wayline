@@ -49,6 +49,7 @@ import { renderPlaceMedia } from './place-media';
 import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
+import { worldSearch } from './world-search';
 import {
   browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
   parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
@@ -132,6 +133,7 @@ const recentSearchPanel = byId('recent-searches');
 const searchDropdown = byId('search-dropdown');
 const liveSearch = byId('live-search');
 const liveSearchMatches = byId('live-search-matches');
+const liveSearchCredit = byId('live-search-credit');
 const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
@@ -2061,6 +2063,17 @@ function clickMap(point: Point, place?: Place, fly = true, keyboard = false) {
 function biasPoint(): Point {
   return mapView?.center() ?? [region.center[0], region.center[1]];
 }
+/** Places anywhere with this name, nearest the map's view first, for what the region's own search can't reach. */
+const placesWorldwide = (query: string, center: Point) => worldSearch(query, center, mapView?.browseViewport().zoom);
+/**
+ * Asks the region's transit geocoder and the worldwide one together. Either can fail without losing the other.
+ * `local` settles with the region's answers alone, so they can show before the slower worldwide ones in `all`.
+ */
+function geocodeEverywhere(query: string, center: Point, signal: AbortSignal) {
+  const local = geocode(query, center, signal).catch((): Place[] => []);
+  const all = Promise.all([local, placesWorldwide(query, center)]).then(([found, world]) => [...found, ...world]);
+  return { local, all };
+}
 const hasFullResults = () => Boolean(activeBrowse || submittedSearch);
 /**
  * Where result distances are measured from: the place a search is near, or the person's own location.
@@ -2352,10 +2365,13 @@ function showRouteSuggestions(side: Endpoint) {
   }
   routeSuggestionTimer = window.setTimeout(async () => {
     try {
-      const remote = query.length >= 3 ? geocode(query, center, signal).catch(() => []) : undefined;
+      const remote = query.length >= 3 ? geocodeEverywhere(query, center, signal) : undefined;
       showPlaces(await searchPlaces(query, center, [], 8));
-      const matches = await remote;
-      if (matches?.length && !signal.aborted) showPlaces(await searchPlaces(query, center, matches, 8));
+      for (const answers of remote ? [remote.local, remote.all] : []) {
+        const matches = await answers;
+        if (signal.aborted) return;
+        if (matches.length) showPlaces(await searchPlaces(query, center, matches, 8));
+      }
     } catch {
       if (!signal.aborted) routeSuggestionStatus.textContent = 'Place suggestions are unavailable.';
     }
@@ -2471,7 +2487,13 @@ function showResultsScrollbar() {
 function updateResultsEnd() {
   if (resultsComplete && rankedResults.length && explorePins.length === rankedResults.length
     && !resultsList.querySelector('.results-end')) {
-    resultsList.append(element('li', 'results-end', "You've reached the end of the list."));
+    const end = element('li', 'results-end', "You've reached the end of the list.");
+    if (rankedResults.some((place) => place.source === 'world')) {
+      const credit = element('small', 'results-credit');
+      credit.append('Places beyond this area from ', externalLink('Photon', 'https://photon.komoot.io/'), '.');
+      end.append(credit);
+    }
+    resultsList.append(end);
   }
 }
 
@@ -2564,15 +2586,26 @@ function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: P
 
 function displayLiveMatches(result: Place[]) {
   renderSuggestions(liveSearchMatches, result, selectSearchResult, biasPoint());
+  liveSearchCredit.hidden = !result.some((place) => place.source === 'world');
   syncSearchExtras();
 }
 async function loadSearchSuggestions(query: string) {
   const controller = new AbortController();
   currentSearch = controller;
   const coordinates = parseCoordinates(query);
+  const bias = biasPoint();
   const result = coordinates ? (onMap(coordinates.point) ? [coordinates] : [])
-    : await searchPlaces(query, biasPoint(), [], liveMatchLimit).catch(() => []);
-  if (!controller.signal.aborted && draftingSearch) displayLiveMatches(result);
+    : await searchPlaces(query, bias, [], liveMatchLimit).catch(() => []);
+  if (controller.signal.aborted || !draftingSearch) return;
+  displayLiveMatches(result);
+  // Then look beyond the region's own index, once typing pauses, unless a place nearby already has exactly that name.
+  if (coordinates || query.length < 3 || directMatch(query, bias, result)) return;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  if (controller.signal.aborted) return;
+  const world = await placesWorldwide(query, bias);
+  if (!world.length || controller.signal.aborted || !draftingSearch) return;
+  const merged = await searchPlaces(query, bias, world, liveMatchLimit).catch(() => result);
+  if (!controller.signal.aborted && draftingSearch) displayLiveMatches(merged);
 }
 function refreshBrowseArea() {
   const collapsed = isPanelCollapsed();
@@ -2625,7 +2658,9 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         const bias = biasPoint();
         const [local] = await searchPlaces(browse.near, bias, [], 1);
         if (controller.signal.aborted) return;
-        const anchor = local ?? (submit ? (await geocode(browse.near, bias, controller.signal).catch(() => []))[0] : undefined);
+        const anchor = local ?? (submit
+          ? (await searchPlaces(browse.near, bias, await geocodeEverywhere(browse.near, bias, controller.signal).all, 1))[0]
+          : undefined);
         if (controller.signal.aborted) return;
         if (!anchor || !onMap(anchor.point)) {
           byId('place-heading').hidden = true;
@@ -2746,7 +2781,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     const viewport = mapView?.browseViewport();
     const center = browseLocation?.point ?? (searchArea ? viewport?.center ?? biasPoint() : biasPoint());
     const bounds = nearbySearchArea ?? (searchArea ? viewport?.bounds : undefined);
-    const remote = submit || textSearch ? geocode(query, center, controller.signal).catch(() => []) : undefined;
+    const remote = submit || textSearch ? geocodeEverywhere(query, center, controller.signal) : undefined;
     const present = (result: Place[], complete: boolean, preservePages = false) => {
       if (textSearch) {
         const title = byId('place-heading');
@@ -2775,7 +2810,21 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       exploreStatus.textContent = '';
       return;
     }
-    const matches = await remote;
+    // The region's own answers show first; the worldwide ones join them when they come.
+    const regional = await remote.local;
+    if (controller.signal.aborted) return;
+    if (regional.length) {
+      const partial = await searchPlaces(query, center, [...regional, ...onMapNearby], limit, bounds);
+      if (controller.signal.aborted) return;
+      const regionalDirect = opensDirectly ? directMatch(query, center, partial) : undefined;
+      if (regionalDirect) {
+        controller.abort();
+        openDirectMatch(regionalDirect, query);
+        return;
+      }
+      present(partial, false, true);
+    }
+    const matches = await remote.all;
     if (controller.signal.aborted) return;
     const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
     if (controller.signal.aborted) return;
