@@ -12,6 +12,7 @@ import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, 
 import { areaLabelHoverColor, campusKinds, mapPalette, overviewHighwayZoom } from './map-style';
 import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
+import type { ArrivalGuidance } from './arrival';
 import { browseMaxZoom, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
@@ -415,6 +416,56 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   const start = mark('#285744');
   const finish = mark('#bd593b');
   const stopMarkers = L.layerGroup().addTo(map);
+  const arrivalLayer = L.layerGroup().addTo(map);
+  let arrivalState: ArrivalGuidance | undefined;
+  function renderArrival() {
+    arrivalLayer.clearLayers();
+    if (!arrivalState) return;
+    if (arrivalState.building) {
+      L.polygon(arrivalState.building.map(latLng), {
+        color: '#007687', weight: 2.5, fillColor: '#007687', fillOpacity: 0.16, interactive: false,
+      }).addTo(arrivalLayer);
+    }
+    const { labels, origin, scale } = labelViewport();
+    const parkedRects: { left: number; top: number; right: number; bottom: number }[] = [];
+    for (const lot of arrivalState.parking) {
+      if (lot.polygon) {
+        L.polygon(lot.polygon.map(latLng), {
+          color: '#245a8d', weight: 2, dashArray: '4 4', fillColor: '#245a8d', fillOpacity: 0.14, interactive: false,
+        }).addTo(arrivalLayer);
+      }
+      const pt = map.latLngToContainerPoint(latLng(lot.point));
+      const half = 12;
+      const box = { left: pt.x - half, top: pt.y - half, right: pt.x + half, bottom: pt.y + half };
+      const hitsBasemap = labels?.bboxCollides({
+        minX: (origin.x + box.left) * scale, minY: (origin.y + box.top) * scale,
+        maxX: (origin.x + box.right) * scale, maxY: (origin.y + box.bottom) * scale,
+      }, Infinity) ?? false;
+      const hitsOther = parkedRects.some((r) => box.left < r.right && box.right > r.left && box.top < r.bottom && box.bottom > r.top);
+      if (hitsBasemap || hitsOther) continue;
+      parkedRects.push(box);
+      const badge = document.createElement('span');
+      badge.className = 'arrival-parking-marker';
+      badge.textContent = 'P';
+      badge.setAttribute('aria-label', lot.name ? `Parking: ${lot.name}` : 'Public parking');
+      L.marker(latLng(lot.point), {
+        icon: L.divIcon({ className: '', html: badge, iconSize: [22, 22], iconAnchor: [11, 11] }),
+        interactive: false, keyboard: false, zIndexOffset: 600,
+      }).addTo(arrivalLayer);
+    }
+    for (const entrance of arrivalState.entrances) {
+      const main = entrance.kind === 'main';
+      const el = document.createElement('span');
+      el.className = main ? 'arrival-entrance-marker arrival-entrance-main' : 'arrival-entrance-marker arrival-entrance-secondary';
+      el.setAttribute('aria-label', entrance.label || (main ? 'Main entrance' : 'Entrance'));
+      const size = main ? 22 : 13;
+      L.marker(latLng(entrance.point), {
+        icon: L.divIcon({ className: '', html: el, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
+        interactive: false, keyboard: false, zIndexOffset: main ? 950 : 900,
+      }).addTo(arrivalLayer);
+    }
+  }
+  map.on('moveend', renderArrival);
   const vehicles = L.geoJSON(undefined, {
     pointToLayer: (feature, point) => {
       const vehicle = L.circleMarker(point, { radius: 5, color: '#fff', weight: 2, fillColor: '#245a8d', fillOpacity: 1 });
@@ -942,6 +993,10 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       navigationMarker.setLatLng(latLng(next.point));
       navigationMarker.getElement()?.querySelector<HTMLElement>('.nav-puck')?.style.setProperty('rotate', next.bearing + 'deg');
       if (next.follow) map.setView(latLng(next.point), Math.max(map.getZoom(), 16 + leafletZoomOffset), { animate: true });
+    },
+    setArrival(guidance) {
+      arrivalState = guidance;
+      renderArrival();
     },
   };
 }

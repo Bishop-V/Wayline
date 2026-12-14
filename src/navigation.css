@@ -106,7 +106,76 @@
   box-shadow: var(--shadow);
 }
 .nav-along[hidden] { display: none; }
+.nav-along:not([hidden]) + .nav-arrival-card[hidden] + .nav-footer,
+.nav-along:not([hidden]) + .nav-arrival-card:not([hidden]),
+.nav-arrival-card:not([hidden]) + .nav-footer { margin-top: 0; }
 .nav-along:not([hidden]) + .nav-footer { margin-top: 0; }
 .nav-along .route-along-results { max-height: min(14rem, 26dvh); overflow: auto; }
+
+.nav-arrival-card {
+  width: min(32rem, 100%);
+  margin-inline: auto;
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--card-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 0.875rem;
+}
+.nav-arrival-info {
+  color: var(--ink);
+  font-weight: 500;
+}
+.nav-walk-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--detail-icon);
+  color: light-dark(#fff, #10282c);
+  font-weight: 600;
+}
+.nav-walk-button .lucide { width: 16px; height: 16px; color: inherit; }
+
+.arrival-entrance-marker {
+  display: block;
+  border-radius: 50%;
+  box-sizing: border-box;
+  box-shadow: 0 1px 4px #0004;
+}
+.arrival-entrance-main {
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid light-dark(#fff, #191a19);
+  background: light-dark(#007687, #27a6b6);
+}
+.arrival-entrance-secondary {
+  width: 13px;
+  height: 13px;
+  border: 2px solid light-dark(#fff, #191a19);
+  background: light-dark(#4a6870, #7ea3ad);
+}
+.arrival-parking-marker {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid light-dark(#fff, #191a19);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: light-dark(#245a8d, #4d88c7);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 1px 4px #0004;
+}
 
 .journey-start { font-weight: 650; }

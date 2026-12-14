@@ -11,6 +11,7 @@ import { hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZo
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
+import type { ArrivalGuidance } from './arrival';
 import type { IndoorPlan } from './indoor';
 import type { MapLayerState } from './map-layers';
 import { playPinMotion, selectionMotion } from './pin-animation';
@@ -66,6 +67,7 @@ export interface MapView {
   selectTitle(place?: Place): void;
   setRoute(journey?: Journey, choices?: Journey[], select?: (journey: Journey) => void): void;
   setNavigation(marker?: NavigationMarker): void;
+  setArrival?(guidance?: ArrivalGuidance): void;
   whenReady(callback: () => void): void;
   onMoveEnd(callback: () => void): void;
   /** The map point under a pixel of the map container. */

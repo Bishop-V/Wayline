@@ -20,6 +20,8 @@ import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { MapArea } from './areas';
+import { arrivalGeoJson } from './arrival';
+import type { ArrivalGuidance } from './arrival';
 import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
@@ -34,6 +36,8 @@ const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[
 const [west, south, east, north] = mapBounds;
 const archiveBounds = new LngLatBounds([west, south], [east, north]);
 const routeId = 'active-route';
+const arrivalAreasId = 'arrival-areas';
+const arrivalPointsId = 'arrival-points';
 const areaId = 'selected-area-outline';
 const searchAreaId = 'nearby-search-area';
 const indoorRoomsId = 'indoor-rooms';
@@ -116,6 +120,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let selectedLabel: number | undefined;
   let selectedLabelLayers: { id: string; source: string; kinds: string[] }[] = [];
   let searchArea: Polygon | undefined;
+  let arrivalState: ArrivalGuidance | undefined;
   let indoor: IndoorPlan | undefined;
   let vehicles: Vehicles = { type: 'FeatureCollection', features: [] };
   let showTrains = false;
@@ -405,8 +410,101 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       paint: { 'text-color': floor.ink, 'text-halo-color': floor.halo, 'text-halo-width': 1 },
     });
     addRouteLayer();
+    const arrivalImages = (dark: boolean) => {
+      const ratio = 2;
+      const border = dark ? '#191a19' : '#ffffff';
+      const drawBadge = (size: number, paint: (ctx: CanvasRenderingContext2D, center: number) => void) => {
+        const canvasEl = document.createElement('canvas');
+        canvasEl.width = size * ratio;
+        canvasEl.height = size * ratio;
+        const ctx = canvasEl.getContext('2d')!;
+        ctx.scale(ratio, ratio);
+        paint(ctx, size / 2);
+        return ctx.getImageData(0, 0, canvasEl.width, canvasEl.height);
+      };
+      map.addImage('wayline-arrival-entrance-main', drawBadge(26, (ctx, c) => {
+        ctx.beginPath();
+        ctx.arc(c, c, 11, 0, Math.PI * 2);
+        ctx.fillStyle = dark ? '#27a6b6' : '#007687';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = border;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(c - 3.5, c - 4.5, 7, 9);
+        ctx.beginPath();
+        ctx.arc(c + 1.5, c, 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }), { pixelRatio: ratio });
+      map.addImage('wayline-arrival-entrance-secondary', drawBadge(16, (ctx, c) => {
+        ctx.beginPath();
+        ctx.arc(c, c, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = dark ? '#7ea3ad' : '#4a6870';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = border;
+        ctx.stroke();
+      }), { pixelRatio: ratio });
+      map.addImage('wayline-arrival-parking', drawBadge(22, (ctx, c) => {
+        ctx.beginPath();
+        ctx.arc(c, c, 9.5, 0, Math.PI * 2);
+        ctx.fillStyle = dark ? '#4d88c7' : '#245a8d';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = border;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('P', c, c + 0.6);
+      }), { pixelRatio: ratio });
+    };
+    arrivalImages(theme === 'dark');
+    const arrivalGeo = arrivalGeoJson(arrivalState);
+    map.addSource(arrivalAreasId, { type: 'geojson', data: arrivalGeo.areas });
+    map.addSource(arrivalPointsId, { type: 'geojson', data: arrivalGeo.points });
+    map.addLayer({
+      id: 'arrival-parking-fill', source: arrivalAreasId, type: 'fill',
+      filter: ['==', ['get', 'kind'], 'parking'],
+      paint: { 'fill-color': '#245a8d', 'fill-opacity': 0.14 },
+    }, firstSymbol);
+    map.addLayer({
+      id: 'arrival-parking-outline', source: arrivalAreasId, type: 'line',
+      filter: ['==', ['get', 'kind'], 'parking'],
+      paint: { 'line-color': '#245a8d', 'line-width': 2, 'line-dasharray': [2, 2] },
+    }, firstSymbol);
+    map.addLayer({
+      id: 'arrival-building-fill', source: arrivalAreasId, type: 'fill',
+      filter: ['==', ['get', 'kind'], 'building'],
+      paint: { 'fill-color': '#007687', 'fill-opacity': 0.16 },
+    }, firstSymbol);
+    map.addLayer({
+      id: 'arrival-building-outline', source: arrivalAreasId, type: 'line',
+      filter: ['==', ['get', 'kind'], 'building'],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#007687', 'line-width': 2.5 },
+    }, firstSymbol);
+    // Parking markers sit below basemap symbol layers with collision checking on, so labels take priority and never overlap.
+    map.addLayer({
+      id: 'arrival-parking-markers', source: arrivalPointsId, type: 'symbol',
+      filter: ['==', ['get', 'kind'], 'parking'],
+      layout: { 'icon-image': 'wayline-arrival-parking', 'icon-allow-overlap': false, 'icon-ignore-placement': false },
+    }, firstSymbol);
     // Place pins sit above everything else, as page-element pins did before.
     poi.addLayers(theme);
+    map.addLayer({
+      id: 'arrival-entrance-markers', source: arrivalPointsId, type: 'symbol',
+      filter: ['in', ['get', 'kind'], ['literal', ['entrance-main', 'entrance-secondary']]],
+      layout: {
+        'icon-image': ['match', ['get', 'kind'], 'entrance-main', 'wayline-arrival-entrance-main', 'wayline-arrival-entrance-secondary'],
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': false,
+        'symbol-sort-key': ['case', ['==', ['get', 'kind'], 'entrance-main'], 0, 1],
+      },
+    });
     // The measured path goes over the pins, as Google's does, so it is never hidden.
     map.addSource(measureId, { type: 'geojson', data: measurePath() });
     map.addLayer({
@@ -802,6 +900,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         center: next.point, bearing: next.bearing, pitch: 45, zoom: Math.max(map.getZoom(), 16.5),
         offset: [0, canvas.clientHeight * 0.22], duration: 900, easing: (t) => t,
       });
+    },
+    setArrival(guidance) {
+      arrivalState = guidance;
+      const geo = arrivalGeoJson(guidance);
+      (map.getSource(arrivalAreasId) as GeoJSONSource | undefined)?.setData(geo.areas);
+      (map.getSource(arrivalPointsId) as GeoJSONSource | undefined)?.setData(geo.points);
     },
   };
 }
