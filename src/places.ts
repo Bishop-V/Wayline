@@ -1,4 +1,5 @@
 import type { Polygon } from 'geojson';
+import type { PracticalDetails } from './good-to-know';
 import { baseOsmReference, normalize, oneEdit, placeCell } from './place-index-fields';
 export { normalize } from './place-index-fields';
 import { asset, photoAsset } from './region';
@@ -13,6 +14,7 @@ export type Place = {
   religion?: string;
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
   aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
+  practicalDetails?: PracticalDetails;
 };
 export type PlacePhoto = { url: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
 type PlacePhotoEntry = Omit<PlacePhoto, 'url'> & { file?: string; url?: string };

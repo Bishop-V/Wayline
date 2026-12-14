@@ -1,5 +1,6 @@
 // Place details read live from OpenStreetMap, for places outside the prepared place catalog.
 // The catalog is cut to the configured region, so this is what fills a place page anywhere else.
+import { extractPracticalDetails } from './good-to-know';
 import { loadElement } from './osm-api';
 import type { Place } from './places';
 
@@ -37,6 +38,8 @@ export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: st
   set('operator', tags.operator);
   set('network', tags.network);
   set('cuisine', tags.cuisine);
+  const practicalDetails = extractPracticalDetails(tags);
+  if (practicalDetails) fields.practicalDetails = practicalDetails;
   if (tags.amenity === 'place_of_worship') set('religion', tags.religion);
   if (/^Q\d+$/.test(tags.wikidata ?? '')) fields.wikidata = tags.wikidata;
   if (tags.shop && !closedShop.has(tags.shop)) fields.isShop = true;
