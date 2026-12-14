@@ -1971,7 +1971,10 @@ async function restoreAddress() {
   addressSettling = true;
   addressRestores++;
   try {
-    if (panelKey(panel) !== panelKey(currentPanel())) await showAddressPanel(panel, !camera);
+    const showing = currentPanel();
+    // Directions keep one key while open, so a different trip typed into the bar is compared in full.
+    const otherTrip = panel.kind === 'directions' && panel.route && (showing.kind !== 'directions' || showing.route !== panel.route);
+    if (otherTrip || panelKey(panel) !== panelKey(showing)) await showAddressPanel(panel, !camera);
     if (camera && onMap(camera.center)) mapView?.jumpTo?.(camera.center, camera.zoom);
   } finally {
     addressRestores--;
