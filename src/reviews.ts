@@ -8,7 +8,7 @@ export const reviewLicenses = {
   'CC-BY-SA-3.0': { name: 'CC BY-SA 3.0', url: 'https://creativecommons.org/licenses/by-sa/3.0/' },
 };
 
-type Review = {
+export type Review = {
   signature: string;
   rating?: number;
   opinion?: string;
@@ -18,6 +18,9 @@ type Review = {
 };
 type ReviewIndex = Record<string, Review[]>;
 let index: Promise<ReviewIndex> | undefined;
+
+export type ReviewBucket = { stars: 1 | 2 | 3 | 4 | 5; count: number; share: number };
+export type ReviewSummary = { average: number | undefined; count: number; buckets: ReviewBucket[] };
 
 function loadReviews() {
   index ??= fetch(asset('place-reviews.json')).then(async (response) => {
@@ -33,6 +36,30 @@ function loadReviews() {
 function reviewsFor(reviews: ReviewIndex, place: Place) {
   const osm = osmFeature(place);
   return (osm ? reviews[osm] : undefined) ?? reviews[place.id] ?? [];
+}
+
+/** Summarizes numeric Mangrove ratings (0–100) into a 0–5 average and 5-to-1 star buckets. */
+export function reviewSummary(reviews: readonly Review[]): ReviewSummary {
+  const counts = new Map<1 | 2 | 3 | 4 | 5, number>([[5, 0], [4, 0], [3, 0], [2, 0], [1, 0]]);
+  let sum = 0;
+  let total = 0;
+  for (const review of reviews) {
+    const rating = review.rating;
+    if (typeof rating !== 'number' || !Number.isFinite(rating) || rating < 0 || rating > 100) continue;
+    total++;
+    sum += rating;
+    const stars = Math.min(5, Math.max(1, Math.round(rating / 20))) as 1 | 2 | 3 | 4 | 5;
+    counts.set(stars, (counts.get(stars) ?? 0) + 1);
+  }
+  const starOrder: readonly (1 | 2 | 3 | 4 | 5)[] = [5, 4, 3, 2, 1];
+  return {
+    average: total ? Number((sum / total / 20).toFixed(1)) : undefined,
+    count: total,
+    buckets: starOrder.map((stars) => {
+      const count = counts.get(stars) ?? 0;
+      return { stars, count, share: total ? count / total : 0 };
+    }),
+  };
 }
 
 export type ReviewSort = 'newest' | 'highest' | 'lowest';

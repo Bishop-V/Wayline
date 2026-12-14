@@ -70,3 +70,45 @@ test('sortReviews orders reviews by newest, highest rating, and lowest rating', 
   assert.deepEqual(reviews.sortReviews(sample, 'highest').map((r) => r.signature), ['b', 'a', 'c', 'd']);
   assert.deepEqual(reviews.sortReviews(sample, 'lowest').map((r) => r.signature), ['c', 'a', 'b', 'd']);
 });
+
+test('reviewSummary calculates average and 5-to-1 star buckets and ignores missing or invalid ratings', () => {
+  const empty = reviews.reviewSummary([]);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.average, undefined);
+  assert.deepEqual(empty.buckets, [
+    { stars: 5, count: 0, share: 0 },
+    { stars: 4, count: 0, share: 0 },
+    { stars: 3, count: 0, share: 0 },
+    { stars: 2, count: 0, share: 0 },
+    { stars: 1, count: 0, share: 0 },
+  ]);
+
+  const unratedOnly = reviews.reviewSummary([
+    { signature: 'u1', opinion: 'Nice park', license: 'CC-BY-4.0' },
+    { signature: 'u2', rating: Number.NaN, license: 'CC-BY-4.0' },
+    { signature: 'u3', rating: -5, license: 'CC-BY-4.0' },
+    { signature: 'u4', rating: 120, license: 'CC-BY-4.0' },
+  ]);
+  assert.equal(unratedOnly.count, 0);
+  assert.equal(unratedOnly.average, undefined);
+
+  const mixed = reviews.reviewSummary([
+    { signature: 'a', rating: 100, license: 'CC-BY-4.0' },
+    { signature: 'b', rating: 80, license: 'CC-BY-4.0' },
+    { signature: 'c', rating: 60, license: 'CC-BY-4.0' },
+    { signature: 'd', rating: 20, license: 'CC-BY-4.0' },
+    { signature: 'e', rating: 0, license: 'CC-BY-4.0' },
+    { signature: 'f', license: 'CC-BY-4.0' },
+  ]);
+  assert.equal(mixed.count, 5);
+  assert.equal(mixed.average, 2.6);
+  assert.deepEqual(mixed.buckets.map((b) => [b.stars, b.count]), [
+    [5, 1],
+    [4, 1],
+    [3, 1],
+    [2, 0],
+    [1, 2],
+  ]);
+  const shareSum = mixed.buckets.reduce((sum, b) => sum + b.share, 0);
+  assert.ok(Math.abs(shareSum - 1) < 1e-9);
+});

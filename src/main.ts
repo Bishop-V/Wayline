@@ -52,7 +52,7 @@ import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus }
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
-import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, sortReviews } from './reviews';
+import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, reviewSummary, sortReviews } from './reviews';
 import type { ReviewSort } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
@@ -1365,6 +1365,44 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     section.append(element('p', 'muted', 'No reviews available.'));
     panel.append(section);
     return;
+  }
+  const summary = reviewSummary(reviews);
+  if (summary.count >= 1 && summary.average !== undefined) {
+    const summaryBlock = element('div', 'detail-review-summary');
+    const score = element('div', 'detail-review-score');
+    const average = element('strong', 'detail-review-average', new Intl.NumberFormat(undefined, {
+      minimumFractionDigits: 1, maximumFractionDigits: 1,
+    }).format(summary.average));
+    const stars = element('div', 'detail-review-stars');
+    stars.setAttribute('aria-hidden', 'true');
+    const filled = Math.round(summary.average);
+    for (let value = 1; value <= 5; value++) {
+      const star = icon('star');
+      if (value <= filled) star.classList.add('is-filled');
+      stars.append(star);
+    }
+    const totalLabel = `(${summary.count.toLocaleString()} ${summary.count === 1 ? 'review' : 'reviews'})`;
+    score.append(average, stars, element('span', 'detail-review-count', totalLabel));
+    const bars = element('ol', 'detail-review-bars');
+    bars.setAttribute('aria-label', 'Rating breakdown');
+    for (const bucket of summary.buckets) {
+      const row = element('li', 'detail-review-bar-row');
+      row.setAttribute(
+        'aria-label',
+        `${bucket.stars} ${bucket.stars === 1 ? 'star' : 'stars'}: ${bucket.count} ${bucket.count === 1 ? 'review' : 'reviews'}`,
+      );
+      const label = element('span', 'detail-review-bar-label', String(bucket.stars));
+      label.setAttribute('aria-hidden', 'true');
+      const track = element('span', 'detail-review-bar-track');
+      track.setAttribute('aria-hidden', 'true');
+      const fill = element('span', 'detail-review-bar-fill');
+      fill.style.width = `${(bucket.share * 100).toFixed(1)}%`;
+      track.append(fill);
+      row.append(label, track);
+      bars.append(row);
+    }
+    summaryBlock.append(score, bars);
+    section.append(summaryBlock);
   }
   const list = element('ul', 'detail-review-list');
   const renderItems = (order: ReviewSort) => {
