@@ -2995,15 +2995,11 @@ function closePlaceDetail(animate = true, focusSearch = false) {
   if (view === 'explore' && hasFullResults()) {
     syncBrowseSelection();
     if (slideOut) {
-      const request = shareRequest;
-      const places = explorePins;
       void Promise.allSettled(detail.getAnimations().map((animation) => animation.finished)).then(() => {
         if (detail.hidden) detail.removeAttribute('data-sliding-out');
         detail.inert = false;
-        if (request === shareRequest && places === explorePins && !resultsPanel.hidden) frameBrowseResults(places);
       });
-    } else if (wideBrowsePane.matches) frameBrowseResults(explorePins);
-    else byId('place-list').scrollTop = resultsScrollBeforeDetail;
+    } else if (!wideBrowsePane.matches) byId('place-list').scrollTop = resultsScrollBeforeDetail;
   }
   if (returnToIdleSearch) closeSearchPanel();
   const focus = !focusSearch && detailReturnFocus?.isConnected && detailReturnFocus.getClientRects().length ? detailReturnFocus : searchInput;
@@ -3514,13 +3510,20 @@ window.addEventListener('keydown', (event) => {
     && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
     focusRecentSearchInput();
   }
-  if (event.key === 'Escape' && byId('map-details-panel').hidden) {
+  if (event.key === 'Escape' && byId('map-details-panel').hidden && !contextMenu.isOpen()) {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {
       event.preventDefault();
       return;
     }
-    if (!searchDropdown.hidden || (!weatherPanel.hidden && searchDock.contains(document.activeElement))) {
+    if (!searchDropdown.hidden) {
+      event.preventDefault();
+      searchDropdownRequested = false;
+      syncSearchExtras();
+      searchInput.focus({ preventScroll: true });
+      return;
+    }
+    if (!weatherPanel.hidden && searchDock.contains(document.activeElement)) {
       event.preventDefault();
       searchInput.focus({ preventScroll: true });
       dismissSearchExtras();
@@ -3539,7 +3542,7 @@ window.addEventListener('keydown', (event) => {
       event.preventDefault();
       dismissDroppedPin(true);
     }
-    else if (!resultsPanel.hidden && (searchDock.contains(document.activeElement) || resultsPanel.contains(document.activeElement))) {
+    else if (!resultsPanel.hidden) {
       event.preventDefault();
       if (view === 'route') {
         if (routeSuggestionSide) closeRouteSuggestions();
@@ -3548,7 +3551,8 @@ window.addEventListener('keydown', (event) => {
       } else if (boardBack) {
         boardBack.click();
       } else if (!closePlaceDetail()) {
-        closeSearchPanel();
+        if (view === 'saved' || view === 'recents') clearSearchAndClosePanel();
+        else closeSearchPanel();
         const toggle = byId('panel-toggle');
         (toggle.getClientRects().length ? toggle : searchInput).focus();
       }
