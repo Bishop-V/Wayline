@@ -107,6 +107,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
           return;
         }
         metadata.replaceChildren(kindLabel(record));
+        if (record.priceLevel) metadata.append(' · ' + '$'.repeat(record.priceLevel));
         appendWheelchairAccess(metadata, record.wheelchair);
         if (record.address) metadata.append(' · ' + record.address);
       }
