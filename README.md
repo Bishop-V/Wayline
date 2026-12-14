@@ -35,7 +35,7 @@ For a production build, run `npm run build` and then `npm start`. Before a pull 
 - [Place contributions](docs/contributions.md): suggesting edits, adding places, and the full map editor.
 - [Place photos](docs/commons-photos.md): Wikimedia Commons and Panoramax photos, and photo uploads.
 - [Accounts](docs/accounts.md): Wayline accounts and OpenStreetMap sign-in.
-- [Wayline server](docs/backend.md): the plan for one Rust backend that every client uses.
+- [Wayline server](docs/backend/README.md): the plan for one Rust backend that every client uses, and how to port Wayline onto it.
 - [Transit](docs/transit.md): trip planning, the Transitous gateway, and departure boards.
 - [Turn-by-turn navigation](docs/navigation.md): Valhalla routes and spoken guidance.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
