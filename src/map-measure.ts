@@ -1,8 +1,9 @@
 // Distances for the map's "Measure distance" tool, like Google Maps: a path of clicked points and its total length.
-import routing from '../config/routing.json' with { type: 'json' };
+import { defaultDistanceUnits, resolveDistanceUnits } from './distance-units';
+import type { ResolvedDistanceUnits } from './distance-units';
 import type { Point } from './places';
 
-export type DistanceUnits = 'kilometers' | 'miles';
+export type DistanceUnits = ResolvedDistanceUnits;
 
 const earthRadius = 6_371_008.8;
 const metresPerMile = 1609.344;
@@ -44,8 +45,8 @@ export function polygonArea(points: readonly Point[]) {
   return Math.abs((sum * earthRadius * earthRadius) / 2);
 }
 
-/** The unit Wayline's routes use, from the server's routing settings. */
-export const distanceUnits: DistanceUnits = (routing.valhalla as { units?: string }).units === 'miles' ? 'miles' : 'kilometers';
+/** The default unit Wayline's routes use, from the server's routing settings. */
+export const distanceUnits: DistanceUnits = defaultDistanceUnits;
 
 const twoPlaces = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -72,18 +73,18 @@ function imperialArea(squareMetres: number) {
 }
 
 /** "1.23 km (0.76 mi)": the chosen unit first, then the other one, as Google Maps shows a measured path. */
-export function formatMeasuredDistance(metres: number, units: DistanceUnits = distanceUnits) {
+export function formatMeasuredDistance(metres: number, units: DistanceUnits = resolveDistanceUnits()) {
   const [first, second] = units === 'miles' ? [imperial, metric] : [metric, imperial];
   return `${first(metres)} (${second(metres)})`;
 }
 
 /** Short label for the running total pill beside the last measured point on the map. */
-export function formatShortMeasuredDistance(metres: number, units: DistanceUnits = distanceUnits) {
+export function formatShortMeasuredDistance(metres: number, units: DistanceUnits = resolveDistanceUnits()) {
   return units === 'miles' ? imperial(metres) : metric(metres);
 }
 
 /** "25,314.89 m² (272,487.21 ft²)": the chosen unit first, then the other one, when a measured loop is closed. */
-export function formatMeasuredArea(squareMetres: number, units: DistanceUnits = distanceUnits) {
+export function formatMeasuredArea(squareMetres: number, units: DistanceUnits = resolveDistanceUnits()) {
   const [first, second] = units === 'miles' ? [imperialArea, metricArea] : [metricArea, imperialArea];
   return `${first(squareMetres)} (${second(squareMetres)})`;
 }

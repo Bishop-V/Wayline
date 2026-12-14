@@ -1613,5 +1613,25 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   line-height: 1.3;
 }
 .shortcuts-plus { color: var(--muted); font-size: 0.75rem; }
+.recent-search-item {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.recent-search-item > .result-row { flex: 1 1 auto; min-width: 0; }
+.recent-search-remove {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  margin-inline-end: 0.35rem;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.recent-search-item:is(:hover, :focus-within) .recent-search-remove,
+.recent-search-remove:focus-visible { opacity: 1; }
+@media (pointer: coarse) {
+  .recent-search-remove { opacity: 1; }
+}
 /* The tag takes the chips' place while it shows, as Google Maps hides its chips then. */
 #app[data-search-tag] :is(#category-bar, #browse-filter-bar) { display: none; }

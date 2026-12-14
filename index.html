@@ -84,7 +84,10 @@
               <option value="4.5">4.5+ stars</option>
             </select>
           </div>
-          <button id="browse-cuisine" type="button" class="area-search" hidden></button>
+          <div class="browse-filter" hidden>
+            <label class="sr-only" for="browse-cuisine">Cuisine</label>
+            <select id="browse-cuisine"><option value="">Any cuisine</option></select>
+          </div>
           <label class="browse-open"><input id="browse-open-now" type="checkbox"> Open now</label>
           <label class="sr-only" for="browse-category">Category</label>
           <select id="browse-category">
@@ -202,6 +205,12 @@
                     <label data-accessible-preference><input type="radio" name="route-preference" value="accessible"> Wheelchair accessible</label>
                     <label data-bike-preference><input type="radio" name="route-preference" value="climbing"> Less climbing</label>
                     <label data-drive-preference><input type="radio" name="route-preference" value="shortest"> Shorter distance</label>
+                  </fieldset>
+                  <fieldset id="route-distance-units">
+                    <legend>Distance units</legend>
+                    <label><input type="radio" name="route-distance-units" value="auto" checked> Automatic</label>
+                    <label><input type="radio" name="route-distance-units" value="kilometers"> km</label>
+                    <label><input type="radio" name="route-distance-units" value="miles"> miles</label>
                   </fieldset>
                 </div>
               </div>
@@ -373,6 +382,7 @@
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close settings"><i data-lucide="x"></i></button></form></div>
       <label class="settings-row"><span>Appearance</span><select id="theme-preference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="settings-row"><span>Distance units</span><select id="distance-units-preference"><option value="auto">Automatic</option><option value="kilometers">Kilometres</option><option value="miles">Miles</option></select></label>
       <label class="settings-row"><span>24-hour clock</span><input id="clock-preference" type="checkbox" role="switch"></label>
     </dialog>
     <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
