@@ -119,20 +119,23 @@ flowchart LR
     Build --> Search[Place index]
     Build --> Graph[Routing graph]
     Map --> Host[Static HTTP server]
-    Search --> API[Search and routing API]
-    Graph --> API
+    Packs --> Host
+    Search --> API["Wayline server: one API"]
+    Graph --> Engines[Valhalla and MOTIS]
+    Engines --> API
     Host --> Web[Web client]
-    Packs --> Web
     API --> Web
-    Host --> Apps[Native mobile and desktop clients]
+    Host --> Apps[Android, iOS and desktop clients]
     API --> Apps
 ```
+
+Every client talks to one versioned API, the Rust Wayline server, which owns search, place details, accounts and sync and puts Valhalla and MOTIS behind it. Tiles and offline packs stay static files. The full plan, with the API, data pipeline, privacy rules and migration order, is in [Wayline server](backend.md).
 
 - **Rendering and imagery.** Start with a hosted copy of the Protomaps world basemap. Load tiles for the visible area and apply the same Wayline styles worldwide. Move the Calgary camera bounds into the regional build profile and support panning across the antimeridian. Verify labels and fonts across scripts, including right-to-left labels. Publish terrain and satellite as separate layers with their own coverage and attribution. Evaluate Planetiler if Wayline needs more control of the tile schema. [Protomaps planet builds](https://docs.protomaps.com/basemaps/downloads), [Planetiler](https://github.com/onthegomap/planetiler)
 - **Search and place details.** Plan for a worldwide online query index and compact regional indexes for downloaded maps. Test addresses, alternate and multilingual names, misspellings, and category ranking across several countries. Use the map view as a ranking hint for text queries and as the area when the user explicitly searches the current map. Evaluate Overture Places and address data where they improve coverage, with per-source attribution. Compare MOTIS and self-hosted Photon for geocoding quality. [Overture Places](https://docs.overturemaps.org/guides/places/), [Overture addresses](https://docs.overturemaps.org/guides/addresses/), [Photon](https://github.com/komoot/photon)
 - **Street routing and transit.** Grow the street graph with connected coverage across regional and national borders. Test cross-border trips, ferries, and routes near graph edges. Give transit its own coverage based on agency feeds. Track published schedules, trip updates, alerts, and vehicle positions separately. Interpret **Depart at** in the origin’s timezone and **Arrive by** in the destination’s timezone when a trip crosses timezones. Display both endpoint times with zone context. Use each place’s timezone for opening hours. [MOTIS](https://github.com/motis-project/motis), [Transitous feed catalog](https://transitous.org/sources/)
 - **Offline and deployment.** Serve the world basemap on demand. Let people download regional packs with their own bounds, components, size, and version. Support a map-only self-hosted setup and a service-enabled setup with geocoding and routing. A deployment can offer worldwide browsing while providing additional services where it has coverage. Publish prebuilt regional downloads so hosts can install them without running the data build.
-- **Shared contracts.** Record coverage separately for the basemap, terrain, imagery, place search, street routing, transit, and offline packs. A pack manifest should include bounds, available features, source dates, attribution, and file hashes. Use explicit versioned URLs and publish compatible artifacts before updating the manifest. Let clients keep the previous complete release while a replacement downloads.
+- **Shared contracts.** The [Wayline server](backend.md#the-api) publishes these contracts through its OpenAPI spec and `/coverage` and `/packs` endpoints. Record coverage separately for the basemap, terrain, imagery, place search, street routing, transit, and offline packs. A pack manifest should include bounds, available features, source dates, attribution, and file hashes. Use explicit versioned URLs and publish compatible artifacts before updating the manifest. Let clients keep the previous complete release while a replacement downloads.
 - **Repeatable builds.** Pin input snapshots, checksums, tool versions, and build settings. Start with full regional rebuilds. Measure build time before adding replication diffs or incremental indexing. Keep the build machine separate from the low-resource serving setup.
 
 ### Calgary assumptions to remove from shared code
@@ -182,7 +185,7 @@ Catenary separates static timetable ingestion, real-time processing, and viewpor
 - **iOS.** Build a separate Swift app with SwiftUI and MapLibre Native iOS. Test the iOS offline pack path with owned XYZ tiles, and separately test local-file map sources before choosing packaging. Use platform-native location permissions and test navigation with screen lock, battery constraints, and interrupted downloads when that feature is in scope. [MapLibre Native](https://maplibre.org/projects/native/), [iOS offline storage](https://maplibre.org/maplibre-native/ios/latest/documentation/maplibre/mlnofflinestorage/)
 - **Linux desktop.** Try Tauri with the web UI first. Prototype importing a map archive from disk, local search, keyboard shortcuts, and GPX import. Test cold start, memory use, and MapLibre rendering under WebKitGTK on the intended distros. Qt with MapLibre Native is a second option if the webview cannot meet the rendering or offline requirements. Both leave a path to macOS and Windows, with packaging and rendering verified on each platform. [Tauri webviews](https://v2.tauri.app/reference/webview-versions/), [MapLibre Native for Qt](https://maplibre.org/maplibre-native-qt/docs/)
 
-Treat offline rendering, offline search, and offline routing as three separate capabilities. A downloaded map is the first milestone. A bundled SQLite index is the next. A local routing graph and engine follow once package size, startup time, battery use, and route quality are acceptable on real devices. Reuse the same source data and fixtures even if the devices need different packaging.
+All three apps use the same [Wayline server API](backend.md), with client code generated from its OpenAPI spec, and share search ranking and pack reading through one Rust core ([shared code](backend.md#code-shared-with-the-clients)). Treat offline rendering, offline search, and offline routing as three separate capabilities. A downloaded map is the first milestone. A bundled SQLite index is the next. A local routing graph and engine follow once package size, startup time, battery use, and route quality are acceptable on real devices. Reuse the same source data and fixtures even if the devices need different packaging.
 
 ## Privacy and performance checks
 
