@@ -1,6 +1,6 @@
 # Wayline server: plan for one Rust backend
 
-**Status: proposal, waiting for approval.** Nothing here is built yet. No port work starts until this plan is approved. After that, each phase in [the port plan](port-plan.md) becomes its own pull requests, and these pages become the server's documentation as each part is built.
+**Status: approved plan, December 2026.** Nothing here is built yet. Each phase in [the port plan](port-plan.md) becomes its own pull requests, and these pages become the server's documentation as each part is built.
 
 Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTIS, Valhalla and prebuilt files read by the browser) to one Rust program, `wayline-server`, with one versioned API that the web app, the Android app, the iOS app and, much later, desktop apps all use. The goals are the same three for every decision on these pages: **fast, stable and extendable**.
 
