@@ -43,7 +43,6 @@ Last checked: **2026-12-12**, with the web pages (search, place pages, sharing a
 
 No public Google page documents these, Google's developer docs included ([checked 2026-12-12](developer-docs.md)), so they need a look at google.com/maps itself before anyone relies on them:
 
-- The full right-click menu, item by item and in order. Only coordinates at the top and "Measure distance" are documented.
 - The zoom levels at which labels, house numbers, POI pins, parking and transit stops first appear in Google Maps. The developer docs only give Google's general zoom scale, 3D buildings and road surfaces at zoom 17, and tilt limits; they say each label and pin shows "whenever the zoom level permits" without saying when. Use [Observations](observations.md).
 - Exact colours of the current Google palette. The developer docs don't publish them; they only show inside Google's style editor.
 - The order of sections on a place page. Google's ready-made place card has a fixed order, now listed in [Google's developer docs](developer-docs.md#place-cards) (checked 2026-12-13), but nothing says google.com/maps uses the same order.

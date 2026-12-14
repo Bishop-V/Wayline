@@ -31,7 +31,7 @@ Source for the Google column: [Layers help (computer)][hc-layers]; Globe and 3D:
 
 **Android differences:** Android's help lists Transit, Traffic, Bicycling, Street View, Raised buildings (3D buildings instead of flat) and Air quality ([Layers help (Android)][hc-layers-android]). Its page doesn't list Terrain, Wildfires or Travel time; that is **not confirmed** either way.
 
-**Not confirmed:** a "Labels" switch in the web panel. Wayline has one; Google's help page doesn't mention it.
+**Seen in Ash's screenshots (2026-12-12):** hovering the web Layers button shows Terrain, Traffic, Transit, Biking and More. Map details then lists Transit, Traffic, Biking, Terrain, Street View, Wildfires and Air Quality; Map tools lists Travel time and Measure; Map type offers Default and Satellite with a "Globe view" checkbox and a "Labels" checkbox. The Travel time card has a 15 or 30 minute choice, walking or driving, a line saying what it shows, and an on/off switch. Wayline **Matches** this layout (PR #42), with its own name, "Street photos", for the street-level pictures.
 
 ## Satellite and 45° imagery
 
