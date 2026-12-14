@@ -360,6 +360,7 @@
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
           <button id="open-account" type="button" aria-haspopup="dialog" aria-controls="account" hidden><i data-lucide="circle-user"></i> Account</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
+          <button id="open-shortcuts" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog"><i data-lucide="keyboard"></i> Keyboard shortcuts</button>
           <button type="button" data-about><i data-lucide="info"></i> About this map</button>
           <button type="button" disabled><i data-lucide="languages"></i> Language <small>Coming soon</small></button>
         </nav>
@@ -373,6 +374,10 @@
       <div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close settings"><i data-lucide="x"></i></button></form></div>
       <label class="settings-row"><span>Appearance</span><select id="theme-preference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <label class="settings-row"><span>24-hour clock</span><input id="clock-preference" type="checkbox" role="switch"></label>
+    </dialog>
+    <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+      <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close keyboard shortcuts"><i data-lucide="x"></i></button></form></div>
+      <div id="shortcuts-list" class="shortcuts-list"></div>
     </dialog>
     <dialog id="account" class="account" aria-labelledby="account-title">
       <div class="dialog-head"><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>

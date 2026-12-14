@@ -17,6 +17,7 @@ import type { MapClick, MapView, MeasureEdit } from './map-renderer';
 import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
 import type { MenuItem } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
+import { matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
 import { formatCoordinates, formatMeasuredArea, formatMeasuredDistance, formatShortMeasuredDistance, pathLength, polygonArea } from './map-measure';
 import type { Theme } from './map-style';
@@ -601,10 +602,10 @@ function dismissCopyConfirmation() {
 
 clipboardDismiss.addEventListener('click', dismissCopyConfirmation);
 
-async function copyToClipboard(value: string, prompt: string, trigger: HTMLButtonElement) {
+async function copyToClipboard(value: string, prompt: string, trigger?: HTMLButtonElement) {
   try {
     await navigator.clipboard.writeText(value);
-    const container = trigger.closest('dialog[open]') ?? byId('app');
+    const container = trigger?.closest('dialog[open]') ?? byId('app');
     if (clipboardToast.parentElement !== container) container.append(clipboardToast, clipboardStatus);
     window.clearTimeout(clipboardTimer);
     clipboardTrigger = trigger;
@@ -3213,11 +3214,32 @@ mapMenu.addEventListener('close', () => {
   for (const button of menuButtons) button.setAttribute('aria-expanded', String(mapMenu.open));
 });
 const accountDialog = byId<HTMLDialogElement>('account');
+const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
 const openAccountButton = byId<HTMLButtonElement>('open-account');
 const openAccount = setupAccount(accountDialog, openAccountButton);
-for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+shortcutsDialog.addEventListener('click', (event) => {
+  if (event.target === shortcutsDialog) shortcutsDialog.close();
+});
+byId('shortcuts-list').replaceChildren(...shortcutGroups.map((group) => {
+  const section = element('section', 'shortcuts-group');
+  const list = element('dl');
+  for (const item of group.items) {
+    const row = element('div', 'shortcuts-row');
+    const keys = element('dt');
+    item.keys.forEach((key, index) => {
+      if (index > 0) keys.append(element('span', 'shortcuts-plus', '+'));
+      keys.append(element('kbd', '', key));
+    });
+    row.append(keys, element('dd', '', item.label));
+    list.append(row);
+  }
+  section.append(element('h3', '', group.title), list);
+  return section;
+}));
 openAccountButton.addEventListener('click', () => closeMapMenu(openAccount));
 byId('open-settings').addEventListener('click', () => closeMapMenu(() => settings.showModal()));
+byId('open-shortcuts').addEventListener('click', () => closeMapMenu(() => shortcutsDialog.showModal()));
 sidebarSwitch.checked = readLocal<boolean>('show-sidebar', true) !== false;
 function syncSidebar(animate = false) {
   if (animate) sidebar.setAttribute('data-sidebar-motion', '');
@@ -3583,13 +3605,27 @@ byId('locate').addEventListener('click', async () => {
   }
 });
 window.addEventListener('keydown', (event) => {
-  if (mapMenu.open || about.open || photoViewer.open || settings.open) return;
+  if (shortcutsDialog.open) {
+    if (matchKeyboardShortcut(event) === 'help') {
+      event.preventDefault();
+      shortcutsDialog.close();
+    }
+    return;
+  }
+  if (mapMenu.open) {
+    if (matchKeyboardShortcut(event) === 'toggle-menu') {
+      event.preventDefault();
+      closeMapMenu();
+    }
+    return;
+  }
+  if (about.open || photoViewer.open || settings.open || accountDialog.open) return;
   if (!recentSearchPanel.hidden && recentSearchPanel.contains(document.activeElement)
     && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
     focusRecentSearchInput();
   }
   // The full map editor makes the app behind it inert and handles its own Escape; leave the panels behind it alone.
-  if (event.key === 'Escape' && resultsPanel.closest('[inert]')) return;
+  if (resultsPanel.closest('[inert]')) return;
   if (event.key === 'Escape' && byId('map-details-panel').hidden && !contextMenu.isOpen()) {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {
@@ -3637,11 +3673,54 @@ window.addEventListener('keydown', (event) => {
         (toggle.getClientRects().length ? toggle : searchInput).focus();
       }
     }
+    return;
   }
-  if (event.key !== '/' || (event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable]'))) return;
+  const action = matchKeyboardShortcut(event);
+  if (!action) return;
   event.preventDefault();
-  switchView('explore');
-  searchInput.focus();
+  switch (action) {
+    case 'help':
+      shortcutsDialog.showModal();
+      break;
+    case 'search':
+      switchView('explore');
+      searchInput.focus();
+      break;
+    case 'toggle-menu':
+      closeNearbyChooser();
+      mapMenu.showModal();
+      for (const button of menuButtons) button.setAttribute('aria-expanded', 'true');
+      break;
+    case 'toggle-panel':
+      if (!panelEdgeToggle.hidden) panelEdgeToggle.click();
+      else setPanelOpen(resultsPanel.hidden);
+      break;
+    case 'locate':
+      byId<HTMLButtonElement>('locate').click();
+      break;
+    case 'share': {
+      const url = (view === 'route' && directionsLink())
+        || (selected && !byId('place-detail').hidden ? placeLink(selected) : location.href);
+      void copyToClipboard(url, 'Copy this map link');
+      break;
+    }
+    case 'directions':
+      if (view === 'route' && !resultsPanel.hidden) addRouteStop();
+      else void openDirections(selected && !byId('place-detail').hidden ? selected : undefined);
+      break;
+    case 'layer-satellite':
+      mapLayers.toggleSatellite();
+      break;
+    case 'layer-transit':
+      mapLayers.toggleLayer('transit');
+      break;
+    case 'layer-biking':
+      mapLayers.toggleLayer('biking');
+      break;
+    case 'layer-terrain':
+      mapLayers.toggleLayer('terrain');
+      break;
+  }
 });
 
 /**
