@@ -1,4 +1,5 @@
 import routing from '../config/routing.json';
+import { driveCostingOptions } from './drive-options';
 import { decodePolyline, encodePolyline } from './navigation-core';
 import type { LonLat, OsrmRoute, OsrmStep } from './navigation-core';
 import type { Journey, Leg, Mode, RouteOptions, RouteStop, RouteTiming, Step } from './motis';
@@ -26,9 +27,9 @@ export function valhallaServes(mode: Mode): Promise<boolean> {
   return status;
 }
 
-function costingOptions(mode: StreetMode, options?: RouteOptions) {
+export function costingOptions(mode: StreetMode, options?: RouteOptions) {
   const preference = options?.preference;
-  if (mode === 'CAR') return preference === 'shortest' ? { shortest: true } : {};
+  if (mode === 'CAR') return driveCostingOptions(preference === 'shortest', options?.avoid);
   if (mode === 'BIKE') return { bicycle_type: 'hybrid', use_hills: preference === 'climbing' ? 0.1 : 0.25 };
   return preference === 'accessible' ? { type: 'wheelchair' } : {};
 }
