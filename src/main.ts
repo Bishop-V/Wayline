@@ -36,7 +36,7 @@ import { placeHours } from './place-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { appendWheelchairAccess, localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } from './place-presentation';
-import { renderRows, resultRow } from './place-results';
+import { renderRows, resultRow, suggestionSubtitle } from './place-results';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import {
   browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
@@ -318,11 +318,13 @@ function syncSearchPanelToggle() {
     }
   }
   const hasQuery = searchInput.value.length > 0;
+  const clearDraft = draftingSearch && hasQuery;
   const hasPanelToClose = !draftingSearch && (hasFullResults() || Boolean(detail) || view === 'saved' || view === 'recents');
-  toggle.hidden = !hasPanelToClose;
+  toggle.hidden = !(hasPanelToClose || clearDraft);
   byId('tab-route').hidden = hasPanelToClose;
-  const label = detail && !hasSeparatePlacePane() && !hasResultsBehindDetail() ? 'Close details'
-    : hasQuery || hasFullResults() ? 'Clear search and close panel' : open ? 'Close panel' : 'Show panel';
+  const label = clearDraft ? 'Clear search'
+    : detail && !hasSeparatePlacePane() && !hasResultsBehindDetail() ? 'Close details'
+      : hasQuery || hasFullResults() ? 'Clear search and close panel' : open ? 'Close panel' : 'Show panel';
   syncNearbySearchControl();
   syncSearchDetailBack(detail?.querySelector<HTMLButtonElement>('.detail-back'));
   if (toggle.dataset.tooltip === label && toggle.getAttribute('aria-expanded') === String(open)) return;
@@ -1969,8 +1971,7 @@ function showRouteSuggestions(side: Endpoint) {
       if (!matches.some((item) => samePlace(item, place))) matches.push(place);
     }
     const suggestions = matches.slice(0, 8);
-    renderRows(routePlaces, suggestions, (place) => chooseRoutePlace(side, place),
-      (place) => place.address || [place.houseNumber, place.street].filter(Boolean).join(' ') || place.area || kindLabel(place));
+    renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
     routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
   };
   if (!query) {
@@ -2150,9 +2151,45 @@ function displayPlaces(heading: string, result: Place[]) {
   if (view === 'explore') syncResultPins();
 }
 
+function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point) {
+  const counts = new Map<string, number>();
+  for (const place of places) {
+    const key = normalize(place.name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const isDuplicate = (place: Place) => (counts.get(normalize(place.name)) ?? 0) > 1;
+  renderRows(list, places, choose, (place) =>
+    suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }));
+  const buttons = [...list.querySelectorAll<HTMLButtonElement>('.result-row')];
+  places.forEach((place, index) => {
+    const button = buttons[index];
+    if (!button || place.kind === 'Coordinates') return;
+    const needsStreet = !(place.address || place.street);
+    const needsArea = !place.area;
+    if (!needsStreet && !needsArea) return;
+    void Promise.all([
+      needsArea ? areaAt(place.point).catch(() => undefined) : Promise.resolve(undefined),
+      needsStreet ? placeDetails(place).catch(() => undefined) : Promise.resolve(undefined),
+    ]).then(([area, detail]) => {
+      if (!button.isConnected) return;
+      const next = suggestionSubtitle(place, origin, {
+        address: detail?.address,
+        area: area?.properties.place.name ?? detail?.area,
+        disambiguate: isDuplicate(place),
+      });
+      const label = button.querySelector('.result-label');
+      if (!label) return;
+      let small = label.querySelector('small');
+      if (next) {
+        if (!small) { small = element('small'); label.append(small); }
+        small.textContent = next;
+      }
+    });
+  });
+}
+
 function displayLiveMatches(result: Place[]) {
-  renderRows(liveSearchMatches, result, selectSearchResult, (place) =>
-    place.address || [place.houseNumber, place.street].filter(Boolean).join(' ') || place.area || kindLabel(place));
+  renderSuggestions(liveSearchMatches, result, selectSearchResult, biasPoint());
   syncSearchExtras();
 }
 async function loadSearchSuggestions(query: string) {
@@ -3031,6 +3068,16 @@ function closeSearchWithSlide() {
 cancelNearbySearch.addEventListener('click', closeSearchWithSlide);
 byId('panel-toggle').addEventListener('click', () => {
   if (panelEdgeMotion) return;
+  if (draftingSearch && searchInput.value.length > 0) {
+    currentSearch?.abort();
+    clearTimeout(searchTimer);
+    searchInput.value = '';
+    liveSearchMatches.replaceChildren();
+    syncSearchPanelToggle();
+    showSearchExtras();
+    searchInput.focus({ preventScroll: true });
+    return;
+  }
   if (!hasSeparatePlacePane() && !hasResultsBehindDetail() && closePlaceDetail(true, true)) return;
   if (resultsPanel.hidden && !searchInput.value) setPanelOpen(true);
   else closeSearchWithSlide();
