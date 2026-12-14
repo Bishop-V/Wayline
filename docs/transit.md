@@ -1,0 +1,29 @@
+# Transit
+
+Wayline plans transit trips and shows departure boards with [MOTIS](https://github.com/motis-project/motis), using the timetables of the region in `config/region.json`. A small gateway can also ask [Transitous](https://transitous.org/) for trips the local timetables can't answer.
+
+## Trip planning
+
+Transit trip plans go through a small gateway that chooses where each plan comes from. Walking, cycling, and driving routes always use the local MOTIS service. Set `WAYLINE_TRANSIT` before you run `npm run dev`, `npm start`, or `npm run transit:gateway`:
+
+- `local` (default): use only the local MOTIS service. No trip details leave your server.
+- `hybrid`: ask the local MOTIS service first. If it finds no trips, for example because the trip is outside the area it has timetables for, ask [Transitous](https://transitous.org/).
+- `transitous`: send every transit plan to Transitous.
+
+Transitous is a community-run, non-commercial service. Its [usage policy](https://transitous.org/api/) asks apps to send a `User-Agent` with a contact, to link to its [data sources](https://transitous.org/sources/), and to talk to its maintainers before sending more than 720 trip plans a day. The gateway follows that policy:
+
+- Requests carry `Wayline/<version> (+<contact>)`. Set `WAYLINE_CONTACT` to your own website or `mailto:` address and `WAYLINE_VERSION` to your release.
+- `TRANSITOUS_DAILY_LIMIT` (default 700) caps plans sent each UTC day, and `TRANSITOUS_CLIENT_LIMIT` (default 30) caps plans per visitor each hour. Raise the daily limit only after agreeing a higher one with the Transitous maintainers.
+- Identical requests are cached for a minute ("Leave now") or ten minutes (a chosen time), and at most four requests run at once.
+- The route panel credits Transitous and links to its sources whenever a trip came from it.
+- The gateway sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
+
+In development and `npm start`, Vite runs the gateway for you. Behind Caddy, trip plans go straight to MOTIS by default, so no gateway is needed. To use Transitous there, run `npm run transit:gateway` beside MOTIS with `WAYLINE_TRANSIT=hybrid`; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Then send `/api/v6/plan` to it with the commented block in [config/Caddyfile](../config/Caddyfile). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one. The server steps are in [Adding Transitous later](migration.md#adding-transitous-later).
+
+## Hosting Transitous data yourself
+
+To plan trips across North America without depending on the public Transitous API, run your own MOTIS with the feeds Transitous has already cleaned up. Transitous publishes its processed GTFS files at <https://api.transitous.org/gtfs/> and lists every feed, with its licence, in the [`feeds` folder](https://github.com/public-transport/transitous/tree/main/feeds) of its repository (`ca.json` and `us-*.json` for North America). Its [local instance guide](https://transitous.org/doc/) generates a MOTIS configuration for the feeds you download. Import it with a matching OpenStreetMap extract, serve it on the port in `MOTIS_ORIGIN`, and set `WAYLINE_TRANSIT=local`. Keep each feed's attribution visible, as the Transitous sources page does. A continent-wide import needs far more memory and disk than a single region's graph, so try one province or state first.
+
+## Departures and live vehicles
+
+Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.

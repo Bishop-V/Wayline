@@ -11,6 +11,7 @@ This file is the single source of truth for Wayline's codebase and contributor r
   - Never copy facts from Google Maps into OpenStreetMap. Screenshots are only for style and behaviour reference.
 - **Map labels must never overlap.**
 - **Server migration notes:** every change that requires more than a pull and a build on a live server must add its steps to [docs/migration.md](docs/migration.md).
+- **Keep the README short.** [README.md](README.md) is the front page for people: what Wayline is, how to run it locally, and links to the docs. Put feature detail, setup and server steps in `docs/`, and rules for contributors and coding agents here.
 
 ## Google Maps behaviour is reference material
 
@@ -35,4 +36,7 @@ Run the checks that match your changes before opening or merging a pull request 
 ## Other guides
 
 - [Architecture](docs/architecture.md): how the map, search, place details, and offline downloads work.
+- [Preparing map and place data](docs/data.md): the `data:prepare` flags for overviews, areas, traffic lights and parking, and search filters.
+- [Transit](docs/transit.md): the trip-planning gateway, Transitous and departure boards.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
+- The [README](README.md#documentation) lists the rest of the docs.

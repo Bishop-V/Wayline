@@ -25,7 +25,7 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | Web: click "Leave now" and change it to "Depart at" or "Arrive by" with a date and time. It works only for a route with one destination. | [Plan ahead help][hc-time] | **Matches.** "Leave now", "Depart at", "Arrive by" ([index.html](../../index.html)). |
-| Transit routes are ranked by timetables and expected traffic. Transit directions only exist where the agency shares its data with Google. | [Plan ahead help][hc-time] | **Matches.** Transit from the region's MOTIS timetables, with Transitous as an optional fallback ([README](../../README.md)). |
+| Transit routes are ranked by timetables and expected traffic. Transit directions only exist where the agency shares its data with Google. | [Plan ahead help][hc-time] | **Matches.** Transit from the region's MOTIS timetables, with Transitous as an optional fallback ([transit](../transit.md)). |
 
 ## Transit options
 

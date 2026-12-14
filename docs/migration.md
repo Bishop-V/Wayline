@@ -6,7 +6,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | --- | --- | --- |
 | Coverage areas ([#2](https://github.com/Bishop-V/Wayline/pull/2)) | Nothing new to run. `config/region.json` now has `mapBounds` and a `coverage` list. | [architecture](architecture.md) |
 | Turn-by-turn navigation ([#1](https://github.com/Bishop-V/Wayline/pull/1)) | A Valhalla service on `127.0.0.1:8002`, run with Docker. | [navigation](navigation.md) |
-| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [README](../README.md#transit-trip-planning) |
+| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
@@ -243,7 +243,7 @@ Transitous is off by default, so trip plans stay on the server. When development
 
    It should answer `200` with `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
 
-Other settings are in the [README](../README.md#transit-trip-planning).
+Other settings are in [transit](transit.md#trip-planning).
 
 ## Adding accounts
 
@@ -475,7 +475,7 @@ Without rebuilding the catalog everything still works; only places inside the re
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
-- **Your own Transitous data.** Running MOTIS with Transitous's processed feeds for North America is described in the [README](../README.md#hosting-transitous-data-yourself). It needs far more memory and disk than the Calgary graph and would compete with Valhalla for the same storage.
+- **Your own Transitous data.** Running MOTIS with Transitous's processed feeds for North America is described in [transit](transit.md#hosting-transitous-data-yourself). It needs far more memory and disk than the Calgary graph and would compete with Valhalla for the same storage.
 
 ## What hasn't been verified
 
