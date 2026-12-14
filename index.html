@@ -84,7 +84,10 @@
               <option value="4.5">4.5+ stars</option>
             </select>
           </div>
-          <button id="browse-cuisine" type="button" class="area-search" hidden></button>
+          <div class="browse-filter" hidden>
+            <label class="sr-only" for="browse-cuisine">Cuisine</label>
+            <select id="browse-cuisine"><option value="">Any cuisine</option></select>
+          </div>
           <label class="browse-open"><input id="browse-open-now" type="checkbox"> Open now</label>
           <label class="sr-only" for="browse-category">Category</label>
           <select id="browse-category">
@@ -119,6 +122,7 @@
                 <h1 id="place-heading" hidden></h1>
               </div>
               <p id="explore-status" class="muted" role="status"></p>
+              <button id="search-wider" class="text-button search-wider" type="button" hidden><i data-lucide="zoom-out"></i> Search a wider area</button>
               <div id="results-scroll" class="results-scroll">
                 <ul id="place-list" class="result-list" aria-label="Search results"></ul>
                 <button id="results-back-to-top" type="button" hidden><i data-lucide="arrow-up-to-line"></i> Back to top</button>
@@ -202,6 +206,12 @@
                     <label data-bike-preference><input type="radio" name="route-preference" value="climbing"> Less climbing</label>
                     <label data-drive-preference><input type="radio" name="route-preference" value="shortest"> Shorter distance</label>
                   </fieldset>
+                  <fieldset id="route-distance-units">
+                    <legend>Distance units</legend>
+                    <label><input type="radio" name="route-distance-units" value="auto" checked> Automatic</label>
+                    <label><input type="radio" name="route-distance-units" value="kilometers"> km</label>
+                    <label><input type="radio" name="route-distance-units" value="miles"> miles</label>
+                  </fieldset>
                 </div>
               </div>
               <div class="route-actions"><button id="route-submit" type="submit" class="primary-button"><i data-lucide="route"></i><span class="loading-circle" aria-hidden="true"></span> Find routes</button></div>
@@ -257,6 +267,7 @@
           <div class="dropped-pin-details">
             <h2 id="measure-title" tabindex="-1">Measure distance</h2>
             <p id="measure-hint">Click on the map to add to your path</p>
+            <p id="measure-area" aria-live="polite" hidden></p>
             <p id="measure-total" aria-live="polite"></p>
           </div>
           <button id="measure-close" class="dropped-pin-close" type="button" aria-label="Stop measuring" data-tooltip="Stop measuring"><i data-lucide="x"></i></button>
@@ -358,6 +369,7 @@
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
           <button id="open-account" type="button" aria-haspopup="dialog" aria-controls="account" hidden><i data-lucide="circle-user"></i> Account</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
+          <button id="open-shortcuts" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog"><i data-lucide="keyboard"></i> Keyboard shortcuts</button>
           <button type="button" data-about><i data-lucide="info"></i> About this map</button>
           <button type="button" disabled><i data-lucide="languages"></i> Language <small>Coming soon</small></button>
         </nav>
@@ -370,7 +382,12 @@
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close settings"><i data-lucide="x"></i></button></form></div>
       <label class="settings-row"><span>Appearance</span><select id="theme-preference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="settings-row"><span>Distance units</span><select id="distance-units-preference"><option value="auto">Automatic</option><option value="kilometers">Kilometres</option><option value="miles">Miles</option></select></label>
       <label class="settings-row"><span>24-hour clock</span><input id="clock-preference" type="checkbox" role="switch"></label>
+    </dialog>
+    <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+      <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close keyboard shortcuts"><i data-lucide="x"></i></button></form></div>
+      <div id="shortcuts-list" class="shortcuts-list"></div>
     </dialog>
     <dialog id="account" class="account" aria-labelledby="account-title">
       <div class="dialog-head"><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>
