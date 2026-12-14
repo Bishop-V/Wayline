@@ -1,38 +1,80 @@
 // A scale bar that works like Google Maps': a round distance (1, 2 or 5 times a power of ten) next to a bar of
-// that length. It changes only once the map stops moving, and never animates, so it doesn't creep while zooming.
+// that length, clickable to switch between metric and imperial units. It changes only once the map stops moving.
 
 export const scaleBarMaxWidth = 80;
+export type ScaleUnits = 'metric' | 'imperial';
 
-export function scaleBarStep(metresPerPixel: number, maxWidth = scaleBarMaxWidth) {
+const feetPerMetre = 3.280839895;
+const feetPerMile = 5280;
+const storageKey = 'wayline-scale-units';
+
+function snap125(maxValue: number) {
+  const power = 10 ** Math.floor(Math.log10(maxValue));
+  return [5, 2, 1].map((step) => step * power).find((value) => value <= maxValue) ?? power;
+}
+
+export function scaleBarStep(metresPerPixel: number, maxWidth = scaleBarMaxWidth, units: ScaleUnits = 'metric') {
   const maxMetres = metresPerPixel * maxWidth;
-  const power = 10 ** Math.floor(Math.log10(maxMetres));
-  const metres = [5, 2, 1].map((step) => step * power).find((value) => value <= maxMetres) ?? power;
+  if (units === 'imperial') {
+    const maxFeet = maxMetres * feetPerMetre;
+    if (maxFeet >= feetPerMile) {
+      const miles = snap125(maxFeet / feetPerMile);
+      const metres = miles * feetPerMile / feetPerMetre;
+      return { metres, label: `${+miles.toPrecision(6)} mi`, width: Math.round(metres / metresPerPixel) };
+    }
+    const feet = snap125(maxFeet);
+    const metres = feet / feetPerMetre;
+    return { metres, label: `${+feet.toPrecision(6)} ft`, width: Math.round(metres / metresPerPixel) };
+  }
+  const metres = snap125(maxMetres);
   const label = metres >= 1000 ? `${+(metres / 1000).toPrecision(6)} km` : `${+metres.toPrecision(6)} m`;
   return { metres, label, width: Math.round(metres / metresPerPixel) };
 }
 
+function readScaleUnits(): ScaleUnits {
+  try {
+    return localStorage.getItem(storageKey) === 'imperial' ? 'imperial' : 'metric';
+  } catch {
+    return 'metric';
+  }
+}
+
 /** The scale bar's element, and a way to update it from the map's metres per pixel at its centre. */
 export function createScaleBar() {
-  const element = document.createElement('div');
+  const element = document.createElement('button');
+  element.type = 'button';
   element.className = 'map-scale-bar';
+  element.title = 'Click to switch between metric and imperial units';
   const text = document.createElement('span');
   text.className = 'map-scale-label';
   const bar = document.createElement('span');
   bar.className = 'map-scale-line';
   bar.setAttribute('aria-hidden', 'true');
   element.append(text, bar);
+  let units: ScaleUnits = readScaleUnits();
+  let lastMetresPerPixel: number | undefined;
   let shown = '';
+
+  function render(metresPerPixel: number) {
+    if (!(metresPerPixel > 0) || !Number.isFinite(metresPerPixel)) return;
+    lastMetresPerPixel = metresPerPixel;
+    const { label, width } = scaleBarStep(metresPerPixel, scaleBarMaxWidth, units);
+    const key = units + ':' + label + ':' + width;
+    if (key === shown) return;
+    shown = key;
+    text.textContent = label;
+    bar.style.width = width + 'px';
+    element.setAttribute('aria-label', `Map scale: ${label}. Click to switch units`);
+  }
+
+  element.addEventListener('click', () => {
+    units = units === 'metric' ? 'imperial' : 'metric';
+    try { localStorage.setItem(storageKey, units); } catch { /* private browsing */ }
+    if (lastMetresPerPixel !== undefined) render(lastMetresPerPixel);
+  });
+
   return {
     element,
-    update(metresPerPixel: number) {
-      if (!(metresPerPixel > 0) || !Number.isFinite(metresPerPixel)) return;
-      const { label, width } = scaleBarStep(metresPerPixel);
-      const key = label + ':' + width;
-      if (key === shown) return;
-      shown = key;
-      text.textContent = label;
-      bar.style.width = width + 'px';
-      element.setAttribute('aria-label', `Map scale: ${label}`);
-    },
+    update: render,
   };
 }

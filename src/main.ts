@@ -1757,6 +1757,7 @@ function updateBrowse(active?: BrowseQuery) {
   browseType.value = active?.kind ?? '';
   browsePrice.disabled = true;
   browsePrice.options[0].text = 'No price data';
+  if (browsePrice.parentElement) browsePrice.parentElement.hidden = true;
   syncBrowseFilters();
 }
 
@@ -2013,7 +2014,13 @@ function renderBrowseRows(places: Place[], append = false) {
     button.type = 'button';
     button.dataset.placeId = place.id;
     if (place.id === restoreId) restoreFocus = button;
-    button.addEventListener('click', () => selectSearchResult(place));
+    const highlight = () => mapView?.highlightPlace?.(place);
+    const clearHighlight = () => mapView?.highlightPlace?.();
+    card.addEventListener('pointerenter', highlight);
+    card.addEventListener('pointerleave', clearHighlight);
+    button.addEventListener('focus', highlight);
+    button.addEventListener('blur', clearHighlight);
+    button.addEventListener('click', () => { clearHighlight(); selectSearchResult(place); });
     card.addEventListener('click', (event) => {
       if (event.target instanceof Element && !event.target.closest('button, a')) button.click();
     });
@@ -2284,6 +2291,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       const priceLevels = new Set(candidates.flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));
       browsePrice.disabled = !browse.priceLevel && !priceLevels.size;
       browsePrice.options[0].text = browsePrice.disabled ? 'No price data' : 'Any price';
+      if (browsePrice.parentElement) browsePrice.parentElement.hidden = browsePrice.disabled;
       for (const option of Array.from(browsePrice.options).slice(1)) {
         option.disabled = !priceLevels.has(Number(option.value) as PriceLevel) && option.value !== browsePrice.value;
       }
@@ -2303,8 +2311,26 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       categoryViewport = frame ? mapView?.browseViewport() : requestedViewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
         && (result.length || nearbySearchArea)) frameBrowseResults(result);
-      exploreStatus.textContent = [browse.nearMe && (browseLocation ? 'Near your location' : 'Location unavailable, showing this area'),
+      const statusText = [browse.nearMe && (browseLocation ? 'Near your location' : 'Location unavailable, showing this area'),
         !result.length && (bounds ? 'No matching places in this area.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
+      const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
+      if (!result.length && hasActiveFilters) {
+        const clear = element('button', 'text-button explore-clear-filters', 'Clear filters');
+        clear.type = 'button';
+        clear.addEventListener('click', () => {
+          activeBrowse = {
+            category: activeBrowse?.category,
+            nearMe: activeBrowse?.nearMe,
+            near: activeBrowse?.near,
+          };
+          browseType.value = '';
+          syncBrowseFilters();
+          void runExplore();
+        });
+        exploreStatus.replaceChildren(document.createTextNode(statusText), clear);
+      } else {
+        exploreStatus.textContent = statusText;
+      }
       return;
     }
     if (!query) {

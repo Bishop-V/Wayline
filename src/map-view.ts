@@ -647,6 +647,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       map.setStyle(mapStyle(value), { diff: false });
     },
     setResultPins: poi.setResults,
+    highlightPlace: poi.highlightPlace,
     setSearchArea(next) {
       if (searchArea === next) return;
       searchArea = next;
