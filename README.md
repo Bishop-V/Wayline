@@ -39,7 +39,8 @@ For a production build, run `npm run build` and then `npm start`. Before a pull 
 - [Turn-by-turn navigation](docs/navigation.md): Valhalla routes and spoken guidance.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
 - [Google Maps reference](docs/google-maps/README.md): how Google Maps behaves, and where Wayline matches it.
-- [Contributing](AGENTS.md): rules for anyone changing the code, people and coding agents alike.
+- [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests.
+- [Rules for changes](AGENTS.md): rules for anyone changing the code, people and coding agents alike.
 
 ## License
 
