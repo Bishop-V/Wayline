@@ -22,7 +22,7 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 | Air quality grid | Browser calls the provider in [map-layers.ts](../../src/map-layers.ts) | `GET /air-quality` for a view, cached and with rounded positions | 1 |
 | Weather | Caddy proxies MET Norway at `/api/weather` | `GET /weather`, cached by rounded location | 1 |
 | Wikimedia sign-in | Caddy proxies the token exchange | `POST /oauth/wikimedia/token` | 1 |
-| Accounts, OpenStreetMap link | Node service [accounts.mjs](../../scripts/accounts.mjs), SQLite, `/api/account/*` | `accounts` module on PostgreSQL, with today's SQLite accounts copied over once, keeping password hashes and sessions; `/api/account/*` kept as an alias until the web app moves | 1 |
+| Accounts, OpenStreetMap link | Node service [accounts.mjs](../../scripts/accounts.mjs), SQLite, `/api/account/*` | `accounts` module on the same SQLite file and cookies; `/api/account/*` kept as an alias until the web app moves | 1 |
 | Worldwide name search | Node middleware [geocoder.mjs](../../scripts/geocoder.mjs) passing to Photon at `/api/geocode` | `search` module's Photon adapter, with the same cache, spacing and rounding. Serves `/api/geocode` as an alias first, then feeds `/search` | 1, then 4 |
 | Street routes, navigation, travel time areas | Browser calls Valhalla at `/api/valhalla/*` ([valhalla.ts](../../src/valhalla.ts)) | `POST /routes`, `/routes/navigation`, `/isochrones` | 2 |
 | Transit plans | Browser calls MOTIS, or the Transitous gateway ([transit-gateway.mjs](../../scripts/transit-gateway.mjs)), at `/api/v6/plan` | `POST /trips` with the Transitous rules in Rust | 3 |
@@ -65,8 +65,7 @@ Everything later phases build on. No feature moves yet.
 2. `Module` trait, configuration loading and validation, the middleware stack, `/meta`, `/healthz`, `/readyz`, the privacy wrapper types and the logging and metrics setup ([operations](operations.md)).
 3. OpenAPI generation, `server/openapi.json`, the breaking-change check, and `clients/typescript` with a typed fetch wrapper in the web app.
 4. CI workflow for the server, `cargo xtask check`, and the docs skeleton: `server/AGENTS.md`, a guide per crate, and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
-5. PostgreSQL with PostGIS: the database settings and connection pool in `wayline-kit`, migrations per module, a test database for `cargo xtask check` and CI, and PostgreSQL in the NixOS module with modest memory settings measured beside Valhalla and MOTIS.
-6. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services.
+5. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services.
 
 Done when the server runs on the live host, `/api/wayline/v1/meta` answers through Caddy, and CI checks the spec and the crate boundaries.
 
@@ -74,7 +73,7 @@ Done when the server runs on the live host, `/api/wayline/v1/meta` answers throu
 
 1. `context` module: weather, air quality and the Wikimedia token exchange, with compatibility routes for `/api/weather` and the token path.
 2. `search` module's Photon adapter, porting [geocoder.mjs](../../scripts/geocoder.mjs) rule for rule (one request a second to the public server, cache, rounded positions, no visitor headers), serving `/api/geocode` as a compatibility route.
-3. `accounts` module on PostgreSQL: same password hashes, cookies, limits and JSON-only rule, with `/api/account/*` as a compatibility route. A one-time import copies today's SQLite accounts and sessions across, so nobody has to sign in again, and the old file is kept until the import is checked. The Node accounts service stops.
+3. `accounts` module on the existing SQLite file: same password hashes, cookies, limits and JSON-only rule, with `/api/account/*` as a compatibility route. The Node accounts service stops.
 4. Web app moves to the v1 paths for these, and the compatibility routes are removed.
 
 Done when no Node service is needed for weather, worldwide search or accounts.
@@ -145,7 +144,6 @@ A phase is done when all of these hold:
 
 | Risk | How it's handled |
 | --- | --- |
-| PostgreSQL's memory use squeezes Valhalla and MOTIS on the live host | Modest settings, measured in phase 0 and shown in the metrics. Read-only release tables need little cache because the hot paths are the search index and small lookups |
 | The worldwide search index doesn't fit the live host | Measure in phase 4. The Photon fallback keeps worldwide search working meanwhile. The index can be split per region, or read from a separate machine or object storage |
 | Search results get worse than today's | Search quality fixtures and the comparison step block the switch. The client setting rolls back |
 | Two code paths in the web app for too long | Each old path has a removal pull request planned in the same phase |

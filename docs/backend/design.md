@@ -29,8 +29,8 @@ flowchart LR
       Caddy[Caddy] --> Server["wayline-server"]
       Server --> Valhalla[Valhalla]
       Server --> MOTIS[MOTIS]
-      Server --> DB[("PostgreSQL with PostGIS: accounts, sync, places, areas")]
-      Server --> Index[("Search index, read-only")]
+      Server --> Accounts[("accounts.sqlite")]
+      Server --> Data[("Search index and place store, read-only")]
     end
     Server -.-> Upstream["Optional upstreams: Transitous, OpenStreetMap, Wikimedia, Photon, weather, air quality, GTFS-Realtime feeds"]
     Web[Web app] --> Caddy
@@ -116,7 +116,7 @@ Rules that keep this extendable:
 
 - **Modules never depend on each other.** When one module needs another's data (places needs reverse lookup from search, for example), the need is a trait in `wayline-kit`, and `wayline-server` passes the implementation in when it builds the modules. This keeps every module testable on its own and splittable into its own process.
 - **`wayline-core` has no I/O.** It takes bytes or a reader and returns values. Anything that touches the network, the file system or a clock goes in a module and is passed in.
-- **One owner per schema and file.** Each module's tables live in its own PostgreSQL schema, and each data release file belongs to exactly one module. No module reads another's tables; others ask through a trait.
+- **One owner per table and file.** Each SQLite table and each data release file belongs to exactly one module. Others ask through a trait.
 - **No `unsafe`** outside `wayline-ffi`. The workspace sets `unsafe_code = "forbid"`.
 
 ## Modules
@@ -146,12 +146,12 @@ pub trait Module: Send + Sync + 'static {
 | Module | Endpoints | Depends on (through traits) | Writes |
 | --- | --- | --- | --- |
 | `search` | `/search`, `/search/suggest`, `/search/categories`, `/reverse` | `Geocoder` fallbacks (Photon) | Nothing |
-| `places` | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A cache table |
+| `places` | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A small cache file |
 | `routing` | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing |
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | A daily counter for Transitous |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) |
 | `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing |
-| `accounts` | `/account/*`, `/sync/*` | Nothing | The `accounts` schema |
+| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` |
 | `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing |
 
 ## Engines and upstream services behind traits
@@ -166,7 +166,7 @@ Every outside engine or service sits behind a trait, so a second implementation 
 | `PlaceSource` | The release's place store, then OpenStreetMap read live for fresher data | Other open datasets with their own ID prefix |
 | `RealtimeFeed` | GTFS-Realtime over HTTP | GBFS for bikes and scooters, SIRI |
 | `ReviewSource`, `PhotoSource` | Mangrove; Commons and Panoramax | Other open sources |
-| `AccountStore` | PostgreSQL | SQLite, for a small single-machine install |
+| `AccountStore` | SQLite | PostgreSQL |
 
 Each adapter turns the engine's own shape into `wayline-model` types at the edge, so nothing else in the server knows which engine answered.
 
@@ -201,16 +201,14 @@ sequenceDiagram
 | Store | Kind | Owner | Written by | Notes |
 | --- | --- | --- | --- | --- |
 | Search index | tantivy, memory-mapped, read-only | `search` | `wayline-build` | Part of a data release |
-| Place store | PostgreSQL tables, read-only, one schema per data release | `places` | `wayline-build`, loaded by the server | Built from the same `wayline-model` types as a pack's SQLite place database |
-| Admin areas and reverse lookup | PostGIS polygons with spatial indexes, in the release's schema | `search` | `wayline-build`, loaded by the server | Part of a data release |
+| Place store | SQLite, read-only | `places` | `wayline-build` | Same schema as a pack's place database |
+| Admin areas and reverse index | Flat files read into an R-tree | `search` | `wayline-build` | Part of a data release |
 | Coverage and pack manifests | JSON | `packs` | `wayline-build` | Part of a data release |
-| Accounts and sync | PostgreSQL, `accounts` schema | `accounts` | the server | The only data the server writes that must survive a restart, and the only data that needs backups |
-| Upstream cache | Memory, or an unlogged PostgreSQL table | `places`, `context` | the server | Safe to delete at any time |
+| Accounts and sync | SQLite, write-ahead log | `accounts` | the server | The only data the server writes that must survive a restart |
+| Upstream cache | SQLite or memory | `places`, `context` | the server | Safe to delete at any time |
 | Live snapshot | Memory | `live` | the server | Rebuilt from feeds on start |
 
-Data releases live in `releases/<release-id>/`, with a `current` link to the active one. The server checks that every file in a new release is present and matches its hash, loads its place and area tables into a new PostgreSQL schema named after the release while the old one keeps serving, opens the search index, then swaps to both in one step. The previous release and its schema stay until the new one has served traffic, so rollback is moving the link back. Older schemas are dropped after that.
-
-The server reaches PostgreSQL over a local socket. Each module's migrations live in its crate's `migrations/` folder and run when the server starts. Migrations only add within a server release; a change that removes a column ships across two releases.
+Data releases live in `releases/<release-id>/`, with a `current` link to the active one. The server checks that every file in a new release is present and matches its hash, opens it, then swaps to it in one step. The previous release stays until the new one has served traffic, so rollback is moving the link back.
 
 ## Configuration
 
@@ -221,10 +219,6 @@ One TOML file, with environment variables for secrets and for overrides in tests
 listen = "127.0.0.1:8100"
 public_base = "/wayline/"
 data = "/srv/data/wayline/releases/current"
-
-[database]
-url = "postgresql:///wayline?host=/run/postgresql"   # local socket, no password
-max_connections = 16
 
 [modules.search]
 enabled = true
@@ -251,8 +245,7 @@ Nothing city-specific is ever in code or defaults. Coverage comes from the data 
 | HTTP client | [reqwest](https://github.com/seanmonstar/reqwest) | One shared client with pooling and per-adapter timeouts |
 | JSON | [serde](https://serde.rs/) | |
 | Search | [tantivy](https://github.com/quickwit-oss/tantivy) | Memory-mapped, prefix and fuzzy queries, opens fast |
-| Database | PostgreSQL with [PostGIS](https://postgis.net/) through [sqlx](https://github.com/launchbadge/sqlx) | Async connection pool, queries checked against the schema at compile time with the offline query data committed, migrations per module |
-| Packs | SQLite through [rusqlite](https://github.com/rusqlite/rusqlite) | Phones only, with an FTS5 text index |
+| Place store, packs, accounts | SQLite through [rusqlite](https://github.com/rusqlite/rusqlite) | FTS5 inside packs |
 | Geometry | [geo](https://github.com/georust/geo), [rstar](https://github.com/georust/rstar) | Point-in-polygon, nearest neighbour |
 | OpenStreetMap input | [osmpbf](https://github.com/b-r-u/osmpbf) | In `wayline-build` |
 | GTFS-Realtime | [prost](https://github.com/tokio-rs/prost) | |

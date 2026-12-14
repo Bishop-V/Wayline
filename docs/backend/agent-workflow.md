@@ -74,7 +74,7 @@ Links to the walkthroughs in docs/backend/extending.md that apply here.
 
 ## Commands
 
-All server commands go through `cargo xtask`. Beyond Rust and, for clients, Node, the only thing to have is a local PostgreSQL with PostGIS, which the Nix development shell provides and `cargo xtask db` starts:
+All server commands go through `cargo xtask`, so there is nothing else to install beyond Rust and, for clients, Node:
 
 | Command | What it does |
 | --- | --- |
@@ -83,9 +83,6 @@ All server commands go through `cargo xtask`. Beyond Rust and, for clients, Node
 | `cargo xtask clients` | Regenerate the TypeScript types and check the Kotlin and Swift generation |
 | `cargo xtask new-module <name>` | Create a module crate from the template |
 | `cargo xtask new-endpoint <module> <method> <path>` | Add a handler, router entry and snapshot test stub |
-| `cargo xtask db` | Start a local PostgreSQL with PostGIS for development and tests, and run the migrations |
-| `cargo xtask new-migration <module> <name>` | Add a numbered migration to a module |
-| `cargo xtask db-prepare` | Refresh the committed offline query data after changing a query |
 | `cargo xtask fixtures` | Build the small fixture data release used by tests |
 | `cargo xtask search-quality` | Run the search quality cases and print scores |
 | `cargo xtask compare <feature>` | Compare a new endpoint with the old path it replaces |

@@ -14,13 +14,11 @@
 ## Deployment
 
 - **One binary, one NixOS module.** `nix/package.nix` builds `wayline-server` and `wayline-build`. `nix/module.nix` provides `services.wayline`, which writes the configuration, runs the server as a locked-down systemd service (dynamic user, read-only data, no new privileges, private temp, a memory limit), and adds the Caddy routes. Valhalla and MOTIS keep their own services.
-- **PostgreSQL with PostGIS** comes from NixOS's own `services.postgresql`, set up by the Wayline module: listening on the local socket only, the server's own role with peer authentication and no password, modest memory settings, and statement logging off so no query or position reaches the database's logs. Major-version upgrades follow [Moving a server](../migration.md) when they come.
 - **Behind Caddy.** Caddy serves the web app, PMTiles and pack files, and forwards `/api/wayline/` to the server. During the port it also keeps today's paths ([port plan](port-plan.md#how-the-web-app-keeps-working-during-the-move)).
 - **Data releases** live in `/srv/data/wayline/releases/<id>/` with a `current` link. Moving the link and sending the server `SIGHUP` (or waiting for it to notice) swaps releases with no restart.
 - **Upgrades** are a new build and a restart. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
 - **Builds elsewhere.** Data builds run on a bigger machine or in CI and are copied over as finished releases.
-- **Backups.** A nightly dump of the `accounts` schema, the only data that can't be rebuilt. Release schemas are rebuilt from their release files.
-- **Several regions later.** Each region runs the same binary with its own release. The coverage manifest names each region's API address. Accounts and sync live on one primary PostgreSQL, with read replicas where a region needs them.
+- **Several regions later.** Each region runs the same binary with its own release. The coverage manifest names each region's API address. Accounts stay on one primary.
 - **Docker images** come second, for hosts without Nix.
 - **[Moving a server](../migration.md)** gets the steps for each phase as it lands.
 
@@ -95,7 +93,6 @@ How the server stays fast:
 | Snapshot | Every endpoint's JSON on the fixture area, with [insta](https://insta.rs/) | `wayline-server/tests/` |
 | Property | Query parsing, ID parsing, polyline encoding never panic and round-trip | `proptest` in `wayline-core` and `wayline-model` |
 | Contract | The committed spec matches the code; no breaking change inside v1; generated TypeScript, Kotlin and Swift clients compile | `cargo xtask spec`, `cargo xtask clients`, CI |
-| Database | Queries and migrations against a real PostgreSQL with PostGIS, each test in a fresh database with `#[sqlx::test]` | Each crate that owns tables, `cargo xtask check`, CI |
 | Engine fakes | Valhalla, MOTIS, Photon and other upstream answers recorded once and replayed | `server/fixtures/` |
 | Search quality | Known queries with expected top results in several countries and scripts, with accents, misspellings, alternate names and categories. No fixture depends on one city | `cargo xtask search-quality` |
 | Offline parity | The server and a pack give the same top results for the same queries | CI, from phase 5 |
@@ -110,7 +107,7 @@ How the server stays fast:
 A server workflow runs when `server/`, `clients/`, `nix/` or `docs/backend/` change, beside today's web and Android jobs:
 
 1. `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
-2. `cargo test` for the workspace, against a PostgreSQL with PostGIS service
+2. `cargo test` for the workspace
 3. `cargo xtask check`: boundaries, spec matches code, breaking-change check, example config matches the config types, privacy test, links in `docs/backend/`
 4. `cargo xtask clients`, and the web job's `npm run check` against the regenerated TypeScript types
 5. `cargo deny check`
@@ -123,4 +120,3 @@ A server workflow runs when `server/`, `clients/`, `nix/` or `docs/backend/` cha
 - The server follows semantic versioning, separate from the API version and the data release.
 - Each release notes its API additions, new settings, migration steps and budget results.
 - Data releases are versioned by date and source, and each server release says which release schema versions it reads.
-- Database migrations run on start and only add within a release. Removing a column or table takes two releases: stop using it, then drop it.

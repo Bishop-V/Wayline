@@ -9,7 +9,6 @@ The server is built so that common changes are additions in one place, with a ge
 - [Add an endpoint](#add-an-endpoint)
 - [Add a module](#add-a-module)
 - [Add a data source](#add-a-data-source)
-- [Add a table](#add-a-table)
 - [Add an engine or upstream service](#add-an-engine-or-upstream-service)
 - [Add a search category or ranking signal](#add-a-search-category-or-ranking-signal)
 - [Add an error](#add-an-error)
@@ -23,7 +22,6 @@ The server is built so that common changes are additions in one place, with a ge
 | --- | --- | --- | --- |
 | An endpoint in an existing area | A handler with `#[utoipa::path]` in that module's `routes.rs` | `server/crates/wayline-<module>/` | `cargo xtask new-endpoint` |
 | A feature area | The `Module` trait | A new `server/crates/wayline-<name>/` | `cargo xtask new-module` |
-| A table the server writes | A migration in the owning module | That module's `migrations/` folder | `cargo xtask new-migration` |
 | A data source in the build | The `Stage` trait | `server/crates/wayline-build/src/stages/` | none |
 | A routing or transit engine, geocoder, realtime feed, photo or review source | The matching trait in `wayline-kit` | An adapter file in the module that uses it | none |
 | A search category or filter | The category table and filter list in `wayline-core` | `server/crates/wayline-core/src/categories/` | none |
@@ -76,17 +74,6 @@ Example: OpenAddresses house numbers.
 4. Add a small sample of the source to `server/fixtures/` and a test that the stage's output on the fixture is what you expect.
 5. Bump the version of any stage whose output changes, so builds rerun it.
 6. Note it in [data](data.md#the-data-build).
-
-## Add a table
-
-Example: lists of saved places shared between people.
-
-1. `cargo xtask new-migration accounts shared-lists` creates a numbered file in `server/crates/wayline-accounts/migrations/`. Create the table in the module's own schema (`accounts`). Never touch another module's schema.
-2. Migrations only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
-3. Write queries with `sqlx::query!` or `query_as!`, so they are checked against the schema when the crate compiles. Run `cargo xtask db-prepare` to refresh the committed offline query data, so builds without a database still compile.
-4. Use PostGIS types and functions for anything spatial, with a spatial index, instead of filtering in Rust.
-5. Test with `#[sqlx::test]`, which gives each test a fresh database with the migrations applied.
-6. If the data is personal, say so in the crate's guide and make sure the backup covers it. Hold it in `Private<T>` in code.
 
 ## Add an engine or upstream service
 
