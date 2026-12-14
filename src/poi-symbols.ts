@@ -517,14 +517,12 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   return frame;
 }
 
-export const tilePoiPixelRatio = 2;
-
 /**
  * The markup for a tile pin's image. An image has no page styles, so anything the stylesheet hides or colours on
  * page-element pins has to be removed or coloured here: the selected marker in particular would otherwise draw as a
  * black pin over the coloured one.
  */
-export function tilePoiSvg(kind: string) {
+export function tilePoiSvg(kind: string, pixelRatio = 2) {
   const { glyph, color } = poiSymbol(kind);
   const icon = createElement(glyph, { color: '#fff', stroke: '#fff', 'stroke-width': 2.25 });
   const pin = poiPinSymbol({ kind }, icon);
@@ -536,16 +534,17 @@ export function tilePoiSvg(kind: string) {
   // Tile pins use the same silhouette for each category, anchored at the mapped point.
   pin.querySelector('.bus-stop-badge, .parking-pin-badge')?.remove();
   pin.querySelector('.selected-pin-marker')?.remove();
-  pin.setAttribute('width', '44');
-  pin.setAttribute('height', '52');
+  // The image is rastered at the map's pixel density, so the map draws it pixel for pixel.
+  pin.setAttribute('width', String(Math.round(22 * pixelRatio)));
+  pin.setAttribute('height', String(Math.round(26 * pixelRatio)));
   return new XMLSerializer().serializeToString(pin);
 }
 
-export async function tilePoiImages() {
+export async function tilePoiImages(pixelRatio: number) {
   const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
   return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
-    const image = new Image(44, 52);
-    image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind));
+    const image = new Image(Math.round(22 * pixelRatio), Math.round(26 * pixelRatio));
+    image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind, pixelRatio));
     await image.decode();
     return { kind, id: 'wayline-poi-' + (kind || 'default'), image };
   }));

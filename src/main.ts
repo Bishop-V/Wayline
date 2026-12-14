@@ -1589,6 +1589,9 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     return;
   }
   cancelPlaceSelection();
+  // A city or area picked from its name on the map takes the selected style at once, as on Google Maps, while its
+  // boundary and details load.
+  if (isNameOnly(place) && !area && place.source === 'map') mapView?.selectTitle(place);
   const request = shareRequest;
   const selectedView = view;
   const active = document.activeElement;
@@ -3838,6 +3841,10 @@ async function startMap() {
     directionsTo,
     saveButton: (place, notice) => savePlaceButton(place, notice, true),
     openingHoursLabel,
+    // While the pointer rests on a city's name, look its boundary up, so one click opens it at once.
+    prefetch(place) {
+      if (isNameOnly(place)) void areaForPlace(place).then((area) => area ?? remoteArea(place)).catch(() => undefined);
+    },
   });
   hoverPreview = hover;
   const click: MapClick = (point, place, keyboard) => {

@@ -89,7 +89,31 @@ test('roads meet as one shape, and parking and traffic lights sit at the right d
   const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
   assert.equal(index('traffic_signals'), style.layers.length - 1);
   assert.ok(firstSymbol < index('traffic_signals'));
-  assert.equal(style.layers[index('traffic_signals')].minzoom, 16);
+  // Google Maps shows traffic lights and restrooms from its zoom 18, MapLibre 17.
+  assert.equal(style.layers[index('traffic_signals')].minzoom, 17);
+  assert.equal(style.layers[index('restrooms')].minzoom, 17);
+  assert.ok(firstSymbol < index('restrooms'));
+});
+
+test('service roads, driveways and parking aisles draw at one width, with no edge', () => {
+  const style = mapStyle('light');
+  const layer = (id: string) => style.layers.find((item) => item.id === id);
+  const service = layer('roads_minor_service');
+  const aisles = layer('parking_aisles');
+  assert.ok(service?.type === 'line' && aisles?.type === 'line');
+  assert.deepEqual(service.paint?.['line-width'], aisles.paint?.['line-width']);
+  assert.equal(layer('roads_minor_service_casing'), undefined);
+  assert.equal(mapPalette('light').minor_service, mapPalette('light').other);
+});
+
+test('zoomed out, primary roads draw like trunk roads, so an intercity highway stays one line', () => {
+  const style = mapStyle('light');
+  const major = style.layers.find((item) => item.id === 'roads_major');
+  assert.ok(major?.type === 'line');
+  const color = major.paint?.['line-color'] as unknown[];
+  assert.equal(color[0], 'step');
+  assert.deepEqual(color[2], ['case', ['in', ['get', 'kind_detail'], ['literal', ['trunk', 'primary']]],
+    mapPalette('light').highway, mapPalette('light').major]);
 });
 
 const contrast = (a: string, b: string) => {
@@ -207,10 +231,14 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
     assert.ok(motorwayEdge(zoom, '') >= 0.75, `motorway edge at ${zoom}`);
   }
   for (const zoom of [7, 8, 9]) {
-    // Primary roads are visible from where the basemap first carries them, and stay a step below highways.
+    // Primary roads are visible from where the basemap first carries them, and zoomed out they draw exactly like trunk
+    // roads, since one intercity route is often tagged trunk on some stretches and primary on others.
     assert.ok(majorWidth(zoom, 'primary') >= 0.5 && majorEdge(zoom, 'primary') >= 0.5, `primary at ${zoom}`);
-    assert.ok(majorWidth(zoom, 'primary') < majorWidth(zoom, 'trunk'), `primary below trunk at ${zoom}`);
+    assert.ok(Math.abs(majorWidth(zoom, 'primary') - majorWidth(zoom, 'trunk')) < 0.01, `primary like trunk at ${zoom}`);
+    assert.ok(Math.abs(majorEdge(zoom, 'primary') - majorEdge(zoom, 'trunk')) < 0.01, `primary edge like trunk at ${zoom}`);
     // Secondary roads stay quiet until the basemap's own zoom 9 edge.
     assert.ok(majorWidth(zoom, 'secondary') < majorWidth(zoom, 'primary'), `secondary below primary at ${zoom}`);
   }
+  // In town, primary roads go back to being a step below highways.
+  assert.ok(majorWidth(14, 'primary') < majorWidth(14, 'trunk'));
 });

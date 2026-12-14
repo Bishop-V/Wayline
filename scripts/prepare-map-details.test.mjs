@@ -33,6 +33,20 @@ test('the overlay keeps junction signals, surface lots and parking aisles inside
   assert.deepEqual(kinds, ['parking:Polygon', 'parking_aisle:LineString', 'parking_aisle:LineString', 'traffic_signals:Point']);
 });
 
+test('public restrooms become one point each, mapped as a point or a building', () => {
+  const building = [[[-114.13, 51.08], [-114.1298, 51.08], [-114.1298, 51.0802], [-114.13, 51.0802], [-114.13, 51.08]]];
+  const details = mapDetailFeatures([
+    point([-114.131, 51.081], { amenity: 'toilets' }),
+    point([-114.132, 51.081], { amenity: 'toilets', access: 'private' }),
+    point([-120, 49], { amenity: 'toilets' }),
+    // Osmium writes a closed way twice, as a line and as an area.
+    { type: 'Feature', geometry: { type: 'LineString', coordinates: building[0] }, properties: { amenity: 'toilets', '@type': 'way', '@id': 6 } },
+    { type: 'Feature', geometry: { type: 'Polygon', coordinates: building }, properties: { amenity: 'toilets', '@type': 'way', '@id': 6 } },
+  ], bounds);
+  const toilets = details.features.filter(({ properties }) => properties.detail === 'toilets').map(({ geometry }) => geometry.coordinates);
+  assert.deepEqual(toilets, [[-114.131, 51.081], [-114.1299, 51.0801]]);
+});
+
 test('without a region, the overlay keeps details from any city, sorted into grid cells', () => {
   const london = [-0.1276, 51.5072];
   const seattle = [-122.3321, 47.6062];

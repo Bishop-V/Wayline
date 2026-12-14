@@ -6,7 +6,7 @@ import type { WidthStops } from './map-detail';
 import { asset, basemapArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
-import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, trafficSignalLayer } from './map-details';
+import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -75,10 +75,9 @@ function roadLayers(layer: LayerSpecification): LayerSpecification[] {
     band('', 11, ['==', 'kind', 'major_road']),
     band('_highway', 11, ['==', 'kind', 'highway']),
   ];
-  if (accessRoadLayer.test(id) && layer.type === 'line') return [{
-    ...layer, minzoom: roadBands.access.zoom,
-    paint: { ...layer.paint, 'line-opacity': 0.72,
-      ...(id.endsWith('_casing') ? { 'line-gap-width': 3 } : { 'line-width': 3 }) },
+  // Service roads and driveways draw like parking aisles: one flat colour and width, with no edge, as on Google Maps.
+  if (accessRoadLayer.test(id) && layer.type === 'line') return id.endsWith('_casing') ? [] : [{
+    ...layer, minzoom: roadBands.access.zoom, paint: { ...layer.paint, 'line-width': widthCurve(roadWidth.service) },
   }];
   if (localRoadLayer.test(id)) return [
     band('', roadBands.local.zoom, localRoad),
@@ -111,6 +110,8 @@ const symbolPriority: Record<string, number> = {
   roads_oneway_access: labelPriority.arrow,
   // Traffic lights are placed first, so street names and pins make room for them.
   traffic_signals: -1,
+  // Restroom signs give way to street and place names, like other small places.
+  restrooms: labelPriority.landmark,
 };
 
 
@@ -121,6 +122,12 @@ const featureZoom: Record<string, number> = {
   places_subplace: mapDetail.neighbourhood,
   address_label: mapDetail.address,
 };
+
+/**
+ * Up to this zoom, primary roads draw as highways. Intercity routes are often tagged trunk on some stretches and
+ * primary on others, which otherwise breaks one highway into patches of two styles when zoomed out.
+ */
+export const overviewHighwayZoom = 9;
 
 const trunkColors: Record<string, 'highway' | 'highway_casing_early' | 'highway_casing_late' | 'bridges_highway' | 'bridges_highway_casing'> = {
   roads_major: 'highway',
@@ -138,6 +145,7 @@ const widthCurve = (stops: WidthStops, at: (width: number, zoom: number) => Expr
   ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap(([zoom, width]) => [zoom, at(width, zoom)])] as ExpressionSpecification;
 const isTrunk: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'trunk'];
 const isPrimary: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'primary'];
+const isTrunkOrPrimary: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['trunk', 'primary']]];
 /**
  * Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. Primary roads keep a
  * thin line at overview zooms. Every major road shares one curve, so the stops line up.
@@ -146,8 +154,9 @@ const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roa
   .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
 const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops.flatMap((zoom) => {
   const width = widthAt(roadWidth.major, zoom);
-  return [zoom, ['case', isTrunk, Math.max(width, widthAt(roadWidth.highway, zoom)),
-    isPrimary, Math.max(width, widthAt(roadWidth.primary, zoom)), width]];
+  const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
+  return [zoom, ['case', isTrunk, highway,
+    isPrimary, zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom)), width]];
 })] as ExpressionSpecification;
 /**
  * Road edges at overview zooms. Motorways and trunk roads get the same edge from zoom 5, so a highway keeps one look
@@ -157,13 +166,15 @@ const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops
 const overviewCasing = {
   highway: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, 0.75, 7, 1] as ExpressionSpecification,
   major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
-    7, ['case', isTrunk, 1, isPrimary, 0.5, 0], 9, ['case', isTrunk, 1, isPrimary, 0.75, 0], 9.5, 1] as ExpressionSpecification,
+    7, ['case', isTrunkOrPrimary, 1, 0], 9, ['case', isTrunkOrPrimary, 1, 0], 9.5, 1] as ExpressionSpecification,
 };
 const roadWidths: [RegExp, ExpressionSpecification][] = [
   [/^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/, widthCurve(roadWidth.local)],
   [/^roads_(?:(?:tunnels|bridges)_)?major(?:_casing(?:_early|_late)?)?$/, majorWidth],
   [/^roads_(?:(?:tunnels|bridges)_)?highway(?:_casing(?:_early|_late)?)?$/, widthCurve(roadWidth.highway)],
 ];
+/** Footpath widths, which stay thin at every zoom. */
+const footpathWidth: WidthStops = [[14, 0.5], [17, 1.35], [20, 3]];
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
 
@@ -191,9 +202,11 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
     }
     const trunkColor = trunkColors[layer.id];
     if (trunkColor && layer.type === 'line') {
-      // Trunk roads are tagged major_road, but read as highways: draw them in the highway colours.
-      layer.paint = { ...layer.paint, 'line-color': ['case', ['==', ['get', 'kind_detail'], 'trunk'],
-        palette[trunkColor], layer.paint?.['line-color'] as string] };
+      // Trunk roads are tagged major_road, but read as highways: draw them in the highway colours. Zoomed out, primary
+      // roads join them, since an intercity route often switches between trunk and primary along the way.
+      const base = layer.paint?.['line-color'] as string;
+      layer.paint = { ...layer.paint, 'line-color': ['step', ['zoom'],
+        ['case', isTrunkOrPrimary, palette[trunkColor], base], overviewHighwayZoom, ['case', isTrunk, palette[trunkColor], base]] };
     }
     if (layer.id === 'landuse_school' && layer.type === 'fill') {
       layer.paint = {
@@ -211,11 +224,13 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       };
     }
     if (layer.id === 'roads_other' && layer.type === 'line') {
+      // Other access roads share the service road width; paths stay thin.
+      const stops = [...new Set([...footpathWidth, ...roadWidth.service].map(([zoom]) => zoom))].sort((a, b) => a - b);
       layer.paint = {
         'line-color': ['match', ['get', 'kind'], 'path', palette.footpath, palette.other],
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 14, 0.5,
-          17, ['match', ['get', 'kind'], 'path', 1.35, 3], 20, ['match', ['get', 'kind'], 'path', 3, 12]],
-      };
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], ...stops.flatMap((zoom) => [zoom,
+          ['match', ['get', 'kind'], 'path', widthAt(footpathWidth, zoom), widthAt(roadWidth.service, zoom)]])],
+      } as typeof layer.paint;
     }
     if (layer.type !== 'symbol' || !layer.layout?.['text-font']) continue;
     layer.layout['text-font'] = ['Noto Sans Regular'];
@@ -279,7 +294,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart, filter: ['==', 'kind', 'building_part'] },
     ];
     return roadLayers(layer);
-  }).concat(trafficSignalLayer());
+  }).concat(trafficSignalLayer(), restroomLayer());
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
