@@ -94,4 +94,19 @@
 .nav-puck path { fill: #1a73b8; }
 .nav-puck-leaflet { background: none; border: 0; }
 
+.nav-along {
+  width: min(32rem, 100%);
+  max-height: min(26rem, 52dvh);
+  margin-inline: auto;
+  margin-top: auto;
+  padding: 0.75rem 0.9rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--card-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.nav-along[hidden] { display: none; }
+.nav-along .route-along-results { max-height: min(14rem, 26dvh); overflow: auto; }
+
 .journey-start { font-weight: 650; }

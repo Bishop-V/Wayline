@@ -65,7 +65,7 @@ These pages are reference only. Don't copy Google's icons, images, colours or te
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| A text search can be limited to a route by sending the route's line. Results are the matching places that add the least detour between the route's start and end. A different start can be given to skip the part already driven. A route that starts and ends in nearly the same spot may find nothing. Checked 2026-12-13. | [Search along route][dev-sar] | **Doesn't match.** Wayline can't search along a route, in directions or during navigation ([navigation.ts](../../src/navigation.ts)). |
+| A text search can be limited to a route by sending the route's line. Results are the matching places that add the least detour between the route's start and end. A different start can be given to skip the part already driven. A route that starts and ends in nearly the same spot may find nothing. Checked 2026-12-13. | [Search along route][dev-sar] | **Matches.** Both directions and turn-by-turn navigation offer quick chips (Fuel, EV charging, Food, Coffee, Toilets) and free-text search along the route, ranked nearest-detour first (refined by Valhalla when available), skipping places behind the current position during navigation, and adding a picked result as a stop ([route-search.ts](../../src/route-search.ts), [navigation.ts](../../src/navigation.ts)). |
 
 ## Air quality and pollen
 

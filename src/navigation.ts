@@ -5,6 +5,7 @@ import {
 } from './navigation-core';
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import type { Place } from './places';
+import { createRouteSearchPanel } from './route-search';
 import { element, icon, iconAction, setControlLabel } from './ui';
 import { routeToJourney, valhallaRoutes } from './valhalla';
 import type { StreetMode } from './valhalla';
@@ -85,6 +86,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let along = 0;
   let legOffset = 0;
   let strikes = 0;
+  let currentPoint: LonLat = trip.points[0];
+  let currentHeading: number | undefined;
   let follow = true;
   let muted = readMuted();
   let rerouting: AbortController | undefined;
@@ -112,22 +115,70 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   notice.hidden = true;
   const spokenText = element('p', 'sr-only');
   spokenText.setAttribute('aria-live', 'polite');
+  const alongDrawer = element('section', 'nav-along');
+  alongDrawer.setAttribute('aria-label', 'Search along route');
+  alongDrawer.hidden = true;
   const footer = element('div', 'nav-footer');
   const summary = element('div', 'nav-summary');
   const arrival = element('strong', 'nav-arrival');
   const remaining = element('span', 'nav-remaining');
   summary.append(arrival, remaining);
   const sound = iconAction(muted ? 'volume-x' : 'volume-2', muted ? 'Unmute voice' : 'Mute voice', () => setMuted(!muted), 'nav-button');
+  const searchButton = iconAction('search', 'Search along route', () => toggleRouteSearch(), 'nav-button');
+  searchButton.setAttribute('aria-expanded', 'false');
   const recentre = iconAction('locate-fixed', 'Re-centre', () => { follow = true; recentre.hidden = true; }, 'nav-button');
   recentre.hidden = true;
   const exit = element('button', 'nav-exit', 'Exit');
   exit.type = 'button';
   exit.addEventListener('click', () => stop());
-  footer.append(sound, summary, recentre, exit);
-  overlay.append(banner, then, notice, spokenText, footer);
+  footer.append(sound, searchButton, summary, recentre, exit);
+  overlay.append(banner, then, notice, spokenText, alongDrawer, footer);
   document.body.append(overlay);
   document.documentElement.classList.add('navigating');
   exit.focus({ preventScroll: true });
+
+  function tripLegEndOffsets(current: NavTrip) {
+    const ends: number[] = [];
+    for (const step of current.steps) ends[step.leg] = step.start + step.length;
+    return ends;
+  }
+
+  const alongPanel = createRouteSearchPanel(alongDrawer, {
+    route() {
+      const position = locate(trip, currentPoint, along);
+      const progress = progressAt(trip, { ...position, along });
+      return {
+        points: trip.points,
+        fromAlong: along,
+        legEndOffsets: tripLegEndOffsets(trip),
+        detourContext: {
+          mode,
+          origin: currentPoint,
+          destinations,
+          baseDuration: progress.remainingDuration,
+          baseDistance: progress.remainingDistance,
+          options,
+          legOffset,
+        },
+      };
+    },
+    mapPlaces: () => host.map()?.namedPlacesNearby?.() ?? [],
+    canAddStop: () => destinations.length < 9,
+    onResults: (places) => host.map()?.setResultPins(places),
+    onClose: () => toggleRouteSearch(false),
+    addStop: (match) => { void addNavigationStop(match.place, match.legIndex); },
+  });
+
+  function toggleRouteSearch(open = alongDrawer.hidden) {
+    alongDrawer.hidden = !open;
+    searchButton.setAttribute('aria-expanded', String(open));
+    if (open) {
+      alongPanel.focusInput();
+    } else {
+      alongPanel.clear();
+      searchButton.focus({ preventScroll: true });
+    }
+  }
 
   const mapElement = document.getElementById('map');
   const stopFollowing = () => {
@@ -232,6 +283,48 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     }
   }
 
+  async function addNavigationStop(place: Place, legIndex: number) {
+    if (finished) return;
+    if (destinations.length >= 9) {
+      showNotice('You can add up to nine destinations.', 5);
+      return;
+    }
+    const insertAt = Math.max(0, Math.min(destinations.length, legIndex - legOffset));
+    const nextDestinations = [...destinations.slice(0, insertAt), place.point, ...destinations.slice(insertAt)];
+    toggleRouteSearch(false);
+    rerouting?.abort();
+    const controller = new AbortController();
+    rerouting = controller;
+    showNotice('Adding ' + place.name + '…');
+    try {
+      const [next] = await valhallaRoutes({
+        points: [currentPoint, ...nextDestinations],
+        mode,
+        options,
+        heading: currentHeading,
+      }, controller.signal);
+      if (finished || controller.signal.aborted) return;
+      destinations = nextDestinations;
+      route = next;
+      trip = createTrip(route);
+      voice = new VoiceQueue();
+      along = 0;
+      legOffset = 0;
+      strikes = 0;
+      drawRoute();
+      const progress = progressAt(trip, locate(trip, currentPoint));
+      render(progress.instruction, progress.distanceToManeuver, progress.remainingDistance, progress.remainingDuration);
+      showNotice('Stop added: ' + place.name, 4);
+      speak('Stop added: ' + place.name + '.');
+    } catch (error) {
+      if (!finished && !controller.signal.aborted) {
+        showNotice(error instanceof Error ? error.message : 'Could not add this stop.', 5);
+      }
+    } finally {
+      if (rerouting === controller) rerouting = undefined;
+    }
+  }
+
   function update(fix: Fix) {
     if (finished) return;
     lastFix = Date.now();
@@ -240,7 +333,9 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     strikes = check.strikes;
     const onRoute = position.offRoute <= offRouteMetres[mode] + Math.min(fix.accuracy, 60);
     const heading = !onRoute && Number.isFinite(fix.heading) && (fix.speed ?? 0) > 1 ? fix.heading! : position.bearing;
-    host.map()?.setNavigation({ point: onRoute ? position.snapped : fix.point, bearing: heading, follow });
+    currentPoint = onRoute ? position.snapped : fix.point;
+    currentHeading = (fix.speed ?? 0) > 1 && Number.isFinite(fix.heading) ? fix.heading : position.bearing;
+    host.map()?.setNavigation({ point: currentPoint, bearing: heading, follow });
     if (check.offRoute) {
       void reroute(fix);
       return;
@@ -270,6 +365,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   function stop() {
     if (!overlay.isConnected) return;
     finished = true;
+    alongPanel.clear();
     stopWatching();
     window.clearInterval(gpsCheck);
     if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -279,6 +375,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     mapElement?.removeEventListener('wheel', stopFollowing);
     overlay.remove();
     document.documentElement.classList.remove('navigating');
+    host.map()?.setResultPins([]);
     host.map()?.setNavigation();
     active = undefined;
     host.ended();

@@ -20,11 +20,13 @@ import { setupMapLayers } from './map-layers-ui';
 import { setupRecents } from './recents';
 import { formatCoordinates, formatMeasuredDistance, pathLength } from './map-measure';
 import type { Theme } from './map-style';
-import { decodeLine, geocode, hasRouteElevation, nearbyAddress } from './motis';
+import { decodeLine, geocode, hasRouteElevation, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
 import type { DriveAvoidOption } from './drive-options';
+import { createRouteSearchPanel, journeyRouteLine } from './route-search';
 import { planRoute } from './routing';
 import { valhallaServes } from './valhalla';
+import type { StreetMode } from './valhalla';
 import type { Journey, Mode, RouteOptions } from './motis';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
@@ -226,6 +228,7 @@ let categoryViewport: ReturnType<MapView['browseViewport']> | undefined;
 let categoryOrigin: Point | undefined;
 let categoryFrame: symbol | undefined;
 let explorePins: Place[] = [];
+let routeAlongPins: Place[] = [];
 let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
@@ -382,7 +385,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : view === 'recents' ? recents.places() : [];
+  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : view === 'recents' ? recents.places() : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -2377,6 +2380,24 @@ function addRouteStop() {
   editRouteStops();
   routeInputs[routeStops.at(-1)!].focus();
 }
+function insertRouteStop(place: Place, insertAt: number) {
+  if (mode() === 'TRANSIT' || routeStops.length >= maxDestinations) return;
+  appendRouteStop();
+  const sides = routeSides();
+  const values = sides.map(routeFieldValue);
+  values.pop();
+  const index = Math.max(1, Math.min(values.length, insertAt));
+  values.splice(index, 0, { text: '', place });
+  sides.forEach((side, position) => {
+    const entry = values[position];
+    if (position === index && entry.place) setEndpoint(side, entry.place);
+    else writeRouteField(side, entry);
+  });
+  rememberRoutePlace(place);
+  editRouteStops();
+  byId('route-stop-status').textContent = place.name + ' added as a stop.';
+  planSelectedEndpoints();
+}
 function appendRouteStop() {
   const side: Destination = `stop-${routeStops.length}`;
   const row = routeRow('to').cloneNode(true) as HTMLElement;
@@ -2465,6 +2486,37 @@ function drawJourneyOnMap() {
   mapView?.setRoute(activeJourney, routeAlternatives, (journey) => chooseJourney?.(journey));
 }
 
+const routeAlong = byId('route-along');
+const routeAlongPanel = createRouteSearchPanel(routeAlong, {
+  route() {
+    const currentMode = mode();
+    if (!activeJourney || currentMode === 'TRANSIT') return;
+    const line = journeyRouteLine(activeJourney);
+    const nav = activeJourney.navigation;
+    return {
+      points: line.points,
+      legEndOffsets: line.legEndOffsets,
+      ...(nav && line.points.length ? {
+        detourContext: {
+          mode: nav.mode as StreetMode,
+          origin: line.points[0],
+          destinations: nav.destinations,
+          baseDuration: activeJourney.duration,
+          baseDistance: routeDistance(activeJourney),
+          options: nav.options,
+        },
+      } : {}),
+    };
+  },
+  mapPlaces: () => mapView?.namedPlacesNearby?.() ?? [],
+  canAddStop: () => mode() !== 'TRANSIT' && routeStops.length < maxDestinations,
+  addStop: (match) => insertRouteStop(match.place, match.legIndex + 1),
+  onResults(places) {
+    routeAlongPins = places;
+    syncResultPins();
+  },
+});
+
 function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean) {
   const results = byId('route-results');
   const detail = byId('route-details');
@@ -2491,13 +2543,14 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     detail.hidden = true;
     detail.replaceChildren();
     routeForm.hidden = results.hidden = false;
+    routeAlong.hidden = currentMode === 'TRANSIT' || !activeJourney;
     panelContent.scrollTop = resultsScroll;
     if (activeJourney) cards.get(activeJourney)?.button.focus({ preventScroll: true });
   };
   const showDetails = (journey: Journey) => {
     if (detail.hidden) resultsScroll = panelContent.scrollTop;
     closeRouteSuggestions();
-    routeForm.hidden = results.hidden = true;
+    routeForm.hidden = results.hidden = routeAlong.hidden = true;
     detail.hidden = false;
     renderJourneyDetail(detail, journey, {
       currentMode, scheduled, routeTime,
@@ -2523,8 +2576,12 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     selected = undefined;
     if (currentMode === 'BIKE') renderCyclingElevation(elevation, journey);
     if (details) showDetails(journey);
-    else if (detail.hidden && results.getBoundingClientRect().top > panelContent.getBoundingClientRect().bottom - 105) {
-      panelContent.scrollTop += results.getBoundingClientRect().top - panelContent.getBoundingClientRect().top - 84;
+    else {
+      routeAlong.hidden = currentMode === 'TRANSIT';
+      routeAlongPanel.refresh();
+      if (results.getBoundingClientRect().top > panelContent.getBoundingClientRect().bottom - 105) {
+        panelContent.scrollTop += results.getBoundingClientRect().top - panelContent.getBoundingClientRect().top - 84;
+      }
     }
     drawJourneyOnMap();
   };
@@ -2544,7 +2601,10 @@ function beginNavigation(journey: Journey) {
   startNavigation(journey, {
     map: () => mapView,
     time,
-    ended: () => { if (view === 'route' && activeJourney) drawJourneyOnMap(); },
+    ended: () => {
+      if (view === 'route' && activeJourney) drawJourneyOnMap();
+      syncResultPins();
+    },
   });
 }
 
@@ -2587,6 +2647,8 @@ function resetRoute() {
   activeJourney = undefined;
   routeAlternatives = [];
   chooseJourney = returnToJourneys = undefined;
+  routeAlong.hidden = true;
+  routeAlongPanel.clear();
   routeForm.hidden = byId('route-results').hidden = false;
   const detail = byId('route-details');
   detail.hidden = true;
