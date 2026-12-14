@@ -1,7 +1,8 @@
 import { isPopulatedPlace } from './areas';
 import type { MapPlaceHover } from './map-renderer';
 import { appendWheelchairAccess, localitySubtitle, placeRating } from './place-presentation';
-import { kindLabel, placeDetails, placePhotos } from './places';
+import { coverPhotos } from './commons-live';
+import { kindLabel, placeDetails } from './places';
 import type { Place } from './places';
 import { createPreviewGallery } from './preview-gallery';
 import { element, iconAction } from './ui';
@@ -136,7 +137,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
           hours.append(label);
           hours.hidden = false;
         }
-        const photos = await placePhotos(record);
+        const photos = await coverPhotos(record);
         if (!photos.length || !isCurrent()) return;
         const gallery = await createPreviewGallery({
           name: place.name, photos, captionSubtitle: locality ? captionSubtitle : undefined, openPlace, isCurrent,

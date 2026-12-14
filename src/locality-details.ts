@@ -1,6 +1,7 @@
 import { isNeighbourhood, loadAreas } from './areas';
 import { setPlacePhoto } from './place-photos';
-import { browseCandidates, kindLabel, nearbyAreaAt, nearbyPlaces, placeDetails, placePhotos, rankBrowsePlaces } from './places';
+import { browseCandidates, kindLabel, nearbyAreaAt, nearbyPlaces, placeDetails, rankBrowsePlaces } from './places';
+import { coverPhotos } from './commons-live';
 import type { Place } from './places';
 import { poiIcon } from './poi-symbols';
 import { element, externalLink, icon } from './ui';
@@ -57,7 +58,7 @@ export function renderLocalityRecommendations(
         imageBox.append(poiIcon(item));
         button.append(imageBox, element('strong', '', item.name), element('small', '', kindLabel(item)));
         list.append(button);
-        void placeDetails(item, false).then(placePhotos).then(([photo]) => {
+        void placeDetails(item, false).then(coverPhotos).then(([photo]) => {
           if (!photo || !imageBox.isConnected) return;
           const image = element('img');
           image.alt = '';

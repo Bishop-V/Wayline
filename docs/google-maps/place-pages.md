@@ -55,6 +55,7 @@ What Google Maps shows when you open a place, and how people add to it. Checked 
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | Reviews can include photos, and photos earn Local Guides points (see [Contributions](contributions.md)). | [Reviews help (computer)][hc-reviews] | **Partly.** Wikimedia Commons photos with a full-screen gallery, nearby Panoramax pictures, and uploads to Commons with the visitor's own account ([commons-photos.md](../commons-photos.md)). |
+| **Not confirmed:** a place's main photo heads its place page and also shows in the card over its pin and in Recents. No Google page says which photo is chosen. See [Observations](observations.md). | | **Matches** (PR #NN): the first indexed photo, or else the place's Commons main image from Wikidata, leads in all of them. |
 
 ## Suggest an edit and claiming a business
 

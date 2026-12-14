@@ -4,7 +4,8 @@
 import contribute from '../config/contribute.json';
 import { commonsKey, commonsPhoto, validWikidata } from './commons-file';
 import { rememberedUploads } from './commons-upload';
-import type { PlacePhoto } from './places';
+import { placePhotos } from './places';
+import type { Place, PlacePhoto } from './places';
 import { apiHeaders, commonsUrl, wikidataApi } from './wikimedia-auth';
 
 type Claim = { mainsnak?: { datavalue?: { value?: unknown } } };
@@ -92,4 +93,33 @@ export async function liveCommonsPhotos(place: { wikidata?: string }, reference:
   const order = new Map(own.map((title, index) => [title.toLowerCase(), index]));
   return [...found.values()].sort((a, b) => (order.get(commonsKey(a.source)) ?? Infinity) - (order.get(commonsKey(b.source)) ?? Infinity))
     .slice(0, 24);
+}
+
+const coverLookups = new Map<string, Promise<PlacePhoto[]>>();
+
+/**
+ * Commons photos of a place found through its Wikidata item: its main image first, then its category and the files
+ * that depict it. One lookup per item is shared by the place page, its hover card and Recents.
+ */
+export function liveCoverPhotos(place: { wikidata?: string }): Promise<PlacePhoto[]> {
+  const wikidata = validWikidata(place.wikidata);
+  if (!livePhotosEnabled || !wikidata) return Promise.resolve([]);
+  let lookup = coverLookups.get(wikidata);
+  if (!lookup) {
+    lookup = liveCommonsPhotos({ wikidata }, undefined, []).catch(() => {
+      coverLookups.delete(wikidata);
+      return [];
+    });
+    coverLookups.set(wikidata, lookup);
+  }
+  return lookup;
+}
+
+/**
+ * The photos to lead with wherever a place is shown with a picture: the photo index first, and for places it doesn't
+ * cover (any city outside the imported area), the place's own Commons photos.
+ */
+export async function coverPhotos(place: Place): Promise<PlacePhoto[]> {
+  const indexed = await placePhotos(place).catch(() => []);
+  return indexed.length ? indexed : liveCoverPhotos(place);
 }
