@@ -30,6 +30,8 @@ import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
 import type { DriveAvoidOption } from './drive-options';
+import { addressHash, panelKey, parseAddress } from './address';
+import type { AddressPanel } from './address';
 import { parseRouteLink, routeLinkHash } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
 import { createRouteSearchPanel, journeyRouteLine } from './route-search';
@@ -265,6 +267,7 @@ let detailReturnFocus: HTMLElement | undefined;
 let resultsScrollBeforeDetail = 0;
 let searchBeforePlace: string | undefined;
 let searchClosePending = false;
+let droppedPoint: Point | undefined;
 let panelEdgeMotion: Animation | undefined;
 
 function beginSearchLoading(signal?: AbortSignal) {
@@ -900,6 +903,7 @@ function showDroppedPin(place: Place, fly: boolean) {
   add?.setAttribute('aria-label', 'Add a missing place here');
   if (add) add.dataset.tooltip = 'Add a missing place';
   droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, ...(add ? [add] : []), copy);
+  droppedPoint = place.point;
   droppedPin.hidden = false;
   mapView?.mark(place.point, fly);
   if (fly) byId('dropped-pin-title').focus({ preventScroll: true });
@@ -1849,7 +1853,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
   }
 }
 
-async function openSharedPlace() {
+async function openSharedPlace(fly = true) {
   cancelPlaceSelection();
   const request = shareRequest;
   const previousView = view;
@@ -1865,10 +1869,117 @@ async function openSharedPlace() {
     const place = match && onMap(match.point) ? match : fallback;
     if (request !== shareRequest || previousView !== view || !place || !onMap(place.point)) return;
     if (view !== 'explore') switchView('explore');
-    await selectPlace(place, true, undefined, false);
+    await selectPlace(place, fly, undefined, false);
   } finally {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
+  }
+}
+/**
+ * The address bar follows what's on screen, as in Google Maps: the open panel, then the map position (see
+ * address.ts). Opening another place, search, directions or list adds a history entry, so Back and Forward step
+ * through them; moving the map or changing something inside the same panel only rewrites the current entry.
+ */
+let addressSettling = true;
+let addressRestores = 0;
+let addressTimer: number | undefined;
+// While the page opens, or Back or Forward is putting a view back, changes rewrite the current entry instead of
+// adding new ones. The person's next press or key ends that.
+for (const type of ['pointerdown', 'keydown'] as const) {
+  document.addEventListener(type, () => { addressSettling = false; }, { capture: true });
+}
+
+function currentPanel(): AddressPanel {
+  if (view === 'route') {
+    const link = directionsLink();
+    return link ? { kind: 'directions', route: new URL(link).hash.slice(1) } : { kind: 'directions' };
+  }
+  // A collapsed side panel still has its place or list open, as in Google Maps, so the address keeps it.
+  const panelShown = !resultsPanel.hidden || isPanelCollapsed();
+  if (!droppedPin.hidden && droppedPoint) return { kind: 'place', pin: droppedPoint };
+  const detail = view === 'explore' ? byId('place-detail') : view === 'saved' ? byId('saved-detail') : undefined;
+  if (selected && panelShown && detail && !detail.hidden) {
+    return { kind: 'place', pin: selected.point, reference: placeReference(selected) };
+  }
+  if (view === 'saved' || view === 'recents') return panelShown ? { kind: 'list', list: view } : { kind: 'none' };
+  const query = hasFullResults() ? submittedSearch ?? browseText(activeBrowse) : '';
+  return query ? { kind: 'search', query } : { kind: 'none' };
+}
+
+const safeDecode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
+const editorInAddress = () => new URLSearchParams(location.hash.slice(1)).has('edit');
+
+function syncAddress() {
+  if (!mapView || addressRestores || editorInAddress()) return;
+  // Wait for a place, search or directions that is still loading, so the address never shows the gap before it.
+  if (finishPlaceLoading || searchLoads.size) {
+    scheduleAddressSync();
+    return;
+  }
+  const panel = currentPanel();
+  const hash = addressHash(panel, mapView.browseViewport());
+  // Compare unescaped, since a browser may show the same address with different escapes.
+  if (safeDecode(location.hash) === safeDecode('#' + hash)) return;
+  const url = location.pathname + location.search + '#' + hash;
+  if (addressSettling || panelKey(parseAddress(location.hash).panel) === panelKey(panel)) history.replaceState(history.state, '', url);
+  else history.pushState(null, '', url);
+}
+
+function scheduleAddressSync() {
+  clearTimeout(addressTimer);
+  addressTimer = window.setTimeout(syncAddress, 150);
+}
+
+/** Opens the panel an address describes. With no map position in it, a place is flown to, as a share link is. */
+async function showAddressPanel(panel: AddressPanel, fly: boolean) {
+  switch (panel.kind) {
+    case 'place':
+      await openSharedPlace(fly);
+      return;
+    case 'directions':
+      if (panel.route) await openSharedRoute();
+      else if (view !== 'route') void openDirections();
+      return;
+    case 'list':
+      openView(panel.list);
+      return;
+    case 'search': {
+      dismissDroppedPin();
+      if (view !== 'explore') switchView('explore');
+      const showing = hasFullResults() ? submittedSearch ?? browseText(activeBrowse) : '';
+      if (showing && panelKey({ kind: 'search', query: showing }) === panelKey(panel)) {
+        closePlaceDetail(false);
+        return;
+      }
+      searchInput.value = panel.query;
+      byId<HTMLFormElement>('search-form').requestSubmit();
+      return;
+    }
+    default:
+      dismissDroppedPin();
+      if (view === 'explore' && !hasFullResults() && visiblePlaceDetail()) closePlaceDetail(false);
+      else clearSearchAndClosePanel();
+  }
+}
+
+/** Back and Forward, or an address typed into the bar: put that panel and map position back. */
+async function restoreAddress() {
+  if (editorInAddress()) {
+    openEditorFromAddress();
+    return;
+  }
+  const { panel, camera } = parseAddress(location.hash);
+  addressSettling = true;
+  addressRestores++;
+  try {
+    const showing = currentPanel();
+    // Directions keep one key while open, so a different trip typed into the bar is compared in full.
+    const otherTrip = panel.kind === 'directions' && panel.route && (showing.kind !== 'directions' || showing.route !== panel.route);
+    if (otherTrip || panelKey(panel) !== panelKey(showing)) await showAddressPanel(panel, !camera);
+    if (camera && onMap(camera.center)) mapView?.jumpTo?.(camera.center, camera.zoom);
+  } finally {
+    addressRestores--;
+    scheduleAddressSync();
   }
 }
 /** Opens a shared directions link: fills in the directions panel and plans the route, as the sender had it. */
@@ -4163,22 +4274,19 @@ async function startMap() {
   }
   mapView.whenReady(() => {
     finish();
-    window.addEventListener('hashchange', () => {
-      if (parseRouteLink(location.hash)) void openSharedRoute();
-      else {
-        const viewHash = parseMapHash(location.hash);
-        if (viewHash && onMap(viewHash.center)) mapView?.jumpTo?.(viewHash.center, viewHash.zoom);
-        else void openSharedPlace();
-      }
-      openEditorFromAddress();
-    });
+    window.addEventListener('popstate', () => { void restoreAddress(); });
+    const opened = parseAddress(location.hash);
+    if (opened.camera && onMap(opened.camera.center)) cancelInitialLocationCentering();
     if (parseRouteLink(location.hash)) void openSharedRoute();
-    else {
-      const viewHash = parseMapHash(location.hash);
-      if (viewHash && onMap(viewHash.center)) cancelInitialLocationCentering();
-      else if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
+      void showAddressPanel(opened.panel, !opened.camera);
     }
     openEditorFromAddress();
+    const panelWatch = new MutationObserver(scheduleAddressSync);
+    panelWatch.observe(resultsPanel, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    panelWatch.observe(droppedPin, { attributes: true, attributeFilter: ['hidden'] });
+    mapView?.onMoveEnd(scheduleAddressSync);
+    scheduleAddressSync();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || categoryViewport) return;
