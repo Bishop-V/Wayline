@@ -661,7 +661,12 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       const point = map.containerPointToLatLng(size.divideBy(2).add(L.point(mapOffset(padding))));
       const sw = map.containerPointToLatLng([padding.left, size.y - padding.bottom]);
       const ne = map.containerPointToLatLng([size.x - padding.right, padding.top]);
-      return { center: [point.lng, point.lat], zoom: map.getZoom() - leafletZoomOffset, bounds: [[sw.lng, sw.lat], [ne.lng, ne.lat]] };
+      const mapSw = map.containerPointToLatLng([0, size.y]);
+      const mapNe = map.containerPointToLatLng([size.x, 0]);
+      return {
+        center: [point.lng, point.lat], zoom: map.getZoom() - leafletZoomOffset, bounds: [[sw.lng, sw.lat], [ne.lng, ne.lat]],
+        mapBounds: [[mapSw.lng, mapSw.lat], [mapNe.lng, mapNe.lat]],
+      };
     },
     fitPoints(points, onSettled) {
       if (!points.length) { onSettled(); return; }

@@ -30,7 +30,11 @@ export type MeasureEdit = { move(index: number, point: Point): void; remove(inde
 
 export interface MapView {
   center(): Point;
-  browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds };
+  /**
+   * What the person can see: the centre and bounds of the part the side panels leave uncovered, and
+   * mapBounds, the whole map including what sits behind the panels.
+   */
+  browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds; mapBounds: PlaceBounds };
   /** Named places in the basemap tiles loaded around the view, for searching where no place index reaches. */
   namedPlacesNearby?(): Place[];
   fitPoints(points: Point[], onSettled: () => void): void;

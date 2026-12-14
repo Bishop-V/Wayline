@@ -319,6 +319,18 @@ export function withinPlaceBounds([lon, lat]: Point, [[west, south], [east, nort
   return lon >= west && lon <= east && lat >= south && lat <= north;
 }
 
+/** Bounds grown by factor in each direction around their middle, kept on the map of the world. */
+export function widenBounds([[west, south], [east, north]]: PlaceBounds, factor: number): PlaceBounds {
+  const [lon, lat] = [(west + east) / 2, (south + north) / 2];
+  const [halfWidth, halfHeight] = [(east - west) / 2 * factor, (north - south) / 2 * factor];
+  return [[Math.max(-180, lon - halfWidth), Math.max(-85, lat - halfHeight)], [Math.min(180, lon + halfWidth), Math.min(85, lat + halfHeight)]];
+}
+
+/** Whether bounds already reach as far as widenBounds can take them. */
+export function coversWorld([[west, south], [east, north]]: PlaceBounds) {
+  return west <= -180 && east >= 180 && south <= -85 && north >= 85;
+}
+
 export type BrowseOptions = {
   spread?: boolean; kind?: string; bounds?: PlaceBounds; area?: NearbySearchArea; rating?: (place: Place) => number | undefined;
 };
