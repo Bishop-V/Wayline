@@ -579,6 +579,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         center: map.unproject([canvas.clientWidth / 2 + x, canvas.clientHeight / 2 + y]).toArray(), zoom: map.getZoom(),
         bounds: [map.unproject([padding.left, canvas.clientHeight - padding.bottom]).toArray(),
           map.unproject([canvas.clientWidth - padding.right, padding.top]).toArray()],
+        mapBounds: [map.unproject([0, canvas.clientHeight]).toArray(), map.unproject([canvas.clientWidth, 0]).toArray()],
       };
     },
     fitPoints(points, onSettled) {

@@ -35,12 +35,12 @@ import { createPhotoViewer } from './photo-viewer';
 import { placeHours } from './place-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
-import { appendWheelchairAccess, localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } from './place-presentation';
+import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import {
-  browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
+  browseCandidates, categories, coversWorld, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, widenBounds,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -124,6 +124,7 @@ const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
+const searchWider = byId<HTMLButtonElement>('search-wider');
 const routeStatus = byId('route-status');
 const savedStatus = byId('saved-status');
 const resultsPanel = byId('results-panel');
@@ -229,6 +230,8 @@ let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let categoryViewport: ReturnType<MapView['browseViewport']> | undefined;
 let categoryOrigin: Point | undefined;
+/** How many times the person asked to search a wider area than the map shows; each time is 4 times wider. */
+let searchWidening = 0;
 let categoryFrame: symbol | undefined;
 let explorePins: Place[] = [];
 let routeAlongPins: Place[] = [];
@@ -1752,6 +1755,7 @@ function updateBrowse(active?: BrowseQuery) {
   categoryViewport = undefined;
   categoryFrame = undefined;
   categoryOrigin = undefined;
+  searchWidening = 0;
   syncResultsMode();
   byId('browse-filter-bar').hidden = !active;
   browseType.replaceChildren(new Option('All types', ''), ...(active?.kind ? [new Option(kindLabel({ kind: active.kind }), active.kind)] : []));
@@ -2034,7 +2038,8 @@ function renderBrowseRows(places: Place[], append = false) {
     rating.hidden = true;
     const availability = element('span', 'browse-meta');
     availability.hidden = true;
-    metadata.textContent = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby].filter(Boolean).join(' · ');
+    const baseMetadata = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby];
+    setMetadataParts(metadata, baseMetadata);
     summary.append(element('strong', '', place.name), rating, metadata, availability);
     button.append(summary);
     const actions = element('div', 'browse-actions');
@@ -2042,8 +2047,7 @@ function renderBrowseRows(places: Place[], append = false) {
     card.append(button, actions);
     void placeDetails(place).catch(() => place).then((record) => {
       if (!card.isConnected) return;
-      appendWheelchairAccess(metadata, record.wheelchair);
-      if (record.address) metadata.append(` · ${record.address}`);
+      setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
       const hours = record.openingHours?.trim();
       if (hours === '24/7') availability.append(element('span', 'hours-open', 'Open 24 hours'));
       else if (hours) {
@@ -2224,6 +2228,7 @@ function refreshBrowseArea() {
   const moved = Math.max(Math.abs(west - previousWest), Math.abs(east - previousEast)) > (previousEast - previousWest) * 0.01
     || Math.max(Math.abs(south - previousSouth), Math.abs(north - previousNorth)) > (previousNorth - previousSouth) * 0.01;
   if (moved) {
+    searchWidening = 0;
     setBrowseLocation();
     if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
     syncNearbySearchControl();
@@ -2236,6 +2241,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
   const controller = new AbortController();
   currentSearch = controller;
   const finish = beginSearchLoading(controller.signal);
+  searchWider.hidden = true;
   const query = parseInput ? searchInput.value.trim() : submittedSearch ?? (searchBeforePlace ?? searchInput.value).trim();
   exploreStatus.textContent = (submit || (searchArea && submittedSearch)) && query ? 'Searching…' : '';
   try {
@@ -2277,8 +2283,11 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       }
       const center = browseLocation?.point ?? (frame ? biasPoint() : requestedViewport?.center ?? biasPoint());
       // With no location to search around, search what the map shows, never the whole place catalog ranked
-      // from the map's centre: on a wide view that listed places in another city as "nearby".
-      const bounds = !browseLocation ? requestedViewport?.bounds : undefined;
+      // from the map's centre: on a wide view that listed places in another city as "nearby". A new search
+      // counts the whole map, including what sits behind the side panel, since its results are then framed
+      // beside the panel; moving the map and searching again counts only the part left in view.
+      const viewBounds = frame ? requestedViewport?.mapBounds : requestedViewport?.bounds;
+      const bounds = !browseLocation && viewBounds ? widenBounds(viewBounds, 4 ** searchWidening) : undefined;
       const options = {
         spread: !browse.nearMe && !browseLocation?.name && (frame || Boolean(bounds)),
         kind: browseType.value || undefined,
@@ -2332,6 +2341,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       } else {
         exploreStatus.textContent = statusText;
       }
+      searchWider.hidden = Boolean(result.length) || !bounds || coversWorld(bounds);
       return;
     }
     if (!query) {
@@ -3255,7 +3265,13 @@ browseType.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, kind: browseType.value || undefined };
   void runExplore();
 });
+// Nothing matched in view: look again in an area 4 times wider each press, then frame what turns up.
+searchWider.addEventListener('click', () => {
+  searchWidening++;
+  void runExplore(false, true);
+});
 searchResultArea.addEventListener('click', () => {
+  searchWidening = 0;
   setBrowseLocation();
   if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
   syncNearbySearchControl();
