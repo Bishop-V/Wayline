@@ -437,12 +437,53 @@ export async function nearbyPlaces(query: BrowseQuery, center: Point, options: B
   return rankBrowsePlaces(query, center, await browseCandidates(query, center, options), options);
 }
 
+function parseCoordinatePart(part: string, axis: 'lat' | 'lon'): number | undefined {
+  const s = part.trim();
+  const limit = axis === 'lat' ? 90 : 180;
+  const dirs = axis === 'lat' ? /^[NS]$/i : /^[EW]$/i;
+
+  // Degrees, minutes, seconds: e.g. 41°24'12.2"N or 41° 24′ 12.2″ N
+  const dms = s.match(/^([+-]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*['′]\s*(?:(\d+(?:\.\d+)?)\s*(?:["″]|'')?\s*)?)?([NSEW])?$/i);
+  if (dms && (dms[2] !== undefined || dms[4] !== undefined || s.includes('°'))) {
+    const rawDeg = Number(dms[1]);
+    const min = dms[2] !== undefined ? Number(dms[2]) : 0;
+    const sec = dms[3] !== undefined ? Number(dms[3]) : 0;
+    const dir = dms[4]?.toUpperCase();
+    if (dir && !dirs.test(dir)) return;
+    if (dir && rawDeg < 0) return;
+    if (min >= 60 || sec >= 60 || min < 0 || sec < 0) return;
+    if (dms[2] !== undefined && !Number.isInteger(rawDeg)) return;
+    if (dms[3] !== undefined && !Number.isInteger(min)) return;
+    const sign = dir ? (dir === 'S' || dir === 'W' ? -1 : 1) : (rawDeg < 0 || s.startsWith('-') ? -1 : 1);
+    const value = sign * (Math.abs(rawDeg) + min / 60 + sec / 3600);
+    return Math.abs(value) <= limit ? value : undefined;
+  }
+
+  // Plain decimal degrees: e.g. 41.40338 or -114.063
+  const dec = s.match(/^([+-]?\d+(?:\.\d+)?)$/);
+  if (!dec) return;
+  const value = Number(dec[1]);
+  return Math.abs(value) <= limit ? value : undefined;
+}
+
+/** Parses decimal degrees, degrees-minutes-seconds (DMS), and degrees-decimal-minutes (DDM) coordinate strings. */
 export function parseCoordinates(text: string): Place | undefined {
-  const match = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-  if (!match) return;
-  const lat = Number(match[1]);
-  const lon = Number(match[2]);
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  let latPart: string | undefined;
+  let lonPart: string | undefined;
+  const comma = trimmed.split(',');
+  if (comma.length === 2) {
+    [latPart, lonPart] = comma;
+  } else {
+    // Space-separated DMS/DDM or cardinal pair: split after N/S hemisphere letter.
+    const hemi = trimmed.match(/^(.+?[NS])\s+(.+?[EW])$/i);
+    if (!hemi) return;
+    [, latPart, lonPart] = hemi;
+  }
+  const lat = parseCoordinatePart(latPart, 'lat');
+  const lon = parseCoordinatePart(lonPart, 'lon');
+  if (lat === undefined || lon === undefined) return;
   return pin([lon, lat]);
 }
 

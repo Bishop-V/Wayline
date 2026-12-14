@@ -52,7 +52,8 @@ import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus }
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
-import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
+import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, sortReviews } from './reviews';
+import type { ReviewSort } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
@@ -1366,29 +1367,45 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     return;
   }
   const list = element('ul', 'detail-review-list');
-  for (const review of reviews) {
-    const item = element('li');
-    const author = element('strong', '', review.nickname || 'Mangrove reviewer');
-    const byline = element('div', 'detail-review-byline');
-    byline.append(author);
-    if (review.rating !== undefined) {
-      const rating = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(review.rating / 20);
-      byline.append(element('span', '', rating + ' / 5'));
-    }
-    item.append(byline);
-    if (review.opinion) item.append(element('p', 'detail-review-opinion', review.opinion));
-    const credit = element('div', 'detail-review-credit');
-    if (review.issued) {
-      const date = new Date(review.issued * 1000);
-      const stamp = element('time', '', date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }));
-      stamp.dateTime = date.toISOString();
-      credit.append(stamp, ' · ');
-    }
-    const license = reviewLicenses[review.license];
-    credit.append(externalLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', externalLink(license.name, license.url));
-    item.append(credit);
-    list.append(item);
+  const renderItems = (order: ReviewSort) => {
+    list.replaceChildren(...sortReviews(reviews, order).map((review) => {
+      const item = element('li');
+      const author = element('strong', '', review.nickname || 'Mangrove reviewer');
+      const byline = element('div', 'detail-review-byline');
+      byline.append(author);
+      if (review.rating !== undefined) {
+        const rating = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(review.rating / 20);
+        byline.append(element('span', '', rating + ' / 5'));
+      }
+      item.append(byline);
+      if (review.opinion) item.append(element('p', 'detail-review-opinion', review.opinion));
+      const credit = element('div', 'detail-review-credit');
+      if (review.issued) {
+        const date = new Date(review.issued * 1000);
+        const stamp = element('time', '', date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }));
+        stamp.dateTime = date.toISOString();
+        credit.append(stamp, ' · ');
+      }
+      const license = reviewLicenses[review.license];
+      credit.append(externalLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', externalLink(license.name, license.url));
+      item.append(credit);
+      return item;
+    }));
+  };
+  if (reviews.length >= 2) {
+    const sortLabel = element('label', 'detail-reviews-sort');
+    const select = element('select');
+    select.setAttribute('aria-label', 'Sort reviews');
+    select.append(
+      new Option('Newest', 'newest'),
+      new Option('Highest rating', 'highest'),
+      new Option('Lowest rating', 'lowest'),
+    );
+    select.addEventListener('change', () => renderItems(select.value as ReviewSort));
+    sortLabel.append('Sort by', select);
+    section.append(sortLabel);
   }
+  renderItems('newest');
   section.append(list);
   panel.append(section);
 }
