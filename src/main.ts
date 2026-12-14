@@ -20,6 +20,8 @@ import { setupMapLayers } from './map-layers-ui';
 import { matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
 import { formatCoordinates, formatMeasuredArea, formatMeasuredDistance, formatShortMeasuredDistance, pathLength, polygonArea } from './map-measure';
+import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
+import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, hasRouteElevation, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
@@ -144,11 +146,13 @@ const browseCategory = byId<HTMLSelectElement>('browse-category');
 const browseOpen = byId<HTMLInputElement>('browse-open-now');
 const browseRating = byId<HTMLSelectElement>('browse-rating');
 const browsePrice = byId<HTMLSelectElement>('browse-price');
+const browseCuisine = byId<HTMLSelectElement>('browse-cuisine');
 const refreshSearch = byId<HTMLInputElement>('refresh-search');
 const searchResultArea = byId<HTMLButtonElement>('search-result-area');
 const mapMenu = byId<HTMLDialogElement>('map-menu');
 const settings = byId<HTMLDialogElement>('settings');
 const themeSelect = byId<HTMLSelectElement>('theme-preference');
+const distanceUnitsSelect = byId<HTMLSelectElement>('distance-units-preference');
 const clockSwitch = byId<HTMLInputElement>('clock-preference');
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const menuButtons = document.querySelectorAll<HTMLButtonElement>('button[aria-controls="map-menu"]');
@@ -225,7 +229,7 @@ const searchLoads = new Set<symbol>();
 
 let activeBrowse: BrowseQuery | undefined;
 let submittedSearch: string | undefined;
-let refreshOnMove = false;
+let refreshOnMove = readLocal<boolean>('refresh-search-on-move', false) === true;
 let browseLocation: { point: Point; name?: string; radius?: number } | undefined;
 let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
@@ -507,11 +511,11 @@ function renderRecentSearches() {
   if (renderedRecentSearches === recentSearches) return;
   renderedRecentSearches = recentSearches;
   const entries = recentSearches.slice(0, 5);
-  const rows = entries.map((entry) => {
+  const rows: HTMLElement[] = entries.map((entry) => {
     const title = 'query' in entry ? entry.query : entry.place.name;
     const place = 'place' in entry ? entry.place : undefined;
     const subtitle = place && (place.address || (place.houseNumber && place.street && `${place.houseNumber} ${place.street}`) || place.area);
-    return resultRow(icon('clock'), title, subtitle, () => {
+    const row = resultRow(icon('clock'), title, subtitle, () => {
       if (searchClosePending) closeSearchPanel();
       dismissSearchExtras();
       if ('place' in entry) {
@@ -523,6 +527,22 @@ function renderRecentSearches() {
       byId<HTMLFormElement>('search-form').requestSubmit();
       searchInput.focus({ preventScroll: true });
     });
+    const item = element('div', 'recent-search-item');
+    const remove = element('button', 'icon-button recent-search-remove');
+    remove.type = 'button';
+    remove.title = 'Remove';
+    remove.setAttribute('aria-label', `Remove ${title} from recent searches`);
+    remove.append(icon('x'));
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      recentSearches = recentSearches.filter((candidate) => candidate !== entry);
+      storeLocal('recent-searches', recentSearches);
+      renderRecentSearches();
+      syncSearchExtras();
+      searchInput.focus({ preventScroll: true });
+    });
+    item.append(row, remove);
+    return item;
   });
   // As on Google Maps, the list ends with a way into the full Recents panel.
   const more = element('button', 'text-button more-recent-searches', 'More from recent history');
@@ -1787,6 +1807,12 @@ function updateBrowse(active?: BrowseQuery) {
   byId('browse-filter-bar').hidden = !active;
   browseType.replaceChildren(new Option('All types', ''), ...(active?.kind ? [new Option(kindLabel({ kind: active.kind }), active.kind)] : []));
   browseType.value = active?.kind ?? '';
+  browseCuisine.replaceChildren(
+    new Option('Any cuisine', ''),
+    ...(active?.cuisine ? [new Option(browseCuisineLabel(active.cuisine), active.cuisine)] : []),
+  );
+  browseCuisine.value = active?.cuisine ?? '';
+  if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = !active?.cuisine;
   browsePrice.disabled = true;
   browsePrice.options[0].text = 'No price data';
   if (browsePrice.parentElement) browsePrice.parentElement.hidden = true;
@@ -1869,13 +1895,8 @@ function syncBrowseFilters() {
   browseOpen.checked = Boolean(activeBrowse?.openNow);
   browseRating.value = String(activeBrowse?.minRating ?? '');
   browsePrice.value = String(activeBrowse?.priceLevel ?? '');
-  const cuisine = byId('browse-cuisine');
-  cuisine.hidden = !activeBrowse?.cuisine;
-  if (activeBrowse?.cuisine) {
-    const label = browseCuisineLabel(activeBrowse.cuisine);
-    cuisine.textContent = label + ' ×';
-    cuisine.setAttribute('aria-label', 'Clear ' + label + ' filter');
-  }
+  browseCuisine.value = activeBrowse?.cuisine ?? '';
+  if (browseCuisine.parentElement && activeBrowse?.cuisine) browseCuisine.parentElement.hidden = false;
   searchInput.placeholder = 'Search Wayline';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
     button.setAttribute('aria-pressed', String(button.dataset.category === category));
@@ -1891,7 +1912,7 @@ function browseText(browse?: BrowseQuery) {
 }
 
 function browseCuisineLabel(cuisine: string) {
-  return cuisine.replace(/^./, (first) => first.toUpperCase());
+  return formatCuisineLabel(cuisine);
 }
 
 function cancelInitialLocationCentering() {
@@ -2344,6 +2365,21 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       if (!browseType.value) {
         const types = new Map(result.map((place) => [place.kind, kindLabel(place)]));
         browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
+      }
+      if (!browse.cuisine) {
+        const cuisines = extractCuisineOptions(result);
+        browseCuisine.replaceChildren(
+          new Option('Any cuisine', ''),
+          ...cuisines.map(({ value, label }) => new Option(label, value)),
+        );
+        browseCuisine.value = '';
+        if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = cuisines.length < 2;
+      } else {
+        if (![...browseCuisine.options].some((option) => option.value === browse.cuisine)) {
+          browseCuisine.append(new Option(browseCuisineLabel(browse.cuisine), browse.cuisine));
+        }
+        browseCuisine.value = browse.cuisine;
+        if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = false;
       }
       displayBrowseResults(result);
       if (submit && parseInput) recents.rememberSearch(query, browse.cuisine ? browseCuisineLabel(browse.cuisine) : category);
@@ -3329,6 +3365,7 @@ searchResultArea.addEventListener('click', () => {
 });
 refreshSearch.addEventListener('change', () => {
   refreshOnMove = refreshSearch.checked;
+  storeLocal('refresh-search-on-move', refreshOnMove);
   syncResultsMode();
   refreshBrowseArea();
 });
@@ -3336,6 +3373,7 @@ browseCategory.addEventListener('change', () => {
   const category = (browseCategory.value || undefined) as Category | undefined;
   activeBrowse = { ...activeBrowse, category, kind: undefined, cuisine: category === 'food' ? activeBrowse?.cuisine : undefined };
   browseType.value = '';
+  browseCuisine.value = activeBrowse.cuisine ?? '';
   searchInput.value = browseText(activeBrowse);
   syncBrowseFilters();
   void runExplore();
@@ -3352,12 +3390,9 @@ browsePrice.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, priceLevel: (Number(browsePrice.value) || undefined) as PriceLevel | undefined };
   void runExplore();
 });
-byId('browse-cuisine').addEventListener('click', () => {
-  activeBrowse = { ...activeBrowse, cuisine: undefined, kind: undefined };
-  browseType.value = '';
-  searchInput.value = browseText(activeBrowse);
+browseCuisine.addEventListener('change', () => {
+  activeBrowse = { ...activeBrowse, cuisine: browseCuisine.value || undefined };
   syncBrowseFilters();
-  browseCategory.focus();
   void runExplore();
 });
 photoViewer.addEventListener('close', () => {
@@ -3569,6 +3604,26 @@ themeSelect.addEventListener('change', () => {
 });
 systemTheme.addEventListener('change', () => {
   if (themePreference === 'system') applyTheme();
+});
+const routeDistanceRadios = [...document.querySelectorAll<HTMLInputElement>('input[name="route-distance-units"]')];
+function syncDistanceUnitControls(preference = readDistanceUnitPreference()) {
+  distanceUnitsSelect.value = preference;
+  for (const radio of routeDistanceRadios) radio.checked = radio.value === preference;
+}
+syncDistanceUnitControls();
+distanceUnitsSelect.addEventListener('change', () => {
+  saveDistanceUnitPreference(parseDistanceUnitPreference(distanceUnitsSelect.value));
+});
+for (const radio of routeDistanceRadios) {
+  radio.addEventListener('change', () => {
+    if (radio.checked) saveDistanceUnitPreference(parseDistanceUnitPreference(radio.value));
+  });
+}
+onDistanceUnitsChange((_units, preference) => {
+  syncDistanceUnitControls(preference);
+  if (!measurePanel.hidden) drawMeasure();
+  if (view === 'route' && activeJourney) chooseJourney?.(activeJourney, !byId('route-details').hidden);
+  if (rankedResults.length && view === 'explore' && !resultsPanel.hidden) displayBrowseResults(rankedResults);
 });
 clockSwitch.checked = clock24h;
 clockSwitch.addEventListener('change', () => {

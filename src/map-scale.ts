@@ -3,6 +3,11 @@
 
 export const scaleBarMaxWidth = 80;
 export type ScaleUnits = 'metric' | 'imperial';
+export type ScaleBarSync = {
+  read?: () => ScaleUnits | undefined;
+  write?: (units: ScaleUnits) => void;
+  subscribe?: (listener: (units: ScaleUnits) => void) => void;
+};
 
 const feetPerMetre = 3.280839895;
 const feetPerMile = 5280;
@@ -31,7 +36,9 @@ export function scaleBarStep(metresPerPixel: number, maxWidth = scaleBarMaxWidth
   return { metres, label, width: Math.round(metres / metresPerPixel) };
 }
 
-function readScaleUnits(fallback: ScaleUnits): ScaleUnits {
+function readScaleUnits(fallback: ScaleUnits, sync?: ScaleBarSync): ScaleUnits {
+  const synced = sync?.read?.();
+  if (synced === 'imperial' || synced === 'metric') return synced;
   try {
     const stored = localStorage.getItem(storageKey);
     if (stored === 'imperial' || stored === 'metric') return stored;
@@ -41,9 +48,9 @@ function readScaleUnits(fallback: ScaleUnits): ScaleUnits {
 
 /**
  * The scale bar's element, and a way to update it from the map's metres per pixel at its centre.
- * It starts in `defaultUnits` until someone clicks it to pick a unit.
+ * It starts in `defaultUnits` (or the saved distance-unit preference) and stays in sync when clicked or changed in Settings.
  */
-export function createScaleBar(defaultUnits: ScaleUnits = 'metric') {
+export function createScaleBar(defaultUnits: ScaleUnits = 'metric', sync?: ScaleBarSync) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'map-scale-bar';
@@ -54,7 +61,7 @@ export function createScaleBar(defaultUnits: ScaleUnits = 'metric') {
   bar.className = 'map-scale-line';
   bar.setAttribute('aria-hidden', 'true');
   element.append(text, bar);
-  let units: ScaleUnits = readScaleUnits(defaultUnits);
+  let units: ScaleUnits = readScaleUnits(defaultUnits, sync);
   let lastMetresPerPixel: number | undefined;
   let shown = '';
 
@@ -70,9 +77,15 @@ export function createScaleBar(defaultUnits: ScaleUnits = 'metric') {
     element.setAttribute('aria-label', `Map scale: ${label}. Click to switch units`);
   }
 
+  sync?.subscribe?.((next) => {
+    units = next;
+    if (lastMetresPerPixel !== undefined) render(lastMetresPerPixel);
+  });
+
   element.addEventListener('click', () => {
     units = units === 'metric' ? 'imperial' : 'metric';
-    try { localStorage.setItem(storageKey, units); } catch { /* private browsing */ }
+    if (sync?.write) sync.write(units);
+    else try { localStorage.setItem(storageKey, units); } catch { /* private browsing */ }
     if (lastMetresPerPixel !== undefined) render(lastMetresPerPixel);
   });
 

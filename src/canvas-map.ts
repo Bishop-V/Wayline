@@ -1,5 +1,6 @@
 import L from 'leaflet';
 import { createScaleBar } from './map-scale';
+import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
 import { distanceUnits } from './map-measure';
 import 'leaflet/dist/leaflet.css';
 import MapboxPoint from '@mapbox/point-geometry';
@@ -166,7 +167,11 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const navigationAnimation = (durationMs = mapNavigationDurationMs) => ({ animate: !reducedMotion.matches, duration: durationMs / 1000 });
   // Start in the unit the routing config uses, until someone clicks the bar.
-  const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric');
+  const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric', {
+    read: () => (resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric'),
+    write: (units) => { saveDistanceUnitPreference(units === 'imperial' ? 'miles' : 'kilometers'); },
+    subscribe: (listener) => { onDistanceUnitsChange((units) => listener(units === 'miles' ? 'imperial' : 'metric')); },
+  });
   map.getContainer().append(scaleBar.element);
   function updateScaleBar() {
     const { x, y } = map.getSize();

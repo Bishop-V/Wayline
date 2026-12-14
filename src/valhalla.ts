@@ -1,4 +1,5 @@
 import routing from '../config/routing.json';
+import { resolveDistanceUnits } from './distance-units';
 import { driveCostingOptions } from './drive-options';
 import { decodePolyline, encodePolyline } from './navigation-core';
 import type { LonLat, OsrmRoute, OsrmStep } from './navigation-core';
@@ -57,7 +58,7 @@ export async function valhallaRoutes({ points, mode, options, heading, alternate
     shape_format: 'polyline6',
     banner_instructions: true,
     voice_instructions: true,
-    units: routing.valhalla.units,
+    units: resolveDistanceUnits(),
     language: routing.valhalla.language,
     // Valhalla only returns alternates for two-point routes.
     ...(alternates && points.length === 2 ? { alternates: 2 } : {}),
