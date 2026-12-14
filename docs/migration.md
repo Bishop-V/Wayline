@@ -457,6 +457,93 @@ As with bridges, run `--details-extract` again afterwards if the server uses a w
 
 **Check:** find a casino, a golf course and a campground on the map: a violet die, a green flag and a green tent.
 
+## Running Cyrus for Linear
+
+[Cyrus](https://github.com/cyrusagents/cyrus) (community edition, free and self-hosted) runs Claude Code on almaz whenever a WAY issue in Linear is assigned to it or mentions it. It uses Ash's Claude plan. Linear reaches it at `https://phobos-station.uk/cyrus`, through the same Caddy and Cloudflare tunnel as the site, so no DNS change is needed. Nothing here touches Wayline's own service.
+
+The NixOS module is [docs/nixos/cyrus.nix](nixos/cyrus.nix). It adds a `cyrus` system user (home `/var/lib/cyrus`, readable only by that user), a `cyrus` systemd service that installs a pinned `cyrus-ai` release from npm into that home and runs it on port 3456 on localhost, and a `cyrus-cli` command for the setup steps. Cyrus keeps its settings in `/var/lib/cyrus/.cyrus/` (`.env` for secrets, `config.json` for workspaces and repositories, `repos/` for clones).
+
+### 1. Add the module and the Caddy route (on warp)
+
+1. Copy `docs/nixos/cyrus.nix` into the almaz host folder of the NixOS config on warp and add it to that host's `imports`.
+2. In `hosts/almaz/phobos-station/site_config.nix`, next to the `/wayline/*` block, add:
+
+   ```caddy
+   handle_path /cyrus/* {
+     reverse_proxy localhost:3456
+   }
+   ```
+
+   `handle_path` strips `/cyrus`, so Cyrus sees `/callback` and `/linear-webhook` as it expects.
+3. Deploy to almaz as usual. The first start downloads Cyrus from npm, writes an empty `config.json` and waits; it can't talk to Linear until step 3 below.
+
+### 2. Make the three keys (Ash)
+
+1. **Linear app.** In Linear, as a workspace admin: **Settings → API → OAuth Applications → Create new OAuth Application**.
+   - Name: `Cyrus` (the name can't contain "Linear").
+   - Callback URLs: `https://phobos-station.uk/cyrus/callback`
+   - Turn on **Client credentials**.
+   - Turn on **Webhooks**. Webhook URL: `https://phobos-station.uk/cyrus/linear-webhook`. App events: **Agent session events**, **Inbox notifications**, **Permission changes** and **Issues**.
+   - Keep the app private. Save, then copy the client ID, client secret (it may only be shown once) and webhook signing secret.
+2. **Claude token.** On warp, where Claude Code is already signed in to Ash's account, run `claude setup-token` and copy the token it prints. (An Anthropic API key in `ANTHROPIC_API_KEY` works instead, billed to the API account.)
+3. **GitHub token.** On GitHub: **Settings → Developer settings → Fine-grained personal access tokens → Generate new token**. Repository access: only `Bishop-V/Wayline`. Permissions: **Contents: Read and write** and **Pull requests: Read and write**. Cyrus's pushes and pull requests then show as Ash's account; commits are authored as "Cyrus (Wayline)".
+
+### 3. Put the keys on almaz (Ash, on almaz)
+
+```sh
+sudo -u cyrus mkdir -p -m 700 /var/lib/cyrus/.cyrus
+sudo -u cyrus nano /var/lib/cyrus/.cyrus/.env
+```
+
+Fill in:
+
+```sh
+LINEAR_DIRECT_WEBHOOKS=true
+CYRUS_BASE_URL=https://phobos-station.uk/cyrus
+CYRUS_SERVER_PORT=3456
+LINEAR_CLIENT_ID=
+LINEAR_CLIENT_SECRET=
+LINEAR_WEBHOOK_SECRET=
+CLAUDE_CODE_OAUTH_TOKEN=
+GH_TOKEN=
+```
+
+Then `sudo chmod 600 /var/lib/cyrus/.cyrus/.env`.
+
+### 4. Connect Cyrus to Linear and the repository (on almaz)
+
+Sign-in uses the same port as the service, so stop it first:
+
+```sh
+sudo systemctl stop cyrus
+cyrus-cli self-auth-linear
+```
+
+It prints a `https://linear.app/oauth/authorize?...` link. Open it in a browser signed in to Linear, pick the wayline-map workspace and press **Authorize**. Linear comes back through `https://phobos-station.uk/cyrus/callback`, and the command saves the workspace tokens and exits. Then:
+
+```sh
+cyrus-cli self-add-repo https://github.com/Bishop-V/Wayline.git
+sudo systemctl start cyrus
+```
+
+With one repository and no routing labels, Cyrus treats Wayline as the workspace's catch-all repository, so every issue it is given goes there.
+
+### 5. Check it
+
+```sh
+systemctl status cyrus
+journalctl -u cyrus -n 50
+cyrus-cli check-tokens
+```
+
+The log should say `Server running on port 3456` and list one repository. Then, in Linear, make a small test issue in WAY and assign it to Cyrus (or mention `@Cyrus` in a comment). Cyrus should start an agent session on the issue within seconds and reply there.
+
+**If Linear's events don't arrive:** check that `https://phobos-station.uk/cyrus/linear-webhook` reaches almaz (anything but a 404 or 502 from Caddy means the route works) and that Cloudflare's bot protection isn't blocking Linear's requests.
+
+**If Claude Code doesn't start:** check `programs.nix-ld.enable` took effect (`ls /lib64/ld-linux-x86-64.so.2` should exist) and that `CLAUDE_CODE_OAUTH_TOKEN` is set. Running `claude setup-token` again makes a fresh token.
+
+**Updating Cyrus:** change `cyrusVersion` in the module and deploy; the service installs the new release on its next start.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
@@ -469,4 +556,5 @@ These steps were written from the repository, not run on the server:
 - How the public site reaches `127.0.0.1:8088`, and how MOTIS is started there.
 - Valhalla's disk, memory and time for North America (estimates), and the Docker image size.
 - Whether the server's OpenStreetMap extract (from BBBike by default) carries timestamps for "last edited".
+- Cyrus on almaz. The module was evaluated with nixpkgs and the steps were checked against Cyrus 0.2.86's code, but none of it has run on NixOS yet. The two parts most likely to need a fix are Claude Code's prebuilt binary under nix-ld and the `/cyrus` path prefix behind Caddy.
 - Live calls to Transitous, Valhalla, OpenStreetMap and Wikimedia from the new code. None of these services was reachable from the machine the code was written on.
