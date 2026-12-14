@@ -18,7 +18,7 @@
 - **Data releases** live in `/srv/data/wayline/releases/<id>/` with a `current` link. Moving the link and sending the server `SIGHUP` (or waiting for it to notice) swaps releases with no restart.
 - **Upgrades** are a new build and a restart. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
 - **Builds as a separate job.** `wayline-build` runs as its own systemd job at low CPU and I/O priority, on the live host today, and writes a new release folder while the old one serves. When Wayline has a build machine, the same job runs there and copies finished releases over. CI builds only the small test area.
-- **Several regions later.** Each region runs the same binary with its own release. The coverage manifest names each region's API address. Accounts stay on one primary.
+- **Several hosts.** The same binary runs on each host with its own roles and areas switched on, behind front doors that forward each path over a private WireGuard network. Accounts stay on one primary with continuous backups ([many small servers](many-servers.md)).
 - **Docker images** come second, for hosts without Nix.
 - **[Moving a server](../migration.md)** gets the steps for each phase as it lands.
 

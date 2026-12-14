@@ -65,7 +65,7 @@ Everything later phases build on. No feature moves yet.
 2. `Module` trait, configuration loading and validation, the middleware stack, `/meta`, `/healthz`, `/readyz`, the privacy wrapper types and the logging and metrics setup ([operations](operations.md)).
 3. OpenAPI generation, `server/openapi.json`, the breaking-change check, and `clients/typescript` with a typed fetch wrapper in the web app.
 4. CI workflow for the server, `cargo xtask check`, and the docs skeleton: `server/AGENTS.md`, a guide per crate, and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
-5. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services.
+5. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services. The module takes a list of roles per host and every engine address as a setting, so later hosts need no change to it ([many small servers](many-servers.md#what-this-changes-in-the-port-plan)).
 
 Done when the server runs on the live host, `/api/wayline/v1/meta` answers through Caddy, and CI checks the spec and the crate boundaries.
 
@@ -117,7 +117,7 @@ Device tokens, native OpenStreetMap sign-in, `/sync` for saved places and lists,
 
 ### Phase 7: Several regions and offline routing (L)
 
-Coverage-aware routing between regional servers, published pack releases for self-hosters, and offline routing with Valhalla on phones once measured.
+Several hosts and areas ([many small servers](many-servers.md)), which can start earlier, as soon as one engine's data outgrows the host it is on. Coverage-aware routing between regional servers, published pack releases for self-hosters, and offline routing with Valhalla on phones once measured.
 
 ### Phase 8: Desktop apps, much later
 
