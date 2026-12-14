@@ -108,11 +108,12 @@ type JourneyDetailOptions = {
   routeTime: RenderTime;
   back: () => void;
   download: () => void;
+  share?: (button: HTMLButtonElement) => void;
   start?: () => void;
 };
 
 export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
-  currentMode, scheduled, origin, destination, routeTime, back, download, start,
+  currentMode, scheduled, origin, destination, routeTime, back, download, share, start,
 }: JourneyDetailOptions) {
   const title = element('header', 'journey-detail-header');
   const backButton = iconAction('arrow-left', 'Back to route choices', back, 'icon-button');
@@ -124,6 +125,11 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   overview.append(routeSummary(journey, currentMode, scheduled, routeTime), element('strong', 'journey-duration', minutes(journey.duration)));
   if (currentMode !== 'TRANSIT') overview.append(element('span', 'muted', routeChoiceDistance(journey)));
   if (start) overview.append(action('Start', 'navigation', start, 'journey-export journey-start'));
+  if (share) {
+    const copyLink = share;
+    const shareButton: HTMLButtonElement = action('Share', 'share-2', () => copyLink(shareButton), 'journey-export');
+    overview.append(shareButton);
+  }
   overview.append(action('Download GPX', 'download', download, 'journey-export'));
   const list = element('ol', 'route-legs');
   const addPoint = (label: string, datetime: string, kind = '') => {
