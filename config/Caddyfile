@@ -36,16 +36,15 @@ http://127.0.0.1:8088 {
 		}
 	}
 
-	# Finding places by name beyond the configured region, from Photon's public server. Only the search words,
-	# a rounded map position and a result limit go upstream; the visitor's address and headers stay here.
-	# The npm start and preview servers do the same with a cache and at most one request a second
-	# (scripts/geocoder.mjs); point this at a self-hosted Photon for a busy site.
+	# Finding places by name beyond the configured region, from a self-hosted Photon on this machine.
+	# The query goes upstream as sent, and the visitor's address and headers stay here. Caddy has no cache
+	# or rate limit, so don't point this at Photon's public server: the npm start and preview servers do
+	# that politely, with a cache, rounded positions and at most one request a second (scripts/geocoder.mjs).
 	handle /api/geocode {
-		rewrite * /api/?q={query.q}&lat={query.lat}&lon={query.lon}&zoom={query.zoom}&limit={query.limit}&lang=en
-		reverse_proxy https://photon.komoot.io {
+		rewrite * /api/?{query}
+		reverse_proxy 127.0.0.1:2322 {
 			header_up -*
 			header_up Host {upstream_hostport}
-			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
 			header_up Accept application/json
 		}
 	}

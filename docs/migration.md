@@ -473,7 +473,7 @@ By default it asks the public [Photon](https://photon.komoot.io/) server, which 
 - `WAYLINE_GEOCODER`: the address of another Photon-compatible geocoder, such as a self-hosted Photon (`http://127.0.0.1:2322/api/`), or `off` to search only inside the region.
 - `WAYLINE_GEOCODER_INTERVAL_MS`: the wait between requests. It defaults to 1000 for the public server and 0 for any other.
 
-A site served by Caddy alone, without the preview server, uses the `/api/geocode` block in [config/Caddyfile](../config/Caddyfile) instead; restart Caddy after pulling (its admin API is off, so `caddy reload` won't reach it). That block has no cache or spacing, so point it at a self-hosted Photon for anything but light use.
+A site served by Caddy alone, without the preview server, uses the `/api/geocode` block in [config/Caddyfile](../config/Caddyfile) instead; restart Caddy after pulling (its admin API is off, so `caddy reload` won't reach it). Caddy can't cache or space requests, so that block expects a self-hosted [Photon](https://github.com/komoot/photon) at `127.0.0.1:2322` and must not be pointed at the public server. Without one, searches beyond the region find nothing there, and everything else works as before.
 
 **Check:** with the map on the region, search `Vancouver`, `Halifax` or `Denver` (or any city outside the region). The city shows in the suggestions with its province or state, and opening it moves the map there. Search a well-known station in that city: its page opens with an address and Directions. Search a street there by name with the city after it. A credit line for Photon shows under the suggestions.
 

@@ -1950,11 +1950,15 @@ function biasPoint(): Point {
 }
 /** Places anywhere with this name, nearest the map's view first, for what the region's own search can't reach. */
 const placesWorldwide = (query: string, center: Point) => worldSearch(query, center, mapView?.browseViewport().zoom);
-/** The region's transit geocoder and the worldwide one together. Either can fail without losing the other. */
-const geocodeEverywhere = (query: string, center: Point, signal: AbortSignal) => Promise.all([
-  geocode(query, center, signal).catch(() => []),
-  placesWorldwide(query, center),
-]).then(([local, world]) => [...local, ...world]);
+/**
+ * Asks the region's transit geocoder and the worldwide one together. Either can fail without losing the other.
+ * `local` settles with the region's answers alone, so they can show before the slower worldwide ones in `all`.
+ */
+function geocodeEverywhere(query: string, center: Point, signal: AbortSignal) {
+  const local = geocode(query, center, signal).catch((): Place[] => []);
+  const all = Promise.all([local, placesWorldwide(query, center)]).then(([found, world]) => [...found, ...world]);
+  return { local, all };
+}
 const hasFullResults = () => Boolean(activeBrowse || submittedSearch);
 /**
  * Where result distances are measured from: the place a search is near, or the person's own location.
@@ -2248,8 +2252,11 @@ function showRouteSuggestions(side: Endpoint) {
     try {
       const remote = query.length >= 3 ? geocodeEverywhere(query, center, signal) : undefined;
       showPlaces(await searchPlaces(query, center, [], 8));
-      const matches = await remote;
-      if (matches?.length && !signal.aborted) showPlaces(await searchPlaces(query, center, matches, 8));
+      for (const answers of remote ? [remote.local, remote.all] : []) {
+        const matches = await answers;
+        if (signal.aborted) return;
+        if (matches.length) showPlaces(await searchPlaces(query, center, matches, 8));
+      }
     } catch {
       if (!signal.aborted) routeSuggestionStatus.textContent = 'Place suggestions are unavailable.';
     }
@@ -2537,7 +2544,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         const [local] = await searchPlaces(browse.near, bias, [], 1);
         if (controller.signal.aborted) return;
         const anchor = local ?? (submit
-          ? (await searchPlaces(browse.near, bias, await geocodeEverywhere(browse.near, bias, controller.signal), 1))[0]
+          ? (await searchPlaces(browse.near, bias, await geocodeEverywhere(browse.near, bias, controller.signal).all, 1))[0]
           : undefined);
         if (controller.signal.aborted) return;
         if (!anchor || !onMap(anchor.point)) {
@@ -2688,7 +2695,21 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       exploreStatus.textContent = '';
       return;
     }
-    const matches = await remote;
+    // The region's own answers show first; the worldwide ones join them when they come.
+    const regional = await remote.local;
+    if (controller.signal.aborted) return;
+    if (regional.length) {
+      const partial = await searchPlaces(query, center, [...regional, ...onMapNearby], limit, bounds);
+      if (controller.signal.aborted) return;
+      const regionalDirect = opensDirectly ? directMatch(query, center, partial) : undefined;
+      if (regionalDirect) {
+        controller.abort();
+        openDirectMatch(regionalDirect, query);
+        return;
+      }
+      present(partial, false, true);
+    }
+    const matches = await remote.all;
     if (controller.signal.aborted) return;
     const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
     if (controller.signal.aborted) return;
