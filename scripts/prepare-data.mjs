@@ -247,8 +247,9 @@ if (!await exists(provenance)) {
   }
 }
 await prepareAssets();
-// The rail line overlay comes from the region's open data portal when region.transit.lineShapes names one.
-const railLines = join(publicDir, 'light-rail.geojson');
+// The rail line overlay (ctrain.geojson, named after the Calgary pilot) comes from the region's open
+// data portal when region.transit.lineShapes names one; otherwise it stays empty.
+const railLines = join(publicDir, 'ctrain.geojson');
 if (region.transit?.lineShapes) {
   const trainLines = new URL(region.transit.lineShapes);
   trainLines.search = new URLSearchParams({

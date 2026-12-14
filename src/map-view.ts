@@ -255,11 +255,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
 
   function updateTrainLayer() {
     if (!map.getSource(routeId)) return;
-    if (!map.getSource('light-rail')) {
+    if (!map.getSource('ctrain')) {
       if (!showTrains) return;
-      map.addSource('light-rail', { type: 'geojson', data: asset('light-rail.geojson') });
+      map.addSource('ctrain', { type: 'geojson', data: asset('ctrain.geojson') });
       map.addLayer({
-        id: 'light-rail-line', type: 'line', source: 'light-rail',
+        id: 'ctrain-line', type: 'line', source: 'ctrain',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 4],
@@ -268,7 +268,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         },
       }, 'active-route-outline');
     }
-    map.setLayoutProperty('light-rail-line', 'visibility', showTrains ? 'visible' : 'none');
+    map.setLayoutProperty('ctrain-line', 'visibility', showTrains ? 'visible' : 'none');
   }
 
   function addRouteLayer() {
