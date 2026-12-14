@@ -115,6 +115,8 @@ You can skip the Wikimedia app and come back to it. Without its ID, the **Add ph
 
 ## 5. Build the site
 
+On an existing server, run `npm run data:prepare` once before the build to download the added Latin Extended Additional glyph range.
+
 ```sh
 npm run build
 ```
