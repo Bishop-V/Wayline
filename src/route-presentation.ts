@@ -7,7 +7,7 @@ type RenderTime = (start: string, end?: string, className?: string) => HTMLTimeE
 
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)) + ' min';
 export const formatDistance = (metres: number) => formatDistanceValue(metres);
-const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: 'CTrain', BUS: 'Bus', RAIL: 'Train' };
+const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: 'Light rail', BUS: 'Bus', RAIL: 'Train' };
 
 const modeIcon: Record<string, string> = {
   WALK: 'footprints', BIKE: 'bike', CAR: 'car-front', TRANSIT: 'tram-front', TRAM: 'tram-front', BUS: 'bus-front',

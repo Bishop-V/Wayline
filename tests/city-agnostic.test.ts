@@ -3,6 +3,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
+import region from '../config/region.json' with { type: 'json' };
 
 // Wayline has to work the same in every city, not only inside the prepared region (Calgary for now).
 // These load the browser modules through Vite with a happy-dom window, and answer every request with a
@@ -18,6 +19,8 @@ let hours: typeof import('../src/place-hours.ts');
 let time: typeof import('../src/region-time.ts');
 let presentation: typeof import('../src/place-presentation.ts');
 let details: typeof import('../src/map-details.ts');
+let motis: typeof import('../src/motis.ts');
+let routePresentation: typeof import('../src/route-presentation.ts');
 
 const vancouver: [number, number] = [-123.1207, 49.2827];
 const seattle: [number, number] = [-122.3321, 47.6062];
@@ -60,6 +63,8 @@ before(async () => {
   time = await server.ssrLoadModule('/src/region-time.ts') as typeof time;
   presentation = await server.ssrLoadModule('/src/place-presentation.ts') as typeof presentation;
   details = await server.ssrLoadModule('/src/map-details.ts') as typeof details;
+  motis = await server.ssrLoadModule('/src/motis.ts') as typeof motis;
+  routePresentation = await server.ssrLoadModule('/src/route-presentation.ts') as typeof routePresentation;
 });
 after(async () => {
   await server?.close();
@@ -148,6 +153,32 @@ test('a city outside the region isn\'t labelled with the region\'s province', ()
   assert.equal(presentation.localitySubtitle(city(vancouver, 'Vancouver')), '');
   assert.equal(presentation.localitySubtitle(city(seattle, 'Seattle')), '');
   assert.equal(presentation.localitySubtitle(city(calgary, 'Calgary')), 'Alberta');
+});
+
+test('regional light rail uses its configured name and network', async () => {
+  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [] })]);
+  const station = {
+    id: 'light-rail-station', name: 'Central Station', point: calgary, kind: 'station',
+    network: region.transit.lightRail.network, stopIds: ['calgary_station'],
+  };
+  await motis.departures(station);
+  assert.equal(new URL(requests[0].url).searchParams.get('mode'), 'TRAM');
+  await motis.departures({ id: 'bus-stop', name: 'Bus stop', point: calgary, kind: 'bus_stop' });
+  assert.equal(new URL(requests[1].url).searchParams.get('mode'), 'BUS');
+
+  const leg = {
+    mode: 'TRAM', duration: 300, startTime: '2026-12-14T08:00:00Z', endTime: '2026-12-14T08:05:00Z',
+    from: { name: 'Central Station', lat: calgary[1], lon: calgary[0] },
+    to: { name: 'City Hall', lat: calgary[1], lon: calgary[0] },
+    legGeometry: { points: '', precision: 5, length: 0 },
+  };
+  const { button } = routePresentation.createJourneyCard({
+    duration: 300, startTime: leg.startTime, endTime: leg.endTime, legs: [leg],
+  }, {
+    currentMode: 'TRANSIT', scheduled: false, number: 1,
+    routeTime: () => document.createElement('time'), choose: () => {},
+  });
+  assert.ok(button.textContent?.includes('Light rail'));
 });
 
 test('traffic lights and parking load from the grid cells around the view, in any city', async () => {
