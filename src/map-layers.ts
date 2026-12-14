@@ -2,6 +2,7 @@
 // The data sources live in config/map-layers.json, so a server can swap any of them for its own.
 import settings from '../config/map-layers.json';
 import contribute from '../config/contribute.json';
+import { iso1A2Code } from '@rapideditor/country-coder';
 import type { Point } from './places';
 
 export type MapType = 'default' | 'satellite';
@@ -104,16 +105,38 @@ export function wildfireTiles() {
   return source.wms + '?' + params + '&BBOX={bbox-epsg-3857}';
 }
 
-// Air quality: a grid of readings over the view, coloured on the US AQI scale.
-export const aqiBands = [
-  { max: 50, label: 'Good', color: '#34a853' },
-  { max: 100, label: 'Moderate', color: '#f9c74f' },
-  { max: 150, label: 'Unhealthy for sensitive groups', color: '#f8961e' },
-  { max: 200, label: 'Unhealthy', color: '#e63946' },
-  { max: 300, label: 'Very unhealthy', color: '#8e44ad' },
-  { max: Infinity, label: 'Hazardous', color: '#7a1f2b' },
-];
-export const aqiBand = (aqi: number) => aqiBands.find((band) => aqi <= band.max)!;
+export type AqiScale = 'european' | 'us';
+type AqiBand = { max: number; label: string; color: string };
+const europeanCountries = new Set([
+  'AD', 'AL', 'AT', 'AX', 'BA', 'BE', 'BG', 'BY', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FO', 'FR', 'GB',
+  'GE', 'GG', 'GI', 'GR', 'HR', 'HU', 'IE', 'IM', 'IS', 'IT', 'JE', 'LI', 'LT', 'LU', 'LV', 'MC', 'MD', 'ME', 'MK',
+  'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'RS', 'RU', 'SE', 'SI', 'SJ', 'SK', 'SM', 'TR', 'UA', 'VA', 'XK',
+]);
+function aqiScaleAt(point: Point): AqiScale {
+  const country = iso1A2Code([point[0], point[1]]);
+  return country && europeanCountries.has(country) ? 'european' : 'us';
+}
+
+// Air quality: a grid of readings over the view, coloured on the local AQI scale.
+export const aqiBands: Record<AqiScale, AqiBand[]> = {
+  european: [
+    { max: 20, label: 'Good', color: '#34a853' },
+    { max: 40, label: 'Fair', color: '#f9c74f' },
+    { max: 60, label: 'Moderate', color: '#f8961e' },
+    { max: 80, label: 'Poor', color: '#e63946' },
+    { max: 100, label: 'Very poor', color: '#8e44ad' },
+    { max: Infinity, label: 'Extremely poor', color: '#7a1f2b' },
+  ],
+  us: [
+    { max: 50, label: 'Good', color: '#34a853' },
+    { max: 100, label: 'Moderate', color: '#f9c74f' },
+    { max: 150, label: 'Unhealthy for sensitive groups', color: '#f8961e' },
+    { max: 200, label: 'Unhealthy', color: '#e63946' },
+    { max: 300, label: 'Very unhealthy', color: '#8e44ad' },
+    { max: Infinity, label: 'Hazardous', color: '#7a1f2b' },
+  ],
+};
+export const aqiBand = (aqi: number, scale: AqiScale = 'us') => aqiBands[scale].find((band) => aqi <= band.max)!;
 
 /** Points spread across a view (west, south, east, north), at most `columns` by `rows`. */
 export function sampleGrid([west, south, east, north]: readonly [number, number, number, number], columns = 6, rows = 4): Point[] {
@@ -128,8 +151,8 @@ export function sampleGrid([west, south, east, north]: readonly [number, number,
   return points;
 }
 
-export type AirReading = { point: Point; aqi: number };
-/** Current US AQI at each point, from Open-Meteo's CAMS model. Points with no reading are left out. */
+export type AirReading = { point: Point; aqi: number; scale: AqiScale };
+/** Current AQI at each point, using the European scale in Europe and US scale elsewhere. */
 export async function airQualityAt(points: Point[], signal?: AbortSignal): Promise<AirReading[]> {
   const source = layerSources.airQuality;
   if (!source || !points.length) return [];
@@ -137,15 +160,18 @@ export async function airQualityAt(points: Point[], signal?: AbortSignal): Promi
   url.search = new URLSearchParams({
     latitude: points.map(([, lat]) => lat.toFixed(3)).join(','),
     longitude: points.map(([lon]) => lon.toFixed(3)).join(','),
-    current: 'us_aqi',
+    current: 'european_aqi,us_aqi',
   }).toString();
   const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error('Air quality is unavailable right now.');
   const body = await response.json() as unknown;
-  const list = (Array.isArray(body) ? body : [body]) as { current?: { us_aqi?: unknown } }[];
+  const list = (Array.isArray(body) ? body : [body]) as { current?: { european_aqi?: unknown; us_aqi?: unknown } }[];
   return list.flatMap((entry, index) => {
-    const aqi = entry?.current?.us_aqi;
-    return typeof aqi === 'number' && Number.isFinite(aqi) && points[index] ? [{ point: points[index], aqi: Math.round(aqi) }] : [];
+    const point = points[index];
+    if (!point) return [];
+    const scale = aqiScaleAt(point);
+    const aqi = entry?.current?.[scale === 'european' ? 'european_aqi' : 'us_aqi'];
+    return typeof aqi === 'number' && Number.isFinite(aqi) ? [{ point, aqi: Math.round(aqi), scale }] : [];
   });
 }
 

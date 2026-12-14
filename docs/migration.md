@@ -354,7 +354,7 @@ No new packages. Most layers load straight from outside providers in the browser
 | Transit, Biking | The basemap's own rail and cycleway lines | Works anywhere the basemap covers. |
 | Street photos | Panoramax coverage | Uses `panoramax.api` in `config/contribute.json`. A picture opens in Panoramax's viewer. |
 | Wildfires | NASA GIBS (VIIRS fire hotspots) | Free. |
-| Air Quality | Open-Meteo, US AQI | Free for non-commercial use. |
+| Air Quality | Open-Meteo, European AQI in Europe and US AQI elsewhere | Free for non-commercial use. |
 | Traffic | None | Shown greyed out: there's no free worldwide live traffic source. |
 
 **Travel time** needs Valhalla (step 7 or 8). It uses a new `/api/valhalla/isochrone` route, which is already in the vite preview proxy and in `config/Caddyfile`. If Caddy serves the site from that file, restart it. Without Valhalla the travel time bar says the routing server isn't answering.

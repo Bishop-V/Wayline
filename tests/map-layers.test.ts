@@ -45,7 +45,31 @@ test('air quality samples cover the whole view, wherever it is', () => {
   const grid = layers.sampleGrid([2.2, 48.8, 2.5, 48.95], 3, 2);
   assert.equal(grid.length, 6);
   for (const [lon, lat] of grid) assert.ok(lon > 2.2 && lon < 2.5 && lat > 48.8 && lat < 48.95);
-  assert.equal(layers.aqiBand(42).label, layers.aqiBands[0].label);
+  assert.equal(layers.aqiBand(42).label, 'Good');
+  assert.equal(layers.aqiBand(35, 'european').label, 'Fair');
+});
+
+test('air quality uses European AQI in Europe and US AQI elsewhere', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.searchParams.get('current'), 'european_aqi,us_aqi');
+    return new Response(JSON.stringify([
+      { current: { european_aqi: 35, us_aqi: 75 } },
+      { current: { european_aqi: 35, us_aqi: 75 } },
+      { current: { european_aqi: 35, us_aqi: 75 } },
+    ]), { headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const readings = await layers.airQualityAt([[2.35, 48.86], [-114.07, 51.05], [139.69, 35.68]]);
+    assert.deepEqual(readings, [
+      { point: [2.35, 48.86], aqi: 35, scale: 'european' },
+      { point: [-114.07, 51.05], aqi: 75, scale: 'us' },
+      { point: [139.69, 35.68], aqi: 75, scale: 'us' },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('travel time asks Valhalla for one area around the chosen place', () => {

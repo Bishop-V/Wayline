@@ -72,7 +72,7 @@ These pages are reference only. Don't copy Google's icons, images, colours or te
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Google's air quality map tiles come in eight kinds: its own Universal Air Quality Index in two colour schemes, a fine-dust (PM2.5) map, and the national indices of the US, Canada, the UK, Germany and France. Pollen tiles cover tree, grass and weed pollen. The tiles show current conditions, and a value read from them may be kept for up to an hour. Checked 2026-12-13. | [Air quality and pollen guide][dev-aq-pollen] | **Partly.** Wayline's Air quality layer uses the US AQI everywhere ([map-layers.ts](../../src/map-layers.ts)). Using the local index where there is one fits Wayline's any-city rule. No pollen layer. |
+| Google's air quality map tiles come in eight kinds: its own Universal Air Quality Index in two colour schemes, a fine-dust (PM2.5) map, and the national indices of the US, Canada, the UK, Germany and France. Pollen tiles cover tree, grass and weed pollen. The tiles show current conditions, and a value read from them may be kept for up to an hour. Checked 2026-12-13. | [Air quality and pollen guide][dev-aq-pollen] | **Partly.** Wayline uses European AQI in European countries and US AQI elsewhere ([map-layers.ts](../../src/map-layers.ts)). No pollen layer. |
 
 ## AI answers with maps
 
