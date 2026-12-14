@@ -66,3 +66,56 @@ test('in the WebGL map a campus name stays centred, and the map hides the distri
   const { side } = await layout(true, (placement) => placement.setResults([campus]));
   assert.equal(side, 'center');
 });
+
+test('zooming out while tiles are still loading immediately re-lays out pins so labels never overlap', async () => {
+  const places = [
+    { id: 'nodes:10', name: 'North Roasters Coffee', point: [-0.1200, 51.5100] as [number, number], kind: 'cafe' },
+    { id: 'nodes:11', name: 'South Bakery & Cafe', point: [-0.1210, 51.5090] as [number, number], kind: 'cafe' },
+    { id: 'nodes:12', name: 'Central Bookshop', point: [-0.1190, 51.5110] as [number, number], kind: 'books' },
+  ];
+  let zoom = 17;
+  let moving = false;
+  let labelsReady = true;
+  const project = ([lon, lat]: [number, number]) => {
+    const scale = zoom >= 16 ? 200_000 : 8_000;
+    return { x: 400 + (lon + 0.12) * scale, y: 300 - (lat - 51.51) * scale };
+  };
+  let latest: PinFrame | undefined;
+  let resolveFrame: ((frame: PinFrame) => void) | undefined;
+  const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
+  const placement = renderer.poiPlacement(() => ({
+    zoom, moving, canReusePanBuffer: true, labelsReady,
+    bounds: [-0.2, 51.4, -0.05, 51.6], width: 800, height: 600,
+    project, labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+  }), (frame) => {
+    latest = frame;
+    resolveFrame?.(frame);
+    resolveFrame = undefined;
+  });
+
+  const zoomedIn = nextFrame();
+  placement.setResults(places);
+  const first = await zoomedIn;
+  assert.equal(first.pins.filter((pin) => pin.label.side).length, 3, 'all three labels fit at street zoom');
+
+  // Zoom out while still moving and before tiles finish loading: labels must be re-laid out with zero overlap.
+  zoom = 13;
+  moving = true;
+  labelsReady = false;
+  const zoomedOut = nextFrame();
+  placement.schedulePan();
+  const afterZoomOut = await zoomedOut;
+  assert.equal(latest, afterZoomOut);
+  const boxes = afterZoomOut.pins
+    .filter((pin) => pin.label.side && pin.label.bounds)
+    .map(({ x, y, label }) => ({
+      left: x + label.bounds!.left, top: y + label.bounds!.top,
+      right: x + label.bounds!.right, bottom: y + label.bounds!.bottom,
+    }));
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      assert.ok(!overlaps(boxes[i], boxes[j]), 'no two pin labels may overlap during zoom-out');
+    }
+  }
+});
+

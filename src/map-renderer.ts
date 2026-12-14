@@ -627,15 +627,17 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     if (!width || !height) return;
     const panning = panFrame || moving || !labelsReady;
     const sameZoom = zoom === layoutZoom;
-    // Keep the current pins through zoom and tile loading.
-    if (panning && !sameZoom) return;
+    const zoomedOut = layoutZoom !== undefined && zoom < layoutZoom;
+    // Keep the current pins while zooming in (where pins move apart), but immediately
+    // re-lay out on zoom-out or once the camera stops moving so labels never pile up while tiles load.
+    if (panning && !sameZoom && !zoomedOut && moving) return;
     // The renderer moves existing markers on every frame. Refill the strip
     // when a pan has consumed half of it. Explicit updates always run.
     if (panFrame && sameZoom && canReusePanBuffer && panCoverage &&
       westEdge >= panCoverage[0][0] && southEdge >= panCoverage[0][1] &&
       eastEdge <= panCoverage[1][0] && northEdge <= panCoverage[1][1]) return;
     // Keep the earliest visible pins first, and leave the offscreen buffer out of promotion.
-    if (layoutZoom !== undefined && zoom < layoutZoom) carriedPins.clear();
+    if (zoomedOut) carriedPins.clear();
     if (layoutZoom !== undefined && zoom > layoutZoom) {
       for (const [id, { inView, selected, result }] of markers) {
         if (inView && !selected && !result) carriedPins.add(id);
@@ -680,7 +682,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       // A red result marker is centred on the place, so it is laid out as a pin standing lower down.
       const pin = { place, x: point.x, y: point.y + (isResultDot(id, resultKeys, selectedKey) ? resultDotDrop : 0) };
       if (!inBuffer(pin)) continue;
-      const previous = panning ? markers.get(id) : undefined;
+      const previous = panning && sameZoom ? markers.get(id) : undefined;
       if (previous && previous.selected === (id === selectedKey)) {
         foreground.keep({ ...pin, id, label: previous.layout });
       } else {
@@ -723,7 +725,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
             if (!isOrdinaryPin(id) || !foreground.canPlace(id)) continue;
             const pin = { place, ...project(place.point) };
             if (!inBuffer(pin)) continue;
-            const previous = panning ? markers.get(id) : undefined;
+            const previous = panning && sameZoom ? markers.get(id) : undefined;
             if (previous && !previous.selected) {
               const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
               if ((!bounds || foreground.space.fits(bounds)) &&

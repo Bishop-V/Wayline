@@ -250,6 +250,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     hover.hide();
   });
   map.on('move', poi.schedulePan);
+  map.on('moveend', poi.scheduleLayout);
   map.on('idle', poi.scheduleLayout);
 
   function updateTrainLayer() {
