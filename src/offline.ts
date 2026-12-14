@@ -14,7 +14,7 @@ export function setupOffline() {
 
   function show(pack?: Pack) {
     status.textContent = pack ? region.name + ' is available offline in this browser.'
-      : 'Download the basemap, CTrain lines, and named places. Directions require the local server.';
+      : 'Download the basemap, light rail lines, and named places. Directions require the local server.';
     save.textContent = pack ? 'Update download' : 'Download ' + region.name;
     remove.hidden = !pack;
   }

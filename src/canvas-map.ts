@@ -692,7 +692,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       trainsVisible = visible;
       if (!visible) { trains.remove(); return; }
       trainData ??= fetch(asset('ctrain.geojson')).then(async (response) => {
-        if (!response.ok) throw new Error('CTrain lines are unavailable.');
+        if (!response.ok) throw new Error('Light rail lines are unavailable.');
         return response.json() as Promise<GeoJsonObject>;
       }).catch((error) => {
         trainData = undefined;
@@ -701,7 +701,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       void trainData.then((data) => {
         if (trainsVisible) trains.clearLayers().addData(data).addTo(map);
       }).catch(() => {
-        if (trainsVisible) showMapStatus('CTrain lines are unavailable.');
+        if (trainsVisible) showMapStatus('Light rail lines are unavailable.');
       });
     },
     setVehicles(data) { vehicles.clearLayers().addData(data); },
