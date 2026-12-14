@@ -1,6 +1,7 @@
 package io.github.bishop_v.wayline.ui
 
 import android.content.Intent
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,9 +9,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -147,17 +150,36 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 )
             } else {
-                SearchBar(
-                    query = vm.query,
-                    open = vm.searchOpen,
-                    placeholder = if (vm.searchTarget == SearchTarget.ORIGIN) "Choose a starting point" else "Search Wayline",
-                    onQueryChange = vm::updateQuery,
-                    onOpen = { vm.openSearch() },
-                    onBack = { focus.clearFocus(); vm.closeSearch() },
-                    onClear = vm::clearSearch,
-                    onSubmit = { vm.results.firstOrNull()?.let { focus.clearFocus(); vm.choose(it) } },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 8.dp),
+                ) {
+                    SearchBar(
+                        query = vm.query,
+                        open = vm.searchOpen,
+                        placeholder = if (vm.searchTarget == SearchTarget.ORIGIN) "Choose a starting point" else "Search Wayline",
+                        onQueryChange = vm::updateQuery,
+                        onOpen = { vm.openSearch() },
+                        onBack = { focus.clearFocus(); vm.closeSearch() },
+                        onClear = vm::clearSearch,
+                        onSubmit = { vm.results.firstOrNull()?.let { focus.clearFocus(); vm.choose(it) } },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    if (!vm.searchOpen) {
+                        Spacer(Modifier.height(6.dp))
+                        CategoryChips(
+                            activeCategoryId = vm.activeCategoryId,
+                            onSelect = { category ->
+                                focus.clearFocus()
+                                vm.selectCategory(category)
+                            },
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
             }
         }
 
@@ -210,6 +232,12 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
                             PlaceSheet(
                                 place = selected,
+                                detailsLoading = vm.detailsLoading,
+                                departures = vm.departures,
+                                departuresLoading = vm.departuresLoading,
+                                departuresError = vm.departuresError,
+                                hourZone = vm.hourZoneFor(selected.point),
+                                use24Hour = DateFormat.is24HourFormat(context),
                                 onDirections = {
                                     if (!locationGranted) requestLocation(follow = false)
                                     vm.startDirections(selected)

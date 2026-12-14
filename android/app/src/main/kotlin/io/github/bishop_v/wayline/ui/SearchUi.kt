@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,10 +20,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsTransit
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Train
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +102,47 @@ fun SearchBar(
             } else {
                 Box(Modifier.size(12.dp))
             }
+        }
+    }
+}
+
+@Composable
+fun CategoryChips(
+    activeCategoryId: String?,
+    onSelect: (io.github.bishop_v.wayline.core.QuickCategory) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(io.github.bishop_v.wayline.core.QuickCategories.all, key = { it.id }) { category ->
+            val selected = category.id == activeCategoryId
+            val icon = when (category.id) {
+                "food" -> Icons.Filled.Restaurant
+                "coffee" -> Icons.Filled.LocalCafe
+                "parks" -> Icons.Filled.Park
+                "transit" -> Icons.Filled.DirectionsTransit
+                else -> Icons.Filled.Place
+            }
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(category) },
+                label = { Text(category.title) },
+                leadingIcon = {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                elevation = FilterChipDefaults.filterChipElevation(elevation = 3.dp, pressedElevation = 6.dp),
+            )
         }
     }
 }

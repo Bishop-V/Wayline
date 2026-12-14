@@ -1,6 +1,7 @@
 package io.github.bishop_v.wayline
 
 import android.app.Application
+import io.github.bishop_v.wayline.core.OsmApi
 import io.github.bishop_v.wayline.core.Region
 import io.github.bishop_v.wayline.core.WaylineApi
 import okhttp3.OkHttpClient
@@ -12,6 +13,8 @@ class WaylineApplication : Application() {
         private set
     lateinit var api: WaylineApi
         private set
+    lateinit var osmApi: OsmApi
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -21,10 +24,8 @@ class WaylineApplication : Application() {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
-        api = WaylineApi(
-            BuildConfig.WAYLINE_SERVER,
-            client,
-            "Wayline-Android/${BuildConfig.VERSION_NAME} (+https://github.com/Bishop-V/Wayline)",
-        )
+        val userAgent = "Wayline-Android/${BuildConfig.VERSION_NAME} (+https://github.com/Bishop-V/Wayline)"
+        api = WaylineApi(BuildConfig.WAYLINE_SERVER, client, userAgent)
+        osmApi = OsmApi(client = client, userAgent = userAgent)
     }
 }

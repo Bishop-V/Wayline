@@ -36,6 +36,38 @@ internal data class GeocodeMatch(
 )
 
 @Serializable
+data class DeparturePlace(
+    val name: String? = null,
+    val stopId: String? = null,
+    val departure: String? = null,
+    val scheduledDeparture: String? = null,
+    val track: String? = null,
+    val scheduledTrack: String? = null,
+) {
+    val time: String? get() = departure ?: scheduledDeparture
+    val scheduled: String? get() = scheduledDeparture ?: departure
+    val platform: String? get() = track ?: scheduledTrack
+}
+
+@Serializable
+data class Departure(
+    val place: DeparturePlace = DeparturePlace(),
+    val mode: String = "",
+    val realTime: Boolean = false,
+    val cancelled: Boolean = false,
+    val headsign: String = "",
+    val routeShortName: String = "",
+    val routeColor: String? = null,
+    val routeTextColor: String? = null,
+    val tripId: String? = null,
+)
+
+@Serializable
+internal data class StopTimesResponse(
+    val stopTimes: List<Departure> = emptyList(),
+)
+
+@Serializable
 internal data class OfflineAssets(val files: List<String> = emptyList())
 
 /**
@@ -134,6 +166,40 @@ class WaylineApi(
             get<OfflineAssets>("offline-assets.json", emptyMap(), "The map is unavailable right now.")
         }.getOrNull()?.files?.firstOrNull { it.startsWith("maps/") && it.endsWith(".pmtiles") }
         return base.resolve(listed ?: "maps/$fallbackArchive").toString()
+    }
+
+    /** Upcoming transit departures at a stop or within 100 m of its coordinates. */
+    suspend fun departures(place: Place, mode: String? = null): List<Departure> {
+        val error = "Transit departures are unavailable right now."
+        val raw = if (place.stopIds.isNotEmpty()) {
+            place.stopIds.flatMap { stopId ->
+                val params = buildMap {
+                    put("stopId", stopId)
+                    put("radius", "0")
+                    put("n", "24")
+                    if (!mode.isNullOrBlank()) put("mode", mode)
+                }
+                get<StopTimesResponse>("api/v6/stoptimes", params, error).stopTimes
+            }
+        } else {
+            val params = buildMap {
+                put("center", place.point.toLatLonParam())
+                put("radius", "100")
+                put("n", "24")
+                if (!mode.isNullOrBlank()) put("mode", mode)
+            }
+            get<StopTimesResponse>("api/v6/stoptimes", params, error).stopTimes
+        }
+        val seen = HashSet<String>()
+        return raw
+            .filter { dep ->
+                val key = listOf(dep.tripId ?: dep.routeShortName, dep.headsign, dep.place.time ?: "").joinToString("|")
+                seen.add(key)
+            }
+            .sortedBy { dep ->
+                dep.place.time?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+                    ?: Long.MAX_VALUE
+            }
     }
 }
 
