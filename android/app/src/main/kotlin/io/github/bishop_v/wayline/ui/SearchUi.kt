@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsTransit
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Park
@@ -62,6 +63,7 @@ fun SearchBar(
     onBack: () -> Unit,
     onClear: () -> Unit,
     onSubmit: () -> Unit,
+    onOpenOfflineAreas: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
@@ -99,6 +101,14 @@ fun SearchBar(
             }
             if (query.isNotEmpty()) {
                 IconButton(onClick = onClear) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+            } else if (!open && onOpenOfflineAreas != null) {
+                IconButton(onClick = onOpenOfflineAreas) {
+                    Icon(
+                        Icons.Filled.DownloadForOffline,
+                        contentDescription = "Offline areas",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 Box(Modifier.size(12.dp))
             }

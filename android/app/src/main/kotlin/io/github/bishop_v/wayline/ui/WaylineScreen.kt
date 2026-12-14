@@ -91,8 +91,9 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
 
     val directions = vm.directions
     val selected = vm.selected
-    BackHandler(enabled = vm.searchOpen || directions != null || selected != null) {
+    BackHandler(enabled = vm.offlineScreenOpen || vm.searchOpen || directions != null || selected != null) {
         when {
+            vm.offlineScreenOpen -> vm.closeOfflineAreas()
             vm.searchOpen -> { focus.clearFocus(); vm.closeSearch() }
             directions != null -> vm.closeDirections()
             else -> vm.dismissPlace()
@@ -110,6 +111,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             locationGranted = locationGranted,
             myLocation = vm.myLocation,
             insets = MapInsets(top = topHeight + side, bottom = sheetHeight + side, side = side),
+            offlineBounds = vm.offlineAreas.map { it.bounds },
             onReady = { map ->
                 controller = map
                 vm.cameraCenter = { map.center }
@@ -165,6 +167,11 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         onBack = { focus.clearFocus(); vm.closeSearch() },
                         onClear = vm::clearSearch,
                         onSubmit = { vm.results.firstOrNull()?.let { focus.clearFocus(); vm.choose(it) } },
+                        onOpenOfflineAreas = if (vm.searchTarget == SearchTarget.PLACE) {
+                            { focus.clearFocus(); vm.openOfflineAreas(controller?.visibleBounds) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     if (!vm.searchOpen) {
@@ -259,6 +266,30 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 72.dp),
         )
+
+        if (vm.offlineScreenOpen) {
+            OfflineAreasScreen(
+                areas = vm.offlineAreas,
+                suggestedName = vm.offlineSuggestedName,
+                isOnline = vm.isOnline,
+                onUnmeteredWifi = vm.isOnUnmeteredWifi(),
+                allowMobileData = vm.allowMobileData,
+                estimate = vm.offlineEstimate,
+                estimating = vm.offlineEstimating,
+                downloading = vm.offlineDownloading,
+                downloadProgress = vm.offlineProgress,
+                error = vm.offlineError,
+                onBack = vm::closeOfflineAreas,
+                onToggleMobileData = vm::updateAllowMobileData,
+                onDownload = vm::startOfflineDownload,
+                onCancelDownload = vm::cancelOfflineDownload,
+                onOpenArea = { area ->
+                    vm.openOfflineAreaOnMap(area) { bounds -> controller?.jumpTo(bounds) }
+                },
+                onRenameArea = vm::renameOfflineArea,
+                onDeleteArea = vm::deleteOfflineArea,
+            )
+        }
     }
 }
 
