@@ -6,7 +6,7 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: driving, public transit, walking, cycling and flights; the help also mentions ride services and motorcycles. | [Directions help (computer)][hc-dir] | **Partly.** Walking, cycling, transit and driving ([index.html](../../index.html)). No flights. |
+| Web (checked live 2026-12-14): Best travel modes (selected by default), Driving, Transit, Walking, Cycling and Flights; the help also mentions ride services and motorcycles. | [Directions help (computer)][hc-dir], [Observations](observations.md) | **Partly.** Walking, cycling, transit and driving ([index.html](../../index.html)). No Best overview tab or flights. |
 | Android: Driving, Transit, Walking, Ride, Cycling and Motorcycle (which covers scooters too). Riders of small motorbikes are told to avoid tolls and highways. | [Directions help (Android)][hc-dir-android], [Directions help][hc-dir-na] | **Doesn't match.** No motorcycle or ride-service mode. |
 
 ## Stops and route choices
@@ -15,10 +15,9 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 |---|---|---|
 | Web: "Add destination" adds stops, up to 9 including the last one. Drag a stop to reorder. Several stops work in every mode except transit and flights. | [Directions help (computer)][hc-dir] | **Matches.** "Add destination" up to 9, off for transit; stops reorder by dragging or with the arrow keys; a button swaps start and end ([main.ts](../../src/main.ts)). Matches Google. |
 | Android: Directions > More > Edit stops, reordered by a drag handle. | [Directions help (Android)][hc-dir-android] | **Not checked.** |
-| The best route is drawn in blue and the others in grey, each labelled with its travel time. Click a grey route to switch to it. | [Directions help (computer)][hc-dir] | **Not checked.** Compare Wayline's alternative routes with this. |
-| Web Options: tick "Tolls" or "Highways" to avoid them. | [Directions help (computer)][hc-dir] | **Matches.** Driving Options has Avoid checkboxes for Tolls, Highways and Ferries ([index.html](../../index.html), [valhalla.ts](../../src/valhalla.ts)), remembered in the browser. |
+| The best route is drawn in blue and the others in lighter blue/grey, labelled with travel-time callouts. Clicking an alternate route line switches to it (confirmed live 2026-12-14). | [Directions help (computer)][hc-dir], [Observations](observations.md) | **Partly.** Active route draws in the mode's colour and alternatives in muted grey-blue, and clicking an alternative switches to it ([map-view.ts](../../src/map-view.ts)). No floating travel-time pills on the map yet. |
+| Web driving Route options (confirmed live 2026-12-14): Avoid checkboxes for Highways, Tolls and Ferries, plus Distance units radio buttons (Automatic, miles, km). | [Directions help (computer)][hc-dir], [Observations](observations.md) | **Partly.** Driving Options has Avoid checkboxes for Tolls, Highways and Ferries ([index.html](../../index.html), [valhalla.ts](../../src/valhalla.ts)), remembered in the browser; no per-route distance unit switcher. |
 | Android adds "Prefer HOV" and a way to save a driving or transit trip. | [Directions help (Android)][hc-dir-android] | **Doesn't match.** |
-| **Not confirmed:** an "Avoid ferries" option on the web app. No consumer Google help page we read mentions it, though Google's Routes API includes it ([Google's developer docs](developer-docs.md#routes)). | | Wayline includes Ferries in its driving Avoid options ([index.html](../../index.html)). |
 
 ## Time of travel
 
@@ -31,8 +30,7 @@ How Google Maps plans routes on the web and guides people turn by turn on Androi
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Transit > Options > Routes > "Wheelchair accessible". | [Accessibility help][hc-a11y] | **Matches.** Recommended, Fewer transfers, Less walking, Wheelchair accessible; and Bus, Subway, Train, Tram and light rail. |
-| **Not confirmed:** the rest of Google's transit options panel (preferred modes, fewer transfers, less walking). These match what people remember, but only "Wheelchair accessible" is on a Google page. | | |
+| Web Transit Route options (confirmed live 2026-12-14): **Prefer** checkboxes (Bus, Subway, Train, Tram and light rail) and **Routes** radio buttons (Best route, Fewer transfers, Less walking, Wheelchair accessible). | [Accessibility help][hc-a11y], [Observations](observations.md) | **Matches.** Recommended, Fewer transfers, Less walking, Wheelchair accessible; and Bus, Subway, Train, Tram and light rail ([index.html](../../index.html), [motis.ts](../../src/motis.ts)). |
 
 ## Sending and printing
 
@@ -71,7 +69,7 @@ Wayline already draws traffic lights and parking lots at street zoom ([map-detai
 
 ## Sources
 
-All checked 2026-12-12.
+All checked 2026-12-12; desktop web checked live 2026-12-14.
 
 - Google Help Center: [Directions help (computer)][hc-dir], [Directions help (Android)][hc-dir-android], [Directions help][hc-dir-na], [Plan ahead help][hc-time], [Accessibility help][hc-a11y], [Send directions help][hc-send], [Navigation help][hc-nav], [Speedometer help][hc-speed], [Eco routing help][hc-eco], [Lens in Maps help][hc-lens]
 - Google blog: [Ask Maps and Immersive Navigation][blog-ask-maps]

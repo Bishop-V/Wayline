@@ -19,21 +19,30 @@ How Google Maps works with screen readers and the keyboard, and what it tells pe
 
 ## Keyboard shortcuts (web)
 
-Google's only published list ([Accessibility help (computer)][hc-a11y]):
+Published on Google's help page ([Accessibility help (computer)][hc-a11y]) and confirmed live from the `Ctrl+/` / `?` Keyboard Shortcuts dialog on desktop web (2026-12-14, [Observations](observations.md)):
 
 | Key | Google Maps | Wayline today |
 |---|---|---|
-| Arrow keys | Pan the map | **Matches.** Holding a key pans continuously, and reduced motion makes it step instead. |
+| Arrow keys | Pan the map (Everywhere) | **Matches.** Holding a key pans continuously, and reduced motion makes it step instead. |
 | Shift + arrow keys | Move the highlighted square one step | **Doesn't match.** No highlighted square. |
-| + / − | Zoom in and out | **Matches.** `=` also zooms in. |
-| A number key | Open that numbered place in the square | **Doesn't match.** |
-| 9 | Show more places when the square has more than seven | **Doesn't match.** |
-| 8 | Show the previous places | **Doesn't match.** |
-| Ctrl + / | Show the list of shortcuts | **Doesn't match.** |
+| + / − | Zoom in and out (Everywhere) | **Matches.** `=` also zooms in. |
+| `/` | Jump to the search box (Everywhere) | **Matches.** Focuses the search box cleanly (in Google Maps, `/` also typed `/` into the box). |
+| Esc | Close popup (Everywhere — closes modal dialogs, not search suggestions, place pages or Directions) | **Won't match** (goes further). Wayline closes popups and open panels (first search suggestions, then place page, then list/directions/Recents/Saved) wherever focus is, leaving zoom unchanged (PR #85, PR #94). |
+| `Ctrl+Shift+L` | Show Your Location (Everywhere) | **Doesn't match.** |
+| `Ctrl+Shift+H` | Get help (Everywhere) | **Doesn't match.** |
+| `Ctrl+Shift+F` | Send feedback (Everywhere) | **Doesn't match.** |
+| `Ctrl+Shift+E` | Share or embed map (Everywhere) | **Doesn't match.** |
+| `.` | Show/hide menu (Map) | **Doesn't match.** |
+| `,` | Show/hide side panel (Map) | **Doesn't match.** |
+| `Ctrl+Shift+1`..`5` | Show/hide satellite, traffic, transit, bicycling, terrain (Map) | **Doesn't match.** |
+| `Ctrl+Shift+D` | Add destination (Map) | **Doesn't match.** |
+| A number key | Open that numbered place in the highlighted square (`Tab` onto map shows places `1`–`5` and an ARIA alert) | **Doesn't match.** |
+| 9 / 8 | Show more / previous places in the highlighted square | **Doesn't match.** |
+| `Ctrl+/` or `?` | Show the Keyboard Shortcuts dialog (when the map has focus) | **Doesn't match.** |
 
-Other keys in Wayline: `/` focuses the search box, Escape closes the open panel (first the search suggestions if they are open, then the place page, then the list; it works wherever focus is, and leaves the map's zoom as it was), Shift+F10 or the menu key opens the map menu for the middle of the map, Left and Right arrows move between place tabs, Up and Down arrows reorder route stops.
+Other keys in Wayline: Shift+F10 or the menu key opens the map menu for the middle of the map, Left and Right arrows move between place tabs, Up and Down arrows reorder route stops.
 
-**Not confirmed:** everything else in Google's Ctrl+/ dialog, whether `?` also opens it, and keys for tilting, rotating or Street View. Google's developer docs say people tilt and rotate vector maps with Shift and the arrow keys or Shift and a mouse drag ([Vector map docs][dev-vector]).
+**Not confirmed:** keyboard controls inside Street View. Google's developer docs say people tilt and rotate vector maps with Shift and the arrow keys or Shift and a mouse drag ([Vector map docs][dev-vector]).
 
 ## Step-free access
 
@@ -43,11 +52,11 @@ Other keys in Wayline: `/` focuses the search box, Escape closes the open panel 
 | Android, some countries: Settings > App & display > "Emphasize accessibility info" puts a wheelchair icon on places. Tapping it shows entrance, restroom, seating, parking and lift details. Each detail has a definition; for example an accessible entrance is about 1 m wide with no steps, or has a ramp. | [Accessibility help (Android)][hc-a11y-android] | **Partly.** Wheelchair access shown on place pages from OpenStreetMap's `wheelchair` tag. No per-detail breakdown. |
 | This launched as "Accessible Places" in May 2020, built from crowd-sourced answers. | [Google blog, May 2020][blog-accessible] | |
 | People add accessibility details from About > Edit features, or in the accessibility part of a review. | [Accessibility help (Android)][hc-a11y-android] | **Partly.** Place questions can ask about wheelchair access. |
-| **Not confirmed:** whether the web shows the accessible-places icons. | | |
+| Desktop web shows a wheelchair icon inline beside a place's category in search result cards, map pin hover preview cards, and place page headers. Confirmed live 2026-12-14. | [Observations](observations.md) | **Partly.** Wheelchair access appears in place details and "Good to know", not inline beside categories in result cards or hover previews. |
 
 ## Sources
 
-All checked 2026-12-12.
+All checked 2026-12-12; desktop web checked live 2026-12-14.
 
 - Google Help Center: [Accessibility help (computer)][hc-a11y] (the older address [answer/1610636][hc-a11y-old] shows the same page), [Accessibility help (Android)][hc-a11y-android]
 - Google developer docs: [Vector map docs][dev-vector]

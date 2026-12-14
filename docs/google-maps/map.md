@@ -18,7 +18,7 @@ How Google Maps draws the base map: its zoom scale, when detail appears, its col
 | On vector maps, buildings switch to 3D from zoom 17 by default. Buildings only show at all once you are zoomed in far enough; Google gives no number. | [Building style docs][dev-buildings] | **Partly.** Buildings fade in from MapLibre 15.5 and are fully drawn at 16, which is Google's 17 (PR #50, [map-detail.ts](../../src/map-detail.ts)). No 3D buildings yet. |
 | Tilt 0 looks straight down; how far you can tilt depends on zoom. People tilt and rotate with Shift and a mouse drag, or Shift and the arrow keys. | [Vector map docs][dev-vector] | **Partly.** MapLibre supports pitch and bearing; no 3D buildings to look at yet. |
 | **Not confirmed:** how Google draws highways when zoomed out to a province. Google's road classes come from its own data, and no Google source gives road widths or the zoom where each class appears. What was seen is in [Observations](observations.md). | | **Partly.** Motorways and trunk roads are one class from MapLibre 5, and primary roads show from 7 ([map-style.ts](../../src/map-style.ts), [map-detail.ts](../../src/map-detail.ts), PR #76). The Protomaps basemap has no trunk roads below MapLibre 6 and no primary roads below 7. |
-| **Not confirmed:** the zoom at which labels, house numbers, POI pins, parking and transit stops first appear. No Google source gives these numbers, the developer docs included; they say each layer shows "whenever the zoom level permits" ([Google's developer docs](developer-docs.md)). | | Wayline's own thresholds live in [map-detail.ts](../../src/map-detail.ts) and [poi-symbols.ts](../../src/poi-symbols.ts). Buildings, parking and traffic lights were matched to Google z17 from Ash's screenshots; see [Observations](observations.md). |
+| No Google source gives exact zoom thresholds (developer docs say each layer shows "whenever the zoom level permits", [Google's developer docs](developer-docs.md)). In a 2026-12-14 live desktop check of downtown Calgary, rail stations and large parking icons appeared at z15, building footprints and downtown parking labels at z16, bus stops at z17, and traffic lights, house numbers and 2-line cuisine/category subtitles at z18 (exact levels can shift by one step from Ash's z17 screenshot). | [Observations](observations.md) | **Partly.** Wayline's thresholds live in [map-detail.ts](../../src/map-detail.ts) and [poi-symbols.ts](../../src/poi-symbols.ts): buildings, parking and traffic lights enter at MapLibre 15.5–16 (= Google 16.5–17), and 2-line place subtitles at MapLibre 17 (= Google 18). |
 
 ## Colours
 
@@ -45,11 +45,11 @@ How Google Maps draws the base map: its zoom scale, when detail appears, its col
 |---|---|---|
 | On Android, the app theme is set in Settings > App & display > Theme: light, dark or the same as the device. | [Dark theme help][hc-dark] | **Matches.** Settings > Appearance: System, Light or Dark ([index.html](../../index.html)). |
 | Navigation has its own scheme: Settings > Navigation > Map display, Day, Night or Automatic. | [Dark theme help][hc-dark] | **Doesn't match.** Navigation follows the app theme. |
-| **Not confirmed:** whether google.com/maps on a computer has a dark theme. | | |
+| Desktop web (`google.com/maps`, checked signed out 2026-12-14) has no dark theme option. Menu > Search settings goes to Google Search settings, whose dark theme applies only to Google Search. | [Observations](observations.md) | **Won't match** (goes further). Wayline's web app includes System, Light and Dark themes. |
 
 ## Sources
 
-All checked 2026-12-12.
+All checked 2026-12-12; desktop web checked live 2026-12-14.
 
 - Google developer docs: [dev-static], [dev-android-views], [dev-coords], [dev-zoom-levels], [dev-buildings], [dev-vector]
 - Google Help Center: [hc-layers], [hc-search], [hc-ads], [hc-dark]

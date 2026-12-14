@@ -31,7 +31,7 @@ Source for the Google column: [Layers help (computer)][hc-layers]; Globe and 3D:
 
 **Android differences:** Android's help lists Transit, Traffic, Bicycling, Street View, Raised buildings (3D buildings instead of flat) and Air quality ([Layers help (Android)][hc-layers-android]). Its page doesn't list Terrain, Wildfires or Travel time; that is **not confirmed** either way.
 
-**Seen in Ash's screenshots (2026-12-12):** hovering the web Layers button shows Terrain, Traffic, Transit, Biking and More. Map details then lists Transit, Traffic, Biking, Terrain, Street View, Wildfires and Air Quality; Map tools lists Travel time and Measure; Map type offers Default and Satellite with a "Globe view" checkbox and a "Labels" checkbox. The Travel time card has a 15 or 30 minute choice, walking or driving, a line saying what it shows, and an on/off switch. Wayline **Matches** this layout (PR #42), with its own name, "Street photos", for the street-level pictures.
+**Seen in Ash's screenshots (2026-12-12) and confirmed live (2026-12-14):** hovering the `75×75 px` web Layers button flips its label to Satellite and shows Terrain, Traffic, Transit, Biking and More (Traffic and Biking disable at continent zoom z4 and enable at city zoom z10). Map details then lists Transit, Traffic, Biking, Terrain, Street View, Wildfires and Air Quality; Map tools lists Travel time and Measure; Map type offers Default and Satellite with a "Globe view" checkbox and a "Labels" checkbox. The Travel time card has a 15 or 30 minute choice, walking or driving, a line saying what it shows, and an on/off switch. Wayline **Matches** this layout (PR #42), with its own name, "Street photos", for the street-level pictures.
 
 ## Satellite and 45° imagery
 
@@ -43,7 +43,7 @@ Source for the Google column: [Layers help (computer)][hc-layers]; Globe and 3D:
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| **Getting in (web):** click a place photo that has the Street View icon, drag the yellow figure ("Pegman", bottom right) onto a blue line or dot, or open a step's preview photo in a route's details. | [Street View help (computer)][hc-sv] | **Partly.** Panoramax pictures instead of Google's imagery. Place pages show nearby Panoramax pictures that look toward the place; the Street photos layer shows Panoramax coverage. No drag-to-enter figure. |
+| **Getting in (web):** click a place photo that has the Street View icon, drag or click the yellow figure ("Pegman", bottom right) to show blue coverage lines and an Images legend (Street View, Photo Path, Photo Sphere), or open a step's preview photo in a route's details. Beside Pegman sits a "Show imagery" chevron that opens an "Explore this area" strip (hidden while a search results panel is open). Confirmed live 2026-12-14 ([Observations](observations.md)). | [Street View help (computer)][hc-sv], [Observations](observations.md) | **Partly.** Panoramax pictures instead of Google's imagery. Place pages show nearby Panoramax pictures that look toward the place; the Street photos layer shows Panoramax coverage. No drag-to-enter figure or bottom photo strip. |
 | **Moving (web):** click where you want to go, drag or use the arrows by the compass to look around, scroll or use +/- to zoom, click the compass to face north. A small map at the bottom left jumps to other covered streets. | [Street View help (computer)][hc-sv] | **Won't match:** moving around happens inside Panoramax's own viewer. |
 | **Older imagery:** "See more dates" opens a strip of past pictures where they exist. | [Street View help (computer)][hc-sv] | **Partly.** Panoramax shows its own dates. |
 | **Android:** tap the Street View thumbnail on a place or dropped pin, or turn on the layer and tap a blue line. Swipe to look, tap arrows or double-tap to move, pinch to zoom; "Tilt to look" is under More. | [Street View help (Android)][hc-sv-android] | **Not checked.** |
@@ -52,7 +52,7 @@ Source for the Google column: [Layers help (computer)][hc-layers]; Globe and 3D:
 
 ## Sources
 
-All checked 2026-12-12.
+All checked 2026-12-12; desktop web checked live 2026-12-14.
 
 - Google Help Center: [Layers help (computer)][hc-layers], [Layers help (Android)][hc-layers-android], [Globe help][hc-globe], [Street View help (computer)][hc-sv], [Street View help (Android)][hc-sv-android]
 - Google developer docs: [Map types docs][dev-maptypes]
