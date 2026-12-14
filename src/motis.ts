@@ -1,15 +1,27 @@
+import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
+import type { DriveAvoidOption } from './drive-options';
+import region from '../config/region.json';
 
+const feedPrefix = ((region as { transit?: { feed?: string } }).transit?.feed ?? region.id) + '_';
+const lightRailNetwork = (region as { transit?: { lightRail?: { network?: string } } }).transit?.lightRail?.network;
+
+export type { DriveAvoidOption };
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
 export type RouteTiming = { kind: 'now' } | { kind: 'depart' | 'arrive'; time: string };
 export type RouteOptions = {
   transitServices: string[];
   preference: 'recommended' | 'transfers' | 'walking' | 'accessible' | 'climbing' | 'shortest';
+  avoid?: readonly DriveAvoidOption[];
 };
 type Match = { id: string; name: string; lat: number; lon: number; type: string; category?: string; areas?: { name: string }[];
   street?: string; houseNumber?: string; modes?: string[] };
 type EncodedLine = { points: string; precision: number; length: number };
-export type Step = { relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number };
+export type Step = {
+  relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number;
+  /** Written instruction from the street router, when it provides one. */
+  instruction?: string;
+};
 type Stop = { name: string; lat: number; lon: number; stopCode?: string; arrival?: string; departure?: string };
 export type Leg = {
   mode: string;
@@ -29,8 +41,15 @@ export type Leg = {
   legGeometry: EncodedLine;
   steps?: Step[];
 };
-type RouteStop = { number: number; name: string; point: Point; afterLeg: number };
-export type Journey = { duration: number; startTime: string; endTime: string; legs: Leg[]; transfers?: number; stops?: RouteStop[] };
+export type RouteStop = { number: number; name: string; point: Point; afterLeg: number };
+export type Journey = {
+  duration: number; startTime: string; endTime: string; legs: Leg[]; transfers?: number; stops?: RouteStop[];
+  /** Present when the route came from Valhalla and can be followed with turn-by-turn guidance. */
+  navigation?: NavigableRoute;
+  /** Set when a Transitous server planned the trip instead of this server's MOTIS. */
+  source?: 'transitous';
+};
+export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
 export type Departure = {
   mode: string;
   routeId?: string;
@@ -56,7 +75,7 @@ type TransitAlert = {
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const latLon = ([lon, lat]: Point) => [lat.toFixed(6), lon.toFixed(6)].join(',');
 
-async function get<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, params: Record<string, string>, signal?: AbortSignal) {
   const url = new URL(path, base);
   url.search = new URLSearchParams(params).toString();
   const response = await fetch(url, { signal, cache: 'no-store', headers: { Accept: 'application/json' } }).catch((error) => {
@@ -64,10 +83,18 @@ async function get<T>(path: string, params: Record<string, string>, signal?: Abo
     throw new Error('The local MOTIS service is unavailable.');
   });
   if (response.status === 400) throw new Error('The journey planner could not use these endpoints.');
+  if (response.status === 429) {
+    const reason = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    throw new Error(reason?.error || 'Transit trip planning is busy. Try again later.');
+  }
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('The local MOTIS service is unavailable.');
   }
-  return response.json() as Promise<T>;
+  return { data: await response.json() as T, source: response.headers.get('X-Wayline-Transit-Source') };
+}
+
+async function get<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  return (await request<T>(path, params, signal)).data;
 }
 
 export async function geocode(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
@@ -116,7 +143,7 @@ export function hasRouteElevation(journey: Journey) {
 async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, signal: AbortSignal, options?: RouteOptions,
   elevationCosts = options?.preference === 'climbing' ? 'LOW' : 'NONE'): Promise<Journey[]> {
   const transit = mode === 'TRANSIT';
-  const result = await get<{ direct: Journey[]; itineraries: Journey[] }>('api/v6/plan', {
+  const { data: result, source } = await request<{ direct: Journey[]; itineraries: Journey[] }>('api/v6/plan', {
     fromPlace: latLon(from), toPlace: latLon(to),
     transitModes: transit ? options?.transitServices.join(',') || 'TRANSIT' : '',
     directModes: transit ? '' : mode,
@@ -126,6 +153,7 @@ async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, sig
     ...(timing.kind !== 'now' ? { time: timing.time, arriveBy: String(timing.kind === 'arrive') } : {}),
   }, signal);
   const journeys = transit ? result.itineraries : result.direct;
+  if (source === 'transitous') for (const journey of journeys) journey.source = 'transitous';
   if (options?.preference === 'transfers') {
     journeys.sort((a, b) => (a.transfers ?? 0) - (b.transfers ?? 0));
   } else if (options?.preference === 'walking') {
@@ -190,7 +218,8 @@ export async function planRoute(places: readonly Place[], mode: Mode, timing: Ro
 }
 
 export async function departures(place: Place) {
-  const mode = place.network === 'CTrain' || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'TRAM'
+  const mode = (lightRailNetwork !== undefined && place.network === lightRailNetwork)
+    || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'TRAM'
     : place.kind === 'bus_stop' || place.kind === 'bus_station' ? 'BUS' : '';
   const options: Record<string, string> = { n: '24', ...(mode ? { mode } : {}) };
   const stops = place.stopIds?.length ? place.stopIds.map((stopId) => ({ ...options, stopId, radius: '0' })) : [
@@ -213,7 +242,9 @@ export async function departureAlerts(place: Place, departures: Departure[]) {
   const now = Date.now();
   if (!Number.isFinite(fetchedAt) || now - fetchedAt > 5 * 60_000) return [];
   const seconds = now / 1000;
-  const localId = (id: string) => id.replace(/^calgary_/, '');
+  // MOTIS prefixes ids with the feed's name from config/motis.yml (the region's id).
+  const prefix = feedPrefix;
+  const localId = (id: string) => id.startsWith(prefix) ? id.slice(prefix.length) : id;
   const routeNumber = (id: string) => localId(id).split('-')[0];
   const knownStops = new Set(place.stopIds?.map(localId));
   return alerts.filter(({ periods, entities }) => {
@@ -224,7 +255,7 @@ export async function departureAlerts(place: Place, departures: Departure[]) {
       return departures.some((row) => (!stopId || (row.place.stopId && localId(row.place.stopId) === localId(stopId)))
         && (!routeId || routeNumber(routeId) === routeNumber(row.routeId || row.routeShortName))
         && (directionId == null || String(directionId) === row.directionId)
-        && (!tripId || row.tripId?.split('calgary_').at(-1) === localId(tripId))
+        && (!tripId || row.tripId?.split(prefix).at(-1) === localId(tripId))
         && (routeType == null || routeType === row.routeType));
     });
   });

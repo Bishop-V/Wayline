@@ -1,8 +1,13 @@
 import {
   Accessibility, ArrowLeft, ArrowUpDown, ArrowUpToLine, Bookmark, BookOpen, Bike, BusFront, CarFront, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Copy, CornerUpRight, Download,
-  ExternalLink, Footprints, Github, Globe, GripVertical, Images, Info, Languages, Layers, LocateFixed, MapPin, Menu, Minus, Moon, PanelLeftOpen, Phone, Plus,
+  ExternalLink, Footprints, Github, Globe, GripVertical, History, Images, Info, Keyboard, Languages, Layers, Link, LocateFixed, MapPin, Menu, Minus, Moon, PanelLeftOpen, Phone, Plus,
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X, createElement, createIcons,
-  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, Sun,
+  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
+  ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
+  MapPinPlus, Ruler, Tag, ZoomIn, ZoomOut, CircleUser,
+  Building2, Earth, Flame, Fuel, Mountain, PersonStanding, PlugZap, Satellite, Timer, Toilet, TrafficCone, Trash2, Wind,
+  ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
+  Banknote, CalendarCheck, Cigarette, CigaretteOff, CircleParking, CreditCard, Package, PawPrint, ShoppingBag, Umbrella, Wifi, WifiOff,
 } from 'lucide';
 
 const Nearby: typeof MapPin = [
@@ -12,9 +17,14 @@ const Nearby: typeof MapPin = [
 ];
 const icons = {
   Accessibility, ArrowLeft, ArrowUpDown, ArrowUpToLine, Bookmark, BookOpen, Bike, BusFront, CarFront, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Copy, CornerUpRight, Download,
-  ExternalLink, Footprints, Github, Globe, GripVertical, Images, Info, Languages, Layers, LocateFixed, MapPin, Menu, Minus, Moon, Nearby, PanelLeftOpen, Phone, Plus,
+  ExternalLink, Footprints, Github, Globe, GripVertical, History, Images, Info, Keyboard, Languages, Layers, Link, LocateFixed, MapPin, Menu, Minus, Moon, Nearby, PanelLeftOpen, Phone, Plus,
   RotateCcw, Route, Search, Settings, Share2, Store, TrainFront, TramFront, Trees, Utensils, X,
-  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, Sun,
+  BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
+  ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
+  MapPinPlus, Ruler, Tag, ZoomIn, ZoomOut, CircleUser,
+  Building2, Earth, Flame, Fuel, Mountain, PersonStanding, PlugZap, Satellite, Timer, Toilet, TrafficCone, Trash2, Wind,
+  ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
+  Banknote, CalendarCheck, Cigarette, CigaretteOff, CircleParking, CreditCard, Package, PawPrint, ShoppingBag, Umbrella, Wifi, WifiOff,
 };
 const glyphs = new Map(Object.entries(icons).map(([key, glyph]) =>
   [key.replace(/([a-z])([A-Z0-9])/g, '$1-$2').toLowerCase(), glyph]));

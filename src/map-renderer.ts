@@ -7,10 +7,13 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiStyle } from './poi-symbols';
+import { hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg } from './poi-symbols';
+import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
+import type { MapLayerState } from './map-layers';
+import { playPinMotion, selectionMotion } from './pin-animation';
 
 export type MapClick = (point: Point, place?: Place, keyboard?: boolean) => void;
 export type MapPlaceHover = {
@@ -20,18 +23,34 @@ export type MapPlaceHover = {
   hide(): void;
 };
 export type Vehicles = FeatureCollection<GeoJSONPoint>;
+/** The traveller's position during turn-by-turn guidance. */
+export type NavigationMarker = { point: Point; bearing: number; follow: boolean };
+/** How the measure tool's points respond: dragging moves one, clicking removes it or closes the area at point 1. */
+export type MeasureEdit = { move(index: number, point: Point): void; remove(index: number): void; close?(): void };
+/** Optional display state for the measure tool: closed polygon fill and running total label on the map. */
+export type MeasureOptions = { closed?: boolean; label?: string };
 
 export interface MapView {
   center(): Point;
-  browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds };
+  /**
+   * What the person can see: the centre and bounds of the part the side panels leave uncovered, and
+   * mapBounds, the whole map including what sits behind the panels.
+   */
+  browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds; mapBounds: PlaceBounds };
+  /** Named places in the basemap tiles loaded around the view, for searching where no place index reaches. */
+  namedPlacesNearby?(): Place[];
   fitPoints(points: Point[], onSettled: () => void): void;
   zoomIn(): void;
   zoomOut(): void;
   reset(): void;
   showTrains(visible: boolean): void;
+  /** Bus stop names are off unless the person turns them on in the Layers menu. */
+  showStopNames(visible: boolean): void;
   setVehicles(data: Vehicles): void;
   setTheme(theme: Theme): void;
   setResultPins(places: Place[], emphasize?: boolean): void;
+  /** Highlights a place's map pin while its row in a results list is hovered or focused. */
+  highlightPlace?(place?: Place): void;
   setSearchArea(area?: Polygon): void;
   setIndoor(plan?: IndoorPlan): void;
   setLocation(point?: Point): void;
@@ -39,9 +58,27 @@ export interface MapView {
   mark(point: Point, fly?: boolean, place?: Place): void;
   showArea(area: MapArea, fly?: boolean): void;
   clearMark(): void;
+  /**
+   * Keeps a selected city, town or neighbourhood's name on the map, as Google Maps does, after mark, showArea or
+   * clearMark (each of which takes it away). Without one the map's own label can vanish once the map zooms in.
+   */
+  selectTitle(place?: Place): void;
   setRoute(journey?: Journey, choices?: Journey[], select?: (journey: Journey) => void): void;
+  setNavigation(marker?: NavigationMarker): void;
   whenReady(callback: () => void): void;
   onMoveEnd(callback: () => void): void;
+  /** The map point under a pixel of the map container. */
+  pointAt(x: number, y: number): Point;
+  /** The place pin or map label under a pixel of the map container, if any. */
+  placeAt(x: number, y: number): Place | undefined;
+  /** Draws the measure tool's path (and optional closed area + label), or removes it when there are no points. */
+  setMeasure(points: Point[], edit?: MeasureEdit, options?: MeasureOptions): void;
+  /** What the Layers menu shows: map type, labels, globe and map details. */
+  setMapLayers?(state: MapLayerState): void;
+  /** The area reachable in the chosen travel time, or nothing to take it away. */
+  setTravelTime?(area?: FeatureCollection): void;
+  /** A picture of the map as drawn now, for printing, when the renderer can make one. */
+  snapshot(): Promise<string | undefined>;
 }
 
 export const browseMaxZoom = 13.5;
@@ -54,7 +91,7 @@ export const poiMarkerSize = 26;
 export const poiMarkerHeight = 31;
 export const poiOverlayZoom = 10.5;
 const pinPadding = 4;
-const pinHeadCenter = 13;
+export const pinHeadCenter = 13;
 const pinHalfWidth = poiMarkerSize / 2 + pinPadding;
 const minPinSpacing = 46;
 const panLayoutInterval = 100;
@@ -64,10 +101,40 @@ const poiLayoutCacheSize = 96;
 const poiCellCacheSize = 256;
 const poiLayoutZoomSteps = 4;
 const labelPadding = 3;
-const labelGap = pinPadding + labelPadding;
-const parkKinds = new Set(['park', 'nature_reserve', 'national_park']);
+export const labelGap = pinPadding + labelPadding;
+/**
+ * How far a search result's red marker sits below where a pin's head would be. The marker is centred on the place,
+ * so placement lays it out as a pin standing this much lower, and the renderers move the drawing down to match.
+ */
+export const resultDotDrop = poiMarkerHeight - pinHeadCenter;
+/** True for a search result drawn as Google's red marker: one of several results, and not the selected place. */
+export function isResultDot(id: string, resultKeys: ReadonlySet<string>, selectedKey?: string) {
+  return resultKeys.size > 1 && resultKeys.has(id) && id !== selectedKey;
+}
+const parkKinds = new Set(['park', 'nature_reserve', 'national_park', 'garden', 'dog_park']);
+/**
+ * A park mapped as an area, and Indigenous lands, are just their name until selected, as on Google Maps.
+ * One mapped as a single point keeps its pin. OSM ways and relations are areas; nodes are points.
+ */
+export const isParkArea = (place: Pick<Place, 'kind' | 'osm' | 'areaM2'>) => place.kind === 'aboriginal_lands' ||
+  (parkKinds.has(place.kind) && (place.areaM2 != null || /^(way|relation)\//.test(place.osm ?? '')));
+const stopKinds = new Set(['bus_stop', 'stop', 'stop_position']);
 
-type Viewport = {
+/** One finished layout: the pins to show, in screen pixels, for a renderer to draw. */
+export type PinFrame = {
+  pins: PlacedPoi[];
+  width: number;
+  height: number;
+  rem: number;
+  panning: boolean;
+  resultKeys: Set<string>;
+  selectedKey?: string;
+  emphasize: boolean;
+};
+/** What a renderer last drew for one place, which the next layout builds on. */
+type DrawnPin = { place: Place; point: Point; layout: PlaceLabel; selected: boolean; result: boolean; inView: boolean };
+
+export type PoiViewport = {
   zoom: number;
   moving: boolean;
   canReusePanBuffer: boolean;
@@ -77,17 +144,24 @@ type Viewport = {
   height: number;
   project: (point: Point) => { x: number; y: number };
   labelCollides: (rect: Rect) => boolean;
+  /**
+   * True when the map hides its own labels where a pin's name is drawn, as the WebGL map does for its pin layer.
+   * The 2D backup map draws its labels into tiles that can't make way, so there pin names must avoid them instead.
+   */
+  basemapYields: boolean;
   areaLabelIds: () => string[];
 };
 
-type Rect = { left: number; top: number; right: number; bottom: number };
+export type Rect = { left: number; top: number; right: number; bottom: number };
 function pinBounds(x: number, y: number): Rect {
   return { left: x - pinHalfWidth, top: y - poiMarkerHeight - pinPadding, right: x + pinHalfWidth, bottom: y + pinPadding };
 }
 type PositionedPlace = { place: Place; x: number; y: number };
 type IndexedPlace = { place: Place; minZoom: number; priority: number; order: number };
-type PlaceLabel = { side: string; text: string; bounds?: Rect };
-type PlacedPoi = PositionedPlace & { id: string; label: PlaceLabel };
+/** A pin's name as drawn, with an optional smaller second line saying what kind of place it is ("Florist"). */
+/** `scale` is set when the name is drawn smaller than other place names: an inner area's name on its ground. */
+export type PlaceLabel = { side: string; text: string; detail?: string; scale?: number; bounds?: Rect };
+export type PlacedPoi = PositionedPlace & { id: string; label: PlaceLabel };
 
 const mercatorX = (longitude: number) => (longitude + 180) / 360;
 const mercatorY = (latitude: number) => {
@@ -110,7 +184,10 @@ function translatedBounds(rect: Rect, x: number, y: number): Rect {
   return { left: rect.left + x, top: rect.top + y, right: rect.right + x, bottom: rect.bottom + y };
 }
 type LabelLayout = { text: string; width: number; lines: number };
-function labelLayouts(name: string, width: (text: string) => number, rem: number, campus: boolean) {
+/** The widest a line of a place's name gets, in rem: about Google Maps' width, so long names wrap and then end in "…". */
+export const placeLineLimit = 9.5;
+
+export function labelLayouts(name: string, width: (text: string) => number, rem: number, campus: boolean) {
   const line = name.trim().replace(/\s+/g, ' ');
   const single = { text: line, width: width(line), lines: 1 };
   const words = line.split(' ');
@@ -133,8 +210,65 @@ function labelLayouts(name: string, width: (text: string) => number, rem: number
     if (!wrapped || widest < wrapped.width) wrapped = { text: first + '\n' + second, width: widest, lines: 2 };
   }
   const layouts = single.width <= rem * 9 ? [single, wrapped] : [wrapped, single];
-  const fitting = layouts.filter((layout): layout is LabelLayout => !!layout && layout.width <= rem * 13);
-  return campus ? fitting.slice(0, 1) : fitting;
+  // Like Google Maps, a place name keeps to two short lines; campus titles over their grounds may run wider.
+  const lineLimit = campus ? rem * 13 : placeLineLimit * rem;
+  const fitting = layouts.filter((layout): layout is LabelLayout => !!layout && layout.width <= lineLimit);
+  if (campus) return fitting.slice(0, 1);
+  // A longer name is cut short at the end of its second line with an ellipsis rather than left out.
+  const short = truncatedLayout(words, width, rem * placeLineLimit);
+  if (short && !fitting.some((layout) => layout.lines === 2 && layout.width <= rem * 9.5)) fitting.push(short);
+  return fitting;
+}
+
+/** The name filled into two lines of at most `limit` pixels, the second ending in an ellipsis. */
+function truncatedLayout(words: string[], width: (text: string) => number, limit: number): LabelLayout | undefined {
+  const clip = (text: string) => {
+    let cut = text;
+    while (cut && width(cut.trimEnd() + '…') > limit) cut = cut.slice(0, -1);
+    return cut.trimEnd().replace(/[\s|,;:·–-]+$/u, '') + '…';
+  };
+  let first = '';
+  let index = 0;
+  for (; index < words.length; index++) {
+    const joined = first ? first + ' ' + words[index] : words[index];
+    if (width(joined) > limit) break;
+    first = joined;
+  }
+  if (!first) return { text: clip(words.join(' ')), width: limit, lines: 1 };
+  const rest = words.slice(index).join(' ');
+  if (!rest || width(rest) <= limit) return;
+  const second = clip(rest);
+  return { text: first + '\n' + second, width: Math.max(width(first), width(second)), lines: 2 };
+}
+
+const detailScale = 0.85;
+// Kinds whose name says enough, or whose kind would only repeat the pin: these get no second line.
+const plainKinds = new Set(['building', 'yes', 'shop', 'office', 'company', 'commercial', 'place', 'vacant', 'unknown',
+  'park', 'parking', 'bus_stop', 'stop', 'stop_position', 'platform', 'station', 'tram_stop', 'locality']);
+const subtitleNames = placeSubtitles as { kinds: Record<string, string>; shops: string[]; cuisines: Record<string, string> };
+const subtitleShops = new Set(subtitleNames.shops);
+const servesFood = new Set(['restaurant', 'fast_food', 'food_court', 'cafe', 'ice_cream', 'bar', 'pub', 'biergarten', 'bakery']);
+const plainCuisines = new Set(['regional', 'local', 'other', 'yes', 'no']);
+const words = (value: string) => value.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase());
+
+/**
+ * What kind of place this is, for the small line under its name, as Google Maps shows from its zoom 18:
+ * the cuisine for places to eat ("Pizza", "Chinese"), otherwise the kind ("Convenience store").
+ * Like Google, it shows for food, shops and hotels, and even when the name says the same ("Pizza Hut", "Pizza").
+ */
+export function placeDetail(place: Pick<Place, 'kind' | 'name' | 'campus' | 'cuisine'>) {
+  const kind = place.kind.split(';')[0].trim();
+  if (place.campus || plainKinds.has(kind) || kind.includes(':') || !/^[a-z][a-z0-9_-]*$/.test(kind)) return;
+  if (!hasKindLine(kind) && !subtitleShops.has(kind)) return;
+  if (servesFood.has(kind)) {
+    for (const cuisine of place.cuisine?.split(';') ?? []) {
+      const value = cuisine.trim().toLowerCase().replaceAll(' ', '_');
+      if (!value || plainCuisines.has(value)) continue;
+      const name = subtitleNames.cuisines[value] ?? (/^[a-z][a-z_-]*$/.test(value) ? words(value) : undefined);
+      if (name) return name;
+    }
+  }
+  return subtitleNames.kinds[kind] ?? words(kind);
 }
 
 function screenSpace() {
@@ -162,21 +296,17 @@ function screenSpace() {
   };
 }
 
-export function poiOverlay<Marker>(
-  viewport: () => Viewport,
-  add: (point: Point, element: HTMLButtonElement) => Marker,
-  move: (marker: Marker, point: Point) => void,
-  remove: (marker: Marker) => void,
-  click: MapClick,
-  hover: MapPlaceHover,
-  onReady?: () => void,
-) {
+export const poiPlaceKey = (place: Place) => osmFeature(place) ?? baseOsmReference(place.id) ?? place.id;
+
+/** Chooses which place pins and labels fit the view, then hands each finished layout to `draw`. */
+export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame) => void, onReady?: () => void) {
   let loading = false;
   let placeIndex: Awaited<ReturnType<typeof poiPlaceIndex>> | undefined;
   let results: Place[] = [];
   let emphasizeResults = false;
   let selected: Place | undefined;
   let indoorRooms: ReadonlySet<string> | undefined;
+  let stopNames = false;
   let layoutFrame: number | undefined;
   let panTimer: number | undefined;
   let lastLayoutAttempt = -Infinity;
@@ -186,15 +316,12 @@ export function poiOverlay<Marker>(
   const carriedPins = new Set<string>();
   const placeCells = new Map<string, IndexedPlace[]>();
   const tileLayouts = new Map<string, PlacedPoi[]>();
-  const markers = new Map<string, {
-    place: Place; point: Point; marker: Marker; button: HTMLButtonElement; symbol: HTMLSpanElement;
-    label: HTMLSpanElement; layout: PlaceLabel;
-  }>();
+  let markers = new Map<string, DrawnPin>();
   const measure = document.createElement('canvas').getContext('2d');
   const measuredLabels = new Map<string, LabelLayout[]>();
   let labelFont = '';
   let rem = 16;
-  const placeKey = (place: Place) => osmFeature(place) ?? baseOsmReference(place.id) ?? place.id;
+  const placeKey = poiPlaceKey;
   let displayGroups = new Map<string, string>();
   void areaDisplayGroups().then((groups) => {
     displayGroups = groups;
@@ -224,7 +351,7 @@ export function poiOverlay<Marker>(
   function refreshLabelMetrics() {
     const root = getComputedStyle(document.documentElement);
     rem = Number.parseFloat(root.fontSize);
-    const font = `600 ${rem * 0.8125}px ${root.fontFamily}`;
+    const font = `500 ${rem * 0.8125}px ${root.fontFamily}`;
     if (labelFont !== font) {
       labelFont = font;
       if (measure) measure.font = font;
@@ -264,7 +391,7 @@ export function poiOverlay<Marker>(
       Number(!!b.place.wikidata) - Number(!!a.place.wikidata) || a.order - b.order);
   }
 
-  function makeLayout(zoom: number, labelCollides: Viewport['labelCollides'],
+  function makeLayout(zoom: number, labelCollides: PoiViewport['labelCollides'], basemapYields: boolean,
     groupsWithAreaLabels: Set<string>, resultKeys = new Set<string>(), selectedKey?: string) {
     const textWidth = (text: string) => measure?.measureText(text).width ?? text.length * rem * 0.4875;
     const placedGroups = new Set<string>();
@@ -290,7 +417,7 @@ export function poiOverlay<Marker>(
       if (!canPlace(id, required)) return;
       const group = displayGroups.get(id);
       const campus = isCampus(place);
-      const park = parkKinds.has(place.kind);
+      const park = isParkArea(place);
       if (id !== selectedKey && (park || (campus && zoom >= mapDetail.campusTitle))) {
         const title = placeLabel(pin, required, true);
         if (title.side) {
@@ -329,27 +456,36 @@ export function poiOverlay<Marker>(
       else placedNames.set(key, [pin]);
     }
 
-    function placeLabel(pin: PositionedPlace, required = false, centered = false, overBasemap = false): PlaceLabel {
+    function fitLabel(pin: PositionedPlace, required: boolean, centered: boolean, checkBasemap: boolean): PlaceLabel {
       const { place, x, y } = pin;
       const hidden = { side: '', text: place.name };
       const id = placeKey(place);
       const group = displayGroups.get(id);
       if (group && groupsWithAreaLabels.has(group) && id !== selectedKey) return hidden;
+      // Stops show as pins alone unless stop names are turned on; the selected stop and search results keep theirs.
+      if (!stopNames && stopKinds.has(place.kind) && id !== selectedKey && !resultKeys.has(id)) return hidden;
       if (!required && hasNearbyName(pin)) return hidden;
       const padding = labelPadding;
       const campus = isCampus(place);
-      const layoutKey = campus ? 'campus:' + place.name : place.name;
+      // An off-leash area or playground titled on its ground reads smaller than the park around it.
+      const scale = centered && innerAreaKinds.has(place.kind) ? innerAreaLabelScale : 1;
+      const layoutKey = campus ? 'campus:' + place.name : scale !== 1 ? `${scale}:${place.name}` : place.name;
       let layouts = measuredLabels.get(layoutKey);
       if (!layouts) {
-        layouts = labelLayouts(place.name, textWidth, rem, campus);
+        layouts = labelLayouts(place.name, (text) => textWidth(text) * scale, rem * scale, campus);
         const shortName = campus ? place.name.match(/\(([A-Z][A-Z0-9&]{1,9})\)$/)?.[1] : undefined;
         if (shortName) layouts.push({ text: shortName, width: textWidth(shortName), lines: 1 });
         if (measuredLabels.size >= 512) measuredLabels.clear();
         measuredLabels.set(layoutKey, layouts);
       }
-      for (const layout of layouts) {
+      const detail = zoom >= mapDetail.placeCategory && !campus && !centered ? placeDetail(place) : undefined;
+      const options: (LabelLayout & { detail?: string })[] = detail
+        ? [...layouts.map((layout) => ({ ...layout, detail, width: Math.max(layout.width, textWidth(detail) * detailScale),
+          lines: layout.lines + detailScale })), ...layouts]
+        : layouts;
+      for (const layout of options) {
         const w = Math.ceil(layout.width);
-        const h = layout.lines * rem;
+        const h = layout.lines * rem * scale;
         const top = y - poiMarkerHeight;
         const sideTop = top + pinHeadCenter - h / 2;
         const sideOffset = poiMarkerSize / 2 + labelGap;
@@ -362,13 +498,24 @@ export function poiOverlay<Marker>(
         for (const { side, left, top } of positions) {
           const rect = { left: left - padding, top: top - padding, right: left + w + padding, bottom: top + h + padding };
           if (!space.fits(rect)) continue;
-          if (!overBasemap && id !== selectedKey && !(required && centered) && labelCollides(rect)) continue;
+          if (checkBasemap && labelCollides(rect)) continue;
           reserveLabel(pin, rect);
           const bounds = { left: rect.left - x, top: rect.top - y, right: rect.right - x, bottom: rect.bottom - y };
-          return { side, text: layout.text, bounds };
+          return { side, text: layout.text, ...(layout.detail ? { detail: layout.detail } : {}),
+            ...(scale !== 1 ? { scale } : {}), bounds };
         }
       }
       return hidden;
+    }
+
+    function placeLabel(pin: PositionedPlace, required = false, centered = false, overBasemap = false): PlaceLabel {
+      const id = placeKey(pin.place);
+      const selected = id === selectedKey;
+      // Where the map hides its own labels under pin names, some names may go over them. Where it can't, a name
+      // never covers a map label: the selected place still gets one, but only once every free spot is taken.
+      if (basemapYields) return fitLabel(pin, required, centered, !(overBasemap || selected || (required && centered)));
+      const label = fitLabel(pin, required, centered, true);
+      return label.side || !selected ? label : fitLabel(pin, required, centered, false);
     }
     function placeNewLabels() {
       for (const [id, pin] of visible) {
@@ -389,7 +536,7 @@ export function poiOverlay<Marker>(
     function placeSettledPins(pins: PlacedPoi[], keepExisting: boolean, carried = false) {
       function keepExistingLabel(pin: PlacedPoi) {
         const entry = keepExisting ? markers.get(pin.id) : undefined;
-        return entry && entry.place.name === pin.place.name && !entry.button.classList.contains('selected-map-pin') &&
+        return entry && entry.place.name === pin.place.name && !entry.selected &&
           (entry.layout.side === 'center') === (pin.label.side === 'center') && keepLabel(pin, entry.layout);
       }
       function positionLabel(pin: PlacedPoi, centered = false) {
@@ -415,7 +562,7 @@ export function poiOverlay<Marker>(
         if (!keepExistingLabel(pin) && !keepLabel(pin)) {
           const label = positionLabel(pin, true);
           if (!label.side) {
-            if (parkKinds.has(pin.place.kind)) continue;
+            if (isParkArea(pin.place)) continue;
             const bounds = pinBounds(pin.x, pin.y);
             if (!space.fits(bounds)) continue;
             space.add(bounds);
@@ -463,7 +610,7 @@ export function poiOverlay<Marker>(
       longitudeAt((left + size) / scale), latitudeAt(top / scale), zoom);
     const pins: PlacedPoi[] = [];
     if (candidates.length) {
-      const layout = makeLayout(zoom, () => false, new Set());
+      const layout = makeLayout(zoom, () => false, true, new Set());
       // Adjacent tiles use different priorities. Reserve earlier neighbors before laying out this tile.
       // Dependency depth is at most three, even across tile boundaries.
       const priority = chunkPriority(column, row);
@@ -492,22 +639,24 @@ export function poiOverlay<Marker>(
 
   function update(panFrame: boolean) {
     lastLayoutAttempt = performance.now();
-    const { zoom, moving, canReusePanBuffer, labelsReady, bounds: [westEdge, southEdge, eastEdge, northEdge], width, height, project, labelCollides, areaLabelIds } = viewport();
+    const { zoom, moving, canReusePanBuffer, labelsReady, bounds: [westEdge, southEdge, eastEdge, northEdge], width, height, project, labelCollides, basemapYields, areaLabelIds } = viewport();
     if (!width || !height) return;
     const panning = panFrame || moving || !labelsReady;
     const sameZoom = zoom === layoutZoom;
-    // Keep the current pins through zoom and tile loading.
-    if (panning && !sameZoom) return;
+    const zoomedOut = layoutZoom !== undefined && zoom < layoutZoom;
+    // Keep the current pins while zooming in (where pins move apart), but immediately
+    // re-lay out on zoom-out or once the camera stops moving so labels never pile up while tiles load.
+    if (panning && !sameZoom && !zoomedOut && moving) return;
     // The renderer moves existing markers on every frame. Refill the strip
     // when a pan has consumed half of it. Explicit updates always run.
     if (panFrame && sameZoom && canReusePanBuffer && panCoverage &&
       westEdge >= panCoverage[0][0] && southEdge >= panCoverage[0][1] &&
       eastEdge <= panCoverage[1][0] && northEdge <= panCoverage[1][1]) return;
     // Keep the earliest visible pins first, and leave the offscreen buffer out of promotion.
-    if (layoutZoom !== undefined && zoom < layoutZoom) carriedPins.clear();
+    if (zoomedOut) carriedPins.clear();
     if (layoutZoom !== undefined && zoom > layoutZoom) {
-      for (const [id, { button }] of markers) {
-        if (button.tabIndex === 0 && !button.matches('.selected-map-pin, .result-map-pin')) carriedPins.add(id);
+      for (const [id, { inView, selected, result }] of markers) {
+        if (inView && !selected && !result) carriedPins.add(id);
       }
     }
     layoutZoom = zoom;
@@ -540,15 +689,17 @@ export function poiOverlay<Marker>(
       [eastEdge + longitudeBuffer / 2, northEdge + latitudeBuffer / 2],
     ] : undefined;
     const inBuffer = ({ x, y }: PositionedPlace) => x >= -buffer && x <= width + buffer && y >= -buffer && y <= height + buffer;
-    const foreground = makeLayout(zoom, labelCollides, groupsWithAreaLabels, resultKeys, selectedKey);
+    const foreground = makeLayout(zoom, labelCollides, basemapYields, groupsWithAreaLabels, resultKeys, selectedKey);
     const required = selected ? [selected, ...results] : results;
     const newRequired: PositionedPlace[] = [];
     for (const place of required) {
-      const pin = { place, ...project(place.point) };
-      if (!inBuffer(pin)) continue;
       const id = placeKey(place);
-      const previous = panning ? markers.get(id) : undefined;
-      if (previous && previous.button.classList.contains('selected-map-pin') === (id === selectedKey)) {
+      const point = project(place.point);
+      // A red result marker is centred on the place, so it is laid out as a pin standing lower down.
+      const pin = { place, x: point.x, y: point.y + (isResultDot(id, resultKeys, selectedKey) ? resultDotDrop : 0) };
+      if (!inBuffer(pin)) continue;
+      const previous = panning && sameZoom ? markers.get(id) : undefined;
+      if (previous && previous.selected === (id === selectedKey)) {
         foreground.keep({ ...pin, id, label: previous.layout });
       } else {
         newRequired.push(pin);
@@ -590,8 +741,8 @@ export function poiOverlay<Marker>(
             if (!isOrdinaryPin(id) || !foreground.canPlace(id)) continue;
             const pin = { place, ...project(place.point) };
             if (!inBuffer(pin)) continue;
-            const previous = panning ? markers.get(id) : undefined;
-            if (previous && !previous.button.classList.contains('selected-map-pin')) {
+            const previous = panning && sameZoom ? markers.get(id) : undefined;
+            if (previous && !previous.selected) {
               const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
               if ((!bounds || foreground.space.fits(bounds)) &&
                 (previous.layout.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y)))) {
@@ -611,14 +762,80 @@ export function poiOverlay<Marker>(
         let { label } = pin;
         const bounds = label.bounds && translatedBounds(label.bounds, x, y);
         if (bounds && (!foreground.space.fits(bounds) || labelCollides(bounds))) {
-          if (parkKinds.has(place.kind)) continue;
+          if (isParkArea(place)) continue;
           label = { side: '', text: label.text };
         }
         if (label.side === 'center' || foreground.space.fits(pinBounds(x, y))) foreground.keep({ ...pin, label });
       }
     } else {
+      // Pins already on screen keep their place before newcomers are fitted around them, so a pan or a
+      // finished tile load never swaps one pin for its neighbour or moves a name to the other side.
+      const shown = (pin: PlacedPoi) => markers.has(pin.id) ? 0 : 1;
+      pendingPins.sort((a, b) => shown(a) - shown(b));
       foreground.placeSettledPins(pendingPins, sameZoom && previousFont === labelFont);
     }
+    const pins: PlacedPoi[] = [];
+    const drawn = new Map<string, DrawnPin>();
+    for (const [id, { place, x, y }] of visible) {
+      const label = labels.get(id)!;
+      pins.push({ place, x, y, id, label });
+      drawn.set(id, {
+        place, point: place.point, layout: label, selected: id === selectedKey, result: resultKeys.has(id),
+        inView: x >= 0 && x <= width && y >= 0 && y <= height,
+      });
+    }
+    markers = drawn;
+    draw({ pins, width, height, rem, panning, resultKeys, selectedKey, emphasize: emphasizeResults });
+  }
+
+  return {
+    scheduleLayout,
+    schedulePan,
+    setIndoorRooms(places?: ReadonlySet<string>) {
+      indoorRooms = places;
+      scheduleLayout();
+    },
+    setStopNames(visible: boolean) {
+      if (stopNames === visible) return;
+      stopNames = visible;
+      // Forget earlier layouts so every stop's name is placed or dropped afresh.
+      tileLayouts.clear();
+      carriedPins.clear();
+      markers = new Map();
+      scheduleLayout();
+    },
+    setResults(next: Place[], emphasize = false) {
+      results = next.filter((place) => !isLocality(place));
+      emphasizeResults = emphasize;
+      scheduleLayout();
+    },
+    select(place?: Place) {
+      selected = place;
+      scheduleLayout();
+    },
+  };
+}
+
+/** Place pins as page elements over the map, used by the 2D backup map. */
+export function poiOverlay<Marker>(
+  viewport: () => PoiViewport,
+  add: (point: Point, element: HTMLButtonElement) => Marker,
+  move: (marker: Marker, point: Point) => void,
+  remove: (marker: Marker) => void,
+  click: MapClick,
+  hover: MapPlaceHover,
+  onReady?: () => void,
+) {
+  const markers = new Map<string, {
+    place: Place; point: Point; marker: Marker; button: HTMLButtonElement; symbol: HTMLSpanElement;
+    label: HTMLSpanElement; layout: PlaceLabel;
+  }>();
+
+  const motion = selectionMotion();
+
+  function drawMarkers({ pins, width, height, resultKeys, selectedKey, emphasize: emphasizeResults }: PinFrame) {
+    const { enter, leave } = motion({ pins, width, height, selectedKey });
+    const visible = new Map(pins.map((pin) => [pin.id, pin]));
     for (const [id, entry] of markers) {
       if (!visible.has(id)) {
         hover.leave(entry.button);
@@ -626,8 +843,7 @@ export function poiOverlay<Marker>(
         markers.delete(id);
       }
     }
-    for (const [id, { place, x, y }] of visible) {
-      const layout = labels.get(id)!;
+    for (const [id, { place, x, y, label: layout }] of visible) {
       let entry = markers.get(id);
       if (!entry) {
         const button = document.createElement('button');
@@ -637,6 +853,7 @@ export function poiOverlay<Marker>(
         button.style.setProperty('--poi-pin-height', `${poiMarkerHeight}px`);
         button.style.setProperty('--poi-pin-head', `${pinHeadCenter}px`);
         button.style.setProperty('--poi-label-gap', `${labelGap}px`);
+        button.style.setProperty('--result-dot-drop', `${resultDotDrop}px`);
         const symbol = document.createElement('span');
         symbol.className = 'map-pin-symbol';
         const label = document.createElement('span');
@@ -664,10 +881,12 @@ export function poiOverlay<Marker>(
         move(entry.marker, place.point);
         entry.point = place.point;
       }
+      const dot = isResultDot(id, resultKeys, selectedKey);
       if (!entry.symbol.firstChild || entry.place.kind !== place.kind || entry.place.campus !== place.campus
-        || entry.place.religion !== place.religion) {
-        entry.symbol.replaceChildren(poiPinSymbol(place));
-        entry.button.style.setProperty('--poi-color', poiStyle(place.kind, place.campus).color);
+        || entry.place.religion !== place.religion || entry.button.classList.contains('result-dot-map-pin') !== dot) {
+        entry.button.classList.toggle('result-dot-map-pin', dot);
+        entry.symbol.replaceChildren(dot ? resultDotSvg() : poiPinSymbol(place));
+        entry.button.style.setProperty('--poi-color', poiSymbol(place.kind, place.campus).color);
         entry.button.classList.toggle('parking-map-pin', place.kind === 'parking');
         entry.button.classList.toggle('bus-stop-map-pin', place.kind === 'bus_stop');
       }
@@ -676,12 +895,28 @@ export function poiOverlay<Marker>(
       if (entry.button.tabIndex !== tabIndex) entry.button.tabIndex = tabIndex;
       entry.place = place;
       entry.layout = layout;
-      if (entry.label.textContent !== layout.text) entry.label.textContent = layout.text;
+      if (entry.label.dataset.text !== layout.text || entry.label.dataset.detail !== (layout.detail ?? '')) {
+        entry.label.dataset.text = layout.text;
+        entry.label.dataset.detail = layout.detail ?? '';
+        const detail = layout.detail ? document.createElement('small') : undefined;
+        if (detail) detail.textContent = layout.detail!;
+        entry.label.replaceChildren(layout.text, ...(detail ? [detail] : []));
+      }
       if (entry.button.dataset.label !== layout.side) entry.button.dataset.label = layout.side;
+      const labelScale = layout.side === 'center' && layout.scale ? String(layout.scale) : '';
+      if (entry.button.style.getPropertyValue('--label-scale') !== labelScale) {
+        if (labelScale) entry.button.style.setProperty('--label-scale', labelScale);
+        else entry.button.style.removeProperty('--label-scale');
+      }
       entry.button.classList.toggle('result-map-pin', resultKeys.has(id));
       entry.button.classList.toggle('highlighted-result-map-pin', emphasizeResults && resultKeys.has(id));
       highlightPin(entry.button, selectedKey === id);
     }
+    // The red pin grows in on the place just picked and shrinks away on the one let go (pin-animation.ts).
+    const leaving = leave && markers.get(leave.key);
+    if (leaving) playPinMotion(leaving.button, 'leave');
+    const entering = enter && markers.get(enter.key);
+    if (entering) playPinMotion(entering.button, 'enter');
   }
 
   function highlightPin(button: HTMLButtonElement, highlighted: boolean) {
@@ -691,22 +926,14 @@ export function poiOverlay<Marker>(
     else button.removeAttribute('aria-current');
   }
 
+  const placement = poiPlacement(viewport, drawMarkers, onReady);
   return {
-    scheduleLayout,
-    schedulePan,
-    setIndoorRooms(places?: ReadonlySet<string>) {
-      indoorRooms = places;
-      scheduleLayout();
-    },
-    setResults(next: Place[], emphasize = false) {
-      results = next.filter((place) => !isLocality(place));
-      emphasizeResults = emphasize;
-      scheduleLayout();
-    },
-    select(place?: Place) {
-      selected = place;
-      scheduleLayout();
-    },
+    scheduleLayout: placement.scheduleLayout,
+    schedulePan: placement.schedulePan,
+    setIndoorRooms: placement.setIndoorRooms,
+    setStopNames: placement.setStopNames,
+    setResults: placement.setResults,
+    select: placement.select,
   };
 }
 
@@ -788,3 +1015,50 @@ export function routeChoiceBadges(choices: Journey[], active: Journey | undefine
     return [{ point, button }];
   });
 }
+
+export function navigationPuck() {
+  const puck = document.createElement('div');
+  puck.className = 'nav-puck';
+  puck.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M16 6.5 23 24l-7-3.6L9 24Z"/></svg>';
+  puck.setAttribute('role', 'img');
+  puck.setAttribute('aria-label', 'Your position');
+  return puck;
+}
+
+/** One point of the measured path: drag it to move it, click it to remove it (or click point 1 with 3+ points to close the area). */
+export function measurePointElement(
+  index: number,
+  count: number,
+  remove: () => void,
+  options?: { closed?: boolean; close?: () => void },
+) {
+  const canClose = !options?.closed && index === 0 && count >= 3 && Boolean(options?.close);
+  const point = document.createElement('button');
+  point.type = 'button';
+  point.className = 'measure-point';
+  if (index === count - 1) point.classList.add('measure-point-last');
+  if (canClose) point.classList.add('measure-point-closeable');
+  point.title = canClose ? 'Drag to change, click to close area' : 'Drag to change, click to remove';
+  point.setAttribute(
+    'aria-label',
+    canClose ? 'Close measured area at point 1' : `Remove point ${index + 1} of the measured path`,
+  );
+  point.addEventListener('click', (event) => {
+    event.stopPropagation();
+    // Letting go after a drag also clicks; that moves the point, it doesn't remove or close it.
+    if (point.dataset.dragged) { delete point.dataset.dragged; return; }
+    if (canClose) options?.close?.();
+    else remove();
+  });
+  return point;
+}
+
+/** Floating distance label rendered beside the last point of an active measurement. */
+export function measureLabelElement(text: string) {
+  const label = document.createElement('div');
+  label.className = 'measure-map-label';
+  label.setAttribute('aria-hidden', 'true');
+  label.textContent = text;
+  return label;
+}
+

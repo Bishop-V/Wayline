@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+
+// The app skips MapLibre's own style validation at runtime, so check the generated style here.
+let server: ViteDevServer;
+let mapStyle: typeof import('../src/map-style.ts').mapStyle;
+let mapPalette: typeof import('../src/map-palette.ts').mapPalette;
+let poiStyle: typeof import('../src/poi-symbols.ts').poiStyle;
+let filterKinds: typeof import('../src/map-style.ts').filterKinds;
+
+before(async () => {
+  (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  ({ mapStyle, filterKinds } = await server.ssrLoadModule('/src/map-style.ts'));
+  ({ mapPalette } = await server.ssrLoadModule('/src/map-palette.ts'));
+  ({ poiStyle } = await server.ssrLoadModule('/src/poi-symbols.ts'));
+});
+after(() => server?.close());
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`the ${theme} map style is valid`, () => {
+    const style = mapStyle(theme);
+    assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);
+    // Labels draw above every line and fill, and each layer id appears once.
+    const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
+    assert.ok(style.layers.slice(firstSymbol).every(({ type }) => type === 'symbol'));
+    assert.equal(new Set(style.layers.map(({ id }) => id)).size, style.layers.length);
+    // Every map label takes part in collisions, so two names never draw on top of each other.
+    for (const layer of style.layers) {
+      if (layer.type !== 'symbol') continue;
+      for (const key of ['text-allow-overlap', 'text-ignore-placement', 'icon-ignore-placement', 'text-overlap'] as const) {
+        assert.ok(!layer.layout?.[key], `${layer.id} sets ${key}`);
+      }
+    }
+  });
+
+  test(`the ${theme} palette separates road classes`, () => {
+    const palette = mapPalette(theme);
+    assert.equal(new Set([palette.highway, palette.major, palette.minor_b, palette.other]).size, 4);
+    // The 2D renderer finds rules by colour, so these must not be shared with other road or land classes.
+    const roads = [palette.minor_a, palette.minor_b, palette.minor_service, palette.other, palette.link, palette.highway, palette.railway];
+    assert.ok(!roads.includes(palette.major));
+    const land = [palette.school, palette.industrial, palette.pedestrian, palette.hospital, palette.earth, palette.park_a, palette.park_b];
+    assert.equal(new Set(land).size, land.length);
+  });
+}
+
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+test('place icons stay legible in white on every category colour', () => {
+  for (const kind of ['restaurant', 'cafe', 'supermarket', 'park', 'hospital', 'pharmacy', 'hotel', 'museum',
+    'station', 'school', 'university', 'parking', 'fuel', 'place_of_worship', 'unknown_kind']) {
+    const { color } = poiStyle(kind);
+    assert.ok((1.05) / (luminance(color) + 0.05) >= 3, `${kind} ${color}`);
+  }
+});
+
+test('roads meet as one shape, and parking and traffic lights sit at the right depth', () => {
+  const style = mapStyle('light');
+  const ids = style.layers.map(({ id }) => id);
+  const index = (id: string) => {
+    assert.ok(ids.includes(id), id);
+    return ids.indexOf(id);
+  };
+  // Ground-level road casings sit under every road fill from street zooms, so crossings have no seam.
+  for (const id of ['roads_major_casing_early', 'roads_highway_casing_early']) {
+    assert.equal(style.layers[index(id)].maxzoom, 12);
+  }
+  for (const layer of style.layers) {
+    if (layer.type !== 'line' || !layer.id.startsWith('roads_') || layer.paint?.['line-dasharray']) continue;
+    assert.equal(layer.layout?.['line-join'], 'round', layer.id);
+    if (!/^roads_(?:bridges|tunnels)_/.test(layer.id)) assert.equal(layer.layout?.['line-cap'], 'round', layer.id);
+  }
+  assert.ok(index('parking') < index('parking_hatch') && index('parking_hatch') < index('buildings'));
+  assert.ok(index('parking_aisles') > index('roads_minor_service') && index('parking_aisles') < index('roads_minor'));
+  // Traffic lights are placed before every label, so names make room for them.
+  const firstSymbol = style.layers.findIndex(({ type }) => type === 'symbol');
+  assert.equal(index('traffic_signals'), style.layers.length - 1);
+  assert.ok(firstSymbol < index('traffic_signals'));
+  assert.equal(style.layers[index('traffic_signals')].minzoom, 16);
+});
+
+const contrast = (a: string, b: string) => {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+};
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme} map names pass WCAG AA on their halos and the land`, () => {
+    const palette = mapPalette(theme);
+    const names: [string, string][] = [
+      [palette.roads_label_minor, palette.roads_label_minor_halo],
+      [palette.roads_label_major, palette.roads_label_major_halo],
+      [palette.subplace_label, palette.subplace_label_halo],
+      [palette.city_label, palette.city_label_halo],
+      [palette.address_label, palette.address_label_halo],
+    ];
+    for (const [text, halo] of names) {
+      assert.ok(contrast(text, halo) >= 4.5, `${text} on ${halo}`);
+      assert.ok(contrast(text, palette.background) >= 4.5, `${text} on ${palette.background}`);
+    }
+    for (const text of [palette.state_label, palette.country_label]) {
+      assert.ok(contrast(text, palette.background) >= 4.5, `${text} on ${palette.background}`);
+    }
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme} map names sit on a soft glow, and water names have none, as on Google Maps`, () => {
+    const style = mapStyle(theme);
+    const palette = mapPalette(theme);
+    const named = style.layers.filter((layer) => layer.type === 'symbol' && layer.paint?.['text-halo-color'] !== undefined);
+    assert.ok(named.length > 5);
+    for (const layer of named) {
+      const paint = layer.paint as Record<string, unknown>;
+      if (layer.id.startsWith('water_')) {
+        assert.equal(paint['text-halo-width'], 0, layer.id);
+        // With no glow, the name has to read on the water itself.
+        if (typeof paint['text-color'] === 'string') {
+          assert.ok(contrast(paint['text-color'], palette.water) >= 4.5, `${layer.id} ${paint['text-color']} on ${palette.water}`);
+        }
+      } else {
+        assert.ok(Number(paint['text-halo-width']) >= 1.5, layer.id);
+        assert.ok(Number(paint['text-halo-blur']) > 0, layer.id);
+      }
+    }
+  });
+}
+
+test('streets stand out from the land, with a darker edge, as on Google Maps', () => {
+  const palette = mapPalette('light');
+  // Local streets are a light slate, not white on near-white, so they read from the overview.
+  assert.ok(contrast(palette.minor_b, palette.background) >= 1.3);
+  assert.ok(contrast(palette.minor_casing, palette.background) >= 1.6);
+  assert.ok(contrast(palette.major_casing_late, palette.major) >= 1.8);
+  // Parks and water stay clearly apart from the land.
+  assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
+  assert.ok(contrast(palette.water, palette.background) >= 1.4);
+});
+
+test('buildings first show at the zoom Google Maps shows them, and main roads stay wider than local streets', () => {
+  const style = mapStyle('light');
+  const buildings = style.layers.find(({ id }) => id === 'buildings');
+  // MapLibre zoom 16 is Google Maps zoom 17, the first level where Google draws building outlines.
+  assert.equal(buildings?.minzoom, 15.5);
+  const opacity = buildings?.type === 'fill' ? buildings.paint?.['fill-opacity'] : undefined;
+  assert.deepEqual((opacity as unknown[]).slice(3, 7), [15.5, 0, 16, 0.85]);
+  const widthAt = (id: string, zoom: number) => {
+    const layer = style.layers.find((l) => l.id === id);
+    const curve = (layer?.type === 'line' ? layer.paint?.['line-width'] : undefined) as unknown[];
+    const index = curve.indexOf(zoom, 3);
+    const width = curve[index + 1];
+    // A road width that depends on the road's class ends with the width for any other road.
+    return typeof width === 'number' ? width : (width as unknown[]).at(-1) as number;
+  };
+  for (const zoom of [14, 15, 16, 18]) {
+    assert.ok(widthAt('roads_major', zoom) > widthAt('roads_minor', zoom), `zoom ${zoom}`);
+    assert.ok(widthAt('roads_highway', zoom) > widthAt('roads_major', zoom), `zoom ${zoom}`);
+  }
+});
+
+test('a selected area\'s own map label can be found by kind in every place label layer', () => {
+  // The WebGL map copies the selected city or neighbourhood's label above the pins, limited to the kinds its layer draws.
+  const layers = mapStyle('light').layers;
+  const kinds = (id: string) => filterKinds(layers.find((layer) => layer.id === id)?.filter);
+  assert.deepEqual(kinds('places_locality'), ['locality']);
+  assert.deepEqual(kinds('places_region'), ['region']);
+  assert.deepEqual(kinds('places_country'), ['country']);
+  assert.ok(kinds('places_subplace')?.includes('neighbourhood'));
+  assert.deepEqual(filterKinds(['in', 'kind', 'neighbourhood', 'macrohood']), ['neighbourhood', 'macrohood']);
+  assert.deepEqual(filterKinds(['==', ['get', 'kind'], 'locality']), ['locality']);
+  assert.equal(filterKinds(['==', 'name', 'Calgary']), undefined);
+  assert.equal(filterKinds(undefined), undefined);
+});
+
+test('zoomed out, a highway keeps one look where its class changes, and primary roads show', () => {
+  const style = mapStyle('light');
+  const paint = (id: string, property: 'line-width' | 'line-gap-width') => {
+    const layer = style.layers.find((l) => l.id === id);
+    const value = layer?.type === 'line' ? layer.paint?.[property] : undefined;
+    const parsed = createExpression(value, { type: 'number', 'property-type': 'data-constant', expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+    assert.equal(parsed.result, 'success', id + ' ' + property);
+    return (zoom: number, kind_detail: string) => (parsed.value as { evaluate: (...args: unknown[]) => number })
+      .evaluate({ zoom }, { type: 2, properties: { kind: 'major_road', kind_detail } });
+  };
+  const motorwayWidth = paint('roads_highway', 'line-width');
+  const motorwayEdge = paint('roads_highway_casing_early', 'line-width');
+  const majorWidth = paint('roads_major', 'line-width');
+  const majorEdge = paint('roads_major_casing_early', 'line-width');
+  for (const zoom of [6, 7, 8.5, 10, 11.5]) {
+    // A trunk road draws exactly like a motorway, fill and edge, so Hwy 2 or the Trans-Canada doesn't change look.
+    assert.ok(Math.abs(majorWidth(zoom, 'trunk') - motorwayWidth(zoom, '')) < 0.01, `trunk width at ${zoom}`);
+    assert.ok(Math.abs(majorEdge(zoom, 'trunk') - motorwayEdge(zoom, '')) < 0.01, `trunk edge at ${zoom}`);
+    assert.ok(motorwayWidth(zoom, '') >= 1, `motorway width at ${zoom}`);
+    assert.ok(motorwayEdge(zoom, '') >= 0.75, `motorway edge at ${zoom}`);
+  }
+  for (const zoom of [7, 8, 9]) {
+    // Primary roads are visible from where the basemap first carries them, and stay a step below highways.
+    assert.ok(majorWidth(zoom, 'primary') >= 0.5 && majorEdge(zoom, 'primary') >= 0.5, `primary at ${zoom}`);
+    assert.ok(majorWidth(zoom, 'primary') < majorWidth(zoom, 'trunk'), `primary below trunk at ${zoom}`);
+    // Secondary roads stay quiet until the basemap's own zoom 9 edge.
+    assert.ok(majorWidth(zoom, 'secondary') < majorWidth(zoom, 'primary'), `secondary below primary at ${zoom}`);
+  }
+});

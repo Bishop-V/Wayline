@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Wayline" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wayline_canvas</item>
+    </style>
+    <color name="wayline_canvas">#171717</color>
+</resources>

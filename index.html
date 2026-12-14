@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Explore with Wayline, a locally hosted map based on OpenStreetMap.">
+    <meta name="description" content="Explore with a locally hosted, privacy-first map.">
     <meta name="theme-color" content="#ffffff">
     <title>Wayline</title>
     <link rel="icon" href="./icons/wayline.svg" type="image/svg+xml">
@@ -84,7 +84,10 @@
               <option value="4.5">4.5+ stars</option>
             </select>
           </div>
-          <button id="browse-cuisine" type="button" class="area-search" hidden></button>
+          <div class="browse-filter" hidden>
+            <label class="sr-only" for="browse-cuisine">Cuisine</label>
+            <select id="browse-cuisine"><option value="">Any cuisine</option></select>
+          </div>
           <label class="browse-open"><input id="browse-open-now" type="checkbox"> Open now</label>
           <label class="sr-only" for="browse-category">Category</label>
           <select id="browse-category">
@@ -101,10 +104,13 @@
         </div>
         <button id="filter-next" class="category-scroll" type="button" aria-label="More filters" aria-controls="browse-filters" hidden><i data-lucide="chevron-right"></i></button>
       </div>
+      <button id="search-tag" class="search-tag" type="button" hidden></button>
       <nav id="map-sidebar" class="map-sidebar" aria-label="Map sidebar">
         <button id="sidebar-menu-button" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
+        <button type="button" class="sidebar-recents" data-view-link="recents" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
+        <div class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
         <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="results-panel" class="results-panel side-panel" aria-label="Map panel">
@@ -116,6 +122,7 @@
                 <h1 id="place-heading" hidden></h1>
               </div>
               <p id="explore-status" class="muted" role="status"></p>
+              <button id="search-wider" class="text-button search-wider" type="button" hidden><i data-lucide="zoom-out"></i> Search a wider area</button>
               <div id="results-scroll" class="results-scroll">
                 <ul id="place-list" class="result-list" aria-label="Search results"></ul>
                 <button id="results-back-to-top" type="button" hidden><i data-lucide="arrow-up-to-line"></i> Back to top</button>
@@ -145,14 +152,14 @@
                   <button class="icon-button route-reorder" type="button" aria-label="Reorder starting point" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
                   <span class="route-waypoint route-origin-marker" aria-hidden="true"></span>
                   <label class="sr-only" for="route-from">From</label>
-                  <div class="route-field"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
+                  <div class="route-field"><input id="route-from" maxlength="180" autocomplete="off" placeholder="Choose starting point, or click map" required><button class="icon-button route-search" type="button" aria-label="Search for starting point"><i data-lucide="search"></i></button></div>
                 </div>
                 <div id="route-destinations">
                   <div class="route-row" data-route-stop>
                     <button class="icon-button route-reorder" type="button" aria-label="Reorder destination" aria-keyshortcuts="ArrowUp ArrowDown" data-tooltip="Drag to reorder"><i data-lucide="grip-vertical"></i></button>
                     <span class="route-waypoint" aria-hidden="true"><i data-lucide="map-pin"></i></span>
                     <label class="sr-only" for="route-to">To</label>
-                    <div class="route-field"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click on the map…" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
+                    <div class="route-field"><input id="route-to" maxlength="180" autocomplete="off" placeholder="Choose destination, or click map" required><button class="icon-button route-search" type="button" aria-label="Search for destination"><i data-lucide="search"></i></button></div>
                     <button class="icon-button route-remove" type="button" hidden><i data-lucide="x"></i></button>
                   </div>
                 </div>
@@ -171,7 +178,7 @@
               <p id="route-stop-hint" class="route-stop-hint muted" hidden></p>
               <span id="route-stop-status" role="status" class="sr-only"></span>
               <div id="route-date-field" hidden>
-                <label class="field-label" for="route-date">Calgary date and time</label>
+                <label class="field-label" for="route-date">Date and time</label>
                 <input id="route-date" type="datetime-local" disabled>
               </div>
               <div id="route-options" class="route-options" hidden>
@@ -184,6 +191,12 @@
                     <label><input type="checkbox" name="transit-service" value="HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN"> Train</label>
                     <label><input type="checkbox" name="transit-service" value="TRAM"> Tram and light rail</label>
                   </fieldset>
+                  <fieldset id="route-drive-avoid" hidden>
+                    <legend>Avoid</legend>
+                    <label><input type="checkbox" name="drive-avoid" value="tolls"> Tolls</label>
+                    <label><input type="checkbox" name="drive-avoid" value="highways"> Highways</label>
+                    <label><input type="checkbox" name="drive-avoid" value="ferries"> Ferries</label>
+                  </fieldset>
                   <fieldset id="route-preferences">
                     <legend>Prefer</legend>
                     <label><input type="radio" name="route-preference" value="recommended" checked> Recommended</label>
@@ -192,6 +205,12 @@
                     <label data-accessible-preference><input type="radio" name="route-preference" value="accessible"> Wheelchair accessible</label>
                     <label data-bike-preference><input type="radio" name="route-preference" value="climbing"> Less climbing</label>
                     <label data-drive-preference><input type="radio" name="route-preference" value="shortest"> Shorter distance</label>
+                  </fieldset>
+                  <fieldset id="route-distance-units">
+                    <legend>Distance units</legend>
+                    <label><input type="radio" name="route-distance-units" value="auto" checked> Automatic</label>
+                    <label><input type="radio" name="route-distance-units" value="kilometers"> km</label>
+                    <label><input type="radio" name="route-distance-units" value="miles"> miles</label>
                   </fieldset>
                 </div>
               </div>
@@ -203,8 +222,21 @@
               <p id="route-suggestion-status" class="muted" role="status"></p>
             </div>
             <p id="route-status" class="muted" role="status"></p>
+            <div id="route-along" class="route-along" hidden></div>
             <div id="route-results"></div>
             <div id="route-details" hidden></div>
+          </section>
+          <section id="view-recents" class="recents-view" aria-labelledby="recents-title" hidden>
+            <h1 id="recents-title" tabindex="-1">Recents</h1>
+            <p id="recents-empty" class="muted">Places, cities and regions you open show up here. They stay in this browser.</p>
+            <div id="recents-groups" class="recents-groups"></div>
+            <button type="button" id="recents-clear" class="recents-clear"><i data-lucide="trash-2"></i> Clear all</button>
+            <div id="recents-actions" class="recents-actions" role="group" aria-label="Selected places">
+              <button type="button" id="recents-copy" class="recents-action" disabled><i data-lucide="link"></i> Copy links</button>
+              <button type="button" id="recents-directions" class="recents-action" disabled><i data-lucide="corner-up-right"></i> Directions</button>
+              <button type="button" id="recents-select-all" class="text-button recents-select-all">Select all</button>
+              <span id="recents-selection-status" class="sr-only" role="status"></span>
+            </div>
           </section>
           <section id="view-saved" aria-label="Saved places" hidden>
             <h1 id="saved-heading" tabindex="-1">Saved places</h1>
@@ -230,13 +262,54 @@
           <div class="dropped-pin-actions"></div>
           <button id="dropped-pin-close" class="dropped-pin-close" type="button" aria-label="Close dropped pin" data-tooltip="Close dropped pin"><i data-lucide="x"></i></button>
         </section>
+        <section id="measure-panel" class="dropped-pin measure-panel" aria-labelledby="measure-title" hidden>
+          <span class="dropped-pin-symbol"><i data-lucide="ruler" aria-hidden="true"></i></span>
+          <div class="dropped-pin-details">
+            <h2 id="measure-title" tabindex="-1">Measure distance</h2>
+            <p id="measure-hint">Click on the map to add to your path</p>
+            <p id="measure-area" aria-live="polite" hidden></p>
+            <p id="measure-total" aria-live="polite"></p>
+          </div>
+          <button id="measure-close" class="dropped-pin-close" type="button" aria-label="Stop measuring" data-tooltip="Stop measuring"><i data-lucide="x"></i></button>
+        </section>
         <button id="search-result-area" class="area-search search-result-area" type="button" hidden><i data-lucide="search"></i> Search this area</button>
         <div id="map-status" class="map-status" role="status" hidden></div>
-        <button type="button" class="map-layers" popovertarget="map-layer-options"><i data-lucide="layers"></i> Layers</button>
-        <div id="map-layer-options" class="map-layer-options" popover aria-label="Map layers" role="group">
-          <button type="button" id="toggle-trains" aria-label="Show CTrain lines" aria-pressed="false"><i data-lucide="train-front"></i> CTrain lines</button>
-          <button type="button" id="toggle-live" aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live transit vehicles</button>
+        <div id="map-layers-control" class="map-layers-control">
+          <button type="button" id="map-type-toggle" class="map-layers" aria-label="Show satellite map" data-shows="satellite"><span class="map-layers-name"><i data-lucide="layers"></i> <span>Layers</span></span></button>
+          <div id="map-layer-quick" class="map-layer-quick" role="group" aria-label="Map details"></div>
         </div>
+        <section id="map-details-panel" class="map-details-panel" aria-labelledby="map-details-title" hidden>
+          <header class="map-details-head">
+            <h2 id="map-details-title">Map details</h2>
+            <button id="map-details-close" type="button" class="icon-button" aria-label="Close map details" data-tooltip="Close"><i data-lucide="x"></i></button>
+          </header>
+          <div id="map-details-grid" class="layer-tile-grid" role="group" aria-labelledby="map-details-title"></div>
+          <div id="map-transit-options" class="map-transit-options" role="group" aria-label="Transit options" hidden>
+            <button type="button" id="toggle-live" aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live vehicles</button>
+            <button type="button" id="toggle-stop-names" aria-label="Show bus stop names" aria-pressed="false"><i data-lucide="tag"></i> Stop names</button>
+          </div>
+          <div id="map-details-notes" class="map-details-notes" aria-live="polite"></div>
+          <h3 id="map-tools-title">Map tools</h3>
+          <div id="map-tools-grid" class="layer-tile-grid layer-tile-pair" role="group" aria-labelledby="map-tools-title"></div>
+          <h3 id="map-type-title">Map type</h3>
+          <div id="map-type-grid" class="layer-tile-grid layer-tile-pair" role="radiogroup" aria-labelledby="map-type-title"></div>
+          <div class="map-type-options">
+            <label><input id="map-globe" type="checkbox"> Globe view</label>
+            <label><input id="map-labels" type="checkbox" checked> Labels</label>
+          </div>
+        </section>
+        <section id="travel-time-bar" class="travel-time-bar" aria-label="Travel time" hidden>
+          <div class="travel-time-controls">
+            <label class="sr-only" for="travel-minutes">Travel time</label>
+            <select id="travel-minutes"><option value="15">15 min</option><option value="30" selected>30 min</option></select>
+            <div class="travel-modes" role="group" aria-label="Travel mode">
+              <button type="button" data-travel-mode="WALK" aria-pressed="true" aria-label="Walking" data-tooltip="Walking"><i data-lucide="footprints"></i></button>
+              <button type="button" data-travel-mode="CAR" aria-pressed="false" aria-label="Driving" data-tooltip="Driving"><i data-lucide="car-front"></i></button>
+            </div>
+            <p id="travel-time-status" class="travel-time-status" role="status"></p>
+          </div>
+          <label class="travel-time-switch"><span class="sr-only">Show travel time</span><input id="travel-time-switch" type="checkbox" role="switch" checked><span class="map-menu-switch" aria-hidden="true"></span></label>
+        </section>
         <div class="map-navigation map-controls" aria-label="Map navigation" role="group">
           <label id="indoor-floor" class="indoor-floor" hidden>Floor <select aria-label="Indoor floor"></select></label>
           <button type="button" id="locate" data-tooltip="Use my location" aria-label="Use my location"><i data-lucide="locate-fixed"></i></button>
@@ -246,10 +319,8 @@
           </div>
         </div>
         <div class="map-legends">
-          <div id="train-legend" class="train-legend" aria-label="CTrain lines" hidden>
-            <span><b class="red-line"></b> Red Line</span><span><b class="blue-line"></b> Blue Line</span>
-            <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Routes/hpnd-riq4" target="_blank" rel="noopener noreferrer">City of Calgary</a>
-          </div>
+          <div id="train-legend" class="train-legend" role="group" hidden></div>
+          <div id="air-quality-legend" class="train-legend air-quality-legend" role="group" aria-label="Air quality" hidden></div>
           <div id="live-legend" class="train-legend" role="status" hidden>
             <span></span><a href="https://data.calgary.ca/d/am7c-qe3u" target="_blank" rel="noopener noreferrer">City of Calgary</a>
           </div>
@@ -293,8 +364,12 @@
           <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
           <button type="button" data-view-link="saved"><i data-lucide="bookmark"></i> Saved places</button>
           <button type="button" data-view-link="route"><i data-lucide="corner-up-right"></i> Directions</button>
+          <button type="button" id="add-place" hidden><i data-lucide="map-pin-plus"></i> Add a missing place</button>
+          <button type="button" id="edit-map" hidden><i data-lucide="pencil"></i> Edit the map</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
+          <button id="open-account" type="button" aria-haspopup="dialog" aria-controls="account" hidden><i data-lucide="circle-user"></i> Account</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
+          <button id="open-shortcuts" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog"><i data-lucide="keyboard"></i> Keyboard shortcuts</button>
           <button type="button" data-about><i data-lucide="info"></i> About this map</button>
           <button type="button" disabled><i data-lucide="languages"></i> Language <small>Coming soon</small></button>
         </nav>
@@ -307,7 +382,17 @@
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close settings"><i data-lucide="x"></i></button></form></div>
       <label class="settings-row"><span>Appearance</span><select id="theme-preference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="settings-row"><span>Distance units</span><select id="distance-units-preference"><option value="auto">Automatic</option><option value="kilometers">Kilometres</option><option value="miles">Miles</option></select></label>
       <label class="settings-row"><span>24-hour clock</span><input id="clock-preference" type="checkbox" role="switch"></label>
+    </dialog>
+    <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+      <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close keyboard shortcuts"><i data-lucide="x"></i></button></form></div>
+      <div id="shortcuts-list" class="shortcuts-list"></div>
+    </dialog>
+    <dialog id="account" class="account" aria-labelledby="account-title">
+      <div class="dialog-head"><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>
+      <div class="account-body"></div>
+      <p class="account-status" role="status"></p>
     </dialog>
     <dialog id="about" aria-labelledby="about-title">
       <div class="dialog-head"><h2 id="about-title">About this map</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close"><i data-lucide="x"></i></button></form></div>
@@ -315,12 +400,15 @@
       <p id="map-provenance" hidden></p>
       <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
       <p>MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
-      <p>Saved places and recent searches stay in your browser. Search suggestions run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Weather requests use the approximate map center.</p>
+      <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, and the name and number of any OpenStreetMap account you link. It doesn’t keep your OpenStreetMap password or sign-in.</p>
+      <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. Search suggestions run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Weather requests use the approximate map center.</p>
+      <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>
+      <p>Map layers you turn on load their pictures straight from their providers, which see the area you're looking at: satellite from EOX, terrain shading from Mapzen's tiles on Amazon, fire hotspots from NASA, air quality from Open-Meteo, and street-level coverage from Panoramax. Travel time sends the chosen place to this site's routing server.</p>
       <section id="offline-area" class="offline-area" aria-label="Offline map" hidden>
         <h3>Offline map</h3>
         <p id="offline-status" role="status"></p>
         <div class="detail-actions">
-          <button id="offline-download" type="button">Download Calgary</button>
+          <button id="offline-download" type="button">Download map</button>
           <button id="offline-remove" type="button" hidden>Remove download</button>
         </div>
       </section>
@@ -330,6 +418,8 @@
         <button id="photo-viewer-menu" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
+        <button type="button" class="sidebar-recents" data-view-link="recents" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
+        <div class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
         <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="photo-viewer-panel" class="photo-viewer-panel side-panel" aria-label="Place photos">
@@ -397,5 +487,9 @@
       </div>
     </dialog>
     <script type="module" src="./src/main.ts"></script>
+    <figure id="print-sheet" class="print-sheet" hidden>
+      <img id="print-map" alt="">
+      <figcaption>Wayline · <span id="print-center"></span> · Map data © OpenStreetMap contributors</figcaption>
+    </figure>
   </body>
 </html>

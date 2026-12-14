@@ -1,0 +1,15 @@
+{
+  "wikimedia": {
+    "clientId": "",
+    "redirectUri": "",
+    "authorizeUrl": "https://meta.wikimedia.org/w/rest.php/oauth2/authorize",
+    "tokenUrl": "api/wikimedia/oauth2/access_token",
+    "commonsApi": "https://commons.wikimedia.org/w/api.php",
+    "wikidataApi": "https://www.wikidata.org/w/api.php"
+  },
+  "livePhotos": true,
+  "panoramax": {
+    "api": "https://api.panoramax.xyz",
+    "viewer": "https://api.panoramax.xyz/"
+  }
+}

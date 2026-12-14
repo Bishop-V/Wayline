@@ -1,19 +1,42 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { link, readFile, rename, rm, stat } from 'node:fs/promises';
+import { link, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
-import northAmerica from './config/basemaps/north-america.json' with { type: 'json' };
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
+import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
+const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
 const api = {
+  '^/api/valhalla/(route|status|isochrone)$': {
+    target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),
+  },
   '/api/v1/geocode': { target: motis, changeOrigin: true },
   '/api/v1/reverse-geocode': { target: motis, changeOrigin: true },
   '/api/v6/plan': { target: motis, changeOrigin: true },
   '/api/v6/stoptimes': { target: motis, changeOrigin: true },
+  '/api/wikimedia/oauth2/access_token': {
+    target: 'https://meta.wikimedia.org',
+    changeOrigin: true,
+    rewrite: () => '/w/rest.php/oauth2/access_token',
+    headers: { 'User-Agent': 'Wayline/1.0 https://github.com/Bishop-V/Wayline' },
+    configure(proxy) {
+      proxy.on('proxyReq', (request) => {
+        for (const name of ['cookie', 'origin', 'referer', 'x-forwarded-for']) request.removeHeader(name);
+      });
+    },
+  },
 };
+
+let gateway;
+function transitPlans(server) {
+  gateway ??= createTransitGateway();
+  server.middlewares.use((request, response, next) => {
+    gateway(request, response, next).catch(next);
+  });
+}
 
 function transitSnapshots(server) {
   server.middlewares.use(async (request, response, next) => {
@@ -31,8 +54,34 @@ function transitSnapshots(server) {
   });
 }
 
-export default defineConfig(async ({ command }) => {
-  const onlineBasemap = command === 'build' && process.env.WAYLINE_BASEMAP === 'north-america' ? northAmerica : null;
+/** Serves /api/account/* from the same process as the dev or preview server, with its own SQLite file. */
+function accountRoutes(env, dev) {
+  let handler;
+  return (server) => {
+    handler ??= import('./scripts/accounts.mjs').then(async ({ accountSettings, createAccounts, openAccountStore }) => {
+      const settings = { ...accountSettings(env), ...(dev ? { secureCookies: false } : {}) };
+      return createAccounts(await openAccountStore(settings.database), settings);
+    }).catch((error) => {
+      console.warn('Wayline accounts are off: ' + error.message + ' (they need Node.js 22.13 or newer).');
+      return undefined;
+    });
+    server.middlewares.use((request, response, next) => {
+      if (!request.url?.includes('/api/account/')) { next(); return; }
+      handler.then((accounts) => (accounts ? accounts(request, response, next) : next())).catch(next);
+    });
+  };
+}
+
+export default defineConfig(async ({ command, mode }) => {
+  const env = { ...process.env, ...loadEnv(mode, process.cwd(), 'VITE_') };
+  // WAYLINE_BASEMAP names a file in config/basemaps: north-america, or world for every city.
+  const basemapName = command === 'build' ? process.env.WAYLINE_BASEMAP : undefined;
+  if (basemapName && !/^[a-z0-9-]+$/.test(basemapName)) throw new Error('WAYLINE_BASEMAP must name a file in config/basemaps.');
+  const onlineBasemap = basemapName
+    ? JSON.parse(await readFile(join('config', 'basemaps', basemapName + '.json'), 'utf8').catch(() => {
+      throw new Error('No basemap named ' + basemapName + ' in config/basemaps.');
+    }))
+    : null;
   const onlineArchive = onlineBasemap && join('.data', 'basemaps', onlineBasemap.archive);
   const source = join('maps', region.archive);
   let archiveName = onlineBasemap?.archive ?? region.archive;
@@ -40,7 +89,8 @@ export default defineConfig(async ({ command }) => {
     if (onlineArchive) {
       const file = await stat(onlineArchive).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
-        throw new Error('Prepare the North America archive at ' + onlineArchive + ' before building.');
+        throw new Error('Prepare the ' + onlineBasemap.name + ' archive at ' + onlineArchive + ' (node scripts/prepare-basemap.mjs '
+          + basemapName + ') before building.');
       });
       if (!file.isFile() || file.size < 127) throw new Error('Invalid basemap archive at ' + onlineArchive);
     } else {
@@ -65,6 +115,7 @@ export default defineConfig(async ({ command }) => {
         name: 'wayline-versioned-archive',
         async writeBundle({ dir }) {
           if (onlineArchive) {
+            await mkdir(join(dir, 'maps'), { recursive: true });
             await link(onlineArchive, join(dir, 'maps', archiveName));
             await rm(join(dir, source), { force: true });
           } else if (archiveName !== region.archive) {
@@ -72,9 +123,12 @@ export default defineConfig(async ({ command }) => {
           }
         },
       },
+      { name: 'wayline-transit-plans', configureServer: transitPlans, configurePreviewServer: transitPlans },
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
+      { name: 'wayline-accounts', configureServer: accountRoutes(env, true), configurePreviewServer: accountRoutes(env, false) },
     ],
+    build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html' } } },
     server: { proxy: api },
     preview: {
       proxy: api,

@@ -3,11 +3,22 @@ import type { Departure } from './motis';
 import { kindLabel } from './places';
 import type { Place } from './places';
 import { element, externalLink, icon, message } from './ui';
+import region from '../config/region.json';
+import { timeZoneAt } from './region-time';
+
+// The region's own transit agency, from config/region.json. Stations elsewhere get a plain board.
+type TransitSettings = {
+  feed?: string; agency?: string; operators?: string[]; networks?: string[];
+  website?: string; fares?: string; serviceUpdates?: string;
+  lightRail?: { network: string; label: string; lines?: Record<string, string> };
+};
+const transit = ((region as { transit?: TransitSettings }).transit ?? {}) as TransitSettings;
+const lightRail = transit.lightRail;
 
 function transitRouteBadge(row: Departure) {
   const badge = element('span', 'transit-route-badge', row.routeShortName);
-  if (row.mode === 'TRAM' && row.routeShortName === '201') badge.classList.add('transit-red-line');
-  if (row.mode === 'TRAM' && row.routeShortName === '202') badge.classList.add('transit-blue-line');
+  const line = row.mode === 'TRAM' ? lightRail?.lines?.[row.routeShortName] : undefined;
+  if (line === 'red' || line === 'blue') badge.classList.add('transit-' + line + '-line');
   if (row.routeLongName) badge.title = row.routeLongName;
   return badge;
 }
@@ -21,19 +32,20 @@ export function stationDepartures(
   stopCodes.hidden = true;
   const summary = element('section', 'station-summary');
   const service = element('div', 'station-service');
-  const serviceName = element('strong', '', place.network === 'CTrain' ? 'CTrain · Light rail' : kindLabel(place));
+  const serviceName = element('strong', '', lightRail && place.network === lightRail.network ? lightRail.label : kindLabel(place));
   const routes = element('div', 'station-routes');
   const serviceInfo = element('div');
   serviceInfo.append(serviceName, routes);
-  service.append(icon(place.network === 'CTrain' ? 'tram-front' : 'bus-front'), serviceInfo);
+  service.append(icon(lightRail && place.network === lightRail.network ? 'tram-front' : 'bus-front'), serviceInfo);
   const links = element('div', 'station-links');
-  links.append(externalLink('Calgary Transit', 'https://www.calgarytransit.com/'), externalLink('Fares & passes', 'https://www.calgarytransit.com/fares---passes.html'));
+  if (transit.agency && transit.website) links.append(externalLink(transit.agency, transit.website));
+  if (transit.fares) links.append(externalLink('Fares & passes', transit.fares));
   const panel = element('section', 'departure-board');
   panel.setAttribute('aria-label', 'Departure board');
   const toolbar = element('div', 'departure-toolbar');
   const status = element('p', 'departure-status muted');
   status.setAttribute('role', 'status');
-  const updates = externalLink('Service updates', 'https://www.calgarytransit.com/service-updates.html');
+  const updates = externalLink('Service updates', transit.serviceUpdates ?? '');
   toolbar.append(element('h3', '', 'Departures'), updates);
   const alerts = element('ul', 'departure-alerts');
   alerts.setAttribute('aria-label', 'Service alerts');
@@ -41,9 +53,15 @@ export function stationDepartures(
   const list = element('ul', 'departure-list');
   list.setAttribute('aria-label', 'Upcoming departures');
   panel.append(toolbar, alerts, status, list);
-  const isCalgary = place.operator === 'Calgary Transit' || place.network === 'CTrain' || place.network === 'CT'
-    || Boolean(place.stopIds?.some((id) => id.startsWith('calgary_')));
-  links.hidden = updates.hidden = !isCalgary;
+  const isRegional = Boolean(transit.agency) && (transit.operators?.includes(place.operator ?? '')
+    || transit.networks?.includes(place.network ?? '')
+    || Boolean(transit.feed && place.stopIds?.some((id) => id.startsWith(transit.feed + '_'))));
+  const showLinks = () => {
+    links.hidden = !links.childElementCount;
+    updates.hidden = !transit.serviceUpdates;
+  };
+  links.hidden = updates.hidden = true;
+  if (isRegional) showLinks();
   let request: Promise<Departure[]> | undefined;
   let boardRequest = 0;
 
@@ -58,8 +76,9 @@ export function stationDepartures(
         stopCodes.textContent = `Stop ${codes.length === 1 ? 'ID' : 'IDs'} ${codes.join(', ')}`;
         stopCodes.hidden = false;
       }
-      if (rows.some((row) => row.agencyName === 'Calgary Transit')) links.hidden = updates.hidden = false;
-      if (rows.length && rows.every((row) => row.mode === 'TRAM')) serviceName.textContent = 'CTrain · Light rail';
+      const regional = isRegional || rows.some((row) => row.agencyName === transit.agency);
+      if (regional) showLinks();
+      if (regional && lightRail && rows.length && rows.every((row) => row.mode === 'TRAM')) serviceName.textContent = lightRail.label;
       return rows;
     }).finally(() => { request = undefined; });
     return request;
@@ -75,8 +94,9 @@ export function stationDepartures(
     try {
       const rows = await load();
       if (opened !== boardRequest || !panel.isConnected || panel.hidden) return;
+      const clock = timeZoneAt(place.point) === region.timeZone ? region.name + ' time · ' : '';
       status.textContent = !rows.length ? 'No upcoming departures for this stop.'
-        : rows.some((row) => row.realTime) ? 'Calgary time · Includes live estimates' : 'Calgary time · Scheduled departures';
+        : clock + (rows.some((row) => row.realTime) ? 'Includes live estimates' : 'Scheduled departures');
       list.replaceChildren(...rows.map((row) => {
         const item = element('li', 'departure-row');
         const service = element('div', 'departure-service');
@@ -93,7 +113,7 @@ export function stationDepartures(
         item.append(service, timing);
         return item;
       }));
-      if (isCalgary || rows.some((row) => row.agencyName === 'Calgary Transit')) {
+      if (isRegional || rows.some((row) => row.agencyName === transit.agency)) {
         void departureAlerts(place, rows).then((notices) => {
           if (!notices.length || opened !== boardRequest || !panel.isConnected || panel.hidden) return;
           alerts.replaceChildren(...notices.map(({ title, description }) => {

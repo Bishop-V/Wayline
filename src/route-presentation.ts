@@ -1,3 +1,4 @@
+import { formatDistanceValue } from './distance-units';
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
@@ -5,8 +6,8 @@ import { action, element, externalLink, icon, iconAction, websiteUrl } from './u
 type RenderTime = (start: string, end?: string, className?: string) => HTMLTimeElement;
 
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)) + ' min';
-export const formatDistance = (metres: number) => metres >= 1000 ? (metres / 1000).toFixed(1) + ' km' : Math.round(metres) + ' m';
-const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: 'CTrain', BUS: 'Bus', RAIL: 'Train' };
+export const formatDistance = (metres: number) => formatDistanceValue(metres);
+const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: 'Light rail', BUS: 'Bus', RAIL: 'Train' };
 
 const modeIcon: Record<string, string> = {
   WALK: 'footprints', BIKE: 'bike', CAR: 'car-front', TRANSIT: 'tram-front', TRAM: 'tram-front', BUS: 'bus-front',
@@ -56,9 +57,11 @@ type JourneyCardOptions = {
   number: number;
   routeTime: RenderTime;
   choose: (showDetails: boolean) => void;
+  /** Starts turn-by-turn guidance, when this route supports it. */
+  start?: () => void;
 };
 
-export function createJourneyCard(journey: Journey, { currentMode, scheduled, number, routeTime, choose }: JourneyCardOptions) {
+export function createJourneyCard(journey: Journey, { currentMode, scheduled, number, routeTime, choose, start }: JourneyCardOptions) {
   const card = element('li', 'journey-card');
   const button = element('button', 'journey');
   button.type = 'button';
@@ -79,6 +82,7 @@ export function createJourneyCard(journey: Journey, { currentMode, scheduled, nu
     const walk = walkingDuration(journey);
     if (walk) preview.append(element('p', 'muted', minutes(walk) + ' walking'));
   }
+  if (start) preview.append(action('Start', 'navigation', start, 'journey-action journey-start'));
   preview.append(action('Details', 'corner-up-right', () => choose(true), 'journey-action'));
   card.append(button, preview);
   return { card, button, preview };
@@ -88,7 +92,7 @@ function mergeRouteSteps(steps: Step[]) {
   const merged: Step[] = [];
   for (const step of steps) {
     const previous = merged.at(-1);
-    if (previous && step.relativeDirection === 'CONTINUE' && previous.streetName === step.streetName) {
+    if (previous && step.relativeDirection === 'CONTINUE' && !step.instruction && previous.streetName === step.streetName) {
       previous.distance += step.distance;
     } else {
       merged.push({ ...step });
@@ -105,10 +109,12 @@ type JourneyDetailOptions = {
   routeTime: RenderTime;
   back: () => void;
   download: () => void;
+  share?: (button: HTMLButtonElement) => void;
+  start?: () => void;
 };
 
 export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
-  currentMode, scheduled, origin, destination, routeTime, back, download,
+  currentMode, scheduled, origin, destination, routeTime, back, download, share, start,
 }: JourneyDetailOptions) {
   const title = element('header', 'journey-detail-header');
   const backButton = iconAction('arrow-left', 'Back to route choices', back, 'icon-button');
@@ -119,6 +125,12 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   const overview = element('section', 'journey-overview');
   overview.append(routeSummary(journey, currentMode, scheduled, routeTime), element('strong', 'journey-duration', minutes(journey.duration)));
   if (currentMode !== 'TRANSIT') overview.append(element('span', 'muted', routeChoiceDistance(journey)));
+  if (start) overview.append(action('Start', 'navigation', start, 'journey-export journey-start'));
+  if (share) {
+    const copyLink = share;
+    const shareButton: HTMLButtonElement = action('Share', 'share-2', () => copyLink(shareButton), 'journey-export');
+    overview.append(shareButton);
+  }
   overview.append(action('Download GPX', 'download', download, 'journey-export'));
   const list = element('ol', 'route-legs');
   const addPoint = (label: string, datetime: string, kind = '') => {
@@ -143,12 +155,13 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
     if (transit) meta.push((leg.intermediateStops?.length ?? 0) + 1 + ' stops');
     if (leg.steps?.length || leg.intermediateStops?.length) {
       const details = element('details', 'route-leg-more');
+      if (!transit) details.open = true;
       details.append(element('summary', '', meta.join(' · ')));
       if (leg.steps?.length) {
         const steps = element('ol', 'steps');
         for (const step of mergeRouteSteps(leg.steps)) {
-          let direction = step.relativeDirection.toLowerCase().replaceAll('_', ' ');
-          if (step.streetName) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
+          let direction = step.instruction ?? step.relativeDirection.toLowerCase().replaceAll('_', ' ');
+          if (step.streetName && !step.instruction) direction += (direction === 'continue' ? ' on ' : ' onto ') + step.streetName;
           steps.append(element('li', '', direction + (step.distance ? ' · ' + formatDistance(step.distance) : '')));
         }
         details.append(steps);
@@ -186,7 +199,16 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   });
   addPoint(destination, journey.endTime, 'route-timeline-end');
   container.replaceChildren(title, overview, list);
-  if (currentMode === 'TRANSIT') container.append(element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
+  if (currentMode === 'TRANSIT') container.append(transitCredit([journey]) ?? element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
+}
+
+/** Transitous asks apps to link to its data sources wherever its trips appear. */
+export function transitCredit(journeys: Journey[]) {
+  if (!journeys.some((journey) => journey.source === 'transitous')) return;
+  const credit = element('p', 'journey-attribution muted');
+  credit.append('Trips planned with ', externalLink('Transitous', 'https://transitous.org/'),
+    ' using ', externalLink('open transit data', 'https://transitous.org/sources/'), '.');
+  return credit;
 }
 
 export function renderCyclingElevation(container: HTMLElement, journey: Journey) {

@@ -4,8 +4,11 @@ import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import polylabel from 'polylabel';
+import { extractPracticalDetails } from '../src/good-to-know.ts';
 
-export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'college', 'university'];
+const otherNameKeys = ['short_name', 'alt_name', 'loc_name', 'official_name', 'old_name', 'nat_name', 'reg_name', 'int_name'];
+
+export const namedAreaKinds = ['park', 'nature_reserve', 'national_park', 'garden', 'dog_park', 'aboriginal_lands', 'college', 'university'];
 
 function run(osmium, args) {
   const result = spawnSync(osmium, args, { stdio: 'inherit' });
@@ -43,6 +46,19 @@ export function placePoint(geometry) {
 }
 
 const indoorKinds = ['room', 'area', 'corridor'];
+
+const datePattern = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
+
+// The most recent date someone confirmed the place in person, from check_date and its older spellings.
+export function placeCheckDate(tags) {
+  return ['check_date', 'check_date:opening_hours', 'survey:date', 'survey_date']
+    .flatMap((key) => tags[key]?.split(';') ?? []).map((value) => value.trim())
+    .filter((value) => datePattern.test(value)).sort().at(-1);
+}
+
+function placeEditDate(timestamp) {
+  return typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(timestamp) ? timestamp.slice(0, 10) : undefined;
+}
 
 function indoorLevels(value = '') {
   const levels = new Set();
@@ -83,13 +99,26 @@ function indoorSpace({ geometry, properties: tags }, [west, south, east, north])
   } };
 }
 
-function placeRecord(feature, localityKind) {
+const historicKinds = ['monument', 'memorial', 'castle', 'fort', 'ruins', 'archaeological_site', 'ship'];
+
+function historicKind(value) {
+  if (!value || value === 'no') return;
+  return historicKinds.includes(value) ? value : 'historic';
+}
+
+export function placeRecord(feature, localityKind) {
   const tags = feature.properties;
   const name = tags['name:en'] || tags.name;
   if (!name) return;
-  const kind = tags.tourism || tags.amenity || tags.shop || tags.leisure
-    || (tags.highway === 'bus_stop' ? 'bus_stop' : undefined) || tags.railway || tags.public_transport
+  // First Nations reserves and other Indigenous lands, tagged either way OpenStreetMap allows.
+  const indigenous = tags.boundary === 'aboriginal_lands' || (tags.boundary === 'protected_area' && tags.protect_class === '24');
+  const kind = (indigenous ? 'aboriginal_lands' : undefined) || tags.tourism || tags.amenity || tags.shop || tags.leisure
+    || (tags.highway === 'bus_stop' || tags.highway === 'trailhead' ? tags.highway : undefined) || tags.railway || tags.public_transport
     || (tags.aeroway === 'aerodrome' ? 'aerodrome' : undefined)
+    // Historic places: forts, ruins, ships and the like keep their own kind; anything else historic is a historical landmark.
+    || historicKind(tags.historic)
+    // A named bridge is a place of its own, with a pin, the way Google Maps shows one. Matches src/osm-details.ts.
+    || (tags.man_made === 'bridge' || tags.building === 'bridge' ? 'bridge' : undefined)
     || (tags.building && tags.building !== 'no' ? 'building' : undefined)
     || (tags.place && tags.wikidata ? localityKind : undefined);
   if (!kind || kind === 'no') return;
@@ -100,7 +129,8 @@ function placeRecord(feature, localityKind) {
     tags['addr:city'], [tags['addr:province'], tags['addr:postcode']].filter(Boolean).join(' '),
   ].filter(Boolean).join(', ');
   const wikidata = /^Q\d+$/.test(tags.wikidata ?? '') ? tags.wikidata : undefined;
-  const aliases = [...new Set([tags.short_name, tags.alt_name, tags['short_name:en'], tags['alt_name:en']]
+  // Every other name a place goes by, so searching any of them opens it. Brand is left out: a chain's name lists branches.
+  const aliases = [...new Set([tags.name, ...otherNameKeys.flatMap((key) => [tags[key + ':en'], tags[key]])]
     .flatMap((value) => value?.split(';') ?? []).map((value) => value.trim()).filter((value) => value && value !== name))];
   const { geometry } = feature;
   const point = placePoint(geometry).map((coordinate) => +coordinate.toFixed(6));
@@ -129,7 +159,10 @@ function placeRecord(feature, localityKind) {
     website: tags['contact:website'] || tags.website,
     description: tags['description:en'] || tags.description,
     openingHours: tags.opening_hours,
+    checkDate: placeCheckDate(tags),
+    lastEdited: placeEditDate(tags['@timestamp']),
     wheelchair: tags.wheelchair,
+    practicalDetails: extractPracticalDetails(tags),
     operator: tags.operator,
     network: tags.network,
     commons: tags.wikimedia_commons,
@@ -154,7 +187,7 @@ export async function preparePlaceCatalog({ osmium, extract, dataDir, output, ba
   try {
     const indoorFilter = indoorOutput ? ['wr/indoor=' + indoorKinds.join(',')] : [];
     run(osmium, ['tags-filter', extract, 'nwr/name', 'nwr/name:en', ...indoorFilter, '-o', filtered]);
-    run(osmium, ['export', filtered, '--geometry-types=point,polygon', '-a', 'type,id',
+    run(osmium, ['export', filtered, '--geometry-types=point,polygon', '-a', 'type,id,timestamp',
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
     const known = new Map();
     for (const [id, , , , kind] of JSON.parse(await readFile(baseIndex, 'utf8'))) {

@@ -1,4 +1,5 @@
 import type { Polygon } from 'geojson';
+import type { PracticalDetails } from './good-to-know';
 import { baseOsmReference, normalize, oneEdit, placeCell } from './place-index-fields';
 export { normalize } from './place-index-fields';
 import { asset, photoAsset } from './region';
@@ -9,10 +10,11 @@ export type PlaceBounds = [Point, Point];
 export type Place = {
   id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map';
   osm?: string; address?: string; phone?: string; website?: string;
-  description?: string; openingHours?: string; wheelchair?: string; operator?: string; network?: string;
+  description?: string; openingHours?: string; checkDate?: string; lastEdited?: string; wheelchair?: string; operator?: string; network?: string;
   religion?: string;
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
   aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
+  practicalDetails?: PracticalDetails;
 };
 export type PlacePhoto = { url: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
 type PlacePhotoEntry = Omit<PlacePhoto, 'url'> & { file?: string; url?: string };
@@ -61,6 +63,9 @@ const osmReference = /^(node|way|relation)\/\d+$/;
 const localPlaceId = /^(pois|places):\d+$/;
 
 export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
+  : place.kind === 'atm' ? 'ATM'
+  : place.kind === 'aboriginal_lands' ? 'Indigenous lands'
+  : place.kind === 'historic' ? 'Historical landmark'
   : place.kind.replaceAll('_', ' ').replace(/^./, (character) => character.toUpperCase());
 let placeData: Promise<Place[]> | undefined;
 let basePlaces: Promise<Place[]> | undefined;
@@ -118,6 +123,16 @@ function loadCatalog() {
   return catalog;
 }
 
+/** Tells whether a mapped feature, such as a shop unit drawn as a room, is a place that gets its own pin. */
+export async function pinnedPlaceOsm() {
+  const data = await loadCatalog();
+  const { byOsm } = catalogLookup(data);
+  return (osm: string) => {
+    const place = byOsm.get(osm);
+    return !!place && (!data.poiOrder || data.poiOrder.has(place));
+  };
+}
+
 async function catalogDetails(osm: string) {
   const shard = osm.slice(-1);
   let request = detailShards.get(shard);
@@ -131,8 +146,12 @@ async function catalogDetails(osm: string) {
   return (await request.catch(() => undefined))?.[osm];
 }
 
+/**
+ * The OpenStreetMap feature behind a place. Places picked from the basemap carry it in their tile
+ * id, so this works for any place on the map, not only those in the prepared place catalog.
+ */
 export function osmFeature(place: Place) {
-  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1];
+  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1] ?? baseOsmReference(place.id);
   return id && osmReference.test(id) ? id : undefined;
 }
 
@@ -153,6 +172,11 @@ export async function placeDetails(place: Place, includeDetails = true) {
   const match = byId.get(place.id) ?? (osm ? byOsm.get(osm) : undefined);
   // Only tagged POI records enrich the caller's metadata. The lookup also
   // contains tile-derived records so their original share links resolve.
+  if (!match && osm && includeDetails) {
+    // Outside the prepared catalog, read the place's tags from OpenStreetMap itself.
+    const { liveOsmDetails } = await import('./osm-details');
+    return { ...place, osm, ...await liveOsmDetails(osm), id: place.id };
+  }
   if (!match || (data.poiOrder && !data.poiOrder.has(match))) return place;
   const metadata = includeDetails && match.osm && data.detailed?.has(match) ? await catalogDetails(match.osm) : undefined;
   return match === place && !metadata ? place : { ...place, ...match, ...metadata, id: place.id };
@@ -295,6 +319,18 @@ export function withinPlaceBounds([lon, lat]: Point, [[west, south], [east, nort
   return lon >= west && lon <= east && lat >= south && lat <= north;
 }
 
+/** Bounds grown by factor in each direction around their middle, kept on the map of the world. */
+export function widenBounds([[west, south], [east, north]]: PlaceBounds, factor: number): PlaceBounds {
+  const [lon, lat] = [(west + east) / 2, (south + north) / 2];
+  const [halfWidth, halfHeight] = [(east - west) / 2 * factor, (north - south) / 2 * factor];
+  return [[Math.max(-180, lon - halfWidth), Math.max(-85, lat - halfHeight)], [Math.min(180, lon + halfWidth), Math.min(85, lat + halfHeight)]];
+}
+
+/** Whether bounds already reach as far as widenBounds can take them. */
+export function coversWorld([[west, south], [east, north]]: PlaceBounds) {
+  return west <= -180 && east >= 180 && south <= -85 && north >= 85;
+}
+
 export type BrowseOptions = {
   spread?: boolean; kind?: string; bounds?: PlaceBounds; area?: NearbySearchArea; rating?: (place: Place) => number | undefined;
 };
@@ -401,12 +437,53 @@ export async function nearbyPlaces(query: BrowseQuery, center: Point, options: B
   return rankBrowsePlaces(query, center, await browseCandidates(query, center, options), options);
 }
 
+function parseCoordinatePart(part: string, axis: 'lat' | 'lon'): number | undefined {
+  const s = part.trim();
+  const limit = axis === 'lat' ? 90 : 180;
+  const dirs = axis === 'lat' ? /^[NS]$/i : /^[EW]$/i;
+
+  // Degrees, minutes, seconds: e.g. 41°24'12.2"N or 41° 24′ 12.2″ N
+  const dms = s.match(/^([+-]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*['′]\s*(?:(\d+(?:\.\d+)?)\s*(?:["″]|'')?\s*)?)?([NSEW])?$/i);
+  if (dms && (dms[2] !== undefined || dms[4] !== undefined || s.includes('°'))) {
+    const rawDeg = Number(dms[1]);
+    const min = dms[2] !== undefined ? Number(dms[2]) : 0;
+    const sec = dms[3] !== undefined ? Number(dms[3]) : 0;
+    const dir = dms[4]?.toUpperCase();
+    if (dir && !dirs.test(dir)) return;
+    if (dir && rawDeg < 0) return;
+    if (min >= 60 || sec >= 60 || min < 0 || sec < 0) return;
+    if (dms[2] !== undefined && !Number.isInteger(rawDeg)) return;
+    if (dms[3] !== undefined && !Number.isInteger(min)) return;
+    const sign = dir ? (dir === 'S' || dir === 'W' ? -1 : 1) : (rawDeg < 0 || s.startsWith('-') ? -1 : 1);
+    const value = sign * (Math.abs(rawDeg) + min / 60 + sec / 3600);
+    return Math.abs(value) <= limit ? value : undefined;
+  }
+
+  // Plain decimal degrees: e.g. 41.40338 or -114.063
+  const dec = s.match(/^([+-]?\d+(?:\.\d+)?)$/);
+  if (!dec) return;
+  const value = Number(dec[1]);
+  return Math.abs(value) <= limit ? value : undefined;
+}
+
+/** Parses decimal degrees, degrees-minutes-seconds (DMS), and degrees-decimal-minutes (DDM) coordinate strings. */
 export function parseCoordinates(text: string): Place | undefined {
-  const match = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-  if (!match) return;
-  const lat = Number(match[1]);
-  const lon = Number(match[2]);
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  let latPart: string | undefined;
+  let lonPart: string | undefined;
+  const comma = trimmed.split(',');
+  if (comma.length === 2) {
+    [latPart, lonPart] = comma;
+  } else {
+    // Space-separated DMS/DDM or cardinal pair: split after N/S hemisphere letter.
+    const hemi = trimmed.match(/^(.+?[NS])\s+(.+?[EW])$/i);
+    if (!hemi) return;
+    [, latPart, lonPart] = hemi;
+  }
+  const lat = parseCoordinatePart(latPart, 'lat');
+  const lon = parseCoordinatePart(lonPart, 'lon');
+  if (lat === undefined || lon === undefined) return;
   return pin([lon, lat]);
 }
 

@@ -2,7 +2,7 @@ import type { Theme } from './map-style';
 import { setPlacePhoto, photoAttribution } from './place-photos';
 import type { Place, PlacePhoto, Point } from './places';
 import { createPhotoZoom } from './photo-zoom';
-import { supportedPoint } from './region';
+import { onMap } from './region';
 import { byId, element, icon, setControlLabel } from './ui';
 
 type PhotoViewerOptions = {
@@ -73,7 +73,7 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
   }
 
   function drawInset() {
-    if (!gallery || !dialog.open || !insetFits.matches || !supportedPoint(gallery.point)) return;
+    if (!gallery || !dialog.open || !insetFits.matches || !onMap(gallery.point)) return;
     const theme = options.theme();
     if (insetRequest?.gallery === gallery && insetRequest.theme === theme) return;
     const request = { gallery, theme };
@@ -101,7 +101,7 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
     galleryToggle.replaceChildren(icon(collapsed ? 'chevron-right' : 'chevron-left'));
   }
 
-  function open({ name, point }: Place, photos: PlacePhoto[], trigger: HTMLButtonElement) {
+  function open({ name, point }: Place, photos: PlacePhoto[], trigger: HTMLButtonElement, start = 0) {
     if (!photos.length) return;
     gallery = { name, point, photos, index: 0 };
     resetInset();
@@ -121,7 +121,7 @@ export function createPhotoViewer(options: PhotoViewerOptions) {
       button.append(thumbnail);
       return button;
     }));
-    showPhoto(0);
+    showPhoto(Math.min(Math.max(0, start), photos.length - 1));
     trigger.focus({ preventScroll: true });
     dialog.showModal();
     drawInset();

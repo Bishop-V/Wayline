@@ -1,0 +1,168 @@
+package io.github.bishop_v.wayline.core
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.time.Instant
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** A message that can be shown to the person as it is. */
+class WaylineException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+@Serializable
+internal data class GeocodeArea(val name: String = "")
+
+@Serializable
+internal data class GeocodeMatch(
+    val id: String = "",
+    val name: String = "",
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    val type: String = "",
+    val category: String? = null,
+    val areas: List<GeocodeArea> = emptyList(),
+    val street: String? = null,
+    val houseNumber: String? = null,
+    val modes: List<String> = emptyList(),
+)
+
+@Serializable
+internal data class OfflineAssets(val files: List<String> = emptyList())
+
+/**
+ * Talks to a Wayline server: the same endpoints the web app uses, relative to the site's address
+ * (for example https://example.org/wayline/). See config/Caddyfile in the repository.
+ */
+class WaylineApi(
+    serverBase: String,
+    private val client: OkHttpClient = OkHttpClient(),
+    private val userAgent: String = "Wayline-Android (+https://github.com/Bishop-V/Wayline)",
+) {
+    val base: HttpUrl = (if (serverBase.endsWith("/")) serverBase else "$serverBase/").toHttpUrl()
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+
+    private fun url(path: String, params: Map<String, String> = emptyMap()): HttpUrl =
+        base.resolve(path)!!.newBuilder().apply { params.forEach { (key, value) -> addQueryParameter(key, value) } }.build()
+
+    private suspend fun getText(url: HttpUrl, unavailable: String): String {
+        val request = Request.Builder().url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", userAgent)
+            .header("Cache-Control", "no-store")
+            .build()
+        val response = try {
+            client.newCall(request).await()
+        } catch (error: IOException) {
+            throw WaylineException(unavailable, error)
+        }
+        return response.use {
+            when {
+                it.code == 400 -> throw WaylineException("The server couldn't use these places.")
+                it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
+                !it.isSuccessful -> throw WaylineException(unavailable)
+                it.header("Content-Type")?.contains("json") != true -> throw WaylineException(unavailable)
+                else -> it.body?.string() ?: throw WaylineException(unavailable)
+            }
+        }
+    }
+
+    private suspend inline fun <reified T> get(path: String, params: Map<String, String>, unavailable: String): T {
+        val text = getText(url(path, params), unavailable)
+        return try {
+            json.decodeFromString<T>(text)
+        } catch (error: IllegalArgumentException) {
+            throw WaylineException(unavailable, error)
+        }
+    }
+
+    /** Searches addresses, places and stops near a point, as the web app's search box does. */
+    suspend fun geocode(text: String, near: LonLat): List<Place> {
+        val matches = get<List<GeocodeMatch>>(
+            "api/v1/geocode",
+            mapOf("text" to text, "place" to near.toLatLonParam(), "language" to "en", "numResults" to "10"),
+            "Search is unavailable right now.",
+        )
+        return matches.filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }.map { it.toPlace() }
+    }
+
+    /** The street address at a point, when one is within 80 metres. */
+    suspend fun nearbyAddress(point: LonLat): String? {
+        val matches = get<List<GeocodeMatch>>(
+            "api/v1/reverse-geocode",
+            mapOf("place" to point.toLatLonParam(), "type" to "ADDRESS", "numResults" to "1"),
+            "Address lookup is unavailable right now.",
+        )
+        val match = matches.firstOrNull() ?: return null
+        val street = match.street ?: return null
+        val number = match.houseNumber ?: return null
+        return if (approximateMeters(point, LonLat(match.lon, match.lat)) <= 80) "$number $street" else null
+    }
+
+    /** Up to six ways to make the trip. Transit uses timetables; the other modes are street routes. */
+    suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Instant? = null): List<Journey> {
+        val transit = mode == TravelMode.TRANSIT
+        val params = buildMap {
+            put("fromPlace", from.toLatLonParam())
+            put("toPlace", to.toLatLonParam())
+            put("transitModes", if (transit) "TRANSIT" else "")
+            put("directModes", if (transit) "" else mode.motisMode)
+            if (!transit) put("maxDirectTime", "14400")
+            if (departAt != null) {
+                put("time", departAt.toString())
+                put("arriveBy", "false")
+            }
+        }
+        val result = get<PlanResponse>("api/v6/plan", params, "Directions are unavailable right now.")
+        return (if (transit) result.itineraries else result.direct).take(6)
+    }
+
+    /**
+     * The address of the basemap archive. The web build names it after its contents
+     * (maps/calgary.<hash>.pmtiles) and lists it in offline-assets.json.
+     */
+    suspend fun mapArchiveUrl(fallbackArchive: String): String {
+        val listed = runCatching {
+            get<OfflineAssets>("offline-assets.json", emptyMap(), "The map is unavailable right now.")
+        }.getOrNull()?.files?.firstOrNull { it.startsWith("maps/") && it.endsWith(".pmtiles") }
+        return base.resolve(listed ?: "maps/$fallbackArchive").toString()
+    }
+}
+
+internal fun GeocodeMatch.toPlace(): Place {
+    val railModes = setOf("TRAM", "RAIL", "SUBURBAN", "METRO")
+    val kind = when {
+        type == "STOP" && modes.any { it in railModes } -> "station"
+        type == "STOP" -> "stop"
+        category != null && category != "none" -> category.replace(Regex("_\\d+$"), "")
+        else -> type.lowercase()
+    }
+    val address = if (houseNumber != null && street != null) "$houseNumber $street" else null
+    return Place(
+        id = "motis:" + id.ifEmpty { listOf(type, name, lon, lat).joinToString(":") },
+        name = name,
+        point = LonLat(lon, lat),
+        kind = kind,
+        area = areas.firstOrNull()?.name?.takeIf { it.isNotBlank() },
+        address = address?.takeIf { it != name },
+        stopIds = if (type == "STOP" && id.isNotEmpty()) listOf(id) else emptyList(),
+    )
+}
+
+private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+    enqueue(object : Callback {
+        override fun onResponse(call: Call, response: Response) = continuation.resume(response)
+        override fun onFailure(call: Call, e: IOException) {
+            if (!continuation.isCancelled) continuation.resumeWithException(e)
+        }
+    })
+    continuation.invokeOnCancellation { cancel() }
+}

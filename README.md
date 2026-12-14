@@ -1,34 +1,48 @@
 # Wayline
 
-Wayline is a privacy-first, open-source web map built for worldwide use. The current pilot covers Calgary and nearby communities, where you can search for places, get directions, plan transit trips, and download the area for offline browsing.
+Wayline is a privacy-first, open-source web map built on [OpenStreetMap](https://www.openstreetmap.org/). It works anywhere on the map, and one configured region adds full place search, local transit and an offline download.
 
-## How Wayline works
+## What it does
 
-Wayline uses Google Maps as a reference for where search, results, map controls, and place details belong. Its colors, icons, and map styling are its own. On wide screens, you can browse a category, open a place, and keep the results and the map in view. The Overview tab puts the address, hours, website, and phone together when those details are available.
+- **Map and search:** a vector map in light and dark, place and address search, and category browsing with filters.
+- **Place pages:** hours, contact details, photos from Wikimedia Commons and Panoramax, and short overviews.
+- **Directions:** driving, cycling, walking and transit routes, with spoken turn-by-turn guidance in the browser.
+- **Editing:** people can suggest fixes, add missing places, or edit the map, and every change goes to OpenStreetMap.
+- **Offline:** the configured region can be downloaded for browsing and place search without a connection.
+- **Android:** a native app in [android/](android/README.md) draws the same map and talks to the same server.
 
-The browser draws the map from vector tiles and reads just the parts of the archive needed for the current view. MapLibre GL JS uses WebGL, with a Leaflet and Canvas fallback. The worldwide design pairs an online basemap with regional downloads and services. In the current Calgary pilot, place suggestions and category filters run locally, the Calgary download supports offline browsing and place search, and directions and departure boards use the local MOTIS service.
+## Run it locally
 
-See the [architecture guide](docs/architecture.md) for how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
+You need Node.js 22.18 or newer (the build alone works on 20.19+ or 22.12+).
 
-## Tools
+```sh
+npm ci
+npm run tools:install   # PMTiles and MOTIS, on Linux x64 and arm64
+npm run data:prepare    # map and place data for the region in config/region.json
+npm run dev
+```
 
-- TypeScript, Vite, and Node.js for the web app and build tools.
-- MapLibre GL JS and Leaflet for map rendering, with OpenStreetMap data from Protomaps and [PMTiles](https://github.com/protomaps/go-pmtiles/releases).
-- [MOTIS](https://github.com/motis-project/motis/releases/tag/v2.11.4) for address search and routing with Calgary Transit data.
-- Osmium for OpenStreetMap data preparation, Lucide for icons, and Caddy for self-hosting.
+Add `-- --routing` to the `data:prepare` step to build the MOTIS graph that address search and directions use.
 
-## Place overviews
+On other platforms, install the [PMTiles](https://github.com/protomaps/go-pmtiles/releases) and [MOTIS](https://github.com/motis-project/motis/releases/tag/v2.11.4) releases yourself. Some data steps also need [Osmium](https://osmcode.org/osmium-tool/). To use another city, change [`config/region.json`](config/region.json); nothing else in the code names a city.
 
-Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
+For a production build, run `npm run build` and then `npm start`. Before a pull request, run `npm run check`, `npm test` and `npm run build`.
 
-## Area outlines
+## Documentation
 
-Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.
+- [Architecture](docs/architecture.md): how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
+- [Preparing map and place data](docs/data.md): place overviews, area outlines, traffic lights and parking, and search filters.
+- [Place contributions](docs/contributions.md): suggesting edits, adding places, and the full map editor.
+- [Place photos](docs/commons-photos.md): Wikimedia Commons and Panoramax photos, and photo uploads.
+- [Accounts](docs/accounts.md): Wayline accounts and OpenStreetMap sign-in.
+- [Transit](docs/transit.md): trip planning, the Transitous gateway, and departure boards.
+- [Turn-by-turn navigation](docs/navigation.md): Valhalla routes and spoken guidance.
+- [Moving a server](docs/migration.md): steps a live server needs after a change.
+- [Google Maps reference](docs/google-maps/README.md): how Google Maps behaves, and where Wayline matches it.
+- [Contributing](AGENTS.md): rules for anyone changing the code, people and coding agents alike.
 
-## Search filters
+## License
 
-Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. To make known price tiers searchable, add a `priceLevel` from 1 to 4 under the place’s OSM type and ID in `config/search-overrides.json`. The Price control is available when matching places have price tiers.
+Copyright (c) 2026 Wayline contributors.
 
-## Transit departures
-
-Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep Calgary Transit vehicle positions and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+Wayline is under the [GNU General Public License, version 3](LICENSE) or, at your option, any later version (`GPL-3.0-or-later`). Notices for the data and code it builds on are in [licenses/](licenses/).

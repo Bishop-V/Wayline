@@ -1,34 +1,61 @@
 import './style.css';
 
 import region from '../config/region.json';
-import { areaAt, areaByReference, areaForPlace, isLocality, isPopulatedPlace, loadAreas } from './areas';
+import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, loadAreas } from './areas';
+import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
+import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
+import type { EditorHooks } from './place-editor';
+import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
+import { setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
-import type { MapClick, MapView } from './map-renderer';
+import type { MapClick, MapView, MeasureEdit } from './map-renderer';
+import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
+import type { MenuItem } from './map-context-menu';
+import { setupMapLayers } from './map-layers-ui';
+import { matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
+import { setupRecents } from './recents';
+import { formatCoordinates, formatMeasuredArea, formatMeasuredDistance, formatShortMeasuredDistance, pathLength, polygonArea } from './map-measure';
+import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
+import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
-import { decodeLine, geocode, hasRouteElevation, nearbyAddress, planRoute } from './motis';
+import { decodeLine, geocode, hasRouteElevation, nearbyAddress, routeDistance } from './motis';
+import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
+import type { DriveAvoidOption } from './drive-options';
+import { parseRouteLink, routeLinkHash } from './route-link';
+import type { LinkStop, RouteLink } from './route-link';
+import { createRouteSearchPanel, journeyRouteLine } from './route-search';
+import { planRoute } from './routing';
+import { valhallaServes } from './valhalla';
+import type { StreetMode } from './valhalla';
 import type { Journey, Mode, RouteOptions } from './motis';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours } from './place-hours';
 import { setPlacePhoto } from './place-photos';
-import { appendWheelchairAccess, localitySubtitle, placeRating, wheelchairLabels } from './place-presentation';
-import { renderRows, resultRow } from './place-results';
-import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
+import { renderPlaceMedia } from './place-media';
+import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
+import { renderRows, resultRow, suggestionSubtitle } from './place-results';
+import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import {
-  browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
+  browseCandidates, categories, coversWorld, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, widenBounds,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
-import { asset, basemapPoint, onlineBasemap, showMapStatus, supportedPoint } from './region';
-import { regionalDateFormat } from './region-time';
-import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl } from './reviews';
-import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail } from './route-presentation';
+import { liveCoverPhotos } from './commons-live';
+import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus } from './region';
+import { saveLocation, saveView, startView } from './start-view';
+import type { StartView } from './start-view';
+import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
+import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, sortReviews } from './reviews';
+import type { ReviewSort } from './reviews';
+import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
+import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell } from './weather';
@@ -83,11 +110,11 @@ function storeLocal(key: string, value: unknown) {
   try { localStorage.setItem('wayline:' + key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
-type View = 'explore' | 'route' | 'saved';
+type View = 'explore' | 'route' | 'saved' | 'recents';
 type Destination = 'to' | `stop-${number}`;
 type Endpoint = 'from' | Destination;
 type RecentSearch = { query: string } | { place: Place };
-const views: View[] = ['explore', 'route', 'saved'];
+const views: View[] = ['explore', 'route', 'saved', 'recents'];
 const searchInput = byId<HTMLInputElement>('search-input');
 const searchLoading = byId('search-loading');
 const cancelNearbySearch = byId<HTMLButtonElement>('cancel-nearby-search');
@@ -101,6 +128,7 @@ const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
+const searchWider = byId<HTMLButtonElement>('search-wider');
 const routeStatus = byId('route-status');
 const savedStatus = byId('saved-status');
 const resultsPanel = byId('results-panel');
@@ -119,11 +147,13 @@ const browseCategory = byId<HTMLSelectElement>('browse-category');
 const browseOpen = byId<HTMLInputElement>('browse-open-now');
 const browseRating = byId<HTMLSelectElement>('browse-rating');
 const browsePrice = byId<HTMLSelectElement>('browse-price');
+const browseCuisine = byId<HTMLSelectElement>('browse-cuisine');
 const refreshSearch = byId<HTMLInputElement>('refresh-search');
 const searchResultArea = byId<HTMLButtonElement>('search-result-area');
 const mapMenu = byId<HTMLDialogElement>('map-menu');
 const settings = byId<HTMLDialogElement>('settings');
 const themeSelect = byId<HTMLSelectElement>('theme-preference');
+const distanceUnitsSelect = byId<HTMLSelectElement>('distance-units-preference');
 const clockSwitch = byId<HTMLInputElement>('clock-preference');
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const menuButtons = document.querySelectorAll<HTMLButtonElement>('button[aria-controls="map-menu"]');
@@ -200,18 +230,22 @@ const searchLoads = new Set<symbol>();
 
 let activeBrowse: BrowseQuery | undefined;
 let submittedSearch: string | undefined;
-let refreshOnMove = false;
+let refreshOnMove = readLocal<boolean>('refresh-search-on-move', false) === true;
 let browseLocation: { point: Point; name?: string; radius?: number } | undefined;
 let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let categoryViewport: ReturnType<MapView['browseViewport']> | undefined;
 let categoryOrigin: Point | undefined;
+/** How many times the person asked to search a wider area than the map shows; each time is 4 times wider. */
+let searchWidening = 0;
 let categoryFrame: symbol | undefined;
 let explorePins: Place[] = [];
+let routeAlongPins: Place[] = [];
 let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
+let hoverPreview: { hide(): void } | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
 let initialLocationPending = true;
@@ -293,11 +327,14 @@ function syncSearchPanelToggle() {
     }
   }
   const hasQuery = searchInput.value.length > 0;
-  const hasPanelToClose = !draftingSearch && (hasFullResults() || Boolean(detail) || view === 'saved');
-  toggle.hidden = !hasPanelToClose;
-  byId('tab-route').hidden = hasPanelToClose;
-  const label = detail && !hasSeparatePlacePane() && !hasResultsBehindDetail() ? 'Close details'
-    : hasQuery || hasFullResults() ? 'Clear search and close panel' : open ? 'Close panel' : 'Show panel';
+  const clearDraft = draftingSearch && hasQuery;
+  const hasPanelToClose = !draftingSearch && (hasFullResults() || Boolean(detail) || view === 'saved' || view === 'recents');
+  const showClear = hasPanelToClose || clearDraft;
+  toggle.hidden = !showClear;
+  byId('tab-route').hidden = showClear;
+  const label = clearDraft ? 'Clear search'
+    : detail && !hasSeparatePlacePane() && !hasResultsBehindDetail() ? 'Close details'
+      : hasQuery || hasFullResults() ? 'Clear search and close panel' : open ? 'Close panel' : 'Show panel';
   syncNearbySearchControl();
   syncSearchDetailBack(detail?.querySelector<HTMLButtonElement>('.detail-back'));
   if (toggle.dataset.tooltip === label && toggle.getAttribute('aria-expanded') === String(open)) return;
@@ -306,7 +343,7 @@ function syncSearchPanelToggle() {
   toggle.replaceChildren(icon(open || hasQuery ? 'x' : 'panel-left-open'));
 }
 function visiblePlaceDetail() {
-  if (resultsPanel.hidden || view === 'route') return;
+  if (resultsPanel.hidden || view === 'route' || view === 'recents') return;
   const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
   if (!detail.hidden) return detail;
 }
@@ -363,8 +400,8 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : [];
-  mapView?.setResultPins(places.filter((place) => basemapPoint(place.point)), view === 'explore' && activeBrowse?.category === 'food');
+  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : view === 'recents' ? recents.places() : routeAlongPins;
+  mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
   if (draftingSearch) updateBrowse();
@@ -386,7 +423,12 @@ function switchView(next: View, openPanel = true) {
   for (const item of views) {
     byId('view-' + item).hidden = item !== next;
   }
-  searchInput.placeholder = next === 'explore' && activeBrowse?.category ? categories[activeBrowse.category].title : 'Search Wayline';
+  // The side bar marks Saved or Recents while its panel is open, as Google's left rail does.
+  for (const link of document.querySelectorAll<HTMLButtonElement>('.map-sidebar [data-view-link]')) {
+    if (link.dataset.viewLink === next && (next === 'saved' || next === 'recents')) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (!nearbyChooser) searchInput.placeholder = 'Search Wayline';
   if (next === 'saved') renderSaved();
   if (openPanel) setPanelOpen(true);
   if (changed) panelContent.scrollTop = 0;
@@ -396,6 +438,7 @@ function switchView(next: View, openPanel = true) {
     else mapView?.setRoute();
   }
   syncResultPins();
+  syncSearchTag();
 }
 
 function rememberSearch(entry: RecentSearch) {
@@ -413,6 +456,18 @@ function selectSearchResult(place: Place) {
   const { id, name, point, kind, osm, area, address, houseNumber, street, source } = place;
   rememberSearch({ place: { id, name, point, kind, osm, area, address, houseNumber, street, source } });
   selectPlace(place);
+}
+
+/** A search that names one place opens that place instead of a list, as on Google Maps. */
+function openDirectMatch(place: Place, query: string) {
+  const typed = 'query:' + normalize(query);
+  recentSearches = recentSearches.filter((item) => !('query' in item) || 'query:' + normalize(item.query) !== typed);
+  submittedSearch = undefined;
+  syncResultsMode();
+  displayPlaces('', []);
+  exploreStatus.textContent = '';
+  searchInput.value = place.name;
+  selectSearchResult(place);
 }
 
 function canShowSearchExtras() {
@@ -453,15 +508,15 @@ function dismissSearchExtras() {
   syncSearchExtras();
 }
 
-function renderRecentSearches(showAll = false) {
-  if (!showAll && renderedRecentSearches === recentSearches) return;
+function renderRecentSearches() {
+  if (renderedRecentSearches === recentSearches) return;
   renderedRecentSearches = recentSearches;
-  const entries = showAll ? recentSearches : recentSearches.slice(0, 5);
-  const rows = entries.map((entry) => {
+  const entries = recentSearches.slice(0, 5);
+  const rows: HTMLElement[] = entries.map((entry) => {
     const title = 'query' in entry ? entry.query : entry.place.name;
     const place = 'place' in entry ? entry.place : undefined;
     const subtitle = place && (place.address || (place.houseNumber && place.street && `${place.houseNumber} ${place.street}`) || place.area);
-    return resultRow(icon('clock'), title, subtitle, () => {
+    const row = resultRow(icon('clock'), title, subtitle, () => {
       if (searchClosePending) closeSearchPanel();
       dismissSearchExtras();
       if ('place' in entry) {
@@ -473,16 +528,32 @@ function renderRecentSearches(showAll = false) {
       byId<HTMLFormElement>('search-form').requestSubmit();
       searchInput.focus({ preventScroll: true });
     });
-  });
-  if (!showAll && recentSearches.length > entries.length) {
-    const more = element('button', 'text-button more-recent-searches', 'More recent searches');
-    more.type = 'button';
-    more.addEventListener('click', () => {
-      renderRecentSearches(true);
-      recentSearchPanel.querySelectorAll('button')[entries.length]?.focus();
+    const item = element('div', 'recent-search-item');
+    const remove = element('button', 'icon-button recent-search-remove');
+    remove.type = 'button';
+    remove.title = 'Remove';
+    remove.setAttribute('aria-label', `Remove ${title} from recent searches`);
+    remove.append(icon('x'));
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      recentSearches = recentSearches.filter((candidate) => candidate !== entry);
+      storeLocal('recent-searches', recentSearches);
+      renderRecentSearches();
+      syncSearchExtras();
+      searchInput.focus({ preventScroll: true });
     });
-    rows.push(more);
-  }
+    item.append(row, remove);
+    return item;
+  });
+  // As on Google Maps, the list ends with a way into the full Recents panel.
+  const more = element('button', 'text-button more-recent-searches', 'More from recent history');
+  more.type = 'button';
+  more.addEventListener('click', () => {
+    if (searchClosePending) closeSearchPanel();
+    dismissSearchExtras();
+    openView('recents');
+  });
+  rows.push(more);
   recentSearchPanel.replaceChildren(...rows);
 }
 
@@ -552,10 +623,10 @@ function dismissCopyConfirmation() {
 
 clipboardDismiss.addEventListener('click', dismissCopyConfirmation);
 
-async function copyToClipboard(value: string, prompt: string, trigger: HTMLButtonElement) {
+async function copyToClipboard(value: string, prompt: string, trigger?: HTMLButtonElement) {
   try {
     await navigator.clipboard.writeText(value);
-    const container = trigger.closest('dialog[open]') ?? byId('app');
+    const container = trigger?.closest('dialog[open]') ?? byId('app');
     if (clipboardToast.parentElement !== container) container.append(clipboardToast, clipboardStatus);
     window.clearTimeout(clipboardTimer);
     clipboardTrigger = trigger;
@@ -568,7 +639,7 @@ async function copyToClipboard(value: string, prompt: string, trigger: HTMLButto
   }
 }
 
-function share(place: Place, button: HTMLButtonElement) {
+function placeLink(place: Place) {
   const url = new URL(location.href);
   url.search = '';
   const [lon, lat] = place.point;
@@ -576,7 +647,38 @@ function share(place: Place, button: HTMLButtonElement) {
   const reference = placeReference(place);
   if (reference) params.set('place', reference);
   url.hash = params.toString();
-  return copyToClipboard(url.href, 'Copy this map link', button);
+  return url.href;
+}
+function share(place: Place, button: HTMLButtonElement) {
+  return copyToClipboard(placeLink(place), 'Copy this map link', button);
+}
+/** A link that opens these directions again: the same stops, mode, trip time and route options. */
+function directionsLink() {
+  const sides = routeSides();
+  if (!sides.every((side) => endpoints[side])) return;
+  const stops: LinkStop[] = sides.map((side) => {
+    const place = endpoints[side]!;
+    if (isDeviceEndpoint(place)) return { here: true };
+    const name = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? undefined : place.name;
+    return { point: place.point, reference: placeReference(place), name };
+  });
+  const form = new FormData(routeForm);
+  const timing = routeTiming.value;
+  const link: RouteLink = {
+    stops,
+    mode: mode(),
+    ...((timing === 'depart' || timing === 'arrive') && routeDate.value ? { timing: { kind: timing, at: routeDate.value } } : {}),
+    avoid: parseDriveAvoid(form.getAll('drive-avoid')),
+    preference: String(form.get('route-preference') ?? ''),
+  };
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = routeLinkHash(link);
+  return url.href;
+}
+function shareDirections(button: HTMLButtonElement) {
+  const link = directionsLink();
+  if (link) return copyToClipboard(link, 'Copy this directions link', button);
 }
 
 function focusMap() {
@@ -594,7 +696,44 @@ function dismissDroppedPin(restoreFocus = false) {
   if (restoreFocus && wasFocused) focusMap();
 }
 
+/** The map and app hooks the place editor needs. The editor itself loads only when someone uses it. */
+function placeEditorHooks(): EditorHooks {
+  return {
+    map: () => {
+      const map = mapView;
+      return map && {
+        viewport: () => map.browseViewport(),
+        focus: (point, keepMarker) => {
+          map.mark(point, true);
+          if (!keepMarker) map.clearMark();
+        },
+        clearMarker: () => map.clearMark(),
+        zoomIn: () => map.zoomIn(),
+        onMoveEnd: (callback) => map.onMoveEnd(callback),
+      };
+    },
+    openFeature: (feature, point, name) => {
+      void findPlaceByReference(feature).catch(() => undefined).then((match) => selectPlace(match
+        ?? { id: 'osm:' + feature, osm: feature, name: name ?? 'Place', point, kind: '' }));
+    },
+    beforeStart: () => {
+      if (mapMenu.open) closeMapMenu();
+      dismissDroppedPin();
+    },
+  };
+}
+
+function addMissingPlace(near?: Point) {
+  void import('./place-editor').then(({ startAddPlace }) => startAddPlace(placeEditorHooks(), near));
+}
+
+onMovePlace((place, feature) => {
+  void import('./place-editor').then(({ startMovePlace }) => startMovePlace(placeEditorHooks(),
+    { feature, name: place.name, point: place.point }));
+});
+
 function showDroppedPin(place: Place, fly: boolean) {
+  stopMeasuring();
   cancelPlaceSelection();
   clearAreaTrail();
   dismissDroppedPin();
@@ -618,7 +757,10 @@ function showDroppedPin(place: Place, fly: boolean) {
   const copy = action('', 'share-2', () => { void share(place, copy); });
   copy.setAttribute('aria-label', 'Share dropped pin');
   copy.dataset.tooltip = 'Share';
-  droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, copy);
+  const add = addPlacesEnabled ? action('', 'map-pin-plus', () => addMissingPlace(place.point)) : undefined;
+  add?.setAttribute('aria-label', 'Add a missing place here');
+  if (add) add.dataset.tooltip = 'Add a missing place';
+  droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, ...(add ? [add] : []), copy);
   droppedPin.hidden = false;
   mapView?.mark(place.point, fly);
   if (fly) byId('dropped-pin-title').focus({ preventScroll: true });
@@ -635,6 +777,280 @@ function showDroppedPin(place: Place, fly: boolean) {
     address.textContent = 'Near ' + match;
     address.hidden = false;
   }).catch(() => {});
+}
+
+// The map's right-click menu (long press on touch screens), with the same items as Google Maps' menu.
+const measurePanel = byId('measure-panel');
+const printSheet = byId('print-sheet');
+let measurePoints: Point[] = [];
+let measureClosed = false;
+const contextMenu = createContextMenu(byId('map').parentElement!, (restoreFocus) => { if (restoreFocus) focusMap(); });
+const coarsePointer = matchMedia('(pointer: coarse)');
+
+const measureEdit: MeasureEdit = {
+  move(index, point) {
+    measurePoints = measurePoints.map((current, i) => i === index ? point : current);
+    drawMeasure();
+  },
+  remove(index) {
+    measurePoints = measurePoints.filter((_, i) => i !== index);
+    if (measurePoints.length < 3) measureClosed = false;
+    if (measurePoints.length) drawMeasure();
+    else stopMeasuring(true);
+  },
+  close() {
+    if (measurePoints.length < 3) return;
+    measureClosed = true;
+    drawMeasure();
+  },
+};
+function drawMeasure() {
+  const closed = measureClosed && measurePoints.length >= 3;
+  const total = pathLength(measurePoints, closed);
+  const label = measurePoints.length > 1 ? formatShortMeasuredDistance(total) : undefined;
+  mapView?.setMeasure(measurePoints, measureEdit, { closed, label });
+  const areaEl = byId('measure-area');
+  if (closed) {
+    areaEl.textContent = 'Total area: ' + formatMeasuredArea(polygonArea(measurePoints));
+    areaEl.hidden = false;
+  } else {
+    areaEl.textContent = '';
+    areaEl.hidden = true;
+  }
+  byId('measure-total').textContent = 'Total distance: ' + formatMeasuredDistance(total);
+}
+function startMeasuring(point?: Point) {
+  dismissDroppedPin();
+  measurePoints = point ? [point] : [];
+  measureClosed = false;
+  byId('measure-hint').textContent = (coarsePointer.matches ? 'Tap' : 'Click') + ' on the map to add to your path';
+  measurePanel.hidden = false;
+  drawMeasure();
+}
+function stopMeasuring(restoreFocus = false) {
+  if (measurePanel.hidden) return;
+  const wasFocused = measurePanel.contains(document.activeElement);
+  measurePanel.hidden = true;
+  measurePoints = [];
+  measureClosed = false;
+  byId('measure-area').hidden = true;
+  mapView?.setMeasure([]);
+  if (restoreFocus || wasFocused) focusMap();
+}
+byId('measure-close').addEventListener('click', () => stopMeasuring(true));
+const recents = setupRecents({
+  open: (place) => void selectPlace(place),
+  search: (query) => {
+    searchInput.value = query;
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    byId<HTMLFormElement>('search-form').requestSubmit();
+  },
+  directions: (places) => directionsThrough(places),
+  copyLinks: (places, button) => void copyToClipboard(places.length === 1 ? placeLink(places[0])
+    : places.map((place) => place.name + '\n' + placeLink(place)).join('\n\n'), 'Copy these map links', button),
+  changed: () => { if (view === 'recents') syncResultPins(); },
+});
+
+/** The words a list of results came from, for the search tag. */
+function searchTagText() {
+  if (submittedSearch) return submittedSearch;
+  const typed = (searchBeforePlace ?? searchInput.value).trim();
+  if (typed) return typed;
+  return activeBrowse ? browseText(activeBrowse) || 'Places' : '';
+}
+
+/** Is the side panel showing something other than the results, such as Saved or Recents? */
+function resultsSetAside() {
+  return Boolean(activeBrowse || submittedSearch) && !draftingSearch && (view === 'saved' || view === 'recents');
+}
+
+/**
+ * Like Google Maps, a list of results that the side panel has set aside for Saved or Recents shrinks to a tag at the top
+ * of the map, and pressing the tag brings the list back. A search that opened one place directly has no list, so no tag.
+ */
+function syncSearchTag() {
+  const searchTag = byId<HTMLButtonElement>('search-tag');
+  const show = resultsSetAside();
+  const text = show ? searchTagText() : '';
+  searchTag.hidden = !text;
+  byId('app').toggleAttribute('data-search-tag', !searchTag.hidden);
+  if (text && searchTag.lastChild?.textContent !== text) {
+    searchTag.replaceChildren(icon('search'), element('span', 'search-tag-text', text));
+    setControlLabel(searchTag, 'Show results for ' + text);
+  }
+}
+byId('search-tag').addEventListener('click', () => {
+  if (view !== 'explore' || resultsPanel.hidden) switchView('explore');
+  syncSearchTag();
+  syncResultPins();
+  resultsList.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+});
+const mapLayers = setupMapLayers({
+  map: () => mapView,
+  origin: () => selected && !selected.id.startsWith('pin:') && !byId('place-detail').hidden
+    ? { point: selected.point, label: 'the selected place' }
+    : devicePoint && { point: devicePoint, label: 'your location' },
+  startMeasuring: () => startMeasuring(),
+  stopMeasuring: () => stopMeasuring(),
+});
+
+function clearRouteStops() {
+  for (const side of routeSides()) {
+    delete endpoints[side];
+    routeInputs[side].value = '';
+  }
+}
+/** Google's "Directions from here": this spot becomes the start, and any destination already chosen stays. */
+function directionsFrom(place: Place) {
+  pendingRouteOrigin = undefined;
+  if (view !== 'route') clearRouteStops();
+  resetRoute();
+  routeStatus.textContent = '';
+  switchView('route');
+  setEndpoint('from', place);
+  if (planSelectedEndpoints()) return;
+  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  routeInputs[next ?? 'from'].focus();
+}
+/**
+ * Directions through places picked in Recents, as Google's Recents does: one place is a trip from where you are,
+ * and several make a trip from the first through the rest in the order they were picked.
+ */
+function directionsThrough(places: Place[]) {
+  if (places.length === 1) {
+    void openDirections(places[0]);
+    return;
+  }
+  const [start, ...stops] = places.slice(0, maxDestinations + 1);
+  // Transit plans one destination, so several stops are driven, as on Google Maps.
+  if (stops.length > 1 && mode() === 'TRANSIT') routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="CAR"]')!.checked = true;
+  pendingRouteOrigin = undefined;
+  resetRoute();
+  routeStatus.textContent = '';
+  switchView('route');
+  setRouteStopCount(stops.length);
+  setEndpoint('from', start);
+  stops.forEach((place, index) => setEndpoint(routeStops[index], place));
+  editRouteStops();
+  planSelectedEndpoints();
+}
+/** Google's "Directions to here": with directions already open, the start stays; otherwise it starts where you are. */
+function directionsToHere(place: Place) {
+  if (view !== 'route' || !routeInputs.from.value.trim()) {
+    void openDirections(place);
+    return;
+  }
+  resetRoute();
+  routeStatus.textContent = '';
+  setEndpoint(routeStops.at(-1)!, place);
+  if (planSelectedEndpoints()) return;
+  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  if (next) routeInputs[next].focus();
+}
+
+/** Google's "Search nearby": the search box searches around this spot, with categories to pick from. */
+function searchNearbySpot(place: Place) {
+  dismissDroppedPin();
+  if (view !== 'explore') switchView('explore');
+  if (isPanelCollapsed()) setPanelOpen(true);
+  closeNearbyChooser();
+  // The chooser normally belongs to a place page's Nearby button; here the search box stands in for it.
+  openNearbyChooser(place, document.createElement('button'));
+  searchInput.focus({ preventScroll: true });
+}
+
+/** Google's "Add a missing place": the guided editor where it is on, otherwise OpenStreetMap's editor at this spot. */
+/**
+ * Opens the full map editor where the map is now, or at a point. It loads only when first used.
+ * #edit in the address opens it too, and #edit=zoom/latitude/longitude opens it at a spot.
+ */
+function openMapEditor(at?: Point, zoom?: number) {
+  const map = mapView;
+  if (!fullEditorEnabled || !map) return;
+  hoverPreview?.hide();
+  const viewport = map.browseViewport();
+  const center = at ?? viewport.center;
+  void import('./editor/editor').then(({ openEditor }) => openEditor({
+    center, zoom: zoom ?? Math.max(viewport.zoom, at ? 18 : 17), theme,
+    onClose: (closed) => {
+      if (new URLSearchParams(location.hash.slice(1)).has('edit')) history.replaceState(history.state, '', location.pathname + location.search);
+      map.centerOn(closed.center);
+      focusMap();
+    },
+  })).catch(() => showMapStatus('The map editor could not load. Check your connection and try again.'));
+}
+
+function openEditorFromAddress() {
+  const value = new URLSearchParams(location.hash.slice(1)).get('edit');
+  if (value === null) return;
+  const [zoom, lat, lon] = value.split('/').map(Number);
+  const spot = Number.isFinite(lat) && Number.isFinite(lon) && value.includes('/') ? [lon, lat] as Point : undefined;
+  openMapEditor(spot, spot && Number.isFinite(zoom) ? zoom : undefined);
+}
+
+function addMissingPlaceAt(point: Point) {
+  if (addPlacesEnabled) { addMissingPlace(point); return; }
+  window.open(`${osmWebsite}/edit#map=19/${point[1].toFixed(6)}/${point[0].toFixed(6)}`, '_blank', 'noopener');
+}
+
+/** Google's "Report a data problem": a note about the place under the pointer, or about the spot itself. */
+function reportProblem(point: Point, place?: Place) {
+  if (place && contributionsEnabled && osmFeature(place)) openContribution(place, 'note');
+  else reportProblemAt(point);
+}
+
+/** Google's "Print": prints the map as it looks now, without the panels around it. */
+async function printMap() {
+  const picture = await mapView?.snapshot().catch(() => undefined);
+  const image = byId<HTMLImageElement>('print-map');
+  if (picture) {
+    image.src = picture;
+    await image.decode().catch(() => undefined);
+  }
+  byId('print-center').textContent = formatCoordinates(mapView?.center() ?? [region.center[0], region.center[1]]);
+  document.documentElement.toggleAttribute('data-print-picture', Boolean(picture));
+  printSheet.hidden = false;
+  window.print();
+}
+window.addEventListener('afterprint', () => {
+  printSheet.hidden = true;
+  document.documentElement.removeAttribute('data-print-picture');
+  byId<HTMLImageElement>('print-map').removeAttribute('src');
+});
+
+function openMapContextMenu(x: number, y: number, keyboard: boolean) {
+  const map = mapView;
+  if (!map || document.documentElement.classList.contains('navigating')) return;
+  hoverPreview?.hide();
+  const point = map.pointAt(x, y);
+  const place = map.placeAt(x, y);
+  const spot = place ?? pin(point);
+  const coordinates = formatCoordinates(point);
+  const items: MenuItem[] = [
+    { label: coordinates, className: 'map-context-coordinates', title: 'Copy coordinates',
+      run: () => { void copyToClipboard(coordinates, 'Copy these coordinates', document.createElement('button')); } },
+    { label: 'Share this location', run: () => { void share(place ?? pin(point), document.createElement('button')); } },
+    { label: 'Directions from here', run: () => directionsFrom(spot) },
+    { label: 'Directions to here', run: () => directionsToHere(spot) },
+    { label: 'What’s here?', run: () => {
+      stopMeasuring();
+      if (place) clickMap(place.point, place);
+      else showDroppedPin(pin(point), false);
+    } },
+    { label: 'Search nearby', run: () => searchNearbySpot(place ?? pin(point, 'this spot')) },
+    { label: 'Print', run: () => { void printMap(); } },
+    { label: 'Add a missing place', run: () => addMissingPlaceAt(point) },
+    ...(fullEditorEnabled ? [{ label: 'Edit the map here', run: () => openMapEditor(point) }] : []),
+    { label: 'Report a data problem', run: () => reportProblem(point, place) },
+    ...(measurePanel.hidden
+      ? [{ label: 'Measure distance', run: () => startMeasuring(point) }]
+      : [
+          { label: 'Distance to here', run: () => { measureClosed = false; measurePoints = [...measurePoints, point]; drawMeasure(); } },
+          { label: 'Clear measurement', run: () => stopMeasuring(true) },
+        ]),
+  ];
+  const { left, top } = byId('map').getBoundingClientRect();
+  contextMenu.open(items, { clientX: left + x, clientY: top + y }, keyboard);
 }
 
 function addDetailRow(list: HTMLElement, glyph: string, label: string | HTMLElement) {
@@ -684,18 +1100,27 @@ function renderHoursStatus(label: HTMLElement, open: boolean, transition: string
   if (transition) label.append(' · ' + transition);
 }
 
-function openingHoursLabel(value: string, now = new Date()) {
-  const status = placeHours(value, now, clock24h);
+/** The place's clock for opening hours, kept on the element so a clock-format change can redraw it. */
+const hoursZone = (point: Point) => timeZoneAt(point) ?? '-';
+const zoneFromData = (value = '-') => value === '-' ? null : value;
+
+function openingHoursLabel(value: string, point: Point, now = new Date()) {
+  const zone = hoursZone(point);
+  const status = placeHours(value, now, clock24h, zoneFromData(zone));
   if (!status) return;
   const label = element('span');
   label.dataset.openingStatus = value;
+  label.dataset.hoursZone = zone;
   renderHoursStatus(label, status.open, status.transition);
   return label;
 }
 
+/** What Suggest new hours does under a place's hours, kept beside the element so a redraw keeps it. */
+const hoursSuggestions = new WeakMap<HTMLElement, () => void>();
+
 function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   const summary = element('summary');
-  const current = placeHours(value, new Date(), clock24h);
+  const current = placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone));
   hours.replaceChildren();
   if (current) {
     const label = element('span');
@@ -714,15 +1139,26 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
     hours.append(summary, element('p', '', schedule));
   }
   summary.append(icon('chevron-down'));
+  const suggest = hoursSuggestions.get(hours);
+  if (suggest) {
+    const link = element('button', 'hours-suggest', 'Suggest new hours');
+    link.type = 'button';
+    link.addEventListener('click', suggest);
+    hours.append(link);
+  }
 }
 
-function addHoursRow(list: HTMLElement, value: string) {
+function addHoursRow(list: HTMLElement, value: string, place: Place) {
   if (value.trim() === '24/7') {
     addDetailRow(list, 'clock', element('span', 'hours-open', 'Open 24 hours'));
     return;
   }
   const hours = element('details', 'detail-hours');
   hours.dataset.openingHours = value;
+  hours.dataset.hoursZone = hoursZone(place.point);
+  if (contributionsEnabled && osmFeature(place)) {
+    hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
+  }
   renderHoursSchedule(hours, value);
   addDetailRow(list, 'clock', hours);
 }
@@ -752,12 +1188,18 @@ function addPhoneRows(list: HTMLElement, value: string) {
   }
 }
 
+/** How long a place page waits for a Commons photo before it opens without one; a later photo still becomes the cover. */
+const coverPhotoWaitMs = 1200;
+
 function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto[]) {
+  // A photo found after the page opened takes the place of the placeholder.
+  if (photos.length) heading.parentElement?.querySelector(':scope > .detail-cover-placeholder')?.remove();
   function showPlaceholder() {
     if (isBusiness(place)) {
       const placeholder = element('div', 'detail-cover-placeholder');
       placeholder.setAttribute('aria-hidden', 'true');
-      placeholder.append(icon('store'));
+      // The cover shows the same sign as the place's pin and category line.
+      placeholder.append(poiIcon(place));
       heading.before(placeholder);
     }
   }
@@ -925,29 +1367,45 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     return;
   }
   const list = element('ul', 'detail-review-list');
-  for (const review of reviews) {
-    const item = element('li');
-    const author = element('strong', '', review.nickname || 'Mangrove reviewer');
-    const byline = element('div', 'detail-review-byline');
-    byline.append(author);
-    if (review.rating !== undefined) {
-      const rating = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(review.rating / 20);
-      byline.append(element('span', '', rating + ' / 5'));
-    }
-    item.append(byline);
-    if (review.opinion) item.append(element('p', 'detail-review-opinion', review.opinion));
-    const credit = element('div', 'detail-review-credit');
-    if (review.issued) {
-      const date = new Date(review.issued * 1000);
-      const stamp = element('time', '', date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }));
-      stamp.dateTime = date.toISOString();
-      credit.append(stamp, ' · ');
-    }
-    const license = reviewLicenses[review.license];
-    credit.append(externalLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', externalLink(license.name, license.url));
-    item.append(credit);
-    list.append(item);
+  const renderItems = (order: ReviewSort) => {
+    list.replaceChildren(...sortReviews(reviews, order).map((review) => {
+      const item = element('li');
+      const author = element('strong', '', review.nickname || 'Mangrove reviewer');
+      const byline = element('div', 'detail-review-byline');
+      byline.append(author);
+      if (review.rating !== undefined) {
+        const rating = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(review.rating / 20);
+        byline.append(element('span', '', rating + ' / 5'));
+      }
+      item.append(byline);
+      if (review.opinion) item.append(element('p', 'detail-review-opinion', review.opinion));
+      const credit = element('div', 'detail-review-credit');
+      if (review.issued) {
+        const date = new Date(review.issued * 1000);
+        const stamp = element('time', '', date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }));
+        stamp.dateTime = date.toISOString();
+        credit.append(stamp, ' · ');
+      }
+      const license = reviewLicenses[review.license];
+      credit.append(externalLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', externalLink(license.name, license.url));
+      item.append(credit);
+      return item;
+    }));
+  };
+  if (reviews.length >= 2) {
+    const sortLabel = element('label', 'detail-reviews-sort');
+    const select = element('select');
+    select.setAttribute('aria-label', 'Sort reviews');
+    select.append(
+      new Option('Newest', 'newest'),
+      new Option('Highest rating', 'highest'),
+      new Option('Lowest rating', 'lowest'),
+    );
+    select.addEventListener('change', () => renderItems(select.value as ReviewSort));
+    sortLabel.append('Sort by', select);
+    section.append(sortLabel);
   }
+  renderItems('newest');
   section.append(list);
   panel.append(section);
 }
@@ -1035,11 +1493,12 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   osm.append(icon('external-link'));
   const contactInfo = element('ul', 'detail-info');
   if (!locality && place.address) addCopyDetailRow(contactInfo, 'map-pin', 'Address', place.address);
-  if (place.openingHours) addHoursRow(contactInfo, place.openingHours);
+  if (place.openingHours) addHoursRow(contactInfo, place.openingHours, place);
   const website = websiteUrl(place.website);
   if (website) addWebsiteRow(contactInfo, website);
   if (place.phone) addPhoneRows(contactInfo, place.phone);
   const aboutInfo = element('ul', 'detail-info');
+  if (place.aliases?.length) addDetailRow(aboutInfo, 'tag', 'Also known as ' + place.aliases.join(', '));
   if (!place.address) addCopyDetailRow(aboutInfo, 'map-pin', 'Coordinates', formatPoint(place.point));
   if (place.operator && place.operator !== place.network) addDetailRow(aboutInfo, 'info', 'Operated by ' + place.operator);
   const access = place.wheelchair;
@@ -1071,6 +1530,8 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   preview.hidden = full.hidden = true;
   overviewPanel.append(actions, preview);
   if (contactInfo.childElementCount) overviewPanel.append(contactInfo);
+  if (!locality) renderGoodToKnow(overviewPanel, place, detail.id + '-good-to-know');
+  renderPlaceMedia(overviewPanel, place, photos, (list, index, trigger) => gallery.open(place, list, trigger, index));
   aboutPanel.append(full);
   if (aboutInfo.childElementCount) aboutPanel.append(aboutInfo);
   aboutPanel.append(links);
@@ -1092,7 +1553,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
     renderLocalityRecommendations(overviewPanel, place,
       (item) => { void selectPlace(item); },
       (radius) => searchNearPlace(place, { category: 'hotels' }, radius));
-  }
+  } else renderPlaceContribution(overviewPanel, place);
   renderPlaceCover(heading, place, photos);
   detail.replaceChildren(header, notice, overviewPanel, reviewsPanel, aboutPanel);
   if (transit) {
@@ -1112,6 +1573,8 @@ function clearAreaTrail() {
 }
 
 async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail = true) {
+  // Recents only lists places; a place opened from it gets its page in the explore panel, as on Google Maps.
+  if (view === 'recents') switchView('explore', !isPanelCollapsed());
   cancelInitialLocationCentering();
   stopPanelFrameMotion();
   if (draftingSearch) {
@@ -1133,26 +1596,39 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
   finishPlaceLoading = finish;
   const stillSelected = () => request === shareRequest && view === selectedView;
   try {
-    if (!area && !isLocality(place)) mapView?.mark(place.point, false, place);
-    if (isLocality(place) && !area) {
+    if (!area && !isNameOnly(place)) mapView?.mark(place.point, false, place);
+    if (isNameOnly(place) && !area) {
       area = await areaForPlace(place).catch(() => undefined);
+      // Outside Wayline's own area data, look the boundary up from OpenStreetMap by the label's place and kind.
+      if (!area) area = await remoteArea(place);
       if (!stillSelected()) return;
       place = area?.properties.place ?? place;
     }
     const record = await placeDetails(place).catch(() => place);
     if (!stillSelected()) return;
-    const [photos, overview] = await Promise.all([
+    const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
-      record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined),
+      record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
+        .then((overview) => overview ?? (isNameOnly(record) ? liveOverview(record.wikidata).catch(() => undefined) : undefined)),
     ]);
     if (!stillSelected()) return;
+    // Places outside the photo index lead with their own Commons photos, as soon as they arrive.
+    let photos = indexed;
+    let latePhotos: Promise<PlacePhoto[]> | undefined;
+    if (!photos.length) {
+      const live = liveCoverPhotos(record);
+      const quick = await Promise.race([live, new Promise<undefined>((resolve) => window.setTimeout(resolve, coverPhotoWaitMs))]);
+      if (!stillSelected()) return;
+      if (quick) photos = quick;
+      else latePhotos = live;
+    }
     dismissDroppedPin();
     if (view === 'explore' && hasFullResults() && (hasSeparatePlacePane() || !visiblePlaceDetail())) {
       resultsScrollBeforeDetail = resultsList.scrollTop;
     }
     selected = record;
     selectedArea = area;
-    if (!areaOrigin && (isLocality(place) || place.areaM2 || record.areaM2)) areaOrigin = record;
+    if (!areaOrigin && (isNameOnly(place) || place.areaM2 || record.areaM2)) areaOrigin = record;
     if (!active?.closest('.place-detail')) {
       detailReturnFocus = active instanceof HTMLElement && active.matches('button, input') ? active : undefined;
     }
@@ -1160,6 +1636,15 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
     detail.removeAttribute('data-detail-scrolled');
     renderDetail(detail, record, photos, overview);
+    recents.remember(record, photos);
+    void latePhotos?.then((found) => {
+      if (!found.length) return;
+      recents.setPhoto(record, found);
+      const heading = detail.querySelector<HTMLElement>(':scope > header .detail-heading');
+      if (selected === record && heading && !heading.parentElement?.querySelector(':scope > .detail-photo')) {
+        renderPlaceCover(heading, record, found);
+      }
+    });
     detail.hidden = false;
     detail.removeAttribute('data-sliding-out');
     detail.inert = false;
@@ -1171,11 +1656,13 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     detail.scrollTop = 0;
     if (focusDetail && !resultsPanel.hidden && restoreFocus) detail.querySelector('h2')?.focus({ preventScroll: true });
     if (area) mapView?.showArea(area, fly);
-    else if (isLocality(place)) {
+    else if (isNameOnly(place)) {
       mapView?.clearMark();
       if (fly && isPopulatedPlace(record)) mapView?.fitPoints([record.point], () => {});
-    }
-    else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
+    } else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
+    // A selected city, town or neighbourhood keeps its name on the map, as in Google Maps.
+    if (isNameOnly(place) || isNameOnly(record)) mapView?.selectTitle(record);
+    mapLayers.moved();
   } finally {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
@@ -1195,14 +1682,68 @@ async function openSharedPlace() {
   finishPlaceLoading = finish;
   try {
     const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference) : undefined;
-    const place = match && basemapPoint(match.point) ? match : fallback;
-    if (request !== shareRequest || previousView !== view || !place || !basemapPoint(place.point)) return;
+    const place = match && onMap(match.point) ? match : fallback;
+    if (request !== shareRequest || previousView !== view || !place || !onMap(place.point)) return;
     if (view !== 'explore') switchView('explore');
     await selectPlace(place, true, undefined, false);
   } finally {
     if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
     finish();
   }
+}
+/** Opens a shared directions link: fills in the directions panel and plans the route, as the sender had it. */
+async function openSharedRoute() {
+  const link = parseRouteLink(location.hash);
+  if (!link) return false;
+  cancelPlaceSelection();
+  cancelInitialLocationCentering();
+  const request = ++shareRequest;
+  const finish = beginSearchLoading();
+  finishPlaceLoading = finish;
+  try {
+    const places = await Promise.all(link.stops.map((stop) => stop.here ? undefined : sharedStop(stop)));
+    if (request !== shareRequest) return true;
+    routeForm.querySelector<HTMLInputElement>('input[name="mode"][value="' + link.mode + '"]')!.checked = true;
+    for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
+      input.checked = link.avoid?.includes(input.value as DriveAvoidOption) ?? false;
+    }
+    resetRoute();
+    routeStatus.textContent = '';
+    switchView('route');
+    // Leaving another view cancels pending place requests, so the route waits on its own count from here.
+    const planRequest = shareRequest;
+    setRouteStopCount(places.length - 1);
+    updateRouteStops();
+    const preference = routeForm.querySelector<HTMLInputElement>('input[name="route-preference"][value="' + (link.preference ?? 'recommended') + '"]:not(:disabled)');
+    if (preference) preference.checked = true;
+    routeTiming.value = link.timing?.kind ?? 'now';
+    if (link.timing) routeDate.value = link.timing.at;
+    syncRouteTiming();
+    routeSides().forEach((side, index) => {
+      const place = places[index];
+      if (place) setEndpoint(side, place);
+      else writeRouteField(side, { text: '', place: undefined });
+    });
+    const points = places.filter((place): place is Place => Boolean(place)).map((place) => place.point);
+    // Frame the trip first: trip times are read in the time zone of the map's view.
+    await new Promise<void>((settled) => mapView ? mapView.fitPoints(points, settled) : settled());
+    if (planRequest !== shareRequest || view !== 'route') return true;
+    if (link.stops[0].here) await openDirections();
+    else planSelectedEndpoints();
+    return true;
+  } finally {
+    if (finishPlaceLoading === finish) finishPlaceLoading = undefined;
+    finish();
+  }
+}
+async function sharedStop(stop: Exclude<LinkStop, { here: true }>) {
+  const match = stop.reference
+    ? await findPlaceByReference(stop.reference).catch(() => undefined) ?? await areaByReference(stop.reference).catch(() => undefined)
+    : undefined;
+  if (match && onMap(match.point)) return match;
+  // "Your location" names the reader's own position, so a shared stop never takes that name.
+  const name = stop.name && stop.name !== deviceLocationLabel ? stop.name : undefined;
+  return pin(stop.point, name);
 }
 function setEndpoint(side: Endpoint, place: Place) {
   endpoints[side] = place;
@@ -1230,6 +1771,11 @@ function biasPoint(): Point {
   return mapView?.center() ?? [region.center[0], region.center[1]];
 }
 const hasFullResults = () => Boolean(activeBrowse || submittedSearch);
+/**
+ * Where result distances are measured from: the place a search is near, or the person's own location.
+ * With neither, results show no distance, as in Google Maps, rather than one from the middle of the map.
+ */
+const distanceOrigin = (): Point | undefined => browseLocation?.point ?? devicePoint;
 
 function syncNearbySearchControl() {
   cancelNearbySearch.hidden = !nearbyChooser && (draftingSearch || view !== 'explore' || resultsPanel.hidden
@@ -1246,6 +1792,7 @@ function syncResultsMode() {
   searchResultArea.hidden = !showingResults || refreshSearch.checked;
   syncNearbySearchControl();
   syncSearchExtras();
+  syncSearchTag();
 }
 
 function syncSearchArea() {
@@ -1272,12 +1819,20 @@ function updateBrowse(active?: BrowseQuery) {
   categoryViewport = undefined;
   categoryFrame = undefined;
   categoryOrigin = undefined;
+  searchWidening = 0;
   syncResultsMode();
   byId('browse-filter-bar').hidden = !active;
   browseType.replaceChildren(new Option('All types', ''), ...(active?.kind ? [new Option(kindLabel({ kind: active.kind }), active.kind)] : []));
   browseType.value = active?.kind ?? '';
+  browseCuisine.replaceChildren(
+    new Option('Any cuisine', ''),
+    ...(active?.cuisine ? [new Option(browseCuisineLabel(active.cuisine), active.cuisine)] : []),
+  );
+  browseCuisine.value = active?.cuisine ?? '';
+  if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = !active?.cuisine;
   browsePrice.disabled = true;
   browsePrice.options[0].text = 'No price data';
+  if (browsePrice.parentElement) browsePrice.parentElement.hidden = true;
   syncBrowseFilters();
 }
 
@@ -1288,7 +1843,7 @@ function searchNearPlace(place: Place, search: BrowseQuery | string, radius?: nu
   byId('place-detail').hidden = true;
   const text = typeof search === 'string' ? search : undefined;
   searchBeforePlace = undefined;
-  searchInput.value = text ?? '';
+  searchInput.value = text ?? browseText(search as BrowseQuery);
   updateBrowse(typeof search === 'string' ? undefined : { ...search, nearMe: false });
   setBrowseLocation({ point: place.point, name: place.name, radius });
   submittedSearch = text;
@@ -1357,21 +1912,24 @@ function syncBrowseFilters() {
   browseOpen.checked = Boolean(activeBrowse?.openNow);
   browseRating.value = String(activeBrowse?.minRating ?? '');
   browsePrice.value = String(activeBrowse?.priceLevel ?? '');
-  const cuisine = byId('browse-cuisine');
-  cuisine.hidden = !activeBrowse?.cuisine;
-  if (activeBrowse?.cuisine) {
-    const label = browseCuisineLabel(activeBrowse.cuisine);
-    cuisine.textContent = label + ' ×';
-    cuisine.setAttribute('aria-label', 'Clear ' + label + ' filter');
-  }
-  searchInput.placeholder = category ? categories[category].title : 'Search Wayline';
+  browseCuisine.value = activeBrowse?.cuisine ?? '';
+  if (browseCuisine.parentElement && activeBrowse?.cuisine) browseCuisine.parentElement.hidden = false;
+  searchInput.placeholder = 'Search Wayline';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
     button.setAttribute('aria-pressed', String(button.dataset.category === category));
   }
 }
 
+// The words a browse search shows in the search box, as if they had been typed.
+function browseText(browse?: BrowseQuery) {
+  if (!browse) return '';
+  if (browse.cuisine) return browseCuisineLabel(browse.cuisine);
+  if (browse.category) return categories[browse.category].title;
+  return browse.kind ? kindLabel({ kind: browse.kind }) : '';
+}
+
 function browseCuisineLabel(cuisine: string) {
-  return cuisine.replace(/^./, (first) => first.toUpperCase());
+  return formatCuisineLabel(cuisine);
 }
 
 function cancelInitialLocationCentering() {
@@ -1386,7 +1944,8 @@ function centerOnInitialLocation() {
 
 function updateDeviceLocation(coords?: GeolocationCoordinates) {
   const point: Point | undefined = coords && [coords.longitude, coords.latitude];
-  devicePoint = point && basemapPoint(point) ? point : undefined;
+  devicePoint = point && onMap(point) ? point : undefined;
+  saveLocation(devicePoint);
   mapView?.setLocation(devicePoint);
   centerOnInitialLocation();
 }
@@ -1445,8 +2004,8 @@ function rememberRoutePlace(place: Place) {
 }
 
 function chooseRoutePlace(side: Endpoint, place: Place) {
-  if (!supportedPoint(place.point)) {
-    routeStatus.textContent = 'Choose a point within the Calgary map.';
+  if (!onMap(place.point)) {
+    routeStatus.textContent = 'Choose a point on the map.';
     return;
   }
   resetRoute();
@@ -1484,12 +2043,11 @@ function showRouteSuggestions(side: Endpoint) {
     if (signal.aborted) return;
     const matches: Place[] = [];
     for (const place of [...matchingRecents, ...places]) {
-      if (place.kind !== 'Coordinates' && !supportedPoint(place.point)) continue;
+      if (place.kind !== 'Coordinates' && !onMap(place.point)) continue;
       if (!matches.some((item) => samePlace(item, place))) matches.push(place);
     }
     const suggestions = matches.slice(0, 8);
-    renderRows(routePlaces, suggestions, (place) => chooseRoutePlace(side, place),
-      (place) => place.address || [place.houseNumber, place.street].filter(Boolean).join(' ') || place.area || kindLabel(place));
+    renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
     routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
   };
   if (!query) {
@@ -1526,7 +2084,13 @@ function renderBrowseRows(places: Place[], append = false) {
     button.type = 'button';
     button.dataset.placeId = place.id;
     if (place.id === restoreId) restoreFocus = button;
-    button.addEventListener('click', () => selectSearchResult(place));
+    const highlight = () => mapView?.highlightPlace?.(place);
+    const clearHighlight = () => mapView?.highlightPlace?.();
+    card.addEventListener('pointerenter', highlight);
+    card.addEventListener('pointerleave', clearHighlight);
+    button.addEventListener('focus', highlight);
+    button.addEventListener('blur', clearHighlight);
+    button.addEventListener('click', () => { clearHighlight(); selectSearchResult(place); });
     card.addEventListener('click', (event) => {
       if (event.target instanceof Element && !event.target.closest('button, a')) button.click();
     });
@@ -1539,7 +2103,8 @@ function renderBrowseRows(places: Place[], append = false) {
     rating.hidden = true;
     const availability = element('span', 'browse-meta');
     availability.hidden = true;
-    metadata.textContent = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby].filter(Boolean).join(' · ');
+    const baseMetadata = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby];
+    setMetadataParts(metadata, baseMetadata);
     summary.append(element('strong', '', place.name), rating, metadata, availability);
     button.append(summary);
     const actions = element('div', 'browse-actions');
@@ -1547,12 +2112,11 @@ function renderBrowseRows(places: Place[], append = false) {
     card.append(button, actions);
     void placeDetails(place).catch(() => place).then((record) => {
       if (!card.isConnected) return;
-      appendWheelchairAccess(metadata, record.wheelchair);
-      if (record.address) metadata.append(` · ${record.address}`);
+      setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
       const hours = record.openingHours?.trim();
       if (hours === '24/7') availability.append(element('span', 'hours-open', 'Open 24 hours'));
       else if (hours) {
-        const label = openingHoursLabel(hours, now);
+        const label = openingHoursLabel(hours, record.point, now);
         if (label) availability.append(label);
       }
       const phone = record.phone ? phoneNumbers(record.phone).next().value?.number : undefined;
@@ -1599,7 +2163,7 @@ function frameBrowseResults(places: Place[]) {
   const frame = Symbol();
   categoryFrame = frame;
   const points = nearbySearchArea?.bounds
-    ?? places.slice(0, resultsPageSize).map(({ point }) => point).filter(supportedPoint);
+    ?? places.slice(0, resultsPageSize).map(({ point }) => point).filter(onMap);
   renderer.fitPoints(points, () => {
     if (categoryFrame !== frame) return;
     categoryFrame = undefined;
@@ -1669,16 +2233,54 @@ function displayPlaces(heading: string, result: Place[]) {
   if (view === 'explore') syncResultPins();
 }
 
+function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point) {
+  const counts = new Map<string, number>();
+  for (const place of places) {
+    const key = normalize(place.name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const isDuplicate = (place: Place) => (counts.get(normalize(place.name)) ?? 0) > 1;
+  renderRows(list, places, choose, (place) =>
+    suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }));
+  const buttons = [...list.querySelectorAll<HTMLButtonElement>('.result-row')];
+  places.forEach((place, index) => {
+    const button = buttons[index];
+    if (!button || place.kind === 'Coordinates') return;
+    // The street needs the place's own tags, which outside the catalog means a live OpenStreetMap request,
+    // so only fetch it for names that repeat in the list. The area comes from local data.
+    const needsStreet = isDuplicate(place) && !(place.address || place.street);
+    const needsArea = !place.area;
+    if (!needsStreet && !needsArea) return;
+    void Promise.all([
+      needsArea ? areaAt(place.point).catch(() => undefined) : Promise.resolve(undefined),
+      needsStreet ? placeDetails(place).catch(() => undefined) : Promise.resolve(undefined),
+    ]).then(([area, detail]) => {
+      if (!button.isConnected) return;
+      const next = suggestionSubtitle(place, origin, {
+        address: detail?.address,
+        area: area?.properties.place.name ?? detail?.area,
+        disambiguate: isDuplicate(place),
+      });
+      const label = button.querySelector('.result-label');
+      if (!label) return;
+      let small = label.querySelector('small');
+      if (next) {
+        if (!small) { small = element('small'); label.append(small); }
+        small.textContent = next;
+      }
+    });
+  });
+}
+
 function displayLiveMatches(result: Place[]) {
-  renderRows(liveSearchMatches, result, selectSearchResult, (place) =>
-    place.address || [place.houseNumber, place.street].filter(Boolean).join(' ') || place.area || kindLabel(place));
+  renderSuggestions(liveSearchMatches, result, selectSearchResult, biasPoint());
   syncSearchExtras();
 }
 async function loadSearchSuggestions(query: string) {
   const controller = new AbortController();
   currentSearch = controller;
   const coordinates = parseCoordinates(query);
-  const result = coordinates ? (basemapPoint(coordinates.point) ? [coordinates] : [])
+  const result = coordinates ? (onMap(coordinates.point) ? [coordinates] : [])
     : await searchPlaces(query, biasPoint(), [], liveMatchLimit).catch(() => []);
   if (!controller.signal.aborted && draftingSearch) displayLiveMatches(result);
 }
@@ -1693,6 +2295,7 @@ function refreshBrowseArea() {
   const moved = Math.max(Math.abs(west - previousWest), Math.abs(east - previousEast)) > (previousEast - previousWest) * 0.01
     || Math.max(Math.abs(south - previousSouth), Math.abs(north - previousNorth)) > (previousNorth - previousSouth) * 0.01;
   if (moved) {
+    searchWidening = 0;
     setBrowseLocation();
     if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
     syncNearbySearchControl();
@@ -1705,6 +2308,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
   const controller = new AbortController();
   currentSearch = controller;
   const finish = beginSearchLoading(controller.signal);
+  searchWider.hidden = true;
   const query = parseInput ? searchInput.value.trim() : submittedSearch ?? (searchBeforePlace ?? searchInput.value).trim();
   exploreStatus.textContent = (submit || (searchArea && submittedSearch)) && query ? 'Searching…' : '';
   try {
@@ -1735,17 +2339,22 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         if (controller.signal.aborted) return;
         const anchor = local ?? (submit ? (await geocode(browse.near, bias, controller.signal).catch(() => []))[0] : undefined);
         if (controller.signal.aborted) return;
-        if (!anchor || !supportedPoint(anchor.point)) {
+        if (!anchor || !onMap(anchor.point)) {
           byId('place-heading').hidden = true;
           displayBrowseResults([]);
-          exploreStatus.textContent = 'Could not find ' + browse.near + ' on the Calgary map.';
+          exploreStatus.textContent = 'Could not find ' + browse.near + ' on the map.';
           return;
         }
         setBrowseLocation({ point: anchor.point, name: anchor.name });
         syncNearbySearchControl();
       }
       const center = browseLocation?.point ?? (frame ? biasPoint() : requestedViewport?.center ?? biasPoint());
-      const bounds = !frame && !browseLocation && (searchArea || categoryViewport) ? requestedViewport?.bounds : undefined;
+      // With no location to search around, search what the map shows, never the whole place catalog ranked
+      // from the map's centre: on a wide view that listed places in another city as "nearby". A new search
+      // counts the whole map, including what sits behind the side panel, since its results are then framed
+      // beside the panel; moving the map and searching again counts only the part left in view.
+      const viewBounds = frame ? requestedViewport?.mapBounds : requestedViewport?.bounds;
+      const bounds = !browseLocation && viewBounds ? widenBounds(viewBounds, 4 ** searchWidening) : undefined;
       const options = {
         spread: !browse.nearMe && !browseLocation?.name && (frame || Boolean(bounds)),
         kind: browseType.value || undefined,
@@ -1759,26 +2368,62 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       const priceLevels = new Set(candidates.flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));
       browsePrice.disabled = !browse.priceLevel && !priceLevels.size;
       browsePrice.options[0].text = browsePrice.disabled ? 'No price data' : 'Any price';
+      if (browsePrice.parentElement) browsePrice.parentElement.hidden = browsePrice.disabled;
       for (const option of Array.from(browsePrice.options).slice(1)) {
         option.disabled = !priceLevels.has(Number(option.value) as PriceLevel) && option.value !== browsePrice.value;
       }
       const category = browse.category ? categories[browse.category].title : browse.kind ? kindLabel({ kind: browse.kind }) : 'Places';
       const title = byId('place-heading');
-      const near = browseLocation?.name ? 'near ' + browseLocation.name : 'nearby';
+      const near = browseLocation?.name ? 'near ' + browseLocation.name : browseLocation ? 'nearby' : 'in this area';
       const scope = browse.openNow ? (browseLocation?.name ? near + ' · Open now' : 'open now') : near;
       title.textContent = (browse.cuisine ? browseCuisineLabel(browse.cuisine) : category) + ' ' + scope;
       title.hidden = false;
-      categoryOrigin = center;
+      categoryOrigin = distanceOrigin();
       if (!browseType.value) {
         const types = new Map(result.map((place) => [place.kind, kindLabel(place)]));
         browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
       }
+      if (!browse.cuisine) {
+        const cuisines = extractCuisineOptions(result);
+        browseCuisine.replaceChildren(
+          new Option('Any cuisine', ''),
+          ...cuisines.map(({ value, label }) => new Option(label, value)),
+        );
+        browseCuisine.value = '';
+        if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = cuisines.length < 2;
+      } else {
+        if (![...browseCuisine.options].some((option) => option.value === browse.cuisine)) {
+          browseCuisine.append(new Option(browseCuisineLabel(browse.cuisine), browse.cuisine));
+        }
+        browseCuisine.value = browse.cuisine;
+        if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = false;
+      }
       displayBrowseResults(result);
+      if (submit && parseInput) recents.rememberSearch(query, browse.cuisine ? browseCuisineLabel(browse.cuisine) : category);
       categoryViewport = frame ? mapView?.browseViewport() : requestedViewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
         && (result.length || nearbySearchArea)) frameBrowseResults(result);
-      exploreStatus.textContent = [browse.nearMe && (browseLocation ? 'Near your location' : 'Near map center'),
+      const statusText = [browse.nearMe && (browseLocation ? 'Near your location' : 'Location unavailable, showing this area'),
         !result.length && (bounds ? 'No matching places in this area.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
+      const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
+      if (!result.length && hasActiveFilters) {
+        const clear = element('button', 'text-button explore-clear-filters', 'Clear filters');
+        clear.type = 'button';
+        clear.addEventListener('click', () => {
+          activeBrowse = {
+            category: activeBrowse?.category,
+            nearMe: activeBrowse?.nearMe,
+            near: activeBrowse?.near,
+          };
+          browseType.value = '';
+          syncBrowseFilters();
+          void runExplore();
+        });
+        exploreStatus.replaceChildren(document.createTextNode(statusText), clear);
+      } else {
+        exploreStatus.textContent = statusText;
+      }
+      searchWider.hidden = Boolean(result.length) || !bounds || coversWorld(bounds);
       return;
     }
     if (!query) {
@@ -1788,10 +2433,10 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     const coordinates = parseCoordinates(query);
     if (coordinates) {
       if (!submit) {
-        displayLiveMatches(basemapPoint(coordinates.point) ? [coordinates] : []);
+        displayLiveMatches(onMap(coordinates.point) ? [coordinates] : []);
         return;
       }
-      if (!basemapPoint(coordinates.point)) {
+      if (!onMap(coordinates.point)) {
         displayPlaces('Search results', []);
         exploreStatus.textContent = 'These coordinates are outside the map.';
         return;
@@ -1810,13 +2455,24 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         const title = byId('place-heading');
         title.textContent = browseLocation?.name ? 'Search results near ' + browseLocation.name : 'Search results';
         title.hidden = false;
-        categoryOrigin = center;
+        categoryOrigin = distanceOrigin();
         displayBrowseResults(result, complete, preservePages);
       } else displayLiveMatches(result);
     };
     const limit = textSearch ? Infinity : liveMatchLimit;
-    const local = await searchPlaces(query, center, [], limit, bounds);
+    // Where the place index doesn't reach, search the named places on the map around the view instead.
+    const onMapNearby = coverageAt(center, 'search') ? [] : mapView?.namedPlacesNearby?.() ?? [];
+    const local = await searchPlaces(query, center, onMapNearby, limit, bounds);
     if (controller.signal.aborted) return;
+    // Only a search that was just typed and sent opens a place by itself, never a search of an area or near a place.
+    const opensDirectly = submit && textSearch && !searchArea && !browseLocation;
+    const indexed = coverageAt(center, 'search');
+    const direct = opensDirectly && indexed ? directMatch(query, center, local) : undefined;
+    if (direct) {
+      controller.abort();
+      openDirectMatch(direct, query);
+      return;
+    }
     present(local, !remote);
     if (!remote) {
       exploreStatus.textContent = '';
@@ -1824,14 +2480,22 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
     }
     const matches = await remote;
     if (controller.signal.aborted) return;
-    const result = matches.length ? await searchPlaces(query, center, matches, limit, bounds) : local;
+    const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
     if (controller.signal.aborted) return;
+    const remoteDirect = opensDirectly ? directMatch(query, center, result) : undefined;
+    if (remoteDirect) {
+      controller.abort();
+      openDirectMatch(remoteDirect, query);
+      return;
+    }
     if (matches.length) present(result, true, true);
     else if (textSearch) {
       resultsComplete = true;
       updateResultsEnd();
       updateResultsScroll();
     }
+    // A search that listed places is kept in Recents, so it can be run again from there.
+    if (opensDirectly && result.length) recents.rememberSearch(query);
     if (textSearch) {
       categoryViewport = viewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
@@ -1879,6 +2543,11 @@ function updateRouteStops() {
   });
   const currentMode = mode();
   byId('route-transit-options').hidden = currentMode !== 'TRANSIT';
+  const avoidGroup = byId('route-drive-avoid');
+  avoidGroup.hidden = currentMode !== 'CAR';
+  for (const input of avoidGroup.querySelectorAll<HTMLInputElement>('input')) {
+    input.disabled = avoidGroup.hidden;
+  }
   const preferenceModes: [string, Mode[]][] = [
     ['transit', ['TRANSIT']], ['accessible', ['TRANSIT', 'WALK']], ['bike', cyclingElevation ? ['BIKE'] : []], ['drive', ['CAR']],
   ];
@@ -1979,6 +2648,29 @@ function bindRouteStop(side: Endpoint) {
 
 function addRouteStop() {
   if (routeAddStop.disabled) return;
+  appendRouteStop();
+  editRouteStops();
+  routeInputs[routeStops.at(-1)!].focus();
+}
+function insertRouteStop(place: Place, insertAt: number) {
+  if (mode() === 'TRANSIT' || routeStops.length >= maxDestinations) return;
+  appendRouteStop();
+  const sides = routeSides();
+  const values = sides.map(routeFieldValue);
+  values.pop();
+  const index = Math.max(1, Math.min(values.length, insertAt));
+  values.splice(index, 0, { text: '', place });
+  sides.forEach((side, position) => {
+    const entry = values[position];
+    if (position === index && entry.place) setEndpoint(side, entry.place);
+    else writeRouteField(side, entry);
+  });
+  rememberRoutePlace(place);
+  editRouteStops();
+  byId('route-stop-status').textContent = place.name + ' added as a stop.';
+  planSelectedEndpoints();
+}
+function appendRouteStop() {
   const side: Destination = `stop-${routeStops.length}`;
   const row = routeRow('to').cloneNode(true) as HTMLElement;
   const input = row.querySelector('input')!;
@@ -1990,45 +2682,68 @@ function addRouteStop() {
   routeInputs[side] = input;
   bindRouteInput(side);
   bindRouteStop(side);
-  editRouteStops();
-  input.focus();
+}
+/** Clears the directions form down to, or up to, this many destinations. */
+function setRouteStopCount(count: number) {
+  clearRouteStops();
+  while (routeStops.length > Math.max(1, count)) {
+    const last = routeStops.pop()!;
+    routeRow(last).remove();
+    delete routeInputs[last];
+    delete endpoints[last];
+  }
+  while (routeStops.length < Math.min(count, maxDestinations)) appendRouteStop();
 }
 
+/**
+ * Trip times use the clock where the trip starts: the region's own inside it, and the device's
+ * elsewhere, because Wayline doesn't know every city's time zone.
+ */
+let tripZone = timeZoneAt([region.center[0], region.center[1]]) ?? deviceTimeZone();
 function clockFormat(dated = false) {
-  return regionalDateFormat('en-CA', {
+  return zonedDateFormat('en-CA', {
     ...(dated ? { month: 'short', day: 'numeric' } : {}),
     hour: 'numeric', minute: '2-digit', hourCycle: clock24h ? 'h23' : 'h12',
-  });
+  }, tripZone);
 }
 let clock = clockFormat();
 let datedClock = clockFormat(true);
 const time = (value: string) => clock.format(Date.parse(value));
-const zonedDate = regionalDateFormat('sv-SE', {
+const zonedDateFormatter = () => zonedDateFormat('sv-SE', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-});
-const calgaryDateTime = (utc: number) => zonedDate.format(utc).replace(' ', 'T');
+}, tripZone);
+let zonedDate = zonedDateFormatter();
+const regionDateTime = (utc: number) => zonedDate.format(utc).replace(' ', 'T');
+function useTripClock(point: Point) {
+  const zone = timeZoneAt(point) ?? deviceTimeZone();
+  if (zone === tripZone) return;
+  tripZone = zone;
+  clock = clockFormat();
+  datedClock = clockFormat(true);
+  zonedDate = zonedDateFormatter();
+}
 function syncRouteTiming() {
   const scheduled = routeTiming.value !== 'now';
   byId('route-date-field').hidden = !scheduled;
   routeDate.disabled = !scheduled;
   routeDate.required = scheduled;
-  if (scheduled && !routeDate.value) routeDate.value = calgaryDateTime(Date.now());
+  if (scheduled && !routeDate.value) routeDate.value = regionDateTime(Date.now());
 }
 function routeInstant(value: string) {
   const desired = Date.parse(value + ':00Z');
-  if (!Number.isFinite(desired)) throw new Error('Choose a Calgary date and time.');
+  if (!Number.isFinite(desired)) throw new Error('Choose a date and time.');
   let instant = desired;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const local = calgaryDateTime(instant);
+    const local = regionDateTime(instant);
     if (local === value) return new Date(instant).toISOString();
     instant += desired - Date.parse(local + ':00Z');
   }
-  throw new Error('Choose a valid Calgary date and time.');
+  throw new Error('Choose a valid date and time.');
 }
 function journeyTimeRange(startTime: string, endTime: string) {
   const start = Date.parse(startTime);
   const end = Date.parse(endTime);
-  if (calgaryDateTime(start).slice(0, 10) !== calgaryDateTime(end).slice(0, 10)) {
+  if (regionDateTime(start).slice(0, 10) !== regionDateTime(end).slice(0, 10)) {
     return datedClock.format(start) + ' – ' + datedClock.format(end);
   }
   return time(startTime) + ' – ' + time(endTime);
@@ -2042,6 +2757,38 @@ function routeTime(start: string, end?: string, className = '') {
 function drawJourneyOnMap() {
   mapView?.setRoute(activeJourney, routeAlternatives, (journey) => chooseJourney?.(journey));
 }
+
+const routeAlong = byId('route-along');
+const routeAlongPanel = createRouteSearchPanel(routeAlong, {
+  route() {
+    const currentMode = mode();
+    if (!activeJourney || currentMode === 'TRANSIT') return;
+    const line = journeyRouteLine(activeJourney);
+    const nav = activeJourney.navigation;
+    return {
+      points: line.points,
+      legEndOffsets: line.legEndOffsets,
+      ...(nav && line.points.length ? {
+        detourContext: {
+          mode: nav.mode as StreetMode,
+          origin: line.points[0],
+          destinations: nav.destinations,
+          baseDuration: activeJourney.duration,
+          baseDistance: routeDistance(activeJourney),
+          options: nav.options,
+        },
+      } : {}),
+    };
+  },
+  mapPlaces: () => mapView?.namedPlacesNearby?.() ?? [],
+  mode: () => mode(),
+  canAddStop: () => mode() !== 'TRANSIT' && routeStops.length < maxDestinations,
+  addStop: (match) => insertRouteStop(match.place, match.legIndex + 1),
+  onResults(places) {
+    routeAlongPins = places;
+    syncResultPins();
+  },
+});
 
 function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean) {
   const results = byId('route-results');
@@ -2059,7 +2806,10 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
   const list = element('ul', 'journeys');
   list.setAttribute('aria-label', 'Route choices');
   const elevation = element('div', 'journey-elevation');
-  results.append(list, elevation);
+  const shareButton: HTMLButtonElement = action('Share directions', 'share-2', () => void shareDirections(shareButton), 'text-button route-share');
+  results.append(shareButton, list, elevation);
+  const credit = transitCredit(journeys);
+  if (credit) results.append(credit);
   const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
   let resultsScroll = 0;
 
@@ -2067,13 +2817,14 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     detail.hidden = true;
     detail.replaceChildren();
     routeForm.hidden = results.hidden = false;
+    routeAlong.hidden = currentMode === 'TRANSIT' || !activeJourney;
     panelContent.scrollTop = resultsScroll;
     if (activeJourney) cards.get(activeJourney)?.button.focus({ preventScroll: true });
   };
   const showDetails = (journey: Journey) => {
     if (detail.hidden) resultsScroll = panelContent.scrollTop;
     closeRouteSuggestions();
-    routeForm.hidden = results.hidden = true;
+    routeForm.hidden = results.hidden = routeAlong.hidden = true;
     detail.hidden = false;
     renderJourneyDetail(detail, journey, {
       currentMode, scheduled, routeTime,
@@ -2081,6 +2832,8 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
       destination: routeInputs[routeStops.at(-1)!].value,
       back: () => returnToJourneys?.(),
       download: () => saveJourney(journey, currentMode),
+      share: (button) => void shareDirections(button),
+      start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
     });
     panelContent.scrollTop = 0;
     detail.querySelector('button')?.focus({ preventScroll: true });
@@ -2098,8 +2851,12 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     selected = undefined;
     if (currentMode === 'BIKE') renderCyclingElevation(elevation, journey);
     if (details) showDetails(journey);
-    else if (detail.hidden && results.getBoundingClientRect().top > panelContent.getBoundingClientRect().bottom - 105) {
-      panelContent.scrollTop += results.getBoundingClientRect().top - panelContent.getBoundingClientRect().top - 84;
+    else {
+      routeAlong.hidden = currentMode === 'TRANSIT';
+      routeAlongPanel.refresh();
+      if (results.getBoundingClientRect().top > panelContent.getBoundingClientRect().bottom - 105) {
+        panelContent.scrollTop += results.getBoundingClientRect().top - panelContent.getBoundingClientRect().top - 84;
+      }
     }
     drawJourneyOnMap();
   };
@@ -2107,11 +2864,23 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     const { card, button, preview } = createJourneyCard(journey, {
       currentMode, scheduled, number: index + 1, routeTime,
       choose: (showDetails) => chooseJourney?.(journey, showDetails),
+      start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
     });
     cards.set(journey, { card, button, preview });
     list.append(card);
   });
   chooseJourney(journeys[0], false);
+}
+
+function beginNavigation(journey: Journey) {
+  startNavigation(journey, {
+    map: () => mapView,
+    time,
+    ended: () => {
+      if (view === 'route' && activeJourney) drawJourneyOnMap();
+      syncResultPins();
+    },
+  });
 }
 
 function saveJourney(journey: Journey, currentMode: Mode) {
@@ -2122,12 +2891,13 @@ function saveJourney(journey: Journey, currentMode: Mode) {
   const file = new Blob([
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="Wayline" xmlns="http://www.topografix.com/GPX/1/1">',
-    '<metadata><name>Calgary route</name><desc>Map data from OpenStreetMap contributors. Transit shapes from the City of Calgary.</desc></metadata>',
-    '<trk><name>Wayline Calgary route</name>' + segments.join('') + '</trk></gpx>',
+    '<metadata><name>Wayline route</name><desc>Map data from OpenStreetMap contributors.'
+      + (currentMode === 'TRANSIT' && region.transit?.credit ? ' ' + region.transit.credit.replace(/[<>&]/g, '') : '') + '</desc></metadata>',
+    '<trk><name>Wayline route</name>' + segments.join('') + '</trk></gpx>',
   ], { type: 'application/gpx+xml' });
   const url = URL.createObjectURL(file);
   const link = element('a');
-  link.download = 'wayline-calgary-' + currentMode.toLowerCase() + '.gpx';
+  link.download = 'wayline-' + currentMode.toLowerCase() + '.gpx';
   link.href = url;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -2144,6 +2914,7 @@ async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
   return match;
 }
 function resetRoute() {
+  stopNavigation();
   pendingRouteOrigin = undefined;
   currentRoute?.abort();
   currentRoute = undefined;
@@ -2151,6 +2922,8 @@ function resetRoute() {
   activeJourney = undefined;
   routeAlternatives = [];
   chooseJourney = returnToJourneys = undefined;
+  routeAlong.hidden = true;
+  routeAlongPanel.clear();
   routeForm.hidden = byId('route-results').hidden = false;
   const detail = byId('route-details');
   detail.hidden = true;
@@ -2173,24 +2946,41 @@ async function runDirections() {
   button.disabled = true;
   routeStatus.textContent = 'Planning route…';
   const form = new FormData(routeForm);
+  const avoid = parseDriveAvoid(form.getAll('drive-avoid'));
   const options: RouteOptions = {
     transitServices: form.getAll('transit-service').map(String),
     preference: (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'],
+    ...(currentMode === 'CAR' && avoid.length ? { avoid } : {}),
   };
   try {
+    useTripClock(biasPoint());
     const timing = routeTiming.value;
     const schedule = timing === 'depart' || timing === 'arrive'
       ? { kind: timing, time: routeInstant(routeDate.value) } as const : { kind: 'now' } as const;
     const sides = routeSides();
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
-    if (!places.every((place) => supportedPoint(place.point))) throw new Error('All route points must be within the Calgary map.');
+    const areas = places.map((place) => coverageAt(place.point, 'routing'));
+    const coverageError = areas.some((area) => !area)
+      ? new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.')
+      : new Set(areas).size > 1
+        ? new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.')
+        : undefined;
+    // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
+    // Valhalla routes wherever its own tiles reach (North America on the live server), so street
+    // routes are only held to the region's coverage when MOTIS has to plan them.
+    if (coverageError && currentMode !== 'TRANSIT' && !await valhallaServes(currentMode)) throw coverageError;
+    useTripClock(places[0].point);
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
       rememberRoutePlace(place);
     });
-    const result = await planRoute(places, currentMode, schedule, controller.signal, options);
+    const result = await planRoute(places, currentMode, schedule, controller.signal, options).catch((error) => {
+      if (coverageError && !controller.signal.aborted) throw coverageError;
+      throw error;
+    });
     if (controller.signal.aborted) return;
+    if (coverageError && !result.length) throw coverageError;
     routeStatus.textContent = '';
     renderJourneys(result, currentMode, schedule.kind !== 'now');
   } catch (error) {
@@ -2230,15 +3020,20 @@ function openView(next: View) {
     return;
   }
   switchView(next);
-  byId(next === 'explore' ? 'place-detail' : 'saved-detail').hidden = true;
+  if (next !== 'recents') byId(next === 'explore' ? 'place-detail' : 'saved-detail').hidden = true;
   syncSearchPanelToggle();
-  (next === 'explore' ? searchInput : byId('saved-heading')).focus();
+  (next === 'explore' ? searchInput : byId(next === 'recents' ? 'recents-title' : 'saved-heading')).focus();
 }
 
 async function openDirections(destination?: Place) {
   if (destination) {
     resetRoute();
+    closeRouteSuggestions();
+    showRouteOptions(false, false);
     routeStatus.textContent = '';
+    if (routeStops.length > 1) setRouteStopCount(1);
+    delete endpoints.from;
+    routeInputs.from.value = '';
     setEndpoint(routeStops.at(-1)!, destination);
   }
   switchView('route');
@@ -2326,15 +3121,11 @@ function closePlaceDetail(animate = true, focusSearch = false) {
   if (view === 'explore' && hasFullResults()) {
     syncBrowseSelection();
     if (slideOut) {
-      const request = shareRequest;
-      const places = explorePins;
       void Promise.allSettled(detail.getAnimations().map((animation) => animation.finished)).then(() => {
         if (detail.hidden) detail.removeAttribute('data-sliding-out');
         detail.inert = false;
-        if (request === shareRequest && places === explorePins && !resultsPanel.hidden) frameBrowseResults(places);
       });
-    } else if (wideBrowsePane.matches) frameBrowseResults(explorePins);
-    else byId('place-list').scrollTop = resultsScrollBeforeDetail;
+    } else if (!wideBrowsePane.matches) byId('place-list').scrollTop = resultsScrollBeforeDetail;
   }
   if (returnToIdleSearch) closeSearchPanel();
   const focus = !focusSearch && detailReturnFocus?.isConnected && detailReturnFocus.getClientRects().length ? detailReturnFocus : searchInput;
@@ -2405,6 +3196,16 @@ function closeSearchWithSlide() {
 cancelNearbySearch.addEventListener('click', closeSearchWithSlide);
 byId('panel-toggle').addEventListener('click', () => {
   if (panelEdgeMotion) return;
+  if (draftingSearch && searchInput.value.length > 0) {
+    currentSearch?.abort();
+    clearTimeout(searchTimer);
+    searchInput.value = '';
+    liveSearchMatches.replaceChildren();
+    syncSearchPanelToggle();
+    showSearchExtras();
+    searchInput.focus({ preventScroll: true });
+    return;
+  }
   if (!hasSeparatePlacePane() && !hasResultsBehindDetail() && closePlaceDetail(true, true)) return;
   if (resultsPanel.hidden && !searchInput.value) setPanelOpen(true);
   else closeSearchWithSlide();
@@ -2465,8 +3266,33 @@ mapMenu.addEventListener('close', () => {
   window.clearTimeout(logoHoverTimer);
   for (const button of menuButtons) button.setAttribute('aria-expanded', String(mapMenu.open));
 });
-for (const dialog of [mapMenu, about, photoViewer, settings]) dialog.addEventListener('close', focusRecentSearchInput);
+const accountDialog = byId<HTMLDialogElement>('account');
+const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
+const openAccountButton = byId<HTMLButtonElement>('open-account');
+const openAccount = setupAccount(accountDialog, openAccountButton);
+for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+shortcutsDialog.addEventListener('click', (event) => {
+  if (event.target === shortcutsDialog) shortcutsDialog.close();
+});
+byId('shortcuts-list').replaceChildren(...shortcutGroups.map((group) => {
+  const section = element('section', 'shortcuts-group');
+  const list = element('dl');
+  for (const item of group.items) {
+    const row = element('div', 'shortcuts-row');
+    const keys = element('dt');
+    item.keys.forEach((key, index) => {
+      if (index > 0) keys.append(element('span', 'shortcuts-plus', '+'));
+      keys.append(element('kbd', '', key));
+    });
+    row.append(keys, element('dd', '', item.label));
+    list.append(row);
+  }
+  section.append(element('h3', '', group.title), list);
+  return section;
+}));
+openAccountButton.addEventListener('click', () => closeMapMenu(openAccount));
 byId('open-settings').addEventListener('click', () => closeMapMenu(() => settings.showModal()));
+byId('open-shortcuts').addEventListener('click', () => closeMapMenu(() => shortcutsDialog.showModal()));
 sidebarSwitch.checked = readLocal<boolean>('show-sidebar', true) !== false;
 function syncSidebar(animate = false) {
   if (animate) sidebar.setAttribute('data-sidebar-motion', '');
@@ -2495,7 +3321,8 @@ function openAbout() {
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
   if (onlineBasemap) {
-    provenance.textContent = `Basemap covers ${onlineBasemap.name}. Place search, street directions, and transit cover ${region.area}.`;
+    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map. `
+      + `The full place index, address search and local transit cover ${region.area}.`;
     provenance.hidden = false;
     return;
   }
@@ -2516,23 +3343,38 @@ for (const button of document.querySelectorAll('[data-about]')) {
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-category]')) {
   button.addEventListener('click', () => {
-    clearTimeout(searchTimer);
-    clearAreaTrail();
-    switchView('explore');
     const category = button.dataset.category as Category;
-    updateBrowse(activeBrowse?.category === category ? undefined : { category, openNow: activeBrowse?.openNow });
-    byId('place-detail').hidden = true;
-    searchBeforePlace = undefined;
-    searchInput.value = '';
-    syncSearchPanelToggle();
-    void runExplore(false, Boolean(activeBrowse));
+    if (activeBrowse?.category === category) {
+      // Pressing the chip again clears the search, like the clear button.
+      clearTimeout(searchTimer);
+      clearAreaTrail();
+      switchView('explore');
+      updateBrowse();
+      byId('place-detail').hidden = true;
+      searchBeforePlace = undefined;
+      searchInput.value = '';
+      syncSearchPanelToggle();
+      void runExplore();
+      return;
+    }
+    // A chip types its word into the search box and searches, exactly as if the person had typed it.
+    closeNearbyChooser();
+    searchInput.value = categories[category].title;
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    byId<HTMLFormElement>('search-form').requestSubmit();
   });
 }
 browseType.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, kind: browseType.value || undefined };
   void runExplore();
 });
+// Nothing matched in view: look again in an area 4 times wider each press, then frame what turns up.
+searchWider.addEventListener('click', () => {
+  searchWidening++;
+  void runExplore(false, true);
+});
 searchResultArea.addEventListener('click', () => {
+  searchWidening = 0;
   setBrowseLocation();
   if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
   syncNearbySearchControl();
@@ -2540,6 +3382,7 @@ searchResultArea.addEventListener('click', () => {
 });
 refreshSearch.addEventListener('change', () => {
   refreshOnMove = refreshSearch.checked;
+  storeLocal('refresh-search-on-move', refreshOnMove);
   syncResultsMode();
   refreshBrowseArea();
 });
@@ -2547,6 +3390,8 @@ browseCategory.addEventListener('change', () => {
   const category = (browseCategory.value || undefined) as Category | undefined;
   activeBrowse = { ...activeBrowse, category, kind: undefined, cuisine: category === 'food' ? activeBrowse?.cuisine : undefined };
   browseType.value = '';
+  browseCuisine.value = activeBrowse.cuisine ?? '';
+  searchInput.value = browseText(activeBrowse);
   syncBrowseFilters();
   void runExplore();
 });
@@ -2562,11 +3407,9 @@ browsePrice.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, priceLevel: (Number(browsePrice.value) || undefined) as PriceLevel | undefined };
   void runExplore();
 });
-byId('browse-cuisine').addEventListener('click', () => {
-  activeBrowse = { ...activeBrowse, cuisine: undefined, kind: undefined };
-  browseType.value = '';
+browseCuisine.addEventListener('change', () => {
+  activeBrowse = { ...activeBrowse, cuisine: browseCuisine.value || undefined };
   syncBrowseFilters();
-  browseCategory.focus();
   void runExplore();
 });
 photoViewer.addEventListener('close', () => {
@@ -2669,8 +3512,15 @@ routeForm.addEventListener('submit', (event) => { event.preventDefault(); void r
 routeForm.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const modeChanged = input.name === 'mode';
-  const preferenceChanged = input.name === 'route-preference' || input.name === 'transit-service';
+  const avoidChanged = input.name === 'drive-avoid';
+  const preferenceChanged = input.name === 'route-preference' || input.name === 'transit-service' || avoidChanged;
   if (!modeChanged && !preferenceChanged && event.target !== routeDate && event.target !== routeTiming) return;
+  if (avoidChanged) {
+    saveDriveAvoid(
+      [...routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]:checked')]
+        .map((choice) => choice.value as DriveAvoidOption),
+    );
+  }
   if (event.target === routeTiming) syncRouteTiming();
   if (modeChanged) updateRouteStops();
   if (planSelectedEndpoints()) return;
@@ -2678,12 +3528,11 @@ routeForm.addEventListener('change', (event) => {
   routeStatus.textContent = '';
 });
 const optionsToggle = byId('route-options-toggle');
-function showRouteOptions(open: boolean) {
-  if (open) closeRouteSuggestions();
+function showRouteOptions(open: boolean, moveFocus = true) {
   closeRouteSuggestions();
   optionsToggle.setAttribute('aria-expanded', String(open));
   byId('route-options').hidden = !open;
-  (open ? byId('route-options-close') : optionsToggle).focus({ preventScroll: true });
+  if (moveFocus) (open ? byId('route-options-close') : optionsToggle).focus({ preventScroll: true });
 }
 optionsToggle.addEventListener('click', () => showRouteOptions(optionsToggle.getAttribute('aria-expanded') !== 'true'));
 byId('route-options-close').addEventListener('click', () => showRouteOptions(false));
@@ -2727,7 +3576,7 @@ routeLocation.addEventListener('click', async () => {
     const point = await deviceLocation();
     if (signal.aborted) return;
     if (point) chooseRoutePlace(side, pin(point, deviceLocationLabel));
-    else routeSuggestionStatus.textContent = 'Could not find your location within the Calgary map.';
+    else routeSuggestionStatus.textContent = 'Could not find your location on the map.';
   } finally {
     if (!signal.aborted) routeLocation.disabled = false;
   }
@@ -2741,19 +3590,29 @@ byId('swap-route').addEventListener('click', () => {
 });
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
+const editMapButton = byId<HTMLButtonElement>('edit-map');
+editMapButton.hidden = !fullEditorEnabled;
+editMapButton.addEventListener('click', () => closeMapMenu(() => openMapEditor()));
+const addPlaceButton = byId<HTMLButtonElement>('add-place');
+addPlaceButton.hidden = !addPlacesEnabled;
+addPlaceButton.addEventListener('click', () => addMissingPlace());
 byId('reset-map').addEventListener('click', () => {
   closeMapMenu();
   dismissDroppedPin();
   mapView?.reset();
 });
-byId('toggle-trains').addEventListener('click', () => {
-  if (!mapView) return;
-  const button = byId('toggle-trains');
-  const visible = button.getAttribute('aria-pressed') !== 'true';
-  button.setAttribute('aria-pressed', String(visible));
-  byId('train-legend').hidden = !visible;
-  mapView.showTrains(visible);
+// Bus stops show as pins alone unless the person turns their names on; the choice is remembered.
+let stopNames = readLocal<boolean>('stop-names', false) === true;
+function applyStopNames() {
+  byId('toggle-stop-names').setAttribute('aria-pressed', String(stopNames));
+  mapView?.showStopNames(stopNames);
+}
+byId('toggle-stop-names').addEventListener('click', () => {
+  stopNames = !stopNames;
+  storeLocal('stop-names', stopNames);
+  applyStopNames();
 });
+applyStopNames();
 themeSelect.value = themePreference;
 themeSelect.addEventListener('change', () => {
   themePreference = themeSelect.value as Theme | 'system';
@@ -2762,6 +3621,26 @@ themeSelect.addEventListener('change', () => {
 });
 systemTheme.addEventListener('change', () => {
   if (themePreference === 'system') applyTheme();
+});
+const routeDistanceRadios = [...document.querySelectorAll<HTMLInputElement>('input[name="route-distance-units"]')];
+function syncDistanceUnitControls(preference = readDistanceUnitPreference()) {
+  distanceUnitsSelect.value = preference;
+  for (const radio of routeDistanceRadios) radio.checked = radio.value === preference;
+}
+syncDistanceUnitControls();
+distanceUnitsSelect.addEventListener('change', () => {
+  saveDistanceUnitPreference(parseDistanceUnitPreference(distanceUnitsSelect.value));
+});
+for (const radio of routeDistanceRadios) {
+  radio.addEventListener('change', () => {
+    if (radio.checked) saveDistanceUnitPreference(parseDistanceUnitPreference(radio.value));
+  });
+}
+onDistanceUnitsChange((_units, preference) => {
+  syncDistanceUnitControls(preference);
+  if (!measurePanel.hidden) drawMeasure();
+  if (view === 'route' && activeJourney) chooseJourney?.(activeJourney, !byId('route-details').hidden);
+  if (rankedResults.length && view === 'explore' && !resultsPanel.hidden) displayBrowseResults(rankedResults);
 });
 clockSwitch.checked = clock24h;
 clockSwitch.addEventListener('change', () => {
@@ -2778,38 +3657,61 @@ clockSwitch.addEventListener('change', () => {
   }
   const now = new Date();
   for (const label of document.querySelectorAll<HTMLElement>('[data-opening-status]')) {
-    const status = placeHours(label.dataset.openingStatus!, now, clock24h);
+    const status = placeHours(label.dataset.openingStatus!, now, clock24h, zoneFromData(label.dataset.hoursZone));
     if (status) renderHoursStatus(label, status.open, status.transition);
   }
 });
 byId('locate').addEventListener('click', async () => {
-  if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.'); return; }
+  if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.', { dismissible: true, autoHideMs: 6000 }); return; }
   try {
     if (mapView) cancelInitialLocationCentering();
     updateDeviceLocation(await readDeviceLocation(7000));
-    if (!devicePoint) { showMapStatus('Your location is outside the available map coverage.'); return; }
+    if (!devicePoint) { showMapStatus('Your location is outside the map.', { dismissible: true, autoHideMs: 6000 }); return; }
     showMapStatus('');
     mapView?.centerOn(devicePoint);
     if (view === 'route') {
       chooseRoutePlace(routeSuggestionSide ?? 'from', pin(devicePoint, deviceLocationLabel));
     }
   } catch {
-    showMapStatus('Could not read your location. Check browser permissions.');
+    showMapStatus('Could not read your location. Check browser permissions.', { dismissible: true, autoHideMs: 6000 });
   }
 });
 window.addEventListener('keydown', (event) => {
-  if (mapMenu.open || about.open || photoViewer.open || settings.open) return;
+  if (shortcutsDialog.open) {
+    if (matchKeyboardShortcut(event) === 'help') {
+      event.preventDefault();
+      shortcutsDialog.close();
+    }
+    return;
+  }
+  if (mapMenu.open) {
+    if (matchKeyboardShortcut(event) === 'toggle-menu') {
+      event.preventDefault();
+      closeMapMenu();
+    }
+    return;
+  }
+  if (about.open || photoViewer.open || settings.open || accountDialog.open) return;
   if (!recentSearchPanel.hidden && recentSearchPanel.contains(document.activeElement)
     && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
     focusRecentSearchInput();
   }
-  if (event.key === 'Escape' && !byId('map-layer-options').matches(':popover-open')) {
+  // The full map editor makes the app behind it inert and handles its own Escape; leave the panels behind it alone.
+  if (resultsPanel.closest('[inert]')) return;
+  if (event.key === 'Escape' && byId('map-details-panel').hidden && !contextMenu.isOpen()) {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {
       event.preventDefault();
       return;
     }
-    if (!searchDropdown.hidden || (!weatherPanel.hidden && searchDock.contains(document.activeElement))) {
+    if (!searchDropdown.hidden) {
+      event.preventDefault();
+      searchDropdownRequested = false;
+      syncSearchExtras();
+      searchInput.focus({ preventScroll: true });
+      return;
+    }
+    if (!weatherPanel.hidden && searchDock.contains(document.activeElement)) {
       event.preventDefault();
       searchInput.focus({ preventScroll: true });
       dismissSearchExtras();
@@ -2820,11 +3722,15 @@ window.addEventListener('keydown', (event) => {
       cancelPlaceSelection();
       return;
     }
-    if (!droppedPin.hidden) {
+    if (!measurePanel.hidden) {
+      event.preventDefault();
+      stopMeasuring(true);
+    }
+    else if (!droppedPin.hidden) {
       event.preventDefault();
       dismissDroppedPin(true);
     }
-    else if (!resultsPanel.hidden && (searchDock.contains(document.activeElement) || resultsPanel.contains(document.activeElement))) {
+    else if (!resultsPanel.hidden) {
       event.preventDefault();
       if (view === 'route') {
         if (routeSuggestionSide) closeRouteSuggestions();
@@ -2833,22 +3739,87 @@ window.addEventListener('keydown', (event) => {
       } else if (boardBack) {
         boardBack.click();
       } else if (!closePlaceDetail()) {
-        closeSearchPanel();
+        if (view === 'saved' || view === 'recents') clearSearchAndClosePanel();
+        else closeSearchPanel();
         const toggle = byId('panel-toggle');
         (toggle.getClientRects().length ? toggle : searchInput).focus();
       }
     }
+    return;
   }
-  if (event.key !== '/' || (event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable]'))) return;
+  const action = matchKeyboardShortcut(event);
+  if (!action) return;
   event.preventDefault();
-  switchView('explore');
-  searchInput.focus();
+  switch (action) {
+    case 'help':
+      shortcutsDialog.showModal();
+      break;
+    case 'search':
+      switchView('explore');
+      searchInput.focus();
+      break;
+    case 'toggle-menu':
+      closeNearbyChooser();
+      mapMenu.showModal();
+      for (const button of menuButtons) button.setAttribute('aria-expanded', 'true');
+      break;
+    case 'toggle-panel':
+      if (!panelEdgeToggle.hidden) panelEdgeToggle.click();
+      else setPanelOpen(resultsPanel.hidden);
+      break;
+    case 'locate':
+      byId<HTMLButtonElement>('locate').click();
+      break;
+    case 'share': {
+      const url = (view === 'route' && directionsLink())
+        || (selected && !byId('place-detail').hidden ? placeLink(selected) : location.href);
+      void copyToClipboard(url, 'Copy this map link');
+      break;
+    }
+    case 'directions':
+      if (view === 'route' && !resultsPanel.hidden) addRouteStop();
+      else void openDirections(selected && !byId('place-detail').hidden ? selected : undefined);
+      break;
+    case 'layer-satellite':
+      mapLayers.toggleSatellite();
+      break;
+    case 'layer-transit':
+      mapLayers.toggleLayer('transit');
+      break;
+    case 'layer-biking':
+      mapLayers.toggleLayer('biking');
+      break;
+    case 'layer-terrain':
+      mapLayers.toggleLayer('terrain');
+      break;
+  }
 });
+
+/**
+ * Where to open the map. With location allowed it opens where the person last was, as Google Maps does, so the map
+ * doesn't start on a whole continent and then rush in. With no position kept yet, it waits a moment for one.
+ */
+async function chooseStartView(): Promise<StartView | undefined> {
+  const allowed = (await locationPermission)?.state === 'granted';
+  const remembered = startView(allowed);
+  if (remembered || !allowed || !navigator.geolocation) return remembered;
+  const coords = await new Promise<GeolocationCoordinates | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), 1500);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { clearTimeout(timer); resolve(coords); },
+      () => { clearTimeout(timer); resolve(undefined); },
+      { timeout: 1500, maximumAge: Infinity },
+    );
+  });
+  if (coords) updateDeviceLocation(coords);
+  return startView(true);
+}
 
 async function startMap() {
   const finish = beginSearchLoading();
-  showMapStatus('Loading the ' + (onlineBasemap?.name ?? region.name) + ' map…');
+  showMapStatus(onlineBasemap ? 'Loading the ' + onlineBasemap.name + ' map…' : 'Loading the map…');
   void loadAreas();
+  const start = await chooseStartView();
   const container = byId('map');
   container.addEventListener('pointerdown', cancelInitialLocationCentering, { capture: true, once: true });
   container.addEventListener('wheel', cancelInitialLocationCentering, { capture: true, passive: true, once: true });
@@ -2868,13 +3839,22 @@ async function startMap() {
     saveButton: (place, notice) => savePlaceButton(place, notice, true),
     openingHoursLabel,
   });
+  hoverPreview = hover;
   const click: MapClick = (point, place, keyboard) => {
     hover.hide();
+    // A press that closes the right-click menu only closes it, as on Google Maps.
+    if (contextMenu.swallowsClick()) return;
+    if (!measurePanel.hidden) {
+      measureClosed = false;
+      measurePoints = [...measurePoints, point];
+      drawMeasure();
+      return;
+    }
     clickMap(point, place, true, keyboard);
   };
   try {
     const { createMap } = await import('./map-view');
-    mapView = createMap(theme, click, hover);
+    mapView = createMap(theme, click, hover, start);
     container.dataset.renderer = 'webgl';
   } catch (error) {
     console.warn('Wayline is switching to the 2D map.', error);
@@ -2882,7 +3862,7 @@ async function startMap() {
     try {
       const { createCanvasMap } = await import('./canvas-map');
       const initialTheme = theme;
-      mapView = await createCanvasMap(initialTheme, click, hover);
+      mapView = await createCanvasMap(initialTheme, click, hover, start);
       if (theme !== initialTheme) mapView.setTheme(theme);
       container.dataset.renderer = 'canvas';
     } catch (fallbackError) {
@@ -2892,24 +3872,38 @@ async function startMap() {
       return;
     }
   }
-  const scale = container.querySelector('.maplibregl-ctrl-scale, .leaflet-control-scale');
-  if (scale) byId('map-scale').append(scale);
+  const scale = container.querySelector('.map-scale-bar');
+  if (scale) byId('map-scale').replaceChildren(scale);
+  watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
   setupLiveTransit(mapView);
   setupIndoorMap(mapView);
+  mapLayers.attach();
+  mapView.onMoveEnd(() => mapLayers.moved());
+  mapView.showStopNames(stopNames);
   mapView.onMoveEnd(refreshBrowseArea);
   mapView.onMoveEnd(refreshAreaWeather);
+  mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
   syncSearchArea();
   mapView.setLocation(devicePoint);
   if (view === 'route' && activeJourney) drawJourneyOnMap();
-  else if (selectedArea) mapView.showArea(selectedArea);
-  else if (selected && !isLocality(selected)) {
-    mapView.mark(selected.point, true, selected.id.startsWith('pin:') ? undefined : selected);
+  else {
+    if (selectedArea) mapView.showArea(selectedArea);
+    else if (selected && !isNameOnly(selected)) {
+      mapView.mark(selected.point, true, selected.id.startsWith('pin:') ? undefined : selected);
+    }
+    if (selected && isNameOnly(selected)) mapView.selectTitle(selected);
   }
   mapView.whenReady(() => {
     finish();
-    window.addEventListener('hashchange', () => { void openSharedPlace(); });
-    if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    window.addEventListener('hashchange', () => {
+      if (parseRouteLink(location.hash)) void openSharedRoute();
+      else void openSharedPlace();
+      openEditorFromAddress();
+    });
+    if (parseRouteLink(location.hash)) void openSharedRoute();
+    else if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    openEditorFromAddress();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || categoryViewport) return;
@@ -2919,6 +3913,10 @@ async function startMap() {
 }
 setupTooltips(byId('control-tooltip'));
 showTheme();
+const rememberedAvoid = new Set(readDriveAvoid());
+for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
+  input.checked = rememberedAvoid.has(input.value as DriveAvoidOption);
+}
 updateRouteStops();
 setPanelOpen(true);
 if ('ResizeObserver' in window) {

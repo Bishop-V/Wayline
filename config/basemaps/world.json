@@ -1,0 +1,10 @@
+{
+  "name": "World",
+  "archive": "world-20261201.pmtiles",
+  "source": "https://build.protomaps.com/20261201.pmtiles",
+  "maxZoom": 15,
+  "center": [0, 30],
+  "zoom": 2,
+  "minZoom": 1,
+  "wrap": true
+}

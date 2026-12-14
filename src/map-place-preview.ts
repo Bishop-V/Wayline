@@ -1,7 +1,8 @@
 import { isPopulatedPlace } from './areas';
 import type { MapPlaceHover } from './map-renderer';
 import { appendWheelchairAccess, localitySubtitle, placeRating } from './place-presentation';
-import { kindLabel, placeDetails, placePhotos } from './places';
+import { coverPhotos } from './commons-live';
+import { kindLabel, placeDetails } from './places';
 import type { Place } from './places';
 import { createPreviewGallery } from './preview-gallery';
 import { element, iconAction } from './ui';
@@ -12,7 +13,7 @@ type PlacePreviewOptions = {
   showDetails: (place: Place, keyboard: boolean) => void;
   directionsTo: (place: Place) => void;
   saveButton: (place: Place, notice: HTMLElement) => HTMLButtonElement;
-  openingHoursLabel: (value: string) => HTMLElement | undefined;
+  openingHoursLabel: (value: string, point: Place['point']) => HTMLElement | undefined;
 };
 
 export function createPlaceHover({ shell, searchDock, showDetails, directionsTo, saveButton, openingHoursLabel }: PlacePreviewOptions): MapPlaceHover {
@@ -106,6 +107,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
           return;
         }
         metadata.replaceChildren(kindLabel(record));
+        if (record.priceLevel) metadata.append(' · ' + '$'.repeat(record.priceLevel));
         appendWheelchairAccess(metadata, record.wheelchair);
         if (record.address) metadata.append(' · ' + record.address);
       }
@@ -131,12 +133,12 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
         showMetadata(record);
         const label = record.openingHours?.trim() === '24/7'
           ? element('span', 'hours-open', 'Open 24 hours')
-          : record.openingHours && openingHoursLabel(record.openingHours);
+          : record.openingHours && openingHoursLabel(record.openingHours, record.point);
         if (label) {
           hours.append(label);
           hours.hidden = false;
         }
-        const photos = await placePhotos(record);
+        const photos = await coverPhotos(record);
         if (!photos.length || !isCurrent()) return;
         const gallery = await createPreviewGallery({
           name: place.name, photos, captionSubtitle: locality ? captionSubtitle : undefined, openPlace, isCurrent,

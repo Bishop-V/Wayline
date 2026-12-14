@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import type { PinFrame, PoiViewport, Rect } from '../src/map-renderer.ts';
+
+// The 2D backup map draws its own labels into tiles, so pin names have to keep clear of them.
+// The WebGL map hides its labels under pin names, so there a name may go where a map label was.
+let server: ViteDevServer;
+let win: Window;
+let renderer: typeof import('../src/map-renderer.ts');
+
+before(async () => {
+  win = new Window({ url: 'http://localhost/' });
+  const globals = globalThis as Record<string, unknown>;
+  for (const key of ['window', 'document', 'getComputedStyle', 'requestAnimationFrame', 'HTMLElement']) {
+    Object.defineProperty(globals, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
+  }
+  globals.fetch = async () => new Response('not found', { status: 404 });
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
+});
+after(async () => {
+  await server?.close();
+  await win?.happyDOM.close();
+});
+
+const campus = { id: 'ways:1', name: 'University of Calgary', point: [-114.13, 51.078] as [number, number], kind: 'university' };
+const cafe = { id: 'nodes:2', name: 'Corner Café', point: [-114.07, 51.05] as [number, number], kind: 'cafe' };
+// A district name drawn by the map across the middle of the view, where the place's name would go.
+const district: Rect = { left: 250, top: 285, right: 550, bottom: 315 };
+const overlaps = (a: Rect, b: Rect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+async function layout(basemapYields: boolean, show: (placement: ReturnType<typeof renderer.poiPlacement>) => void) {
+  const viewport = (): PoiViewport => ({
+    zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [-114.2, 51.0, -114.0, 51.1], width: 800, height: 600,
+    project: () => ({ x: 400, y: 300 }),
+    labelCollides: (rect) => overlaps(rect, district),
+    basemapYields,
+    areaLabelIds: () => [],
+  });
+  const frame = await new Promise<PinFrame>((resolve) => show(renderer.poiPlacement(viewport, resolve)));
+  assert.equal(frame.pins.length, 1);
+  const [{ x, y, label }] = frame.pins;
+  assert.ok(label.side && label.bounds, 'the place keeps a name');
+  const { left, top, right, bottom } = label.bounds;
+  return { side: label.side, bounds: { left: x + left, top: y + top, right: x + right, bottom: y + bottom } };
+}
+
+test('in the 2D map a campus name moves off a district name it would cover', async () => {
+  const { bounds } = await layout(false, (placement) => placement.setResults([campus]));
+  assert.ok(!overlaps(bounds, district));
+});
+
+test('in the 2D map the selected place\'s name avoids map labels when it can', async () => {
+  const { bounds } = await layout(false, (placement) => placement.select(cafe));
+  assert.ok(!overlaps(bounds, district));
+});
+
+test('in the WebGL map a campus name stays centred, and the map hides the district name under it', async () => {
+  const { side } = await layout(true, (placement) => placement.setResults([campus]));
+  assert.equal(side, 'center');
+});
+
+test('zooming out while tiles are still loading immediately re-lays out pins so labels never overlap', async () => {
+  const places = [
+    { id: 'nodes:10', name: 'North Roasters Coffee', point: [-0.1200, 51.5100] as [number, number], kind: 'cafe' },
+    { id: 'nodes:11', name: 'South Bakery & Cafe', point: [-0.1210, 51.5090] as [number, number], kind: 'cafe' },
+    { id: 'nodes:12', name: 'Central Bookshop', point: [-0.1190, 51.5110] as [number, number], kind: 'books' },
+  ];
+  let zoom = 17;
+  let moving = false;
+  let labelsReady = true;
+  const project = ([lon, lat]: [number, number]) => {
+    const scale = zoom >= 16 ? 200_000 : 8_000;
+    return { x: 400 + (lon + 0.12) * scale, y: 300 - (lat - 51.51) * scale };
+  };
+  let latest: PinFrame | undefined;
+  let resolveFrame: ((frame: PinFrame) => void) | undefined;
+  const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
+  const placement = renderer.poiPlacement(() => ({
+    zoom, moving, canReusePanBuffer: true, labelsReady,
+    bounds: [-0.2, 51.4, -0.05, 51.6], width: 800, height: 600,
+    project, labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+  }), (frame) => {
+    latest = frame;
+    resolveFrame?.(frame);
+    resolveFrame = undefined;
+  });
+
+  const zoomedIn = nextFrame();
+  placement.setResults(places);
+  const first = await zoomedIn;
+  assert.equal(first.pins.filter((pin) => pin.label.side).length, 3, 'all three labels fit at street zoom');
+
+  // Zoom out while still moving and before tiles finish loading: labels must be re-laid out with zero overlap.
+  zoom = 13;
+  moving = true;
+  labelsReady = false;
+  const zoomedOut = nextFrame();
+  placement.schedulePan();
+  const afterZoomOut = await zoomedOut;
+  assert.equal(latest, afterZoomOut);
+  const boxes = afterZoomOut.pins
+    .filter((pin) => pin.label.side && pin.label.bounds)
+    .map(({ x, y, label }) => ({
+      left: x + label.bounds!.left, top: y + label.bounds!.top,
+      right: x + label.bounds!.right, bottom: y + label.bounds!.bottom,
+    }));
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      assert.ok(!overlaps(boxes[i], boxes[j]), 'no two pin labels may overlap during zoom-out');
+    }
+  }
+});
+

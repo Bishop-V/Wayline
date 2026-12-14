@@ -1,0 +1,8 @@
+{
+  "valhalla": {
+    "enabled": true,
+    "modes": ["CAR", "BIKE", "WALK"],
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}
