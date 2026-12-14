@@ -164,9 +164,13 @@ test('regional light rail uses its configured name and network', async () => {
     network: region.transit.lightRail.network, stopIds: ['calgary_station'],
   };
   await motis.departures(station);
-  assert.equal(new URL(requests[0].url).searchParams.get('mode'), 'TRAM');
+  // The station's own stop ids: every kind that serves them, so buses at a light rail station show too.
+  assert.equal(new URL(requests[0].url).searchParams.get('mode'), null);
+  // Found by position, a stop keeps to its own kind so neighbouring stops don't join its board.
+  await motis.departures({ id: 'light-rail-stop', name: 'Platform', point: calgary, kind: 'tram_stop' });
+  assert.equal(new URL(requests[1].url).searchParams.get('mode'), 'TRAM');
   await motis.departures({ id: 'bus-stop', name: 'Bus stop', point: calgary, kind: 'bus_stop' });
-  assert.equal(new URL(requests[1].url).searchParams.get('mode'), 'BUS');
+  assert.equal(new URL(requests[2].url).searchParams.get('mode'), 'BUS');
 
   const leg = {
     mode: 'TRAM', duration: 300, startTime: '2026-12-14T08:00:00Z', endTime: '2026-12-14T08:05:00Z',
@@ -265,4 +269,36 @@ test('a station with one kind of service gets no tabs', async () => {
   await board.showBoard();
   assert.equal(board.panel.querySelector<HTMLElement>('.departure-kinds')?.hidden, true);
   assert.equal(board.panel.querySelectorAll('.departure-row').length, 1);
+});
+
+test('a busy stop still shows a rarer kind of service, with its own tab and departures', async () => {
+  const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const buses = Array.from({ length: 40 }, (_, index) => ({
+    mode: 'BUS', routeShortName: String(index % 2 ? 9 : 14), headsign: 'Crosstown', realTime: false, tripId: 'bus-' + index,
+    place: { name: 'Harbour Square', departure: soon(index * 2 + 1) },
+  }));
+  const train = { mode: 'RAIL', routeShortName: 'X', headsign: 'Airport', realTime: false, tripId: 'train-1',
+    place: { name: 'Harbour Square', departure: soon(95), track: '2' } };
+  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [...buses, train] })]);
+  routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
+  const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
+  const board = departureBoard.stationDepartures(
+    { id: 'square', name: 'Harbour Square', point: vancouver, kind: 'bus_station', stopIds: ['ca_square'] }, time, () => () => {});
+  document.body.append(board.summary, board.panel);
+  await board.showBoard();
+
+  const query = new URL(requests.find(({ url }) => url.includes('/stoptimes'))!.url).searchParams;
+  assert.equal(query.get('window'), String(motis.departureWindowSeconds));
+  assert.equal(query.get('mode'), null);
+  const kinds = [...board.summary.querySelectorAll('.station-lines strong')].map((label) => label.textContent);
+  assert.deepEqual(kinds, ['Trains', 'Buses']);
+  const tabs = [...board.panel.querySelectorAll<HTMLButtonElement>('.departure-kinds [role="tab"]')];
+  assert.deepEqual(tabs.map((tab) => tab.textContent), ['Train', 'Bus']);
+  assert.equal(board.panel.querySelectorAll('.departure-row').length, 1);
+  tabs[1].click();
+  // Each tab keeps its own next departures; the tabs are updated, not rebuilt.
+  assert.equal(board.panel.querySelectorAll('.departure-row').length, 24);
+  assert.equal(tabs[1].isConnected, true);
+  assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+  assert.equal(tabs[0].tabIndex, -1);
 });

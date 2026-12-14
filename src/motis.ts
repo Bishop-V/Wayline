@@ -226,11 +226,20 @@ export async function planRoute(places: readonly Place[], mode: Mode, timing: Ro
   return [{ duration, startTime: new Date(start).toISOString(), endTime: new Date(start + duration * 1000).toISOString(), legs, stops }];
 }
 
+/** How far ahead a station page looks, so a line that runs every hour or two still shows beside frequent ones. */
+export const departureWindowSeconds = 2 * 60 * 60;
+
+/**
+ * Departures from a station: at least the next 24, and every one in the next two hours, sorted by time. The
+ * station page builds its lines and its tabs by kind from these, so a busy kind can't push a rarer one out.
+ */
 export async function departures(place: Place) {
-  const mode = (lightRailNetwork !== undefined && place.network === lightRailNetwork)
+  // Known stop ids ask for those stops alone, so every kind that serves them is wanted. A lookup by position
+  // can reach neighbouring stops, so there the place's own kind keeps the board to this stop's service.
+  const mode = place.stopIds?.length ? '' : (lightRailNetwork !== undefined && place.network === lightRailNetwork)
     || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'TRAM'
     : place.kind === 'bus_stop' || place.kind === 'bus_station' ? 'BUS' : '';
-  const options: Record<string, string> = { n: '24', ...(mode ? { mode } : {}) };
+  const options: Record<string, string> = { n: '24', window: String(departureWindowSeconds), ...(mode ? { mode } : {}) };
   const stops = place.stopIds?.length ? place.stopIds.map((stopId) => ({ ...options, stopId, radius: '0' })) : [
     { ...options, center: latLon(place.point), radius: '100' },
   ];
@@ -243,7 +252,7 @@ export async function departures(place: Place) {
     const key = [departure.tripId ?? departure.routeShortName, departure.headsign, departure.place.departure].join('|');
     unique.set(key, departure);
   }
-  return [...unique.values()].sort((a, b) => a.place.departure.localeCompare(b.place.departure)).slice(0, 24);
+  return [...unique.values()].sort((a, b) => a.place.departure.localeCompare(b.place.departure));
 }
 
 export async function departureAlerts(place: Place, departures: Departure[]) {
