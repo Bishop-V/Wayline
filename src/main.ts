@@ -1905,6 +1905,7 @@ function currentPanel(): AddressPanel {
   return query ? { kind: 'search', query } : { kind: 'none' };
 }
 
+const safeDecode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 const editorInAddress = () => new URLSearchParams(location.hash.slice(1)).has('edit');
 
 function syncAddress() {
@@ -1916,7 +1917,8 @@ function syncAddress() {
   }
   const panel = currentPanel();
   const hash = addressHash(panel, mapView.browseViewport());
-  if (location.hash === '#' + hash) return;
+  // Compare unescaped, since a browser may show the same address with different escapes.
+  if (safeDecode(location.hash) === safeDecode('#' + hash)) return;
   const url = location.pathname + location.search + '#' + hash;
   if (addressSettling || panelKey(parseAddress(location.hash).panel) === panelKey(panel)) history.replaceState(history.state, '', url);
   else history.pushState(null, '', url);
