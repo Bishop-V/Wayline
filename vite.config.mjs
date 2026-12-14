@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
 import { defineConfig, loadEnv } from 'vite';
 import { weatherForecast } from './scripts/weather.mjs';
+import { geocoderRoute } from './scripts/geocoder.mjs';
 import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
@@ -126,6 +127,7 @@ export default defineConfig(async ({ command, mode }) => {
       { name: 'wayline-transit-plans', configureServer: transitPlans, configurePreviewServer: transitPlans },
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
+      { name: 'wayline-geocoder', configureServer: geocoderRoute, configurePreviewServer: geocoderRoute },
       { name: 'wayline-accounts', configureServer: accountRoutes(env, true), configurePreviewServer: accountRoutes(env, false) },
     ],
     build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html', embed: 'embed.html' } } },

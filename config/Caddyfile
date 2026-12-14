@@ -36,6 +36,20 @@ http://127.0.0.1:8088 {
 		}
 	}
 
+	# Finding places by name beyond the configured region, from Photon's public server. Only the search words,
+	# a rounded map position and a result limit go upstream; the visitor's address and headers stay here.
+	# The npm start and preview servers do the same with a cache and at most one request a second
+	# (scripts/geocoder.mjs); point this at a self-hosted Photon for a busy site.
+	handle /api/geocode {
+		rewrite * /api/?q={query.q}&lat={query.lat}&lon={query.lon}&zoom={query.zoom}&limit={query.limit}&lang=en
+		reverse_proxy https://photon.komoot.io {
+			header_up -*
+			header_up Host {upstream_hostport}
+			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
+			header_up Accept application/json
+		}
+	}
+
 	# Valhalla street routing for turn-by-turn guidance and the Travel time map tool. Only these endpoints are exposed.
 	@valhalla path /api/valhalla/route /api/valhalla/status /api/valhalla/isochrone
 	handle @valhalla {

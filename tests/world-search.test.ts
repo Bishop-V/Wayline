@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import type { Place, Point } from '../src/places.ts';
+import region from '../config/region.json' with { type: 'json' };
+
+// Loaded through Vite, as the app's modules read its environment.
+let server: ViteDevServer;
+let world: typeof import('../src/world-search.ts');
+let search: typeof import('../src/place-search.ts');
+const realFetch = globalThis.fetch;
+before(async () => {
+  const win = new Window({ url: 'http://127.0.0.1:5173/' });
+  for (const key of ['window', 'document', 'location', 'localStorage']) {
+    Object.defineProperty(globalThis, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
+  }
+  // No place index in tests: the region's own data answers with nothing, so only the places passed in are ranked.
+  globalThis.fetch = async () => new Response('', { status: 404 });
+  server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true } });
+  world = await server.ssrLoadModule('/src/world-search.ts') as typeof world;
+  search = await server.ssrLoadModule('/src/place-search.ts') as typeof search;
+});
+after(async () => {
+  globalThis.fetch = realFetch;
+  await server?.close();
+});
+
+// Whatever region is configured, its centre is inside its search coverage and a point an ocean away is not.
+const inRegion = region.center as Point;
+const farAway: Point = [inRegion[0] > 0 ? inRegion[0] - 100 : inRegion[0] + 100, -inRegion[1] / 2];
+const near = (point: Point, east: number): Point => [point[0] + east, point[1]];
+
+const feature = (properties: Record<string, unknown>, point: Point) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties });
+
+test('a geocoder answer becomes a place with its OpenStreetMap feature, kind and area', () => {
+  const city = world.worldPlace(feature({ osm_type: 'R', osm_id: 1852574, osm_key: 'place', osm_value: 'city', type: 'city',
+    name: 'Riverton', state: 'North Province', country: 'Examplestan' }, farAway));
+  assert.deepEqual(city, { id: 'osm:relation/1852574', osm: 'relation/1852574', name: 'Riverton', point: farAway, kind: 'city',
+    source: 'world', area: 'North Province, Examplestan' });
+
+  const station = world.worldPlace(feature({ osm_type: 'N', osm_id: 42, osm_key: 'railway', osm_value: 'station',
+    name: 'Harbour Front', city: 'Riverton', state: 'North Province', street: 'Quay Road' }, farAway));
+  assert.equal(station?.kind, 'station');
+  assert.equal(station?.area, 'Riverton, North Province');
+  assert.equal(station?.street, 'Quay Road');
+
+  const street = world.worldPlace(feature({ osm_type: 'W', osm_id: 7, osm_key: 'highway', osm_value: 'residential', type: 'street',
+    name: 'Long Street', city: 'Riverton' }, farAway));
+  assert.equal(street?.kind, 'street');
+  assert.equal(street?.street, undefined);
+
+  const house = world.worldPlace(feature({ osm_type: 'N', osm_id: 8, osm_key: 'place', osm_value: 'house', type: 'house',
+    housenumber: '12', street: 'Long Street', city: 'Riverton' }, farAway));
+  assert.equal(house?.name, '12 Long Street');
+  assert.equal(house?.kind, 'address');
+  assert.equal(house?.houseNumber, '12');
+
+  assert.equal(world.worldPlace(feature({ osm_key: 'amenity', osm_value: 'cafe' }, farAway)), undefined);
+  assert.equal(world.worldPlace({ geometry: { type: 'Point', coordinates: [500, 0] }, properties: { name: 'Nowhere' } }), undefined);
+});
+
+const place = (id: string, name: string, point: Point, extra: Partial<Place> = {}): Place =>
+  ({ id, name, point, kind: 'restaurant', ...extra });
+
+test('a city outside the region is found by name, ahead of streets that only contain it', async () => {
+  const street = place('a', 'Riverton Crescent', near(inRegion, 0.01), { kind: 'street', source: 'motis' });
+  const city = place('osm:relation/1', 'Riverton', farAway, { kind: 'city', source: 'world', area: 'North Province' });
+  const found = await search.searchPlaces('Riverton', inRegion, [street, city], 5);
+  assert.deepEqual(found.map(({ name }) => name), ['Riverton', 'Riverton Crescent']);
+});
+
+test('the region’s own places rank first when searching from inside it', async () => {
+  const local = place('motis:1', 'Main Street', near(inRegion, 0.01), { kind: 'street', source: 'motis' });
+  const elsewhere = place('osm:way/2', 'Main Street', farAway, { kind: 'street', source: 'world', area: 'Riverton' });
+  assert.deepEqual((await search.searchPlaces('Main Street', inRegion, [elsewhere, local], 5)).map(({ id }) => id),
+    ['motis:1', 'osm:way/2']);
+  // Seen from far away, the nearer one comes first.
+  assert.deepEqual((await search.searchPlaces('Main Street', farAway, [local, elsewhere], 5)).map(({ id }) => id),
+    ['osm:way/2', 'motis:1']);
+});
+
+test('worldwide answers inside the region are left to the region’s own search', async () => {
+  const inside = place('osm:node/3', 'Corner Cafe', near(inRegion, 0.01), { kind: 'cafe', source: 'world' });
+  assert.deepEqual(await search.searchPlaces('Corner Cafe', inRegion, [inside], 5), []);
+});
+
+test('a station or street is found by its name with its town', async () => {
+  const station = place('osm:node/4', 'Harbour Front', farAway, { kind: 'station', source: 'world', area: 'Riverton, North Province' });
+  const street = place('osm:way/5', 'Long Street', near(farAway, 0.02), { kind: 'street', source: 'world', area: 'Riverton, North Province' });
+  assert.equal((await search.searchPlaces('Harbour Front Station Riverton', inRegion, [street, station], 5))[0]?.id, 'osm:node/4');
+  const streets = await search.searchPlaces('Long Street Riverton', inRegion, [station, street], 5);
+  assert.equal(streets[0]?.id, 'osm:way/5');
+  // Typed in full, a street with its town opens directly.
+  assert.equal(search.directMatch('Long Street Riverton', inRegion, streets)?.id, 'osm:way/5');
+});
+
+test('a looser worldwide match is kept, after closer matches', async () => {
+  const exact = place('osm:node/6', 'Riverton', farAway, { kind: 'city', source: 'world' });
+  const loose = place('osm:node/7', 'Rivertown', near(farAway, 1), { kind: 'town', source: 'world' });
+  assert.deepEqual((await search.searchPlaces('Riverton', inRegion, [loose, exact], 5)).map(({ id }) => id),
+    ['osm:node/6', 'osm:node/7']);
+});

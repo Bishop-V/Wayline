@@ -8,7 +8,7 @@ import { openingStatusAt } from './place-hours';
 export type Point = [number, number];
 export type PlaceBounds = [Point, Point];
 export type Place = {
-  id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map';
+  id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map' | 'world';
   osm?: string; address?: string; phone?: string; website?: string;
   description?: string; openingHours?: string; checkDate?: string; lastEdited?: string; wheelchair?: string; operator?: string; network?: string;
   religion?: string;

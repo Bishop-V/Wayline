@@ -1,6 +1,7 @@
 import { normalizeAddress, oneEdit } from './place-index-fields';
 import { cuisineTerms, nameCandidates, normalize, osmFeature, placeDetails, proximityTo, searchPlaceIndex, withinPlaceBounds } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceBounds, Point } from './places';
+import { coverageAt } from './region';
 
 const browseCategories = new Map<string, Category>([
   ['food', 'food'], ['restaurant', 'food'], ['restaurants', 'food'], ['fast food', 'food'],
@@ -96,6 +97,12 @@ function searchFields(place: Place) {
   let cached = fields.get(place);
   if (cached) return cached;
   const names = [place.name, ...(place.aliases ?? [])].map((name) => field(normalize(name)));
+  // A place found beyond the region's index also answers to its name with its town or province, as in
+  // "Waterfront Station Vancouver" or "Robson Street Vancouver".
+  if (place.source === 'world' && place.area) {
+    for (const part of place.area.split(',')) names.push(field(normalize(place.name + ' ' + part)));
+    names.push(field(normalize(place.name + ' ' + place.area.replace(/,/g, ' '))));
+  }
   const address = [];
   if (place.houseNumber && place.street) {
     const street = normalizeAddress(place.street);
@@ -127,12 +134,16 @@ function importance(place: Place) {
   return 3;
 }
 
-type Ranked = { place: Place; tier: number; intent: number; prominence: number; distance: number };
-const compare = (a: Ranked, b: Ranked) => a.tier - b.tier || a.intent - b.intent || a.prominence - b.prominence || a.distance - b.distance
+type Ranked = { place: Place; tier: number; reach: number; intent: number; prominence: number; distance: number };
+const compare = (a: Ranked, b: Ranked) => a.tier - b.tier || a.reach - b.reach || a.intent - b.intent
+  || a.prominence - b.prominence || a.distance - b.distance
   || a.place.name.localeCompare(b.place.name, 'en') || a.place.id.localeCompare(b.place.id, 'en');
 
+// The region's own records know a place best, then its transit geocoder, then the worldwide geocoder.
+const sourceOrder = (place: Place) => place.source === 'world' ? 2 : place.source === 'motis' ? 1 : 0;
+
 function mergeDuplicates(a: Place, b: Place) {
-  const [preferred, other] = a.source === 'motis' && b.source !== 'motis' ? [b, a] : [a, b];
+  const [preferred, other] = sourceOrder(b) < sourceOrder(a) ? [b, a] : [a, b];
   return {
     ...other, ...preferred,
     street: preferred.street ?? other.street,
@@ -150,8 +161,13 @@ function rankMatches(input: string, center: Point, places: Place[]) {
   const intent = explicitIntents.find(({ words }) => words.test(query.value));
   const distanceTo = proximityTo(center);
   const addressQuery = /^\d+[a-z]? .+/.test(query.value) ? field(normalizeAddress(input)) : undefined;
+  // Seen from inside the indexed region, its own places come before same-named ones elsewhere; seen from anywhere
+  // else, nearness decides, as the region then has nothing nearby to prefer.
+  const fromIndex = Boolean(coverageAt(center, 'search'));
   const ranked = new Map<string, Ranked>();
   for (const place of places) {
+    // Inside the indexed region its own index and geocoder already answer, so the worldwide one adds nothing there.
+    if (place.source === 'world' && coverageAt(place.point, 'search')) continue;
     const osm = osmFeature(place);
     const { names, address } = searchFields(place);
     const matchesIntent = intent?.kinds.has(place.kind);
@@ -163,9 +179,12 @@ function rankMatches(input: string, center: Point, places: Place[]) {
       if (place.kind === 'address' && place.houseNumber && normalize(place.houseNumber) !== addressQuery.words[0]) continue;
       tier = Math.min(tier, ...address.map((value) => matchTier(addressQuery, value)));
     }
+    // The worldwide geocoder matches names more loosely (other spellings and languages), so keep what it found last.
+    if (!Number.isFinite(tier) && place.source === 'world') tier = 5;
     if (!Number.isFinite(tier)) continue;
+    const reach = Number(fromIndex && place.source === 'world');
     const intentPenalty = addressQuery ? Number(place.kind !== 'address') : Number(Boolean(intent && !matchesIntent));
-    const result = { place, tier, intent: intentPenalty, prominence: importance(place), distance: distanceTo(place.point) };
+    const result = { place, tier, reach, intent: intentPenalty, prominence: importance(place), distance: distanceTo(place.point) };
     const key = osm ?? place.id;
     const existing = ranked.get(key);
     if (existing) {

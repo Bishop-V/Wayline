@@ -54,7 +54,7 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Local results are ranked mainly by relevance, distance and prominence. Google says payment doesn't change the ranking and that paid content is labelled. Ask Maps uses the same three factors. Checked 2026-12-13. | [Search help][hc-search], [Ask Maps help][hc-ask-maps] | **Not checked.** Wayline ranks with its own rules in [place-search.ts](../../src/place-search.ts); nobody has compared them with these three factors. Wayline has no paid placement. |
+| Local results are ranked mainly by relevance, distance and prominence. Google says payment doesn't change the ranking and that paid content is labelled. Ask Maps uses the same three factors. Checked 2026-12-13. | [Search help][hc-search], [Ask Maps help][hc-ask-maps] | **Partly.** Wayline ranks with its own rules in [place-search.ts](../../src/place-search.ts): how well the name matches first, then the kind of place, prominence (cities by size) and distance from the map view. Places beyond the configured region come from a worldwide geocoder. Searched from inside the region, the region's own places rank first, as before; elsewhere every match ranks by the same rules, so nearer places come first. Wayline has no paid placement. |
 
 ## Ads
 
