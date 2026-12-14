@@ -13,6 +13,7 @@ import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
 import type { IndoorPlan } from './indoor';
 import type { MapLayerState } from './map-layers';
+import { playPinMotion, selectionMotion } from './pin-animation';
 
 export type MapClick = (point: Point, place?: Place, keyboard?: boolean) => void;
 export type MapPlaceHover = {
@@ -812,7 +813,10 @@ export function poiOverlay<Marker>(
     label: HTMLSpanElement; layout: PlaceLabel;
   }>();
 
+  const motion = selectionMotion();
+
   function drawMarkers({ pins, width, height, resultKeys, selectedKey, emphasize: emphasizeResults }: PinFrame) {
+    const { enter, leave } = motion({ pins, width, height, selectedKey });
     const visible = new Map(pins.map((pin) => [pin.id, pin]));
     for (const [id, entry] of markers) {
       if (!visible.has(id)) {
@@ -890,6 +894,11 @@ export function poiOverlay<Marker>(
       entry.button.classList.toggle('highlighted-result-map-pin', emphasizeResults && resultKeys.has(id));
       highlightPin(entry.button, selectedKey === id);
     }
+    // The red pin grows in on the place just picked and shrinks away on the one let go (pin-animation.ts).
+    const leaving = leave && markers.get(leave.key);
+    if (leaving) playPinMotion(leaving.button, 'leave');
+    const entering = enter && markers.get(enter.key);
+    if (entering) playPinMotion(entering.button, 'enter');
   }
 
   function highlightPin(button: HTMLButtonElement, highlighted: boolean) {

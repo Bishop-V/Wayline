@@ -6,9 +6,10 @@ import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from '
 import { labelGlow } from './map-palette';
 import type { Theme } from './map-palette';
 import {
-  pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, selectedPinColors, selectedPinDot, selectedPinPath,
+  pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, selectedPinColors, selectedPinDot, selectedPinPath, selectedPinSymbol,
 } from './poi-symbols';
-import type { Place } from './places';
+import type { Place, Point } from './places';
+import { motionAllowed, playPinMotion, selectionMotion } from './pin-animation';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
 // instead of repositioning hundreds of page elements every frame. Which pins show, and where each label sits,
@@ -145,7 +146,8 @@ export function pinLayers(theme: Theme, rem: number): SymbolLayerSpecification[]
       'text-halo-color': colors.halo,
       'text-halo-width': labelGlow.width,
       'text-halo-blur': labelGlow.blur,
-      'icon-opacity': ['case', ['get', 'dim'], 0.45, 1],
+      // While the selected pin grows in, a copy on the page plays the animation and the map's own pin waits unseen.
+      'icon-opacity': ['case', ['boolean', ['feature-state', 'growing'], false], 0, ['get', 'dim'], 0.45, 1],
       'text-opacity': ['case', ['get', 'dim'], 0.45, 1],
     },
   });
@@ -321,6 +323,61 @@ export function mapPinLayer(
   const buttons = new Map<number, { button: HTMLButtonElement; pin: PlacedPoi }>();
   let wantedNow = new Set<number>();
 
+  // The map can't scale one pin smoothly without laying out every pin again, so the selected pin's grow and shrink
+  // play on a copy of the red pin on the page, over the map, for the fraction of a second they last.
+  const motionLayer = document.createElement('div');
+  motionLayer.className = 'map-pin-motion';
+  keys.after(motionLayer);
+  const moving = new Set<{ element: HTMLElement; point: Point; key: string }>();
+  const motion = selectionMotion();
+  let growing: number | undefined;
+
+  function placeMoving({ element, point }: { element: HTMLElement; point: Point }) {
+    const { x, y } = map.project(point);
+    element.style.transform = `translate(${x - poiMarkerSize / 2}px, ${y - poiMarkerSize * 36 / 30}px)`;
+  }
+
+  function setGrowing(id: number | undefined) {
+    const source = map.getSource(pinSourceId) ? pinSourceId : undefined;
+    if (source && growing !== undefined) map.setFeatureState({ source, id: growing }, { growing: false });
+    if (source && id !== undefined) map.setFeatureState({ source, id }, { growing: true });
+    growing = source ? id : undefined;
+  }
+
+  function playMotion(kind: 'enter' | 'leave', key: string, point: Point) {
+    if (!motionAllowed()) return;
+    const element = document.createElement('span');
+    element.className = 'selected-map-pin';
+    element.style.width = poiMarkerSize + 'px';
+    element.style.height = poiMarkerSize * 36 / 30 + 'px';
+    // Growing in replaces the map's pin, shadow and all; shrinking away sits over the place's own pin coming back.
+    element.append(selectedPinSymbol(kind === 'enter'));
+    const id = featureId(key);
+    // A pin let go before it finished growing goes straight to shrinking, so it never shows twice.
+    for (const other of moving) {
+      if (other.key !== key) continue;
+      other.element.remove();
+      moving.delete(other);
+    }
+    if (growing === id) setGrowing(undefined);
+    const entry = { element, point, key };
+    placeMoving(entry);
+    motionLayer.append(element);
+    moving.add(entry);
+    if (kind === 'enter') setGrowing(id);
+    playPinMotion(element, kind, () => {
+      moving.delete(entry);
+      if (kind === 'enter' && growing === id) {
+        setGrowing(undefined);
+        // Keep the copy until the map has drawn its own pin again, so there is no frame with neither.
+        map.once('render', () => element.remove());
+        map.triggerRepaint();
+      } else {
+        element.remove();
+      }
+    });
+  }
+
   function setHighlight() {
     const next = focused ?? hovered;
     if (next === highlighted) return;
@@ -409,6 +466,9 @@ export function mapPinLayer(
   function draw(next: PinFrame, force = false) {
     frame = next;
     updateKeys(next);
+    const { enter, leave } = motion(next);
+    if (leave) playMotion('leave', leave.key, leave.point);
+    if (enter) playMotion('enter', enter.key, enter.point);
     const source = map.getSource(pinSourceId) as GeoJSONSource | undefined;
     if (!source) return;
     if (layersRem !== next.rem) {
@@ -449,6 +509,7 @@ export function mapPinLayer(
   map.on('move', () => {
     const entry = focused === undefined ? undefined : buttons.get(focused);
     if (entry) placeButton(entry.button, entry.pin);
+    for (const pin of moving) placeMoving(pin);
   });
 
   return {
@@ -462,7 +523,7 @@ export function mapPinLayer(
     /** Adds the pin source and layers on top of the current style; call after every style load. */
     addLayers(next: Theme) {
       theme = next;
-      hovered = focused = highlighted = undefined;
+      hovered = focused = highlighted = growing = undefined;
       const rem = frame?.rem ?? 16;
       layersRem = rem;
       map.addSource(pinSourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });

@@ -438,14 +438,8 @@ export function resultDotSvg(size?: number) {
   return frame;
 }
 
-export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
-  const frame = document.createElementNS(svgNamespace, 'svg');
-  frame.setAttribute('viewBox', '0 0 30 36');
-  frame.setAttribute('aria-hidden', 'true');
-  const outline = document.createElementNS(svgNamespace, 'path');
-  outline.setAttribute('class', 'map-pin-outline');
-  outline.setAttribute('d', pinOutlinePath);
-  // The blur lives in the svg itself, so a pin drawn as an image is as soft as one on the page.
+/** The soft shadow under a pin, with its blur kept in the svg so a pin drawn as an image is as soft as one on the page. */
+function pinShadowParts() {
   const defs = document.createElementNS(svgNamespace, 'defs');
   const filter = document.createElementNS(svgNamespace, 'filter');
   filter.setAttribute('id', pinShadowFilter);
@@ -464,10 +458,11 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   shadow.setAttribute('fill', '#000');
   shadow.setAttribute('fill-opacity', '0.28');
   shadow.setAttribute('filter', `url(#${pinShadowFilter})`);
-  glyph.setAttribute('x', '7');
-  glyph.setAttribute('y', '6.5');
-  glyph.setAttribute('width', '16');
-  glyph.setAttribute('height', '16');
+  return [defs, shadow] as const;
+}
+
+/** The selected place's red pin: a slimmer head on a longer point with a dark red dot, shown by `.selected-map-pin`. */
+function selectedPinMarker() {
   const selected = document.createElementNS(svgNamespace, 'g');
   selected.setAttribute('class', 'selected-pin-marker');
   const head = document.createElementNS(svgNamespace, 'path');
@@ -475,7 +470,32 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   const dot = document.createElementNS(svgNamespace, 'circle');
   for (const [key, value] of Object.entries(selectedPinDot)) dot.setAttribute(key, String(value));
   selected.append(head, dot);
-  frame.append(defs, shadow, outline, glyph, selected);
+  return selected;
+}
+
+/** The red pin alone in the pins' 30 by 36 frame, for the grow and shrink played over the WebGL map. */
+export function selectedPinSymbol(shadow: boolean) {
+  const frame = document.createElementNS(svgNamespace, 'svg');
+  frame.setAttribute('viewBox', '0 0 30 36');
+  frame.setAttribute('aria-hidden', 'true');
+  if (shadow) frame.append(...pinShadowParts());
+  frame.append(selectedPinMarker());
+  return frame;
+}
+
+export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
+  const frame = document.createElementNS(svgNamespace, 'svg');
+  frame.setAttribute('viewBox', '0 0 30 36');
+  frame.setAttribute('aria-hidden', 'true');
+  const outline = document.createElementNS(svgNamespace, 'path');
+  outline.setAttribute('class', 'map-pin-outline');
+  outline.setAttribute('d', pinOutlinePath);
+  const [defs, shadow] = pinShadowParts();
+  glyph.setAttribute('x', '7');
+  glyph.setAttribute('y', '6.5');
+  glyph.setAttribute('width', '16');
+  glyph.setAttribute('height', '16');
+  frame.append(defs, shadow, outline, glyph, selectedPinMarker());
   if (place.kind === 'parking') {
     const badge = document.createElementNS(svgNamespace, 'circle');
     badge.setAttribute('class', 'parking-pin-badge');
