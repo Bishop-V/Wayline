@@ -2,6 +2,19 @@
 
 Wayline is a worldwide mapping product. The online deployment serves a North America basemap, and a world basemap is configured too. Place pages, suggested edits and traffic lights and parking work wherever the basemap and detail cells reach. One configured region (`config/region.json`, Calgary in the current deployment) adds indexed place search, transit and the offline download. Each service has its own coverage, and no shared code names a city.
 
+## How Wayline works
+
+Wayline uses Google Maps as a reference for where search, results, map controls, and place details belong. Its colors, icons, and map styling are its own. On wide screens, you can browse a category, open a place, and keep the results and the map in view. The Overview tab puts the address, hours, website, and phone together when those details are available. The [Google Maps reference](google-maps/README.md) records how Google Maps looks and behaves, with sources, and what Wayline already matches.
+
+The browser draws the map from vector tiles and reads just the parts of the archive needed for the current view. MapLibre GL JS uses WebGL, with a Leaflet and Canvas fallback. The worldwide design pairs an online basemap with regional downloads and services. Inside the configured region, place suggestions and category filters run locally, the regional download supports offline browsing and place search, and directions and departure boards use the local MOTIS service. Outside it, place pages read details live from OpenStreetMap and search falls back to named places on the visible map.
+
+### Tools
+
+- TypeScript, Vite, and Node.js for the web app and build tools.
+- MapLibre GL JS and Leaflet for map rendering, with OpenStreetMap data from Protomaps and [PMTiles](https://github.com/protomaps/go-pmtiles/releases).
+- [MOTIS](https://github.com/motis-project/motis/releases/tag/v2.11.4) for address search and routing with the region's transit timetables, and [Valhalla](navigation.md) for turn-by-turn routes.
+- Osmium for OpenStreetMap data preparation, Lucide for icons, and Caddy for self-hosting.
+
 ## Design philosophy
 
 - **Keep the map in context.** Google Maps is the reference for the placement of search, results, map controls, and place details. Wayline uses its own palette, typography, and icons. A wide category view keeps the results, selected place, and map visible side by side. The place’s Overview tab keeps the address, opening hours, website, and phone together. Camera padding accounts for the panels so that framed places land in the visible part of the map. [Interface](../src/main.ts), [camera padding](../src/map-renderer.ts)
@@ -63,6 +76,8 @@ With the map focused, holding an arrow key pans continuously in both renderers. 
 **Place photos.** Run `npm run data:prepare -- --photos` to download eligible Wikimedia Commons photos for local hosting. Use `npm run data:prepare -- --photos=wikimedia` to write an index of Wikimedia thumbnail URLs without downloading the images. Run `npm run build` after either import. In direct mode, visitors' browsers request thumbnails from Wikimedia without a referrer. Both modes use the same gallery ranking and display the photographer, license, and Commons source link. [Photo import](../scripts/prepare-photos.mjs), [gallery behavior](../src/main.ts)
 
 **Address search and trips.** The web app can show local named-place results as you type. Submitted searches can also ask MOTIS for geocoding results when the service is available. MOTIS uses an OpenStreetMap geocoder and street graph alongside the Calgary Transit GTFS schedule import. The app also uses it for routes and stop departures. The planner accepts **Leave now**, **Depart at**, and **Arrive by**. It interprets the entered time in Calgary and sends MOTIS a UTC timestamp. Wayline uses permanent UTC−6 from the Alberta Time change on November 1, 2026. Transit uses the requested time to find scheduled services, while street routes use modeled travel times. [Alberta Time](https://www.alberta.ca/albertas-new-time-system-abt), [MOTIS client](../src/motis.ts), [MOTIS configuration](../config/motis.yml)
+
+**Map menu.** Right-click the map, or press and hold it on a touch screen, for a menu that copies the coordinates, shares the spot, gets directions from or to it, shows what's there, searches nearby, prints the map, adds a missing place, reports a data problem, or measures a distance. Shift+F10 opens the menu for the middle of the map from the keyboard. Measured distances show in the routing unit from `config/routing.json` first, then the other unit. When the guided "Add a missing place" editor is off, that item opens the OpenStreetMap editor at the spot instead. [Google Maps reference](google-maps/map-menu-and-measure.md), [place contributions](contributions.md)
 
 **Directions choices and details.** Directions shows route summaries in the panel and on the map. Each duration badge uses a point on its route’s longest line. The badges spread along those lines as the number of alternatives grows. Each alternative is also available in the route list. Selecting a route highlights it. The detail view expands street instructions and intermediate transit stops, and Back restores the route choices and the selected route. [Itinerary rendering](../src/route-presentation.ts), [directions styles](../src/directions.css), [route markers](../src/map-renderer.ts)
 

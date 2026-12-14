@@ -1,0 +1,19 @@
+# Preparing map and place data
+
+`npm run data:prepare` builds the map and place data for the region in [`config/region.json`](../config/region.json). Flags add or refresh one kind of data at a time. Several of them run Osmium on an OpenStreetMap extract. [Architecture](architecture.md) explains how the map uses this data, and [moving a server](migration.md) lists what a live server needs after each change.
+
+## Place overviews
+
+Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
+
+## Area outlines
+
+Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreetMap with Osmium. Rebuilding the place catalog also refreshes these outlines. Wayline uses the local boundaries to name dropped pins and outline neighbourhoods, including while offline.
+
+## Traffic lights and parking
+
+Run `npm run data:prepare -- --details` to extract traffic lights, parking lots and parking aisles from OpenStreetMap with Osmium. The basemap leaves them out, so the map draws them from `public/maps/map-details.geojson` at street zooms. Rebuilding the place catalog also refreshes them. To cover more than the region, see [Adding traffic lights and parking](migration.md#adding-traffic-lights-and-parking).
+
+## Search filters
+
+Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. To make known price tiers searchable, add a `priceLevel` from 1 to 4 under the place’s OSM type and ID in `config/search-overrides.json`. The Price control is available when matching places have price tiers.
