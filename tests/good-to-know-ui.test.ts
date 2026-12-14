@@ -21,14 +21,18 @@ const osmNode = (id: number, tags: Record<string, string>) => new Response(
   { headers: { 'Content-Type': 'application/xml' } },
 );
 
+let originalFetch: typeof globalThis.fetch;
+
 before(async () => {
   win = new Window({ url: 'http://127.0.0.1:5173/' });
   const globals = globalThis as Record<string, unknown>;
-  for (const key of ['window', 'document', 'location', 'localStorage', 'HTMLElement', 'Element', 'Node', 'Event']) {
+  for (const key of ['window', 'document', 'location', 'localStorage', 'sessionStorage', 'DOMParser', 'XMLSerializer',
+    'HTMLElement', 'Element', 'Node', 'Event']) {
     if ((win as unknown as Record<string, unknown>)[key] !== undefined) {
       Object.defineProperty(globals, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
     }
   }
+  originalFetch = globalThis.fetch;
   globals.fetch = async (input: string | URL, init: RequestInit = {}) => {
     const requestUrl = String(input);
     const method = init.method ?? 'GET';
@@ -48,6 +52,7 @@ before(async () => {
 });
 
 after(async () => {
+  globalThis.fetch = originalFetch;
   await server?.close();
   await win?.happyDOM.close();
 });
