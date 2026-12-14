@@ -1,6 +1,6 @@
 # Wayline server: one backend for every client
 
-This is the plan for one Wayline backend, written in Rust, that the web app, the Android app, the iOS app and the desktop app all talk to. It covers what the backend does, what it leaves to other open source engines, the API, data, offline use, privacy, deployment and the order in which today's services move behind it. Nothing here is built yet. Each phase below becomes its own pull requests.
+This is the plan for one Wayline backend, written in Rust, that the web app, the Android app and the iOS app all talk to, and that desktop apps for Windows, macOS and Linux will use much later. It covers what the backend does, what it leaves to other open source engines, the API, data, offline use, privacy, deployment and the order in which today's services move behind it. Nothing here is built yet. Each phase below becomes its own pull requests.
 
 ## Contents
 
@@ -108,11 +108,11 @@ flowchart LR
     Web[Web app] --> Caddy
     Android[Android app] --> Caddy
     iOS[iOS app] --> Caddy
-    Desktop[Desktop app] --> Caddy
+    Desktop["Desktop apps, much later"] -.-> Caddy
     Static --> Web
     Static --> Android
     Static --> iOS
-    Static --> Desktop
+    Static -.-> Desktop
 ```
 
 - **One process, many parts.** `wayline-server` is a single Rust program made of modules (search, places, routing, transit, live, packs, accounts, sync, proxies). Each module can be switched off in its configuration, so a map-only host runs without routing or accounts. The same program can later run as several copies, each with some modules on, when a large host needs it.
@@ -183,7 +183,7 @@ The code lives in a Cargo workspace in a new `server/` folder:
 
 - **Base path.** `/api/wayline/v1/`, under whatever prefix the site lives at. This avoids MOTIS's own `/api/v1/` paths while both run. The major version is in the path; `v2` would run beside `v1` until clients move.
 - **Changes inside v1 are additive only.** New fields and endpoints are fine. Renaming or removing anything waits for v2. Clients ignore fields they don't know.
-- **Described by OpenAPI 3.1.** The spec in `server/openapi.json` is the contract. Client code is generated from it: TypeScript types with [openapi-typescript](https://github.com/openapi-ts/openapi-typescript) for the web, Kotlin with [OpenAPI Generator](https://openapi-generator.tech/) (kotlinx.serialization) in `android/core`, Swift with [Swift OpenAPI Generator](https://github.com/apple/swift-openapi-generator) for iOS. The desktop app uses the web client or calls `wayline-core` directly.
+- **Described by OpenAPI 3.1.** The spec in `server/openapi.json` is the contract. Client code is generated from it: TypeScript types with [openapi-typescript](https://github.com/openapi-ts/openapi-typescript) for the web, Kotlin with [OpenAPI Generator](https://openapi-generator.tech/) (kotlinx.serialization) in `android/core`, Swift with [Swift OpenAPI Generator](https://github.com/apple/swift-openapi-generator) for iOS. Desktop apps come much later. They can use the web client or call `wayline-core` directly, so nothing in the API is web-only or phone-only.
 - **JSON, UTF-8, SI units.** Distances in metres, durations in seconds, times in RFC 3339 with the local offset plus the IANA time zone name. Clients format units and clocks for the person.
 - **Coordinates** are `[longitude, latitude]` in GeoJSON, and `lat` and `lon` query parameters elsewhere. Route shapes use encoded polylines with precision 6, as the clients already decode.
 - **Language.** `Accept-Language` picks names and instructions where the data has them.
@@ -266,7 +266,7 @@ Following Ferrostar's pattern, `wayline-core` is plain Rust with no server code,
 
 - **Server:** used directly by `wayline-search` and `wayline-places`.
 - **Android and iOS:** through UniFFI as a Kotlin and a Swift package, for offline search, place details from packs, opening-hours checks and pack verification.
-- **Web and desktop:** compiled to WebAssembly for offline search in the browser (replacing the TypeScript ranking in `place-search.ts` once results match), and linked directly in a Tauri desktop app.
+- **Web and desktop:** compiled to WebAssembly for offline search in the browser (replacing the TypeScript ranking in `place-search.ts` once results match), and, much later, linked directly in desktop apps.
 
 Only logic that must give the same answer everywhere goes in the core. User interface, networking and storage stay native on each platform.
 
@@ -341,10 +341,11 @@ Each phase leaves the live demo working. Old paths stay in Caddy until every cli
 | **3. Transit** | `POST /trips` and stop, departure, trip and alert endpoints over MOTIS, with the Transitous rules ported from the gateway. Live vehicles and alerts move from the Node poller into the server, with snapshot and WebSocket delivery | Clients no longer call `/api/v6/*`, the transit gateway and vehicle poller are stopped |
 | **4. Search and places** | `wayline-build` builds the place store, admin areas and tantivy index. `/search`, `/search/suggest`, `/search/categories`, `/reverse`, `/places/{id}` and `/areas/{id}`. Web search uses the server when online. Search reaches places outside the old region | Search and place pages work the same in any covered city on web and Android, and MOTIS's geocoder is no longer used by clients |
 | **5. Shared core and packs** | Move ranking and filters into `wayline-core`. Build packs with their own place database. `/packs` and `/coverage`. Web offline search uses WebAssembly; Android uses UniFFI. People can install several packs | Offline search gives the same top results as the server, and the browser's TypeScript index is retired |
-| **6. Native apps and sync** | Device tokens, native OpenStreetMap sign-in, `/sync` for saved places and lists. Generated Kotlin client in Android. The iOS app starts on the generated Swift client and the shared core. The desktop app reuses the web app and the core | Android and iOS sign in and sync saved places through the API |
+| **6. Native apps and sync** | Device tokens, native OpenStreetMap sign-in, `/sync` for saved places and lists. Generated Kotlin client in Android. The iOS app starts on the generated Swift client and the shared core | Android and iOS sign in and sync saved places through the API |
 | **7. Several regions and offline routing** | Coverage-aware routing between regional servers, published pack releases for self-hosters, and offline routing with Valhalla on phones once measured | A second region serves from its own host, and one platform routes offline |
+| **8. Desktop apps, much later** | Desktop apps for Windows, macOS and Linux, started well after the iOS app is out. They use the same API and the shared core, and choose between the web UI in a native shell and a native map view at that point | One desktop app installs on all three systems, searches offline from a pack, and signs in and syncs through the API |
 
-Phases 1, 2 and 3 can run in parallel once phase 0 is done. Phase 4 needs phase 0. Phase 5 needs phase 4. Phase 6 needs phase 1 and phase 4. Phase 7 needs phases 3 and 5.
+Phases 1, 2 and 3 can run in parallel once phase 0 is done. Phase 4 needs phase 0. Phase 5 needs phase 4. Phase 6 needs phase 1 and phase 4. Phase 7 needs phases 3 and 5. Phase 8 needs phase 6 and a shipped iOS app, and is far down the line.
 
 ## Open questions
 
