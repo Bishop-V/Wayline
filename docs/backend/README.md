@@ -34,7 +34,7 @@ These are the choices the plan makes that are worth a deliberate yes or no. [Opt
 
 1. **Rust with axum** for the server, rather than keeping Node or using Go.
 2. **REST with OpenAPI** as the API style, rather than gRPC, Connect or GraphQL.
-3. **Wayline's own search on tantivy**, with Photon kept as an optional worldwide fallback until the planet build is measured, rather than running Meilisearch, Photon or Nominatim as the main search.
+3. **Wayline's own search on tantivy**, with Photon kept as an optional worldwide fallback until the planet build is measured, rather than running Meilisearch, Photon or Nominatim as the main search. Self-hosting Photon is a [long-term item](port-plan.md#long-term-after-the-port), because it needs more disk and memory than the live host has.
 4. **SQLite** for accounts, sync and the place store, rather than PostgreSQL with PostGIS.
 5. **One process** by default, rather than separate services as Catenary runs.
 6. **Phase order**: foundation, then small services, routing, transit, search and places, shared core and packs, native apps and sync, several regions, desktop much later.

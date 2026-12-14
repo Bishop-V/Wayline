@@ -7,6 +7,7 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 - [Every feature today and where it goes](#every-feature-today-and-where-it-goes)
 - [How the web app keeps working during the move](#how-the-web-app-keeps-working-during-the-move)
 - [Phases](#phases)
+- [Long term, after the port](#long-term-after-the-port)
 - [Definition of done for a phase](#definition-of-done-for-a-phase)
 - [Risks and how each is handled](#risks-and-how-each-is-handled)
 - [Open questions](#open-questions)
@@ -121,6 +122,12 @@ Coverage-aware routing between regional servers, published pack releases for sel
 ### Phase 8: Desktop apps, much later
 
 Desktop apps for Windows, macOS and Linux, well after the iOS app ships, on the same API and core.
+
+## Long term, after the port
+
+Work the plan wants but today's hardware can't hold. None of it blocks a phase.
+
+- **Self-hosted Photon.** A planet Photon server needs about 95 GB of disk and 64 GB of memory ([options](options.md#search-engine)), more than the live host has room for. Until a host with that space exists, places outside our own index go to Photon's public server, which is meant only for occasional searches and comes with no guarantee. When there is room, the `search` module's Photon adapter points at our own server with one setting (`WAYLINE_GEOCODER` today), and nothing else changes.
 
 ## Definition of done for a phase
 
