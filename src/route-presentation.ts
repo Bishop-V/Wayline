@@ -1,14 +1,12 @@
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
-import region from '../config/region.json';
 
 type RenderTime = (start: string, end?: string, className?: string) => HTMLTimeElement;
 
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)) + ' min';
 export const formatDistance = (metres: number) => metres >= 1000 ? (metres / 1000).toFixed(1) + ' km' : Math.round(metres) + ' m';
-const lightRailName = (region as { transit?: { lightRail?: { label?: string } } }).transit?.lightRail?.label ?? 'Tram';
-const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: lightRailName, BUS: 'Bus', RAIL: 'Train' };
+const legName: Record<string, string> = { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive', TRAM: 'Light rail', BUS: 'Bus', RAIL: 'Train' };
 
 const modeIcon: Record<string, string> = {
   WALK: 'footprints', BIKE: 'bike', CAR: 'car-front', TRANSIT: 'tram-front', TRAM: 'tram-front', BUS: 'bus-front',

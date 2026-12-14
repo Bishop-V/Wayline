@@ -691,7 +691,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     showTrains(visible) {
       trainsVisible = visible;
       if (!visible) { trains.remove(); return; }
-      trainData ??= fetch(asset('ctrain.geojson')).then(async (response) => {
+      trainData ??= fetch(asset('light-rail.geojson')).then(async (response) => {
         if (!response.ok) throw new Error('Light rail lines are unavailable.');
         return response.json() as Promise<GeoJsonObject>;
       }).catch((error) => {

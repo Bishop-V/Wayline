@@ -218,7 +218,8 @@ export async function planRoute(places: readonly Place[], mode: Mode, timing: Ro
 }
 
 export async function departures(place: Place) {
-  const mode = place.network === lightRailNetwork || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'TRAM'
+  const mode = (lightRailNetwork !== undefined && place.network === lightRailNetwork)
+    || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'TRAM'
     : place.kind === 'bus_stop' || place.kind === 'bus_station' ? 'BUS' : '';
   const options: Record<string, string> = { n: '24', ...(mode ? { mode } : {}) };
   const stops = place.stopIds?.length ? place.stopIds.map((stopId) => ({ ...options, stopId, radius: '0' })) : [

@@ -12,6 +12,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
+| Regional light-rail overlay asset | Run `npm run data:prepare` before `npm run build` to generate `public/maps/light-rail.geojson` from the configured line shapes. | [data preparation](data.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
 

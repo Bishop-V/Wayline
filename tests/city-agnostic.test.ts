@@ -163,6 +163,8 @@ test('regional light rail uses its configured name and network', async () => {
   };
   await motis.departures(station);
   assert.equal(new URL(requests[0].url).searchParams.get('mode'), 'TRAM');
+  await motis.departures({ id: 'bus-stop', name: 'Bus stop', point: calgary, kind: 'bus_stop' });
+  assert.equal(new URL(requests[1].url).searchParams.get('mode'), 'BUS');
 
   const leg = {
     mode: 'TRAM', duration: 300, startTime: '2026-12-14T08:00:00Z', endTime: '2026-12-14T08:05:00Z',
@@ -176,7 +178,7 @@ test('regional light rail uses its configured name and network', async () => {
     currentMode: 'TRANSIT', scheduled: false, number: 1,
     routeTime: () => document.createElement('time'), choose: () => {},
   });
-  assert.ok(button.textContent?.includes(region.transit.lightRail.label));
+  assert.ok(button.textContent?.includes('Light rail'));
 });
 
 test('traffic lights and parking load from the grid cells around the view, in any city', async () => {

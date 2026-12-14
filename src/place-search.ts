@@ -1,6 +1,7 @@
 import { normalizeAddress, oneEdit } from './place-index-fields';
 import { cuisineTerms, nameCandidates, normalize, osmFeature, placeDetails, proximityTo, searchPlaceIndex, withinPlaceBounds } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceBounds, Point } from './places';
+import region from '../config/region.json';
 
 const browseCategories = new Map<string, Category>([
   ['food', 'food'], ['restaurant', 'food'], ['restaurants', 'food'], ['fast food', 'food'],
@@ -80,12 +81,17 @@ export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuer
 
 const railKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail']);
 const busKinds = new Set(['stop', 'bus_stop', 'bus_station', 'platform', 'stop_position']);
+const lightRailNetwork = (region as { transit?: { lightRail?: { network?: string } } }).transit?.lightRail?.network;
 const explicitIntents = [
-  { words: /\b(?:station|stn|ctrain|lrt)\b/, keyword: 'station', kinds: railKinds },
+  { words: /\b(?:station|stn|lrt)\b/, keyword: 'station', kinds: railKinds },
   { words: /\b(?:parking|parkade)\b/, keyword: 'parking', kinds: new Set(['parking']) },
   { words: /\b(?:bookstore|book shop|bookshop)\b/, keyword: 'bookstore', kinds: new Set(['books']) },
   { words: /\b(?:bus|stop|platform)\b/, keyword: 'stop', kinds: busKinds },
 ];
+function searchIntent(query: string) {
+  return explicitIntents.find(({ words }) => words.test(query))
+    ?? (lightRailNetwork && (` ${query} `).includes(` ${normalize(lightRailNetwork)} `) ? explicitIntents[0] : undefined);
+}
 
 type Field = { value: string; words: string[] };
 const field = (value: string): Field => ({ value, words: value.split(' ') });
@@ -147,7 +153,7 @@ function mergeDuplicates(a: Place, b: Place) {
 function rankMatches(input: string, center: Point, places: Place[]) {
   const query = field(normalize(input));
   if (!query.value) return [];
-  const intent = explicitIntents.find(({ words }) => words.test(query.value));
+  const intent = searchIntent(query.value);
   const distanceTo = proximityTo(center);
   const addressQuery = /^\d+[a-z]? .+/.test(query.value) ? field(normalizeAddress(input)) : undefined;
   const ranked = new Map<string, Ranked>();
@@ -219,7 +225,7 @@ export async function searchPlaces(query: string, center: Point, remote: Place[]
   const address = /^\d+[a-z]? .+/.test(normalized);
   const anchor = longestWord(normalized);
   const addressAnchor = address && longestWord(normalizeAddress(query));
-  const intent = explicitIntents.find(({ words }) => words.test(normalized));
+  const intent = searchIntent(normalized);
   // An intent can append a synthetic keyword. Use another token as the anchor when possible.
   const nameAnchor = intent ? longestWord(normalized.split(' ').filter((word) =>
     !intent.keyword.includes(word) && !oneEdit(word, intent.keyword)).join(' ')) : anchor;
