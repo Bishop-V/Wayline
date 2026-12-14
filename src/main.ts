@@ -3442,18 +3442,18 @@ clockSwitch.addEventListener('change', () => {
   }
 });
 byId('locate').addEventListener('click', async () => {
-  if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.'); return; }
+  if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.', { dismissible: true, autoHideMs: 6000 }); return; }
   try {
     if (mapView) cancelInitialLocationCentering();
     updateDeviceLocation(await readDeviceLocation(7000));
-    if (!devicePoint) { showMapStatus('Your location is outside the map.'); return; }
+    if (!devicePoint) { showMapStatus('Your location is outside the map.', { dismissible: true, autoHideMs: 6000 }); return; }
     showMapStatus('');
     mapView?.centerOn(devicePoint);
     if (view === 'route') {
       chooseRoutePlace(routeSuggestionSide ?? 'from', pin(devicePoint, deviceLocationLabel));
     }
   } catch {
-    showMapStatus('Could not read your location. Check browser permissions.');
+    showMapStatus('Could not read your location. Check browser permissions.', { dismissible: true, autoHideMs: 6000 });
   }
 });
 window.addEventListener('keydown', (event) => {

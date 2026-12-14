@@ -86,11 +86,16 @@ export function createContextMenu(host: HTMLElement, onClose?: (restoreFocus: bo
       menu.hidden = false;
       const bounds = host.getBoundingClientRect();
       const { width, height } = menu.getBoundingClientRect();
-      // Open beside the pointer, and flip to the other side near the map's right or bottom edge, as Google does.
+      // Open beside the pointer; flip when it fits on the opposite side, otherwise clamp inside the viewport
+      // so a mid-screen right-click stays near the pointer instead of jumping to the top over category chips.
       let left = clientX - bounds.left;
       let top = clientY - bounds.top;
-      if (left + width > bounds.width - edge) left = Math.max(edge, left - width);
-      if (top + height > bounds.height - edge) top = Math.max(edge, top - height);
+      if (left + width > bounds.width - edge) {
+        left = left - width >= edge ? left - width : Math.max(edge, bounds.width - width - edge);
+      }
+      if (top + height > bounds.height - edge) {
+        top = top - height >= edge ? top - height : Math.max(edge, bounds.height - height - edge);
+      }
       menu.style.left = left + 'px';
       menu.style.top = top + 'px';
       menu.dataset.keyboard = String(keyboard);

@@ -132,3 +132,26 @@ test('a long press with one finger asks for the menu where the finger is', async
   assert.equal(requests.length, 1);
   stop();
 });
+
+test('a tall context menu opened near mid-screen clamps near the pointer instead of jumping to the top edge', () => {
+  const host = win.document.createElement('main');
+  win.document.body.append(host);
+  host.getBoundingClientRect = () => ({
+    left: 0, top: 0, right: 1280, bottom: 712, width: 1280, height: 712, x: 0, y: 0, toJSON: () => ({}),
+  });
+  const menu = menus.createContextMenu(host as unknown as HTMLElement);
+  menu.element.getBoundingClientRect = () => ({
+    left: 0, top: 0, right: 220, bottom: 380, width: 220, height: 380, x: 0, y: 0, toJSON: () => ({}),
+  });
+  const items = [{ label: 'Coordinates', run: () => {} }];
+  // Mid-screen: 350 + 380 > 704 and 350 - 380 < 8, so clamp to 712 - 380 - 8 = 324 rather than jumping to 8.
+  menu.open(items, { clientX: 700, clientY: 350 });
+  assert.equal(menu.element.style.top, '324px');
+  assert.equal(menu.element.style.left, '700px');
+  // Near bottom: 620 - 380 = 240 >= 8, so flip cleanly above the pointer.
+  menu.open(items, { clientX: 1200, clientY: 620 });
+  assert.equal(menu.element.style.top, '240px');
+  assert.equal(menu.element.style.left, '980px');
+  menu.close();
+});
+

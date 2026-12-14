@@ -25,7 +25,10 @@
 /* Names wrap only between words (recents.ts cuts a word too long for the rail), up to two lines, then "…". */
 .sidebar-recent-name {
   display: -webkit-box;
-  width: calc(var(--sidebar-width) - 0.4rem);
+  width: 100%;
+  max-width: calc(var(--sidebar-width) - 0.4rem);
+  padding-inline: 0.1rem;
+  box-sizing: border-box;
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

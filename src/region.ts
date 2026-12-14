@@ -50,8 +50,33 @@ export function coverageNames(service: Service) {
   return new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 }
 
-export function showMapStatus(text: string) {
-  const status = document.querySelector<HTMLElement>('#map-status')!;
-  status.textContent = text;
+let statusTimer: number | undefined;
+
+export function showMapStatus(text: string, options?: { dismissible?: boolean; autoHideMs?: number }) {
+  const status = document.querySelector<HTMLElement>('#map-status');
+  if (!status) return;
+  window.clearTimeout(statusTimer);
+  statusTimer = undefined;
   status.hidden = !text;
+  if (!text) {
+    status.replaceChildren();
+    return;
+  }
+  const message = document.createElement('span');
+  message.className = 'map-status-text';
+  message.textContent = text;
+  if (options?.dismissible) {
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'map-status-dismiss';
+    close.setAttribute('aria-label', 'Dismiss message');
+    close.textContent = '×';
+    close.addEventListener('click', () => showMapStatus(''));
+    status.replaceChildren(message, close);
+  } else {
+    status.replaceChildren(message);
+  }
+  if (options?.autoHideMs && options.autoHideMs > 0) {
+    statusTimer = window.setTimeout(() => showMapStatus(''), options.autoHideMs);
+  }
 }
