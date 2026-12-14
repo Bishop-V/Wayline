@@ -9,7 +9,7 @@ import { byId, element, externalLink, icon } from './ui';
 import {
   aqiBands, chooseType, detailChoices, isochroneRequest, layerSources, quickChoices, readLayerState, satellitePreview, toggleDetail,
 } from './map-layers';
-import type { LayerChoice, MapDetail, MapLayerState, MapType, TravelMinutes, TravelMode } from './map-layers';
+import type { AqiScale, LayerChoice, MapDetail, MapLayerState, MapType, TravelMinutes, TravelMode } from './map-layers';
 
 const storageKey = 'wayline:map-layers';
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
@@ -172,13 +172,19 @@ export function setupMapLayers(options: MapLayersOptions) {
   function renderAirLegend() {
     airLegend.hidden = !state.airQuality;
     if (airLegend.hidden || airLegend.childElementCount || !layerSources.airQuality) return;
-    airLegend.append(element('strong', '', 'Air quality (US AQI)'));
-    for (const band of aqiBands.slice(0, 5)) {
-      const entry = element('span');
-      const swatch = element('b');
-      swatch.style.background = band.color;
-      entry.append(swatch, ' ' + band.label);
-      airLegend.append(entry);
+    airLegend.append(element('strong', '', 'Air quality'));
+    for (const scale of ['european', 'us'] as AqiScale[]) {
+      airLegend.append(element('strong', '', scale === 'european' ? 'European AQI' : 'US AQI'));
+      let minimum = 0;
+      for (const band of aqiBands[scale]) {
+        const entry = element('span');
+        const swatch = element('b');
+        swatch.style.background = band.color;
+        const range = Number.isFinite(band.max) ? `${minimum}–${band.max}` : `${minimum}+`;
+        entry.append(swatch, ` ${band.label} (${range})`);
+        airLegend.append(entry);
+        minimum = band.max + 1;
+      }
     }
     airLegend.append(externalLink('Open-Meteo · CAMS', layerSources.airQuality.creditUrl));
   }

@@ -209,8 +209,8 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
       if (controller.signal.aborted) return;
       air = {
         type: 'FeatureCollection',
-        features: readings.map(({ point, aqi }): Feature<GeoJSONPoint, { aqi: number; color: string; radius: number }> => ({
-          type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: { aqi, color: aqiBand(aqi).color, radius },
+        features: readings.map(({ point, aqi, scale }): Feature<GeoJSONPoint, { aqi: number; color: string; radius: number }> => ({
+          type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: { aqi, color: aqiBand(aqi, scale).color, radius },
         })),
       };
       (map.getSource(id('air')) as GeoJSONSource | undefined)?.setData(air);
