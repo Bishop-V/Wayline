@@ -39,6 +39,7 @@ Run the checks that match your changes before opening or merging a pull request 
 - [Architecture](docs/architecture.md): how the map, search, place details, and offline downloads work.
 - [Preparing map and place data](docs/data.md): the `data:prepare` flags for overviews, areas, traffic lights and parking, and search filters.
 - [Transit](docs/transit.md): the trip-planning gateway, Transitous and departure boards.
+- [Wayline server](docs/backend/README.md): the plan for the Rust backend, with its conventions, extension points and check commands.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
 - [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests.
 - [Claude on GitHub](docs/claude-github-action.md): the Claude review and `@claude` workflows, and how they're set up.

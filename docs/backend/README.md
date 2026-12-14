@@ -1,0 +1,47 @@
+# Wayline server: plan for one Rust backend
+
+**Status: proposal, waiting for approval.** Nothing here is built yet. No port work starts until this plan is approved. After that, each phase in [the port plan](port-plan.md) becomes its own pull requests, and these pages become the server's documentation as each part is built.
+
+Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTIS, Valhalla and prebuilt files read by the browser) to one Rust program, `wayline-server`, with one versioned API that the web app, the Android app, the iOS app and, much later, desktop apps all use. The goals are the same three for every decision on these pages: **fast, stable and extendable**.
+
+## Reading order
+
+| Page | What it answers |
+| --- | --- |
+| [The finished system](design.md) | What Wayline looks like when the port is done: processes, crates, modules, request flow, data stores, configuration, and what the server owns, wraps or leaves alone |
+| [API](api.md) | The rules every endpoint follows, versioning, the endpoint list, errors, auth and the route shapes |
+| [Data, packs and shared code](data.md) | The data build, storage, worldwide coverage, offline packs and the Rust core shared with the apps |
+| [Port plan](port-plan.md) | Every feature today and where it goes, the phase order, how the web app keeps working during the move, and how each switch is checked and rolled back |
+| [Options weighed](options.md) | The alternatives considered for each big choice, with costs, and why the plan picks what it picks |
+| [Extending the server](extending.md) | Extension points, conventions and boundaries, with step-by-step walkthroughs for a new endpoint, module, data source, upstream service and client |
+| [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
+| [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
+
+## The plan in brief
+
+- **One process, many modules.** `wayline-server` is a modular monolith built on axum and tokio. Each feature area (search, places, routing, transit, live, packs, accounts, sync, context) is a module behind one `Module` trait, and can be switched off in configuration. Splitting modules into separate processes later needs no code changes inside them.
+- **One API, generated clients.** Everything lives under `/api/wayline/v1/`, described by an OpenAPI 3.1 spec generated from the Rust types. The web, Android and iOS clients use code generated from that spec. CI blocks breaking changes inside v1.
+- **Own the product logic, wrap the engines.** Wayline owns search, reverse lookup, place details, accounts, sync, live transit and the pack catalog. It wraps Valhalla for street routing and MOTIS for transit behind traits, so another engine can be added later. Map tiles stay static PMTiles files.
+- **Embedded storage.** A tantivy index and a read-only SQLite place store, built elsewhere and swapped in atomically, serve search and places. One SQLite file holds accounts and sync. No database server is needed. PostgreSQL stays an option behind a trait if a deployment outgrows SQLite.
+- **One shared core.** Text normalisation, ranking, filters, opening hours and pack reading live in `wayline-core`, built for the server, for Android and iOS through UniFFI, and for the browser through WebAssembly, so offline answers match online ones.
+- **Private by design.** Types that hold queries and locations can't be logged by accident. Metrics use route templates only. Upstream calls never carry the visitor's address.
+- **Built for agents and people to extend.** Every crate has a short guide, every extension point has a walkthrough, and one command (`cargo xtask check`) runs everything CI runs.
+- **Port in small, reversible steps.** Today's paths keep working until every client has moved. Each switch is checked against the old answer first, sits behind a client setting, and can be undone by changing that setting.
+
+## Decisions needed before work starts
+
+These are the choices the plan makes that are worth a deliberate yes or no. [Options weighed](options.md) has the reasoning for each.
+
+1. **Rust with axum** for the server, rather than keeping Node or using Go.
+2. **REST with OpenAPI** as the API style, rather than gRPC, Connect or GraphQL.
+3. **Wayline's own search on tantivy**, with Photon kept as an optional worldwide fallback until the planet build is measured, rather than running Meilisearch, Photon or Nominatim as the main search.
+4. **SQLite** for accounts, sync and the place store, rather than PostgreSQL with PostGIS.
+5. **One process** by default, rather than separate services as Catenary runs.
+6. **Phase order**: foundation, then small services, routing, transit, search and places, shared core and packs, native apps and sync, several regions, desktop much later.
+7. **Web app during the port**: it keeps today's code paths as fallbacks behind a per-feature setting until the new endpoint has passed its comparison checks, then the old path is removed.
+
+## Related docs
+
+- [Architecture](../architecture.md): how the web app, map, search and offline downloads work today.
+- [Accounts](../accounts.md), [Transit](../transit.md), [Navigation](../navigation.md), [Moving a server](../migration.md).
+- [Contributor rules](../../AGENTS.md), which apply to the server too.
