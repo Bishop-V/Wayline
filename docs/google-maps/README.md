@@ -2,7 +2,7 @@
 
 Wayline aims to feel familiar to people who use Google Maps, while keeping its own colours, icons and map style. These notes describe how Google Maps looks and behaves today, area by area, so a change to Wayline can be checked against it. Each page also says whether Wayline matches each behaviour, chose not to, or doesn't yet.
 
-Last checked: **2026-12-12**, with the web pages (search, place pages, sharing and embeds, developer docs, changes) extended on **2026-12-13**. Every claim links to the page it came from, and each page lists its sources with the date they were read. The notes summarise those pages in our own words; nothing here is copied from Google's text or images.
+Last checked: **2026-12-12**, with the web pages (search, place pages, sharing and embeds, developer docs, changes) extended and [mobile apps, navigation and AI](apps-navigation-ai.md) added on **2026-12-13**. Every claim links to the page it came from, and each page lists its sources with the date they were read. The notes summarise those pages in our own words; nothing here is copied from Google's text or images.
 
 ## Pages
 
@@ -14,6 +14,7 @@ Last checked: **2026-12-12**, with the web pages (search, place pages, sharing a
 | [Place pages](place-pages.md) | Header, actions, tabs, hours, reviews, popular times, photos, suggest an edit |
 | [Saved, Recents and sharing](saved-recents-sharing.md) | Saved places, lists, the Recents side bar, You tab, share links, embedding a map, URL formats, location sharing |
 | [Directions and navigation](directions-and-navigation.md) | Travel modes, stops, route options, time of travel, transit options, turn-by-turn, Immersive Navigation |
+| [Mobile apps, navigation and AI](apps-navigation-ai.md) | Android and iOS home screen and bottom sheets, Explore and "For you", turn-by-turn navigation, transit and live trips, Immersive View/Navigation, Ask Maps and Gemini, saving, Timeline, offline maps, contributing |
 | [Map menu and measuring](map-menu-and-measure.md) | The right-click menu, dropped pins, coordinates, measuring distance |
 | [Contributions](contributions.md) | Suggest an edit, add a place, road edits, reviews, Local Guides, edit status |
 | [Accessibility and keyboard](accessibility-and-keyboard.md) | Screen readers, keyboard map mode, shortcuts, wheelchair information |
