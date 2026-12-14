@@ -30,6 +30,7 @@ These pages are reference only. Don't copy Google's icons, images, colours or te
 | A layer turned on shows "whenever the zoom level permits": Google keeps its own zoom limits for each kind of label and pin and doesn't publish them. Default colours are only shown inside Google's style editor. | [Visibility][dev-viz], [Zoom-level styling][dev-zoom] | Wayline's zoom levels come from [Observations](observations.md) and live in [map-detail.ts](../../src/map-detail.ts). |
 | Places on the base map can be clicked and open Google's own card. | [Map reference][dev-map-ref], [POI click example][dev-poi-click] | **Matches.** Clicking a pin opens its place. |
 | Developer markers can be set to always show, hide when they overlap, or always show and hide what they cover, including map labels. | [Marker collisions][dev-collision] | **Matches.** Pin names never overlap tile labels (PR #25). |
+| Developers can give a marker a "drop" animation, falling onto the map when it first appears, or a "bounce" that repeats until turned off. A newer example builds a "bounce-drop" in CSS: the marker falls 200 px in 0.3 s, then hops twice. These are tools for other people's maps, not how Google Maps itself marks the place you pick. Checked 2026-12-14. | [Marker animations][dev-marker-animations], [Animate a marker using CSS][dev-marker-css] | **Won't match:** Wayline's selected pin grows out of the place instead, as Google Maps' own does ([Observations](observations.md#pins)). A falling pin travels across the map and hides what it passes over. |
 
 ## Search
 
@@ -110,6 +111,7 @@ All checked 2026-12-12, on developers.google.com. Dates are each page's own "las
 - [Map reference][dev-map-ref]
 - [POI click example][dev-poi-click] (2026-11-18)
 - [Marker collisions][dev-collision] (2026-11-24)
+- [Marker animations][dev-marker-animations], [Animate a marker using CSS][dev-marker-css] (2026-12-14)
 - [Autocomplete service][dev-autocomplete] (2026-11-19)
 - [Autocomplete widget][dev-autocomplete-js] (2026-11-24)
 - [Text Search][dev-text-search] (2026-12-10)
@@ -149,6 +151,8 @@ Read 2026-12-13:
 [dev-map-ref]: https://developers.google.com/maps/documentation/javascript/reference/map
 [dev-poi-click]: https://developers.google.com/maps/documentation/javascript/examples/event-poi
 [dev-collision]: https://developers.google.com/maps/documentation/javascript/advanced-markers/collision-behavior
+[dev-marker-animations]: https://developers.google.com/maps/documentation/javascript/examples/marker-animations
+[dev-marker-css]: https://developers.google.cn/maps/documentation/javascript/examples/advanced-markers-animation
 [dev-autocomplete]: https://developers.google.com/maps/documentation/places/web-service/place-autocomplete
 [dev-autocomplete-js]: https://developers.google.com/maps/documentation/javascript/place-autocomplete-new
 [dev-text-search]: https://developers.google.com/maps/documentation/places/web-service/text-search

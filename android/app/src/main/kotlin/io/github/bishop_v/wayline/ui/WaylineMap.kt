@@ -1,5 +1,6 @@
 package io.github.bishop_v.wayline.ui
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +31,7 @@ import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.Region
+import io.github.bishop_v.wayline.core.SelectedPinMotion
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -53,6 +56,7 @@ import org.maplibre.geojson.Point
 private const val ROUTE_SOURCE = "wayline-route"
 private const val PIN_SOURCE = "wayline-pin"
 private const val PIN_IMAGE = "wayline-pin"
+private const val PIN_LAYER = "wayline-pin"
 // Places and the map's own names: neighbourhoods, cities, provinces, states and countries can all be tapped.
 private val TAPPABLE_LABELS = arrayOf("pois", "places_subplace", "places_locality", "places_region", "places_country")
 // These are only ever a name on the map, never a pin, even when selected.
@@ -184,10 +188,40 @@ fun WaylineMap(
         }
     }
 
+    // The red pin grows out of the place when it is picked and shrinks back into it when it is let go, as on the web
+    // map and in Google Maps. With the system's animations turned off it simply appears and goes.
+    val shownPin = remember { ShownPin() }
     LaunchedEffect(style, selected) {
-        val source = style?.getSourceAs<GeoJsonSource>(PIN_SOURCE) ?: return@LaunchedEffect
-        val features = listOfNotNull(selected?.takeIf { it.kind !in NAME_ONLY_KINDS }?.let { Feature.fromGeometry(it.point.toGeoPoint()) })
-        source.setGeoJson(FeatureCollection.fromFeatures(features))
+        val loadedStyle = style ?: return@LaunchedEffect
+        val source = loadedStyle.getSourceAs<GeoJsonSource>(PIN_SOURCE) ?: return@LaunchedEffect
+        val layer = loadedStyle.getLayerAs<SymbolLayer>(PIN_LAYER) ?: return@LaunchedEffect
+        val next = selected?.takeIf { it.kind !in NAME_ONLY_KINDS }?.point
+        // A new style (such as a theme change) redraws the pin as it was, without playing anything.
+        val sameStyle = shownPin.style === loadedStyle
+        shownPin.style = loadedStyle
+        val animate = sameStyle && ValueAnimator.areAnimatorsEnabled()
+        if (animate && next == shownPin.point) {
+            layer.setProperties(PropertyFactory.iconSize(1f), PropertyFactory.iconOpacity(1f))
+            return@LaunchedEffect
+        }
+        if (animate && shownPin.point != null) {
+            animatePin(SelectedPinMotion.SHRINK_MS) { fraction ->
+                val size = SelectedPinMotion.shrinkScale(fraction)
+                layer.setProperties(PropertyFactory.iconSize(size), PropertyFactory.iconOpacity(size))
+            }
+        }
+        if (animate && next != null) layer.setProperties(PropertyFactory.iconSize(0f), PropertyFactory.iconOpacity(0f))
+        source.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(next?.let { Feature.fromGeometry(it.toGeoPoint()) })))
+        shownPin.point = next
+        if (animate && next != null) {
+            animatePin(SelectedPinMotion.GROW_MS) { fraction ->
+                layer.setProperties(
+                    PropertyFactory.iconSize(SelectedPinMotion.growScale(fraction)),
+                    PropertyFactory.iconOpacity(SelectedPinMotion.growOpacity(fraction)),
+                )
+            }
+        }
+        layer.setProperties(PropertyFactory.iconSize(1f), PropertyFactory.iconOpacity(1f))
     }
 
     LaunchedEffect(style, journeys, selectedJourney) {
@@ -285,6 +319,23 @@ private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollec
     return FeatureCollection.fromFeatures(features)
 }
 
+/** The selected pin as last drawn, so a new selection knows what to shrink away first. */
+private class ShownPin {
+    var style: Style? = null
+    var point: LonLat? = null
+}
+
+/** Calls [frame] once a frame with how far through [durationMs] it is, ending on 1. */
+private suspend fun animatePin(durationMs: Long, frame: (Float) -> Unit) {
+    val start = withFrameNanos { it }
+    var fraction = 0f
+    while (fraction < 1f) {
+        frame(fraction)
+        fraction = ((withFrameNanos { it } - start) / 1_000_000f / durationMs).coerceAtMost(1f)
+    }
+    frame(1f)
+}
+
 private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is SymbolLayer }?.id
 
 private fun addWaylineLayers(context: Context, style: Style) {
@@ -316,7 +367,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
     for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
     // The pin always shows, and map labels under it are hidden rather than drawn beneath it, as on the web map.
     style.addLayer(
-        SymbolLayer("wayline-pin", PIN_SOURCE).withProperties(
+        SymbolLayer(PIN_LAYER, PIN_SOURCE).withProperties(
             PropertyFactory.iconImage(PIN_IMAGE),
             PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
             PropertyFactory.iconAllowOverlap(true),
