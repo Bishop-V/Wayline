@@ -8,17 +8,23 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
+import io.github.bishop_v.wayline.core.Departure
 import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.QuickCategories
+import io.github.bishop_v.wayline.core.QuickCategory
 import io.github.bishop_v.wayline.core.Service
 import io.github.bishop_v.wayline.core.TravelMode
 import io.github.bishop_v.wayline.core.WaylineException
+import io.github.bishop_v.wayline.core.approximateMeters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 /** The start of a trip: where you are, or a place you chose. */
 sealed interface Origin {
@@ -49,12 +55,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as WaylineApplication
     val region = app.region
     private val api = app.api
+    private val osmApi = app.osmApi
 
     var query by mutableStateOf("")
         private set
     var searchOpen by mutableStateOf(false)
         private set
     var searchTarget by mutableStateOf(SearchTarget.PLACE)
+        private set
+    var activeCategoryId by mutableStateOf<String?>(null)
         private set
     var results by mutableStateOf<List<Place>>(emptyList())
         private set
@@ -70,9 +79,26 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
 
+    private var extrasPlaceId by mutableStateOf<String?>(null)
+    private var detailsLoadingState by mutableStateOf(false)
+    private var departuresState by mutableStateOf<List<Departure>>(emptyList())
+    private var departuresLoadingState by mutableStateOf(false)
+    private var departuresErrorState by mutableStateOf<String?>(null)
+
+    val detailsLoading: Boolean
+        get() = detailsLoadingState && extrasPlaceId == selected?.id
+    val departures: List<Departure>
+        get() = if (extrasPlaceId == selected?.id) departuresState else emptyList()
+    val departuresLoading: Boolean
+        get() = departuresLoadingState && extrasPlaceId == selected?.id
+    val departuresError: String?
+        get() = if (extrasPlaceId == selected?.id) departuresErrorState else null
+
     private var searchJob: Job? = null
     private var routeJob: Job? = null
     private var addressJob: Job? = null
+    private var detailsJob: Job? = null
+    private var departuresJob: Job? = null
 
     /** Set by the map: where the camera is, so search prefers nearby places. */
     var cameraCenter: () -> LonLat = { region.center }
@@ -122,8 +148,47 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun hourZoneFor(point: LonLat, now: Instant = Instant.now()): ZoneId? {
+        if (region.onMap(point)) return region.zoneAt(now)
+        val here = currentLocation()
+        if (here != null && approximateMeters(here, point) < 150_000.0) return ZoneId.systemDefault()
+        return null
+    }
+
+    fun selectCategory(category: QuickCategory) {
+        if (activeCategoryId == category.id) {
+            activeCategoryId = null
+            searchOpen = false
+            selected = null
+            updateQuery("")
+            return
+        }
+        activeCategoryId = category.id
+        searchTarget = SearchTarget.PLACE
+        searchOpen = true
+        selected = null
+        directions = null
+        query = category.title
+        searchError = null
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            searching = true
+            try {
+                results = api.geocode(category.title, currentLocation() ?: cameraCenter())
+                if (results.isEmpty()) searchError = "No places match \"${category.title}\"."
+            } catch (error: WaylineException) {
+                searchError = error.message
+            } finally {
+                searching = false
+            }
+        }
+    }
+
     fun updateQuery(text: String) {
         query = text
+        if (activeCategoryId != null && QuickCategories.all.firstOrNull { it.id == activeCategoryId }?.title != text) {
+            activeCategoryId = null
+        }
         searchError = null
         searchJob?.cancel()
         if (text.isBlank()) {
@@ -146,8 +211,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearSearch() {
+        activeCategoryId = null
         updateQuery("")
-        if (!searchOpen) selected = null
+        if (!searchOpen) dismissPlace()
     }
 
     fun choose(place: Place) {
@@ -159,9 +225,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             directions?.let { planTrip(it.copy(origin = Origin.Chosen(place))) }
             return
         }
+        activeCategoryId = null
         query = place.name
         selected = place
         directions = null
+        loadPlaceExtras(place)
     }
 
     fun chooseMyLocationAsOrigin() {
@@ -174,9 +242,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     /** A place someone tapped on the map, such as a shop label. */
     fun selectMapPlace(place: Place) {
         searchOpen = false
+        activeCategoryId = null
         selected = place
         query = place.name
         directions = null
+        loadPlaceExtras(place)
     }
 
     /** A long press drops a pin, then names it with the nearest street address. */
@@ -199,9 +269,72 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissPlace() {
+        detailsJob?.cancel()
+        departuresJob?.cancel()
+        extrasPlaceId = null
+        detailsLoadingState = false
+        departuresState = emptyList()
+        departuresLoadingState = false
+        departuresErrorState = null
+        activeCategoryId = null
         selected = null
         query = ""
         results = emptyList()
+    }
+
+    private fun loadPlaceExtras(place: Place) {
+        detailsJob?.cancel()
+        departuresJob?.cancel()
+        val requestId = place.id
+        extrasPlaceId = requestId
+        detailsLoadingState = !place.isDroppedPin
+        departuresState = emptyList()
+        departuresErrorState = null
+        departuresLoadingState = place.isTransitStop
+
+        if (!place.isDroppedPin) {
+            detailsJob = viewModelScope.launch {
+                try {
+                    val details = osmApi.fetchDetails(place)
+                    if (details != null && selected?.id == requestId) {
+                        val updated = selected!!.mergeDetails(details)
+                        selected = updated
+                        if (!place.isTransitStop && updated.isTransitStop) {
+                            loadDeparturesFor(updated)
+                        }
+                    }
+                } finally {
+                    if (selected?.id == requestId) detailsLoadingState = false
+                }
+            }
+        }
+
+        if (place.isTransitStop) {
+            loadDeparturesFor(place)
+        }
+    }
+
+    private fun loadDeparturesFor(place: Place) {
+        departuresJob?.cancel()
+        val requestId = place.id
+        departuresLoadingState = true
+        departuresErrorState = null
+        departuresJob = viewModelScope.launch {
+            try {
+                val list = api.departures(place)
+                if (selected?.id == requestId) {
+                    departuresState = list
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                if (selected?.id == requestId) {
+                    departuresErrorState = error.message
+                }
+            } finally {
+                if (selected?.id == requestId) departuresLoadingState = false
+            }
+        }
     }
 
     fun startDirections(place: Place) {

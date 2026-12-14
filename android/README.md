@@ -2,7 +2,7 @@
 
 A native Android app for Wayline, written in Kotlin with Jetpack Compose and [MapLibre Native](https://maplibre.org/projects/native/). It talks to the same Wayline server as the web app and draws the same map.
 
-This first version shows the map in light and dark, searches places and addresses, opens a place sheet, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
+This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts) and transit departures, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
 
 ## What it shares with the web app
 
@@ -38,4 +38,4 @@ The app has no Google Play Services or other proprietary libraries. Location com
 
 ## Not yet
 
-Offline map downloads, turn-by-turn guidance (Ferrostar), departure boards, place details from the place catalog, photos and editing.
+Offline map downloads, turn-by-turn guidance (Ferrostar), photos and editing.
