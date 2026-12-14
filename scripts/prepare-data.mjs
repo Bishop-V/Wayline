@@ -15,6 +15,7 @@ import { preparePlacePhotos } from './prepare-photos.mjs';
 import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
 import { prepareMapDetails } from './prepare-map-details.mjs';
+import { prepareFonts } from './prepare-fonts.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
 // The basemap covers mapBounds. Search, routing and place data cover the union of the coverage areas.
@@ -74,13 +75,10 @@ async function download(url, path, replace = refresh) {
 }
 
 async function prepareAssets() {
-  const font = 'Noto Sans Regular';
-  const fontDir = join(publicDir, 'fonts', font);
   const spriteDir = join(publicDir, 'sprites');
-  await Promise.all([mkdir(fontDir, { recursive: true }), mkdir(spriteDir, { recursive: true })]);
-  const ranges = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447', '8448-8703', '8704-8959'];
+  await mkdir(spriteDir, { recursive: true });
+  await prepareFonts(publicDir, { refresh, assetBase });
   const assets = [
-    ...ranges.map((range) => ['fonts/' + encodeURIComponent(font) + '/' + range + '.pbf', join(fontDir, range + '.pbf')]),
     ['fonts/OFL.txt', join(publicDir, 'fonts', 'OFL.txt')],
     ...['light', 'dark'].flatMap((style) => ['', '@2x'].flatMap((scale) => ['.json', '.png'].map((extension) => {
       const name = style + scale + extension;

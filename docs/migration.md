@@ -472,6 +472,22 @@ Without rebuilding the catalog everything still works; only places inside the re
 
 **Check:** open a café outside the region (or inside it after rebuilding) that tags outdoor seating, Wi-Fi, or reservations on OpenStreetMap. Its Overview shows **Good to know** with one icon line per tagged fact when at least two are present.
 
+## Map letters in every script
+
+`npm run data:prepare` used to fetch only eight of the 256 glyph ranges of the map font, so labels with letters outside them (for example Vietnamese, or Hindi names in Devanagari) drew with gaps and the browser logged 404s such as `Noto Sans Regular/7680-7935.pbf`. It now fetches every range of every font the map style uses. On a server that already has data, fetch just the fonts, then build as usual (about 500 small files; no Osmium and no catalog rebuild):
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run data:fonts
+WAYLINE_BASEMAP=north-america npm run build   # or plain npm run build for a regional map
+sudo systemctl restart wayline.service
+```
+
+Any later `npm run data:prepare` run fetches missing ranges too, so this step only matters until the next one.
+
+**Check:** `curl -sI "https://<your site>/wayline/maps/fonts/Noto%20Sans%20Regular/7680-7935.pbf"` answers 200, and the browser console shows no glyph 404s while you pan around a city whose names use accents beyond Western European ones.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
