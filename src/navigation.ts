@@ -1,3 +1,7 @@
+import {
+  arrivalApproachMetres, bestWalkTarget, fetchArrivalGuidance, hasArrivalData,
+} from './arrival';
+import type { ArrivalGuidance } from './arrival';
 import type { MapView } from './map-renderer';
 import type { Journey } from './motis';
 import {
@@ -98,6 +102,10 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let wakeLock: WakeLockSentinel | undefined;
   let finished = false;
   let gpsCheck: number | undefined;
+  let lastRemaining = trip.length;
+  let arrivalKey: string | undefined;
+  let arrivalAbort: AbortController | undefined;
+  let arrivalData: ArrivalGuidance | undefined;
 
   // Guidance view.
   const overlay = element('section', 'nav-overlay');
@@ -118,6 +126,15 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   const alongDrawer = element('section', 'nav-along');
   alongDrawer.setAttribute('aria-label', 'Search along route');
   alongDrawer.hidden = true;
+  const arrivalCard = element('section', 'nav-arrival-card');
+  arrivalCard.setAttribute('aria-label', 'Arrival details');
+  arrivalCard.hidden = true;
+  const arrivalInfo = element('span', 'nav-arrival-info');
+  const walkFromHere = element('button', 'nav-walk-button');
+  walkFromHere.type = 'button';
+  walkFromHere.append(icon('footprints'), element('span', '', 'Walk from here'));
+  walkFromHere.hidden = true;
+  arrivalCard.append(arrivalInfo, walkFromHere);
   const footer = element('div', 'nav-footer');
   const summary = element('div', 'nav-summary');
   const arrival = element('strong', 'nav-arrival');
@@ -132,7 +149,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   exit.type = 'button';
   exit.addEventListener('click', () => stop());
   footer.append(sound, searchButton, summary, recentre, exit);
-  overlay.append(banner, then, notice, spokenText, alongDrawer, footer);
+  overlay.append(banner, then, notice, spokenText, alongDrawer, arrivalCard, footer);
   document.body.append(overlay);
   document.documentElement.classList.add('navigating');
   exit.focus({ preventScroll: true });
@@ -234,6 +251,82 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     host.map()?.setRoute(routeToJourney(route, places, mode, { kind: 'now' }, options), noChoices);
   }
 
+  function syncArrivalCard(remainingMetres: number) {
+    if (!hasArrivalData(arrivalData)) {
+      arrivalCard.hidden = true;
+      walkFromHere.hidden = true;
+      return;
+    }
+    const parts: string[] = [];
+    if (arrivalData.entrances.length) {
+      parts.push(arrivalData.entrances.some((entry) => entry.kind === 'main') ? 'Main entrance highlighted' : 'Entrance highlighted');
+    }
+    if (mode === 'CAR' && arrivalData.parking.length) {
+      const lot = arrivalData.parking[0];
+      parts.push(lot.name ? `Parking: ${lot.name} (${lot.distanceMetres} m)` : `Public parking ${lot.distanceMetres} m away`);
+    }
+    arrivalInfo.textContent = parts.join(' · ');
+    walkFromHere.hidden = !(mode === 'CAR' && (finished || remainingMetres <= 120));
+    arrivalCard.hidden = !parts.length && walkFromHere.hidden;
+  }
+
+  function clearArrival() {
+    arrivalKey = undefined;
+    arrivalAbort?.abort();
+    arrivalAbort = undefined;
+    arrivalData = undefined;
+    arrivalCard.hidden = true;
+    walkFromHere.hidden = true;
+    host.map()?.setArrival?.(undefined);
+  }
+
+  function maybeFetchArrival(remainingMetres: number) {
+    lastRemaining = remainingMetres;
+    if (finished || destinations.length !== 1 || remainingMetres > arrivalApproachMetres) {
+      if (!finished && arrivalKey) clearArrival();
+      else syncArrivalCard(remainingMetres);
+      return;
+    }
+    const destination = destinations[0];
+    const key = destination.map((value) => value.toFixed(5)).join(',');
+    if (key === arrivalKey) {
+      syncArrivalCard(remainingMetres);
+      return;
+    }
+    arrivalAbort?.abort();
+    arrivalKey = key;
+    const controller = new AbortController();
+    arrivalAbort = controller;
+    void fetchArrivalGuidance(destination, mode === 'CAR', controller.signal).then((guidance) => {
+      if (controller.signal.aborted || arrivalKey !== key) return;
+      arrivalData = guidance;
+      if (hasArrivalData(guidance)) host.map()?.setArrival?.(guidance);
+      else host.map()?.setArrival?.(undefined);
+      syncArrivalCard(lastRemaining);
+    });
+  }
+
+  walkFromHere.addEventListener('click', () => {
+    if (mode !== 'CAR' || !destinations.length) return;
+    const target = bestWalkTarget(arrivalData, destinations[0]);
+    walkFromHere.disabled = true;
+    showNotice('Starting walk to entrance…');
+    void valhallaRoutes({ points: [currentPoint, target], mode: 'WALK' })
+      .then(([walkRoute]) => {
+        if (!overlay.isConnected) return;
+        const places: Place[] = [
+          { id: 'navigation:0', name: 'Parked car', point: currentPoint, kind: 'Coordinates' },
+          { id: 'navigation:1', name: 'Entrance', point: target, kind: 'Coordinates' },
+        ];
+        stop(false);
+        startNavigation(routeToJourney(walkRoute, places, 'WALK', { kind: 'now' }), host);
+      })
+      .catch(() => {
+        walkFromHere.disabled = false;
+        showNotice('Could not start walking directions.', 4);
+      });
+  });
+
   function render(instruction: NavInstruction, toManeuver: number, remainingMetres: number, remainingSeconds: number) {
     bannerIcon.replaceChildren(icon(maneuverIcon(instruction)));
     bannerDistance.textContent = instruction.type === 'arrive' && toManeuver < 20 ? '' : distanceText(toManeuver);
@@ -242,10 +335,12 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     then.hidden = !instruction.then;
     arrival.textContent = host.time(new Date(Date.now() + remainingSeconds * 1000).toISOString());
     remaining.textContent = durationText(remainingSeconds) + ' · ' + distanceText(remainingMetres);
+    maybeFetchArrival(remainingMetres);
   }
 
   function arrive() {
     finished = true;
+    lastRemaining = 0;
     stopWatching();
     bannerIcon.replaceChildren(icon('flag'));
     bannerDistance.textContent = '';
@@ -255,6 +350,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     arrival.textContent = 'Arrived';
     exit.textContent = 'Done';
     showNotice('');
+    syncArrivalCard(0);
   }
 
   async function reroute(fix: Fix) {
@@ -363,10 +459,11 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     rerouting?.abort();
   }
 
-  function stop() {
+  function stop(notifyHost = true) {
     if (!overlay.isConnected) return;
     finished = true;
     alongPanel.clear();
+    clearArrival();
     stopWatching();
     window.clearInterval(gpsCheck);
     if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -379,7 +476,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     host.map()?.setResultPins([]);
     host.map()?.setNavigation();
     active = undefined;
-    host.ended();
+    if (notifyHost) host.ended();
   }
   active = { stop };
 
