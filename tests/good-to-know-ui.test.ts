@@ -150,3 +150,23 @@ test('a wider search area grows around its middle and stops at the edges of the 
   assert.ok(places.coversWorld(world));
   assert.ok(!places.coversWorld(view));
 });
+
+test('an empty view lists the nearest matches beyond it, nearest first, and gives up at the edges of the world', async () => {
+  const view: [[number, number], [number, number]] = [[10, 20], [10.01, 20.01]];
+  const make = (id: string, point: [number, number]) => ({ id, name: id, kind: 'laundry', point });
+  // One match just past the first wider area, one in the corner of the next, and one a little closer than that corner.
+  const all = [make('far', [10.5, 20.5]), make('corner', [10.07, 20.07]), make('edge', [10.005, 20.09])];
+  const searched: number[] = [];
+  const find = async ([[west, south], [east, north]]: [[number, number], [number, number]]) => {
+    searched.push(east - west);
+    return all.filter(({ point: [lon, lat] }) => lon >= west && lon <= east && lat >= south && lat <= north);
+  };
+  const nearest = await places.nearestBeyond(view, find, 2);
+  assert.deepEqual(nearest.map(({ id }) => id), ['edge', 'corner']);
+  // It stops one step after the first match instead of searching the world.
+  assert.equal(searched.length, 3);
+
+  let steps = 0;
+  assert.deepEqual(await places.nearestBeyond(view, async () => { steps++; return []; }), []);
+  assert.ok(steps > 3 && steps < 20);
+});
