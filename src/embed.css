@@ -1,0 +1,264 @@
+@import './ui.css';
+
+html, body, .embed-app, #map {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.embed-app {
+  position: relative;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+#map {
+  position: relative;
+  z-index: 0;
+}
+
+.embed-card {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 3;
+  display: grid;
+  gap: 0.25rem;
+  max-width: min(17rem, calc(100% - 1rem));
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--panel) 95%, transparent);
+  box-shadow: var(--shadow);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
+.embed-card-text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.embed-card-text strong,
+.embed-card-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.embed-card-text span {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.embed-open-full {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--detail-icon);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.embed-open-full:hover,
+.embed-open-full:focus-visible {
+  text-decoration: underline;
+}
+
+.embed-open-full .lucide {
+  width: 13px;
+  height: 13px;
+  color: inherit;
+}
+
+.embed-controls {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 1.85rem;
+  z-index: 3;
+  display: grid;
+  padding: 1px;
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.embed-controls button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.embed-controls button:first-child {
+  border-radius: 6px 6px 0 0;
+}
+
+.embed-controls button:last-child {
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+}
+
+.embed-controls button .lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--control-icon);
+}
+
+.embed-footer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  max-width: 100%;
+  padding: 0.16rem 0.42rem;
+  border-radius: 6px 0 0 0;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  color: var(--muted);
+  font-size: 0.65rem;
+  line-height: 1.15;
+}
+
+.embed-footer .attribution {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 0.25rem;
+}
+
+.embed-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.embed-footer a:hover,
+.embed-footer a:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.map-scale-bar {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.4rem;
+  z-index: 2;
+  display: flex;
+  align-items: end;
+  gap: 0.3rem;
+  padding: 0.12rem 0.3rem;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.65rem;
+  white-space: nowrap;
+}
+
+.map-scale-line {
+  display: block;
+  height: 0.28rem;
+  border: solid currentColor;
+  border-width: 0 1px 2px;
+  box-sizing: border-box;
+}
+
+.map-status {
+  position: absolute;
+  left: 50%;
+  bottom: 2.2rem;
+  z-index: 4;
+  transform: translateX(-50%);
+  max-width: calc(100% - 1rem);
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.route-stop-marker {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #285744;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  box-shadow: 0 1px 4px #0004;
+}
+
+.poi-map-pin {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.map-pin-key {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Keep the OSM credit visible and the map usable even inside a 200 px wide iframe. */
+@media (max-width: 280px) {
+  .embed-card {
+    top: 0.3rem;
+    left: 0.3rem;
+    right: 0.3rem;
+    max-width: none;
+    padding: 0.3rem 0.45rem;
+    gap: 0.12rem;
+    font-size: 0.75rem;
+  }
+
+  .embed-card-text span,
+  .map-scale-bar {
+    display: none;
+  }
+
+  .embed-open-full {
+    font-size: 0.6875rem;
+  }
+
+  .embed-controls {
+    right: 0.3rem;
+    bottom: 1.65rem;
+  }
+
+  .embed-controls button {
+    width: 24px;
+    height: 24px;
+  }
+
+  .embed-footer {
+    left: 0;
+    right: 0;
+    border-radius: 0;
+    padding: 0.15rem 0.35rem;
+    font-size: 0.6rem;
+    text-align: center;
+  }
+
+  .embed-footer .attribution {
+    justify-content: center;
+  }
+}

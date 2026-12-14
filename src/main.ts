@@ -19,6 +19,10 @@ import type { MenuItem } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
 import { matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
+import {
+  clampEmbedSize, embedIframeHtml, embedPresets, embedUrlFromAppUrl, mapHash, parseMapHash,
+} from './embed-code';
+import type { EmbedPreset } from './embed-code';
 import { formatCoordinates, formatMeasuredArea, formatMeasuredDistance, formatShortMeasuredDistance, pathLength, polygonArea } from './map-measure';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
@@ -639,6 +643,126 @@ async function copyToClipboard(value: string, prompt: string, trigger?: HTMLButt
   }
 }
 
+const shareDialog = byId<HTMLDialogElement>('share-dialog');
+const shareDialogTitle = byId('share-dialog-title');
+const shareDialogSubtitle = byId('share-dialog-subtitle');
+const shareTabLink = byId<HTMLButtonElement>('share-tab-link');
+const shareTabEmbed = byId<HTMLButtonElement>('share-tab-embed');
+const sharePanelLink = byId('share-panel-link');
+const sharePanelEmbed = byId('share-panel-embed');
+const shareLinkInput = byId<HTMLInputElement>('share-link-input');
+const shareLinkCopy = byId<HTMLButtonElement>('share-link-copy');
+const embedSizeSelect = byId<HTMLSelectElement>('embed-size');
+const embedCustomSizes = byId('embed-custom-sizes');
+const embedCustomWidth = byId<HTMLInputElement>('embed-custom-width');
+const embedCustomHeight = byId<HTMLInputElement>('embed-custom-height');
+const embedHtmlInput = byId<HTMLInputElement>('embed-html-input');
+const embedHtmlCopy = byId<HTMLButtonElement>('embed-html-copy');
+const embedPreviewFrame = byId<HTMLIFrameElement>('embed-preview-frame');
+let currentShare: { url: string; embedUrl: string; title: string } | undefined;
+let shareReturnFocus: HTMLElement | undefined;
+
+function selectedEmbedSize() {
+  const choice = embedSizeSelect.value;
+  if (choice !== 'custom' && choice in embedPresets) {
+    const preset = embedPresets[choice as EmbedPreset];
+    return { width: preset.width, height: preset.height, custom: false };
+  }
+  return {
+    width: clampEmbedSize(Number(embedCustomWidth.value), embedPresets.medium.width),
+    height: clampEmbedSize(Number(embedCustomHeight.value), embedPresets.medium.height),
+    custom: true,
+  };
+}
+
+function updateEmbedCode() {
+  if (!currentShare) return;
+  const { width, height, custom } = selectedEmbedSize();
+  embedCustomSizes.hidden = !custom;
+  embedHtmlInput.value = embedIframeHtml(currentShare.embedUrl, {
+    width,
+    height,
+    title: currentShare.title,
+  });
+}
+
+function selectShareTab(tab: 'link' | 'embed') {
+  const isEmbed = tab === 'embed';
+  shareTabLink.setAttribute('aria-selected', String(!isEmbed));
+  shareTabEmbed.setAttribute('aria-selected', String(isEmbed));
+  sharePanelLink.hidden = isEmbed;
+  sharePanelEmbed.hidden = !isEmbed;
+  if (isEmbed && currentShare) {
+    updateEmbedCode();
+    if (embedPreviewFrame.src !== currentShare.embedUrl) embedPreviewFrame.src = currentShare.embedUrl;
+  }
+}
+
+shareTabLink.addEventListener('click', () => selectShareTab('link'));
+shareTabEmbed.addEventListener('click', () => selectShareTab('embed'));
+for (const tabButton of [shareTabLink, shareTabEmbed]) {
+  tabButton.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const target = tabButton === shareTabLink ? 'embed' : 'link';
+    selectShareTab(target);
+    (target === 'embed' ? shareTabEmbed : shareTabLink).focus();
+  });
+}
+embedSizeSelect.addEventListener('change', updateEmbedCode);
+embedCustomWidth.addEventListener('input', updateEmbedCode);
+embedCustomHeight.addEventListener('input', updateEmbedCode);
+shareLinkCopy.addEventListener('click', () => {
+  if (currentShare) void copyToClipboard(currentShare.url, 'Copy this map link', shareLinkCopy);
+});
+embedHtmlCopy.addEventListener('click', () => {
+  updateEmbedCode();
+  void copyToClipboard(embedHtmlInput.value, 'Copy this embed HTML', embedHtmlCopy);
+});
+shareDialog.addEventListener('click', (event) => {
+  if (event.target === shareDialog) shareDialog.close();
+});
+shareDialog.addEventListener('close', () => {
+  embedPreviewFrame.removeAttribute('src');
+  if (shareReturnFocus?.isConnected) shareReturnFocus.focus({ preventScroll: true });
+  else focusRecentSearchInput();
+  shareReturnFocus = undefined;
+});
+
+function openShareDialog(options: {
+  title: string;
+  subtitle?: string;
+  url: string;
+  trigger?: HTMLElement;
+  initialTab?: 'link' | 'embed';
+}) {
+  const embedUrl = embedUrlFromAppUrl(options.url);
+  currentShare = { url: options.url, embedUrl, title: options.title };
+  shareReturnFocus = options.trigger;
+  shareDialogTitle.textContent = options.title;
+  shareDialogSubtitle.textContent = options.subtitle ?? '';
+  shareDialogSubtitle.hidden = !options.subtitle;
+  shareLinkInput.value = options.url;
+  updateEmbedCode();
+  selectShareTab(options.initialTab ?? 'link');
+  shareDialog.showModal();
+  if ((options.initialTab ?? 'link') === 'link') shareLinkCopy.focus({ preventScroll: true });
+}
+
+function viewLink() {
+  const url = new URL(location.href);
+  url.search = '';
+  if (mapView) {
+    const { center, zoom } = mapView.browseViewport();
+    url.hash = mapHash(center, zoom);
+  }
+  return url.href;
+}
+
+function shareView(trigger?: HTMLElement) {
+  openShareDialog({ title: 'Share or embed map', url: viewLink(), trigger });
+}
+
 function placeLink(place: Place) {
   const url = new URL(location.href);
   url.search = '';
@@ -649,8 +773,13 @@ function placeLink(place: Place) {
   url.hash = params.toString();
   return url.href;
 }
-function share(place: Place, button: HTMLButtonElement) {
-  return copyToClipboard(placeLink(place), 'Copy this map link', button);
+function share(place: Place, button?: HTMLButtonElement) {
+  openShareDialog({
+    title: place.name === 'Dropped pin' ? formatPoint(place.point) : place.name,
+    subtitle: place.address || (place.name !== 'Dropped pin' ? kindLabel(place) : undefined),
+    url: placeLink(place),
+    trigger: button,
+  });
 }
 /** A link that opens these directions again: the same stops, mode, trip time and route options. */
 function directionsLink() {
@@ -678,7 +807,16 @@ function directionsLink() {
 }
 function shareDirections(button: HTMLButtonElement) {
   const link = directionsLink();
-  if (link) return copyToClipboard(link, 'Copy this directions link', button);
+  if (!link) return;
+  const fromName = routeInputs.from.value.trim() || endpoints.from?.name || 'Start';
+  const toSide = routeStops.at(-1)!;
+  const toName = routeInputs[toSide].value.trim() || endpoints[toSide]?.name || 'Destination';
+  openShareDialog({
+    title: 'Share directions',
+    subtitle: `${fromName} → ${toName}`,
+    url: link,
+    trigger: button,
+  });
 }
 
 function focusMap() {
@@ -1029,7 +1167,7 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
   const items: MenuItem[] = [
     { label: coordinates, className: 'map-context-coordinates', title: 'Copy coordinates',
       run: () => { void copyToClipboard(coordinates, 'Copy these coordinates', document.createElement('button')); } },
-    { label: 'Share this location', run: () => { void share(place ?? pin(point), document.createElement('button')); } },
+    { label: 'Share this location', run: () => { share(place ?? pin(point)); } },
     { label: 'Directions from here', run: () => directionsFrom(spot) },
     { label: 'Directions to here', run: () => directionsToHere(spot) },
     { label: 'What’s here?', run: () => {
@@ -3332,6 +3470,7 @@ byId('shortcuts-list').replaceChildren(...shortcutGroups.map((group) => {
   return section;
 }));
 openAccountButton.addEventListener('click', () => closeMapMenu(openAccount));
+byId('share-map').addEventListener('click', () => closeMapMenu(() => shareView()));
 byId('open-settings').addEventListener('click', () => closeMapMenu(() => settings.showModal()));
 byId('open-shortcuts').addEventListener('click', () => closeMapMenu(() => shortcutsDialog.showModal()));
 sidebarSwitch.checked = readLocal<boolean>('show-sidebar', true) !== false;
@@ -3841,6 +3980,8 @@ window.addEventListener('keydown', (event) => {
  * doesn't start on a whole continent and then rush in. With no position kept yet, it waits a moment for one.
  */
 async function chooseStartView(): Promise<StartView | undefined> {
+  const sharedView = parseMapHash(location.hash);
+  if (sharedView && onMap(sharedView.center)) return sharedView;
   const allowed = (await locationPermission)?.state === 'granted';
   const remembered = startView(allowed);
   if (remembered || !allowed || !navigator.geolocation) return remembered;
@@ -3943,11 +4084,19 @@ async function startMap() {
     finish();
     window.addEventListener('hashchange', () => {
       if (parseRouteLink(location.hash)) void openSharedRoute();
-      else void openSharedPlace();
+      else {
+        const viewHash = parseMapHash(location.hash);
+        if (viewHash && onMap(viewHash.center)) mapView?.jumpTo?.(viewHash.center, viewHash.zoom);
+        else void openSharedPlace();
+      }
       openEditorFromAddress();
     });
     if (parseRouteLink(location.hash)) void openSharedRoute();
-    else if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    else {
+      const viewHash = parseMapHash(location.hash);
+      if (viewHash && onMap(viewHash.center)) cancelInitialLocationCentering();
+      else if (!selected && !finishPlaceLoading && view === 'explore') void openSharedPlace();
+    }
     openEditorFromAddress();
     mapReadyForLocation = true;
     centerOnInitialLocation();

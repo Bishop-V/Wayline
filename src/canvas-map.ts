@@ -736,6 +736,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     zoomIn() { map.zoomIn(); },
     zoomOut() { map.zoomOut(); },
     reset() { map.setView(center, defaultZoom); },
+    jumpTo(targetCenter, targetZoom) { map.setView(latLng(targetCenter), targetZoom + leafletZoomOffset, { animate: false }); },
     whenReady(callback) { map.whenReady(callback); },
     onMoveEnd(callback) { map.on('moveend', callback); },
     setTheme,

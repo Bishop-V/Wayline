@@ -36,10 +36,10 @@ How Google Maps keeps places you care about, remembers what you looked at, and s
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Share a route on the web: pick it, then Share to copy a link, send it to an app, or "Embed a map" to copy HTML. | [Share help][hc-share] | **Partly.** Share copies a link to the place (`#pin=lat,lon&place=…`). Directions have Share directions above the route choices and Share in a route's details, which copy a link to the same stops, mode, trip time and route options ([route-link.ts](../../src/route-link.ts)). There is no "send to an app" and no embed yet. |
+| Share a route on the web: pick it, then Share to copy a link, send it to an app, or "Embed a map" to copy HTML. | [Share help][hc-share] | **Partly.** Share opens a dialog with "Send a link" (`#pin=lat,lon&place=…`, `#stop=…` from [route-link.ts](../../src/route-link.ts), or `#map=zoom/lat/lon`) and "Embed a map" to copy responsive HTML (`embed.html`). No "send to an app". |
 | "Send directions to your phone" sends to a signed-in phone or to email. It doesn't work with more than one destination. | [Share help][hc-share] | **Doesn't match.** |
-| Menu > "Share or embed map" shares the current view. You can't share saved places, a map with a measurement on it, or an image of the map. | [Share help][hc-share] | **Matches.** The address bar keeps the view (`#map=zoom/lat/lon`). |
-| The right-click menu also offers Share this location. | See [Map menu](map-menu-and-measure.md) | **Matches.** "Share this location" in the map menu. |
+| Menu > "Share or embed map" shares the current view. You can't share saved places, a map with a measurement on it, or an image of the map. | [Share help][hc-share] | **Matches.** Menu > "Share or embed map" opens the current view (`#map=zoom/lat/lon`) for link copying or embedding, and opening a `#map=` URL restores that view. |
+| The right-click menu also offers Share this location. | See [Map menu](map-menu-and-measure.md) | **Matches.** "Share this location" in the map menu opens the Share & embed dialog. |
 
 ### Embedding a map
 
@@ -55,7 +55,7 @@ Google's Maps Embed API turns a map into an iframe address with no JavaScript. I
 
 The embed must be at least 200 px each way, Google suggests letting it go full screen, and it may show ads. The `language` setting changes labels only where that region's tiles support it; `region` decides borders and labels.
 
-**Doesn't match.** Wayline has no embed. A Wayline embed could reuse its own hash links (`#map=…`, `#pin=…`) on a stripped-down page, with no key needed, since its data is open. It would show no ads, and it would need OpenStreetMap's credit line kept visible.
+**Partly.** Wayline provides a key-free, ad-free standalone [embed page](../../embed.html) ([embed.ts](../../src/embed.ts), [embed-code.ts](../../src/embed-code.ts)) reusing Wayline's own hash links for a **view** (`#map=zoom/lat/lon`), a **place** (`#pin=…&place=…`), and **directions** (`#stop=…&mode=…`), plus Small/Medium/Large and custom size choices (`>= 200 px`) with live preview in the Share dialog. The OpenStreetMap credit and a "View larger map" link stay visible down to `200 px` wide. Search and street-photo embeds aren't matched yet.
 
 ### Google's public link formats
 
