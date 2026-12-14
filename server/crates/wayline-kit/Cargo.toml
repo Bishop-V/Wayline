@@ -1,0 +1,15 @@
+[package]
+name = "wayline-kit"
+description = "Shared plumbing for the Wayline server's modules."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+wayline-model.workspace = true
+
+[lints]
+workspace = true

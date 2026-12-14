@@ -31,6 +31,8 @@ Run the checks that match your changes before opening or merging a pull request 
   - `npm run check`
   - `npm test`
   - `npm run build`
+- **Server changes (`server/`):**
+  - `cd server && cargo xtask check` (rules in [server/AGENTS.md](server/AGENTS.md))
 - **Android changes (`android/`):**
   - `cd android && ./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`
 

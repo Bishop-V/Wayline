@@ -1,0 +1,21 @@
+[package]
+name = "wayline-server"
+description = "The Wayline server: loads its settings, builds the enabled modules and serves the API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+wayline-kit.workspace = true
+wayline-model.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true
