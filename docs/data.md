@@ -2,6 +2,10 @@
 
 `npm run data:prepare` builds the map and place data for the region in [`config/region.json`](../config/region.json). Flags add or refresh one kind of data at a time. Several of them run Osmium on an OpenStreetMap extract. [Architecture](architecture.md) explains how the map uses this data, and [moving a server](migration.md) lists what a live server needs after each change.
 
+## Map fonts
+
+`npm run data:prepare` downloads the label fonts into `public/maps/fonts`: all 256 glyph ranges of each font stack the map style uses (Noto Sans Regular, and Noto Sans Devanagari for names in that script), so names in any city draw in full. Ranges a font has no letters in are kept as empty files. Run `npm run data:fonts` to fetch just the fonts, or `npm run data:fonts -- --refresh` to download them again. A test checks that every font the style names is on the list in `scripts/prepare-fonts.mjs`. A regional offline pack carries all of these files.
+
 ## Place overviews
 
 Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.

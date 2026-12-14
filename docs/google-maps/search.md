@@ -36,6 +36,14 @@ How searching works in Google Maps on the web, and on Android where it differs. 
 | In 2016 the web results list refreshed itself as you moved the map, with a checkbox to turn that off. | [Search Engine Roundtable, 2016][ser-2016] | **Partly.** Results stay put while the map moves, and a **Search this area** button replaces them with the current view ([architecture.md](../architecture.md)). |
 | **Not confirmed:** today's "Search this area" behaviour on google.com/maps. Google's computer search help, read again on 2026-12-13, still doesn't mention it. | [Search help][hc-search] | |
 
+## Searching nearby without your location
+
+| Google Maps | Source | Wayline today |
+|---|---|---|
+| Local results are for places near the person's location. Checked 2026-12-14. | [Search help][hc-search] | **Partly.** With your location (Near me, or location allowed), results are near you and each shows its distance from you. A search near a named place ("coffee near Central Library") measures from that place ([main.ts](../../src/main.ts)). |
+| When precise location is off, Google estimates a general area from earlier searches (with Web & App Activity on), saved home or work addresses, and the IP address. This is Google Search's location help, which also covers Maps. Checked 2026-12-14. | [Location help][hc-location] | **Won't match.** Wayline doesn't guess where you are from your history or connection, in keeping with its promise that what you do stays in your browser. With no location, a category search looks in the area the map shows, the heading says "in this area", and results show no distance (WAY-58). Before this, Wayline ranked the whole place catalog from the map's centre, so a wide view listed cafés in another city as "nearby", about 1,270 km away. |
+| **Not confirmed:** what google.com/maps on a computer does with no location at all: whether a category search covers only the visible map, and whether results then show a distance. Google's help, read on 2026-12-14, doesn't say. | [Search help][hc-search] | |
+
 ## Filters
 
 | Google Maps | Source | Wayline today |
@@ -73,14 +81,15 @@ Any Wayline version would need a privacy design that fits Wayline's "stays in yo
 
 ## Sources
 
-All checked 2026-12-12; Search help and Ask Maps help read again 2026-12-13.
+All checked 2026-12-12; Search help and Ask Maps help read again 2026-12-13; Search help and Location help read 2026-12-14.
 
-- Google Help Center: [Search help][hc-search], [Ads help][hc-ads], [Ask Maps help][hc-ask-maps]
+- Google Help Center: [Search help][hc-search], [Location help][hc-location], [Ads help][hc-ads], [Ask Maps help][hc-ask-maps]
 - Google blog: [Ask Maps announcement][blog-ask-maps]
 - News: [Android Police][ap-ask-maps], [9to5Google][9to5-ask-maps], [Search Engine Roundtable, 2016][ser-2016]
 - Forum: [Local Guides Connect, Apr 2026][lgc-ask-desktop] (checked 2026-12-13)
 
 [hc-search]: https://support.google.com/maps/answer/3092445
+[hc-location]: https://support.google.com/websearch/answer/179386
 [hc-ads]: https://support.google.com/maps/answer/9947218
 [hc-ask-maps]: https://support.google.com/maps/answer/16842041
 [blog-ask-maps]: https://blog.google/products-and-platforms/products/maps/ask-maps-immersive-navigation/

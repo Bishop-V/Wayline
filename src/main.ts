@@ -1703,6 +1703,11 @@ function biasPoint(): Point {
   return mapView?.center() ?? [region.center[0], region.center[1]];
 }
 const hasFullResults = () => Boolean(activeBrowse || submittedSearch);
+/**
+ * Where result distances are measured from: the place a search is near, or the person's own location.
+ * With neither, results show no distance, as in Google Maps, rather than one from the middle of the map.
+ */
+const distanceOrigin = (): Point | undefined => browseLocation?.point ?? devicePoint;
 
 function syncNearbySearchControl() {
   cancelNearbySearch.hidden = !nearbyChooser && (draftingSearch || view !== 'explore' || resultsPanel.hidden
@@ -2263,7 +2268,9 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         syncNearbySearchControl();
       }
       const center = browseLocation?.point ?? (frame ? biasPoint() : requestedViewport?.center ?? biasPoint());
-      const bounds = !frame && !browseLocation && (searchArea || categoryViewport) ? requestedViewport?.bounds : undefined;
+      // With no location to search around, search what the map shows, never the whole place catalog ranked
+      // from the map's centre: on a wide view that listed places in another city as "nearby".
+      const bounds = !browseLocation ? requestedViewport?.bounds : undefined;
       const options = {
         spread: !browse.nearMe && !browseLocation?.name && (frame || Boolean(bounds)),
         kind: browseType.value || undefined,
@@ -2282,11 +2289,11 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       }
       const category = browse.category ? categories[browse.category].title : browse.kind ? kindLabel({ kind: browse.kind }) : 'Places';
       const title = byId('place-heading');
-      const near = browseLocation?.name ? 'near ' + browseLocation.name : 'nearby';
+      const near = browseLocation?.name ? 'near ' + browseLocation.name : browseLocation ? 'nearby' : 'in this area';
       const scope = browse.openNow ? (browseLocation?.name ? near + ' · Open now' : 'open now') : near;
       title.textContent = (browse.cuisine ? browseCuisineLabel(browse.cuisine) : category) + ' ' + scope;
       title.hidden = false;
-      categoryOrigin = center;
+      categoryOrigin = distanceOrigin();
       if (!browseType.value) {
         const types = new Map(result.map((place) => [place.kind, kindLabel(place)]));
         browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
@@ -2296,7 +2303,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       categoryViewport = frame ? mapView?.browseViewport() : requestedViewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
         && (result.length || nearbySearchArea)) frameBrowseResults(result);
-      exploreStatus.textContent = [browse.nearMe && (browseLocation ? 'Near your location' : 'Near map center'),
+      exploreStatus.textContent = [browse.nearMe && (browseLocation ? 'Near your location' : 'Location unavailable, showing this area'),
         !result.length && (bounds ? 'No matching places in this area.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
       return;
     }
@@ -2329,7 +2336,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         const title = byId('place-heading');
         title.textContent = browseLocation?.name ? 'Search results near ' + browseLocation.name : 'Search results';
         title.hidden = false;
-        categoryOrigin = center;
+        categoryOrigin = distanceOrigin();
         displayBrowseResults(result, complete, preservePages);
       } else displayLiveMatches(result);
     };
