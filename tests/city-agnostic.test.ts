@@ -21,6 +21,7 @@ let presentation: typeof import('../src/place-presentation.ts');
 let details: typeof import('../src/map-details.ts');
 let motis: typeof import('../src/motis.ts');
 let routePresentation: typeof import('../src/route-presentation.ts');
+let departureBoard: typeof import('../src/departure-board.ts');
 
 const vancouver: [number, number] = [-123.1207, 49.2827];
 const seattle: [number, number] = [-122.3321, 47.6062];
@@ -65,6 +66,7 @@ before(async () => {
   details = await server.ssrLoadModule('/src/map-details.ts') as typeof details;
   motis = await server.ssrLoadModule('/src/motis.ts') as typeof motis;
   routePresentation = await server.ssrLoadModule('/src/route-presentation.ts') as typeof routePresentation;
+  departureBoard = await server.ssrLoadModule('/src/departure-board.ts') as typeof departureBoard;
 });
 after(async () => {
   await server?.close();
@@ -195,4 +197,72 @@ test('traffic lights and parking load from the grid cells around the view, in an
   assert.notEqual(inSeattle.key, inVancouver.key);
   // Zoomed out over a continent, nothing loads.
   assert.deepEqual((await details.mapDetailsAround([-130, 30, -60, 60])).features, []);
+});
+
+test('a station page in any city groups its lines by kind, with tabs and platforms from the feed', async () => {
+  const stopTime = (mode: string, line: string, minutes: number, extra: Record<string, unknown> = {}) => ({
+    mode, routeShortName: line, routeId: 'route-' + line, headsign: 'Towards ' + line, realTime: false, agencyName: 'Any Operator',
+    tripId: 'trip-' + line + '-' + minutes,
+    place: { name: 'Riverside Interchange', departure: new Date(Date.now() + minutes * 60_000).toISOString() },
+    ...extra,
+  });
+  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [
+    stopTime('BUS', '24', 4),
+    stopTime('REGIONAL_RAIL', 'R1', 6, { routeColor: 'FFD700', routeTextColor: 'FFFFFF',
+      place: { name: 'Riverside Interchange', departure: new Date(Date.now() + 6 * 60_000).toISOString(), track: '4', scheduledTrack: '3' } }),
+    stopTime('BUS', '7', 9),
+    stopTime('FERRY', '', 12, { displayName: 'River bus', routeColor: '0060A9' }),
+  ] })]);
+  routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
+  const station = { id: 'interchange', name: 'Riverside Interchange', point: london, kind: 'station', stopIds: ['uk_interchange'] };
+  const time = (start: string, _end?: string, className = '') => {
+    const element = document.createElement('time');
+    element.className = className;
+    element.dateTime = start;
+    return element;
+  };
+  const board = departureBoard.stationDepartures(station, time, () => () => {});
+  document.body.append(board.summary, board.panel);
+  await board.showBoard();
+
+  const groups = [...board.summary.querySelectorAll('.station-lines > .station-service')];
+  assert.deepEqual(groups.map((group) => [group.querySelector('strong')?.textContent,
+    [...group.querySelectorAll('.transit-route-badge')].map((chip) => chip.textContent)]), [
+    ['Trains', ['R1']],
+    ['Buses', ['7', '24']],
+    ['Ferries', ['River bus']],
+  ]);
+  // The feed's white text on yellow isn't readable, so the chip uses black text.
+  const rail = board.summary.querySelector<HTMLElement>('.transit-route-colored')!;
+  assert.equal(rail.textContent, 'R1');
+  assert.match(rail.style.color, /^(#000000|rgb\(0, 0, 0\)|black)$/);
+
+  const tabs = [...board.panel.querySelectorAll<HTMLButtonElement>('.departure-kinds [role="tab"]')];
+  assert.deepEqual(tabs.map((tab) => tab.textContent), ['Train', 'Bus', 'Ferry']);
+  assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+  const rows = () => [...board.panel.querySelectorAll('.departure-row')];
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].querySelector('.departure-platform')?.textContent ?? '', /^Platform 4/);
+  assert.ok(rows()[0].querySelector('.departure-platform-changed'));
+  tabs[1].click();
+  assert.deepEqual(rows().map((row) => row.querySelector('.departure-destination')?.textContent), ['Towards 24', 'Towards 7']);
+  // No platform in the feed: nothing is shown.
+  assert.equal(board.panel.querySelector('.departure-platform'), null);
+  // Tabs stay below the alerts.
+  const order = [...board.panel.children].map((child) => child.className);
+  assert.ok(order.indexOf('departure-alerts') < order.indexOf('departure-kinds'));
+});
+
+test('a station with one kind of service gets no tabs', async () => {
+  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [
+    { mode: 'BUS', routeShortName: '3', headsign: 'North', realTime: true,
+      place: { name: 'Main St', departure: new Date(Date.now() + 120_000).toISOString() } },
+  ] })]);
+  routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
+  const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
+  const board = departureBoard.stationDepartures({ id: 'stop', name: 'Main St', point: seattle, kind: 'bus_stop' }, time, () => () => {});
+  document.body.append(board.summary, board.panel);
+  await board.showBoard();
+  assert.equal(board.panel.querySelector<HTMLElement>('.departure-kinds')?.hidden, true);
+  assert.equal(board.panel.querySelectorAll('.departure-row').length, 1);
 });

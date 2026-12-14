@@ -26,4 +26,4 @@ To plan trips across North America without depending on the public Transitous AP
 
 ## Departures and live vehicles
 
-Station departure boards use the local MOTIS service. Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+Station departure boards use the local MOTIS service. A station page groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and the board shows the platform from the feed's `platform_code` (MOTIS `track`) when there is one. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform. Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
