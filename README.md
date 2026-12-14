@@ -45,4 +45,4 @@ For a production build, run `npm run build` and then `npm start`. Before a pull 
 
 Copyright (c) 2026 Wayline contributors.
 
-Wayline is under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`). Notices for the data and code it builds on are in [licenses/](licenses/).
+Wayline is under the [GNU General Public License, version 3](LICENSE) or, at your option, any later version (`GPL-3.0-or-later`). Notices for the data and code it builds on are in [licenses/](licenses/).
