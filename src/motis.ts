@@ -57,13 +57,22 @@ export type Departure = {
   directionId?: string;
   routeShortName: string;
   routeLongName?: string;
+  /** Line name for people when the feed has no short name (MOTIS 2.2 and later). */
+  displayName?: string;
+  /** GTFS route_color and route_text_color, as `RRGGBB`, when the feed sets them. */
+  routeColor?: string;
+  routeTextColor?: string;
   agencyName?: string;
   headsign: string;
   realTime: boolean;
   cancelled?: boolean;
   tripCancelled?: boolean;
   tripId?: string;
-  place: { name: string; departure: string; stopId?: string; stopCode?: string; scheduledDeparture?: string };
+  place: {
+    name: string; departure: string; stopId?: string; stopCode?: string; scheduledDeparture?: string;
+    /** Platform or track, with live changes; `scheduledTrack` is the timetabled one. Missing when the feed has none. */
+    track?: string; scheduledTrack?: string;
+  };
 };
 type TransitAlert = {
   title: string;
