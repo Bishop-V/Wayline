@@ -52,7 +52,7 @@ Other keys in Wayline: Shift+F10 or the menu key opens the map menu for the midd
 | Android, some countries: Settings > App & display > "Emphasize accessibility info" puts a wheelchair icon on places. Tapping it shows entrance, restroom, seating, parking and lift details. Each detail has a definition; for example an accessible entrance is about 1 m wide with no steps, or has a ramp. | [Accessibility help (Android)][hc-a11y-android] | **Partly.** Wheelchair access shown on place pages from OpenStreetMap's `wheelchair` tag. No per-detail breakdown. |
 | This launched as "Accessible Places" in May 2020, built from crowd-sourced answers. | [Google blog, May 2020][blog-accessible] | |
 | People add accessibility details from About > Edit features, or in the accessibility part of a review. | [Accessibility help (Android)][hc-a11y-android] | **Partly.** Place questions can ask about wheelchair access. |
-| Desktop web shows a wheelchair icon inline beside a place's category in search result cards, map pin hover preview cards, and place page headers. Confirmed live 2026-12-14. | [Observations](observations.md) | **Partly.** Wheelchair access appears in place details and "Good to know", not inline beside categories in result cards or hover previews. |
+| Desktop web shows a wheelchair icon inline beside a place's category in search result cards, map pin hover preview cards, and place page headers. Confirmed live 2026-12-14. | [Observations](observations.md) | **Partly.** Wayline shows an inline wheelchair icon (`wheelchairBadge` in [place-presentation.ts](../../src/place-presentation.ts)) beside categories in search result cards and place page headers, plus in place details and "Good to know"; not yet in map hover previews. |
 
 ## Sources
 

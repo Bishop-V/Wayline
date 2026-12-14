@@ -35,6 +35,30 @@ function reviewsFor(reviews: ReviewIndex, place: Place) {
   return (osm ? reviews[osm] : undefined) ?? reviews[place.id] ?? [];
 }
 
+export type ReviewSort = 'newest' | 'highest' | 'lowest';
+
+/** Sorts Mangrove reviews by newest date, highest rating, or lowest rating without mutating the input array. */
+export function sortReviews(reviews: readonly Review[], order: ReviewSort): Review[] {
+  const indexed = reviews.map((review, index) => ({ review, index }));
+  const ratingOf = (review: Review) => (typeof review.rating === 'number' && Number.isFinite(review.rating) ? review.rating : undefined);
+  indexed.sort((a, b) => {
+    if (order === 'highest' || order === 'lowest') {
+      const ra = ratingOf(a.review);
+      const rb = ratingOf(b.review);
+      if (ra !== undefined && rb !== undefined && ra !== rb) {
+        return order === 'highest' ? rb - ra : ra - rb;
+      }
+      if (ra !== undefined && rb === undefined) return -1;
+      if (ra === undefined && rb !== undefined) return 1;
+    }
+    const ta = a.review.issued ?? 0;
+    const tb = b.review.issued ?? 0;
+    if (ta !== tb) return tb - ta;
+    return a.index - b.index;
+  });
+  return indexed.map(({ review }) => review);
+}
+
 export async function placeReviews(place: Place) {
   return reviewsFor(await loadReviews(), place);
 }
