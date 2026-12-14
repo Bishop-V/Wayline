@@ -112,7 +112,7 @@ const europeanCountries = new Set([
   'GE', 'GG', 'GI', 'GR', 'HR', 'HU', 'IE', 'IM', 'IS', 'IT', 'JE', 'LI', 'LT', 'LU', 'LV', 'MC', 'MD', 'ME', 'MK',
   'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'RS', 'RU', 'SE', 'SI', 'SJ', 'SK', 'SM', 'TR', 'UA', 'VA', 'XK',
 ]);
-function aqiScaleAt(point: Point): AqiScale {
+export function aqiScaleAt(point: Point): AqiScale {
   const country = iso1A2Code([point[0], point[1]]);
   return country && europeanCountries.has(country) ? 'european' : 'us';
 }
