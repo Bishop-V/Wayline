@@ -2,6 +2,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
 import { LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
 import { createScaleBar } from './map-scale';
+import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
+import { distanceUnits } from './map-measure';
 import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -14,7 +16,7 @@ import type { Theme } from './map-style';
 import { browseMaxZoom, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
-import { measurePointElement } from './map-renderer';
+import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { MapArea } from './areas';
@@ -124,12 +126,22 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let hoveredAreaLabel: FeatureIdentifier | undefined;
   let neighbourhoods: FeatureCollection<GeoJSONPoint, { name: string; kind: string }> = emptyArea;
   let measurePoints: Point[] = [];
+  let measureClosed = false;
   let measureMarkers: Marker[] = [];
+  let measureMarkerState = '';
+  let measureLabelMarker: Marker | undefined;
   let measureEdit: MeasureEdit | undefined;
-  const measurePath = () => ({
-    type: 'Feature' as const, properties: {},
-    geometry: { type: 'LineString' as const, coordinates: measurePoints.length > 1 ? measurePoints : [] },
-  });
+  const measurePath = (): FeatureCollection => {
+    const features: FeatureCollection['features'] = [];
+    if (measureClosed && measurePoints.length >= 3) {
+      const ring = [...measurePoints, measurePoints[0]];
+      features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+      features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } });
+    } else if (measurePoints.length > 1) {
+      features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: measurePoints } });
+    }
+    return { type: 'FeatureCollection', features };
+  };
 
   function highlightAreaLabel(feature?: MapGeoJSONFeature) {
     const next = feature?.id === undefined ? undefined : {
@@ -396,12 +408,19 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // The measured path goes over the pins, as Google's does, so it is never hidden.
     map.addSource(measureId, { type: 'geojson', data: measurePath() });
     map.addLayer({
+      id: measureId + '-fill', source: measureId, type: 'fill',
+      filter: ['==', ['geometry-type'], 'Polygon'],
+      paint: { 'fill-color': '#245a8d', 'fill-opacity': 0.16 },
+    });
+    map.addLayer({
       id: measureId + '-casing', source: measureId, type: 'line',
+      filter: ['==', ['geometry-type'], 'LineString'],
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.9 },
     });
     map.addLayer({
       id: measureId, source: measureId, type: 'line',
+      filter: ['==', ['geometry-type'], 'LineString'],
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#1f1f1f', 'line-width': 2.5 },
     });
@@ -527,7 +546,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       showMapStatus('');
     }
   });
-  const scaleBar = createScaleBar();
+  // Start in the unit the routing config uses, until someone clicks the bar.
+  const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric', {
+    read: () => (resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric'),
+    write: (units) => { saveDistanceUnitPreference(units === 'imperial' ? 'miles' : 'kilometers'); },
+    subscribe: (listener) => { onDistanceUnitsChange((units) => listener(units === 'miles' ? 'imperial' : 'metric')); },
+  });
   map.getContainer().append(scaleBar.element);
   function updateScaleBar() {
     const { clientWidth: width, clientHeight: height } = map.getContainer();
@@ -579,6 +603,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         center: map.unproject([canvas.clientWidth / 2 + x, canvas.clientHeight / 2 + y]).toArray(), zoom: map.getZoom(),
         bounds: [map.unproject([padding.left, canvas.clientHeight - padding.bottom]).toArray(),
           map.unproject([canvas.clientWidth - padding.right, padding.top]).toArray()],
+        mapBounds: [map.unproject([0, canvas.clientHeight]).toArray(), map.unproject([canvas.clientWidth, 0]).toArray()],
       };
     },
     fitPoints(points, onSettled) {
@@ -602,13 +627,19 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       const point = new ScreenPoint(x, y);
       return poi.placeAt(point) ?? labelAt(point);
     },
-    setMeasure(points, edit) {
+    setMeasure(points, edit, options) {
       measurePoints = points;
+      measureClosed = Boolean(options?.closed && points.length >= 3);
       measureEdit = edit;
-      if (measureMarkers.length !== points.length) {
+      const state = `${points.length}:${measureClosed}`;
+      if (measureMarkerState !== state) {
+        measureMarkerState = state;
         measureMarkers.forEach((marker) => marker.remove());
         measureMarkers = points.map((point, index) => {
-          const element = measurePointElement(index, points.length, () => measureEdit?.remove(index));
+          const element = measurePointElement(index, points.length, () => measureEdit?.remove(index), {
+            closed: measureClosed,
+            close: () => measureEdit?.close?.(),
+          });
           const marker = new Marker({ element, draggable: true }).setLngLat(point).addTo(map);
           marker.on('dragstart', () => { element.dataset.dragged = 'true'; });
           marker.on('dragend', () => setTimeout(() => delete element.dataset.dragged));
@@ -616,6 +647,19 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
           return marker;
         });
       } else points.forEach((point, index) => measureMarkers[index].setLngLat(point));
+      const label = options?.label;
+      if (label && points.length > 1) {
+        const anchor = points[points.length - 1];
+        if (measureLabelMarker) {
+          measureLabelMarker.getElement().textContent = label;
+          measureLabelMarker.setLngLat(anchor);
+        } else {
+          measureLabelMarker = new Marker({ element: measureLabelElement(label), anchor: 'left' }).setLngLat(anchor).addTo(map);
+        }
+      } else if (measureLabelMarker) {
+        measureLabelMarker.remove();
+        measureLabelMarker = undefined;
+      }
       (map.getSource(measureId) as GeoJSONSource | undefined)?.setData(measurePath());
     },
     snapshot() {

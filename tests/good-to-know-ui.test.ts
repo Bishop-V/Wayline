@@ -128,3 +128,25 @@ test('renderGoodToKnow shows the section for >= 2 facts and omits it for 1 fact'
   }, 'good-to-know-single');
   assert.equal(singleFactPanel.querySelector('.detail-good-to-know'), null);
 });
+
+test('result rows put a separator only between parts that are shown', () => {
+  const line = document.createElement('span');
+  presentation.setMetadataParts(line, ['Café', '', undefined, presentation.wheelchairBadge('no'), '12 Main Street']);
+  assert.equal(line.textContent, 'Café · 12 Main Street');
+  presentation.setMetadataParts(line, ['', false, 'Fourth Avenue']);
+  assert.equal(line.textContent, 'Fourth Avenue');
+  presentation.setMetadataParts(line, ['Café', presentation.wheelchairBadge('yes')]);
+  assert.equal(line.childNodes.length, 3);
+  assert.equal(line.textContent, 'Café · ');
+  assert.ok(line.querySelector('.place-accessibility-badge'));
+});
+
+test('a wider search area grows around its middle and stops at the edges of the world', () => {
+  const view: [[number, number], [number, number]] = [[10, 20], [12, 22]];
+  assert.deepEqual(places.widenBounds(view, 1), view);
+  assert.deepEqual(places.widenBounds(view, 4), [[7, 17], [15, 25]]);
+  const world = places.widenBounds(view, 4 ** 10);
+  assert.deepEqual(world, [[-180, -85], [180, 85]]);
+  assert.ok(places.coversWorld(world));
+  assert.ok(!places.coversWorld(view));
+});

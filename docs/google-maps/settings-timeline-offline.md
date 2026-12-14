@@ -6,7 +6,7 @@ Settings people expect, what Google Maps remembers about them, and how its offli
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: click the scale bar at the bottom right to switch between miles and kilometres. Android: Settings > Navigation > Distance units (Automatic, Kilometres, Miles). | [Directions help (computer)][hc-dir], [Directions help (Android)][hc-dir-android] | **Partly.** The scale bar shows metric with Google-style round steps ([map-scale.ts](../../src/map-scale.ts)); routes and measurements use the unit in `config/routing.json`. No click-to-switch on the scale bar. |
+| Web: click the scale bar at the bottom right to switch between miles and kilometres. Android: Settings > Navigation > Distance units (Automatic, Kilometres, Miles). | [Directions help (computer)][hc-dir], [Directions help (Android)][hc-dir-android] | **Matches.** Distance units (Automatic, Kilometres, Miles) can be set in Settings or Directions > Options, or toggled by clicking the scale bar, and stay synced across routes, search distances, measurements and the scale bar ([distance-units.ts](../../src/distance-units.ts), [map-scale.ts](../../src/map-scale.ts)). |
 | Android theme: Settings > App & display > Theme (light, dark or same as device). Navigation colours: Day, Night or Automatic. | [Dark theme help][hc-dark] | **Matches.** Settings > Appearance (System, Light, Dark), and a 24-hour clock option. |
 | Web: Menu > Language. Map labels stay in the local language; place information follows your chosen language. The region is changed from the bottom right of the map. | [Language help][hc-language] | **Doesn't match.** Language is listed in the menu as "Coming soon". |
 

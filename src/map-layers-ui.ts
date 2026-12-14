@@ -317,5 +317,16 @@ export function setupMapLayers(options: MapLayersOptions) {
       if (travel.active && !same && (origin || travel.from)) void drawTravelTime();
     },
     closePanel,
+    /** Switches between Satellite and Default map when satellite imagery is configured. */
+    toggleSatellite() {
+      if (!layerSources.satellite) return;
+      update(chooseType(state, state.type === 'satellite' ? 'default' : 'satellite'));
+    },
+    /** Toggles an available map detail layer (e.g. transit, biking, terrain). */
+    toggleLayer(detail: MapDetail) {
+      const choice = detailChoices.find((item) => item.id === detail);
+      if (!choice?.available) return;
+      update(toggleDetail(state, detail));
+    },
   };
 }
