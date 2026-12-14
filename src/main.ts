@@ -2540,7 +2540,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       const rating = ratings && ((place: Place) => ratings(place)?.score);
       const result = rankBrowsePlaces(browse, center, candidates, { ...options, rating }, candidates.length);
       // Nothing matches in view: list the nearest matches beyond it, as Google Maps does, without moving the map.
-      const nearest = !result.length && bounds ? await nearestBeyond(bounds, async (area) => rankBrowsePlaces(browse, center,
+      const nearest = !result.length && bounds ? await nearestBeyond(bounds, async (area) => controller.signal.aborted ? [] : rankBrowsePlaces(browse, center,
         await browseCandidates(browse, center, { ...options, bounds: area, area: undefined }), { ...options, spread: false, bounds: area, rating }, Infinity),
       resultsPageSize) : [];
       if (controller.signal.aborted) return;
