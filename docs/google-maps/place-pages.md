@@ -17,7 +17,8 @@ What Google Maps shows when you open a place, and how people add to it. Checked 
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | Hours are one of the fields people can suggest changes to. | [Suggest an edit help][hc-edit] | **Matches.** Hours show in the place's own time zone, the week listed from today, with "Closed" days and a "Suggest new hours" button that opens the hours editor (PR #41). |
-| **Not confirmed:** the exact layout of the hours list and the wording of "Suggest new hours" on the web. | | |
+| On the web, the hours list is headed by the place's name, starts from today and runs through the week, shows "Closed" on closed days and times like "8:30 a.m.–4 p.m.", and ends with a "Suggest new hours" link. Seen in Ash's screenshot of a Vancouver place, 2026-12-12. | Observed (screenshot) | **Matches** (PR #41). |
+| Ash asked on 2026-12-10 for hours to be edited the way Google Maps does it, including places that are open 24 hours. **Not confirmed:** the layout of Google's own hours editor. | Ash | **Partly.** Wayline's own day picker: each day is Closed, Open 24 hours, or open with one or more time ranges, and a range can end the next day. |
 
 ## Reviews
 
