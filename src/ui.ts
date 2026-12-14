@@ -5,7 +5,7 @@ import {
   BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, Ruler, Tag, ZoomIn, CircleUser,
-  Building2, Earth, Flame, Mountain, PersonStanding, Satellite, Timer, TrafficCone, Trash2, Wind,
+  Building2, Earth, Flame, Fuel, Mountain, PersonStanding, PlugZap, Satellite, Timer, Toilet, TrafficCone, Trash2, Wind,
   ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
 } from 'lucide';
 
@@ -21,7 +21,7 @@ const icons = {
   BedDouble, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Martini, MessageSquareWarning, Pencil, Sun,
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, Ruler, Tag, ZoomIn, CircleUser,
-  Building2, Earth, Flame, Mountain, PersonStanding, Satellite, Timer, TrafficCone, Trash2, Wind,
+  Building2, Earth, Flame, Fuel, Mountain, PersonStanding, PlugZap, Satellite, Timer, Toilet, TrafficCone, Trash2, Wind,
   ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
 };
 const glyphs = new Map(Object.entries(icons).map(([key, glyph]) =>

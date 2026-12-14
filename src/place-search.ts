@@ -3,7 +3,7 @@ import { cuisineTerms, nameCandidates, normalize, osmFeature, placeDetails, prox
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceBounds, Point } from './places';
 
 const browseCategories = new Map<string, Category>([
-  ['restaurant', 'food'], ['restaurants', 'food'], ['fast food', 'food'],
+  ['food', 'food'], ['restaurant', 'food'], ['restaurants', 'food'], ['fast food', 'food'],
   ['hotel', 'hotels'], ['hotels', 'hotels'], ['motel', 'hotels'], ['motels', 'hotels'],
   ['bar', 'bars'], ['bars', 'bars'], ['pub', 'bars'], ['pubs', 'bars'], ['bars and pubs', 'bars'],
   ['cafe', 'coffee'], ['cafes', 'coffee'], ['coffee', 'coffee'], ['coffee shop', 'coffee'], ['coffee shops', 'coffee'],
@@ -13,10 +13,11 @@ const browseCategories = new Map<string, Category>([
 type BrowseTerm = Pick<BrowseQuery, 'category' | 'kind' | 'cuisine'>;
 const browseTerms = new Map<string, BrowseTerm>([...browseCategories].map(([name, category]) => [name, { category }]));
 for (const [kind, names] of Object.entries({
-  fuel: ['gas', 'gas station', 'gas stations', 'petrol station'],
+  fuel: ['fuel', 'gas', 'gas station', 'gas stations', 'petrol', 'petrol station'],
   supermarket: ['groceries', 'grocery store', 'grocery stores'],
   books: ['bookstore', 'bookstores', 'book shop', 'book shops'],
   charging_station: ['ev charging', 'ev charger', 'ev chargers'],
+  toilets: ['toilet', 'toilets', 'restroom', 'restrooms', 'washroom', 'washrooms'],
   fitness_centre: ['gym', 'gyms', 'fitness center', 'fitness centers'],
   veterinary: ['vet', 'vets'],
   parking: ['car park', 'car parks', 'parkade', 'parkades'],
