@@ -75,6 +75,7 @@ Zoom numbers here are Google's. MapLibre's zoom is one lower for the same scale,
 | Pressing a category chip such as Restaurants types the word into the search box as real text, the same as typing it and pressing Enter. | 2026-12-12 | **Matches** (PR #51). Pressing the active chip again clears it. The Android app has no chips. |
 | Searching a place's name, or another name it is known by, opens that place directly instead of a list. | 2026-12-12 | **Matches** (PR #53). Chains close together still give a list. |
 | Searching a kind of thing (such as ATM) gives a list, and when you switch to Recents or Saved the search shrinks to a tag at the top; pressing the tag brings the list back. | 2026-12-12 | **Matches** (PR #53); list searches are also saved to Recents. |
+| Typing into the search box shows a Clear (`×`) button right away, temporarily replacing the Directions button until the text is cleared. Ash confirmed this on 2026-12-14. | 2026-12-14 | **Matches** ([main.ts](../../src/main.ts)). |
 
 ## Recents
 

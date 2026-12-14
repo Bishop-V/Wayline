@@ -320,8 +320,9 @@ function syncSearchPanelToggle() {
   const hasQuery = searchInput.value.length > 0;
   const clearDraft = draftingSearch && hasQuery;
   const hasPanelToClose = !draftingSearch && (hasFullResults() || Boolean(detail) || view === 'saved' || view === 'recents');
-  toggle.hidden = !(hasPanelToClose || clearDraft);
-  byId('tab-route').hidden = hasPanelToClose;
+  const showClear = hasPanelToClose || clearDraft;
+  toggle.hidden = !showClear;
+  byId('tab-route').hidden = showClear;
   const label = clearDraft ? 'Clear search'
     : detail && !hasSeparatePlacePane() && !hasResultsBehindDetail() ? 'Close details'
       : hasQuery || hasFullResults() ? 'Clear search and close panel' : open ? 'Close panel' : 'Show panel';
