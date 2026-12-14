@@ -125,7 +125,7 @@ flowchart LR
     Engines --> API
     Host --> Web[Web client]
     API --> Web
-    Host --> Apps[Android, iOS and desktop clients]
+    Host --> Apps[Android and iOS clients, desktop later]
     API --> Apps
 ```
 
@@ -183,9 +183,9 @@ Catenary separates static timetable ingestion, real-time processing, and viewpor
 
 - **Android.** Build a Kotlin app with Jetpack Compose for the UI and MapLibre Native Android for rendering. Prototype in-app region downloads and check that local styles, glyphs, and tiles all resolve in airplane mode. Android's MapLibre SDK can open a local PMTiles file, but its built-in offline packs do not download PMTiles sources. An app-managed archive download or standard tile URLs are separate paths to test. [MapLibre Android PMTiles example](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/)
 - **iOS.** Build a separate Swift app with SwiftUI and MapLibre Native iOS. Test the iOS offline pack path with owned XYZ tiles, and separately test local-file map sources before choosing packaging. Use platform-native location permissions and test navigation with screen lock, battery constraints, and interrupted downloads when that feature is in scope. [MapLibre Native](https://maplibre.org/projects/native/), [iOS offline storage](https://maplibre.org/maplibre-native/ios/latest/documentation/maplibre/mlnofflinestorage/)
-- **Linux desktop.** Try Tauri with the web UI first. Prototype importing a map archive from disk, local search, keyboard shortcuts, and GPX import. Test cold start, memory use, and MapLibre rendering under WebKitGTK on the intended distros. Qt with MapLibre Native is a second option if the webview cannot meet the rendering or offline requirements. Both leave a path to macOS and Windows, with packaging and rendering verified on each platform. [Tauri webviews](https://v2.tauri.app/reference/webview-versions/), [MapLibre Native for Qt](https://maplibre.org/maplibre-native-qt/docs/)
+- **Desktop, much later.** Desktop apps for Windows, macOS and Linux come well after the Android and iOS apps. When that work starts, try Tauri with the web UI first, and test cold start, memory use and MapLibre rendering in each system's webview. Qt with MapLibre Native is a second option if a webview cannot meet the rendering or offline needs. Until then, keep the API and the shared core free of anything that would block a desktop client. [Tauri webviews](https://v2.tauri.app/reference/webview-versions/), [MapLibre Native for Qt](https://maplibre.org/maplibre-native-qt/docs/)
 
-All three apps use the same [Wayline server API](backend.md), with client code generated from its OpenAPI spec, and share search ranking and pack reading through one Rust core ([shared code](backend.md#code-shared-with-the-clients)). Treat offline rendering, offline search, and offline routing as three separate capabilities. A downloaded map is the first milestone. A bundled SQLite index is the next. A local routing graph and engine follow once package size, startup time, battery use, and route quality are acceptable on real devices. Reuse the same source data and fixtures even if the devices need different packaging.
+The native apps use the same [Wayline server API](backend.md), with client code generated from its OpenAPI spec, and share search ranking and pack reading through one Rust core ([shared code](backend.md#code-shared-with-the-clients)). Treat offline rendering, offline search, and offline routing as three separate capabilities. A downloaded map is the first milestone. A bundled SQLite index is the next. A local routing graph and engine follow once package size, startup time, battery use, and route quality are acceptable on real devices. Reuse the same source data and fixtures even if the devices need different packaging.
 
 ## Privacy and performance checks
 
