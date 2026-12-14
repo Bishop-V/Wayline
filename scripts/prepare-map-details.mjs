@@ -1,4 +1,5 @@
-// Small map details that the Protomaps basemap leaves out: traffic lights, parking lots and parking aisles.
+// Small map details that the Protomaps basemap leaves out: traffic lights, parking lots, parking aisles and public
+// restrooms.
 // They come from an OpenStreetMap extract of any size: the web map loads them in grid cells around the view
 // (map-details/), so a province or a continent works the same as one city. The regional file
 // map-details.geojson stays for the Android app and offline packs.
@@ -12,6 +13,8 @@ import { createInterface } from 'node:readline';
 const skippedSignals = new Set(['emergency', 'blinker', 'ramp_meter', 'lane_control', 'level_crossing']);
 // Lots underground or in a parking garage are drawn by the building, if at all.
 const skippedParking = new Set(['underground', 'multi-storey', 'rooftop']);
+// Restrooms that only staff or residents can use stay off the map.
+const skippedToiletAccess = new Set(['private', 'no']);
 // Signal nodes closer than this belong to one junction, as on each approach of a divided road.
 const junctionMetres = 35;
 const metresPerDegree = 111_195;
@@ -78,12 +81,30 @@ export function signalJunctions(points) {
   ]);
 }
 
+/** A point for a restroom mapped as a building or an area: the middle of its outer ring. */
+function middle(geometry) {
+  if (geometry.type === 'Point') return geometry.coordinates;
+  const ring = geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.type === 'MultiPolygon' ? geometry.coordinates[0][0] : undefined;
+  if (!ring?.length) return;
+  const points = ring.length > 1 ? ring.slice(0, -1) : ring;
+  return [points.reduce((sum, [lon]) => sum + lon, 0) / points.length, points.reduce((sum, [, lat]) => sum + lat, 0) / points.length];
+}
+
 /** Turns Osmium's exported features into the overlay. `features` holds GeoJSON features with OSM tags as properties. */
 export function mapDetailFeatures(features, bounds = world) {
   const signals = [];
   const parking = [];
   const aisles = new Map();
+  const toilets = new Map();
   for (const { geometry, properties: tags } of features) {
+    if (tags.amenity === 'toilets') {
+      const point = middle(geometry);
+      if (!point || skippedToiletAccess.has(tags.access) || !inside(point, bounds)) continue;
+      // Osmium writes a closed way as both a line and an area; keep one point for each restroom.
+      const at = [round(point[0]), round(point[1])];
+      toilets.set(tags['@id'] === undefined ? at.join() : tags['@type'] + '/' + tags['@id'], at);
+      continue;
+    }
     if (tags.highway === 'traffic_signals' && geometry.type === 'Point') {
       if (!skippedSignals.has(tags.traffic_signals) && inside(geometry.coordinates, bounds)) signals.push(geometry.coordinates);
       continue;
@@ -117,6 +138,9 @@ export function mapDetailFeatures(features, bounds = world) {
       ...signalJunctions(signals).map((coordinates) => ({
         type: 'Feature', properties: { detail: 'traffic_signals' }, geometry: { type: 'Point', coordinates },
       })),
+      ...[...toilets.values()].map((coordinates) => ({
+        type: 'Feature', properties: { detail: 'toilets' }, geometry: { type: 'Point', coordinates },
+      })),
     ],
   };
 }
@@ -131,7 +155,7 @@ export async function prepareMapDetails({ osmium, extract, dataDir, output, boun
   const geometry = join(temp, 'details.geojsonseq');
   const buckets = join(temp, 'cells');
   try {
-    run(osmium, ['tags-filter', extract, 'n/highway=traffic_signals', 'wr/amenity=parking', 'w/service=parking_aisle', '-o', filtered]);
+    run(osmium, ['tags-filter', extract, 'n/highway=traffic_signals', 'wr/amenity=parking', 'w/service=parking_aisle', 'nwr/amenity=toilets', '-o', filtered]);
     run(osmium, ['export', filtered, '--geometry-types=point,linestring,polygon', '-a', 'type,id',
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
     // Sort the raw features into cells on disk first, so a continent's worth never sits in memory at once.
@@ -186,7 +210,7 @@ export async function prepareMapDetails({ osmium, extract, dataDir, output, boun
       console.log(`Wrote map details for ${cells.length.toLocaleString()} grid cells`);
     }
     const count = (kind) => details.features.filter(({ properties }) => properties.detail === kind).length.toLocaleString();
-    console.log(`Prepared ${count('traffic_signals')} signalled junctions, ${count('parking')} parking lots and ${count('parking_aisle')} parking aisles in the region`);
+    console.log(`Prepared ${count('traffic_signals')} signalled junctions, ${count('parking')} parking lots, ${count('parking_aisle')} parking aisles and ${count('toilets')} restrooms in the region`);
   } finally {
     await rm(temp, { force: true, recursive: true });
   }

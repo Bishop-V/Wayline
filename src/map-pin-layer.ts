@@ -20,7 +20,6 @@ const pinLayerId = 'place-pins';
 const topPinLayerId = 'place-pins-top';
 export const pinLayerIds = [topPinLayerId, pinLayerId];
 const imagePrefix = 'wayline-pin:';
-const imagePixelRatio = 2;
 const labelLineHeight = 16;
 
 type Glyph = Pick<Place, 'kind' | 'campus' | 'religion'>;
@@ -183,13 +182,16 @@ function glyphPath(icon: IconNode) {
   return path;
 }
 
-/** Draws a pin in the same 30 by 36 frame as the page-element pins, at twice the pixel density. */
-function drawPin({ glyph, theme, selected, dot }: PinImage) {
+/**
+ * Draws a pin in the same 30 by 36 frame as the page-element pins, at the map's own pixel density. An image at
+ * another density is resampled when drawn, which blurs it on 1.25x and 1.5x screens.
+ */
+function drawPin({ glyph, theme, selected, dot }: PinImage, pixelRatio: number) {
   const colors = themeColors[theme];
   const color = poiSymbol(glyph.kind, glyph.campus).color;
   const shape = pinShape(glyph, selected, dot);
   // Every pin, the selected one included, is drawn at one size.
-  const scale = poiMarkerSize / 30 * imagePixelRatio;
+  const scale = poiMarkerSize / 30 * pixelRatio;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(30 * scale);
   canvas.height = Math.ceil(36 * scale);
@@ -461,7 +463,8 @@ export function mapPinLayer(
     const spec = image ?? images.get(id);
     if (!spec || map.hasImage(id)) return;
     images.set(id, spec);
-    map.addImage(id, drawPin(spec), { pixelRatio: imagePixelRatio });
+    const pixelRatio = map.getPixelRatio();
+    map.addImage(id, drawPin(spec, pixelRatio), { pixelRatio });
   }
 
   function draw(next: PinFrame, force = false) {

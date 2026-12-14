@@ -14,9 +14,11 @@ type PlacePreviewOptions = {
   directionsTo: (place: Place) => void;
   saveButton: (place: Place, notice: HTMLElement) => HTMLButtonElement;
   openingHoursLabel: (value: string, point: Place['point']) => HTMLElement | undefined;
+  /** Starts loading what a click on the place will need, once the pointer has rested on it. */
+  prefetch?: (place: Place) => void;
 };
 
-export function createPlaceHover({ shell, searchDock, showDetails, directionsTo, saveButton, openingHoursLabel }: PlacePreviewOptions): MapPlaceHover {
+export function createPlaceHover({ shell, searchDock, showDetails, directionsTo, saveButton, openingHoursLabel, prefetch }: PlacePreviewOptions): MapPlaceHover {
   const preview = element('div', 'map-place-preview');
   preview.hidden = true;
   shell.append(preview);
@@ -77,6 +79,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
         hide();
         return;
       }
+      prefetch?.(place);
       const locality = isPopulatedPlace(place);
       preview.toggleAttribute('data-locality', locality);
       const heading = element('div', 'map-preview-heading');

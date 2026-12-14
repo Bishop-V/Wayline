@@ -9,13 +9,13 @@ import type { Feature as TileFeature, Label, LabelRule, Labelers, PaintRule, Vie
 import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojson';
 import region from '../config/region.json';
 import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing, roadWidth, widthAt } from './map-detail';
-import { areaLabelHoverColor, campusKinds, mapPalette } from './map-style';
+import { areaLabelHoverColor, campusKinds, mapPalette, overviewHighwayZoom } from './map-style';
 import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
 import { browseMaxZoom, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
-import { mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, trafficSignalSize } from './map-details';
+import { drawRestroom, mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, parkingEdgeStops, restroomSize, trafficSignalSize } from './map-details';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
@@ -33,6 +33,8 @@ const center = latLng(onlineBasemap?.center ?? region.center);
 const defaultZoom = onlineBasemap ? onlineBasemap.zoom + leafletZoomOffset : 13.4;
 const neighbourhoodSize = linear([[12, 10], [14, 14], [16, 16]]);
 const buildingOpacity = linear([[mapDetail.building + leafletZoomOffset, 0], [mapDetail.building + 0.5 + leafletZoomOffset, 0.85], [19, 0.95]]);
+/** Trunk roads always draw as highways, and primary roads do too when zoomed out, as on the WebGL map. */
+const drawsAsHighway = (detail: unknown, mapZoom: number) => detail === 'trunk' || (detail === 'primary' && mapZoom <= overviewHighwayZoom);
 const footpathWidth = linear([[15, 0.5], [18, 1.35], [21, 3]]);
 const majorRoadLabelSpacing = linear([
   [11 + leafletZoomOffset, roadLabelSpacing.major.overview],
@@ -207,7 +209,11 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   map.createPane('basemap-labels').style.zIndex = '230';
   map.createPane('map-details').style.zIndex = '210';
   map.createPane('traffic-signals').style.zIndex = '228';
-  map.createPane('measure-path').style.zIndex = '640';
+  // The measured line sits above the pins but never takes their clicks: its canvas covers the whole map, so without
+  // this a click on a pin landed on the map and dropped a measure point or a pin there.
+  const measurePath = map.createPane('measure-path');
+  measurePath.style.zIndex = '640';
+  measurePath.style.pointerEvents = 'none';
   map.createPane('measure-points').style.zIndex = '650';
   // The Layers menu: satellite pictures over the drawn map and under every name, and the travel time area.
   map.createPane('satellite').style.zIndex = '215';
@@ -441,17 +447,30 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         + lights + '</svg>',
     });
   };
+  const restroomIcon = () => {
+    const canvas = document.createElement('canvas');
+    const density = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = canvas.height = Math.round(restroomSize * density);
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.scale(density, density);
+      drawRestroom(context, theme);
+    }
+    return L.icon({ iconUrl: canvas.toDataURL(), iconSize: [restroomSize, restroomSize], className: 'restroom-marker' });
+  };
   const detailLayer = L.geoJSON(undefined, {
     pane: 'map-details', interactive: false,
     style: (feature) => {
       const colors = mapDetailColors(theme);
-      const aisleWidth = linear([[mapDetailZoom.parkingAisle + leafletZoomOffset, 3], [17, 4], [18, 6], [19, 9.5], [21, 22]]);
+      const zoom = map.getZoom() - leafletZoomOffset;
       return feature?.properties.detail === 'parking_aisle'
-        ? { renderer: detailRenderer, color: colors.aisle, weight: aisleWidth(map.getZoom()), lineCap: 'round', lineJoin: 'round', opacity: 1 }
+        ? { renderer: detailRenderer, color: colors.aisle, weight: widthAt(roadWidth.service, zoom), lineCap: 'round', lineJoin: 'round', opacity: 1 }
         // Without a hatching pattern in Leaflet, a light see-through fill keeps buildings in the lot visible.
-        : { renderer: detailRenderer, color: colors.parkingEdge, weight: 0.75, opacity: 1, fillColor: colors.parking, fillOpacity: 0.8 };
+        : { renderer: detailRenderer, color: colors.parking, weight: widthAt(parkingEdgeStops, zoom), opacity: 1, fillColor: colors.parking, fillOpacity: 0.8 };
     },
-    pointToLayer: (_feature, point) => L.marker(point, { pane: 'traffic-signals', icon: signalIcon(), interactive: false, keyboard: false }),
+    pointToLayer: (feature, point) => L.marker(point, {
+      pane: 'traffic-signals', icon: feature.properties.detail === 'toilets' ? restroomIcon() : signalIcon(), interactive: false, keyboard: false,
+    }),
   }).addTo(map);
   function detailBounds(geometry: Geometry) {
     const points: number[][] = geometry.type === 'Point' ? [geometry.coordinates]
@@ -476,7 +495,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       const zoom = map.getZoom() - leafletZoomOffset;
       const view = map.getBounds().pad(0.3);
       const shown = details.filter(({ feature: { properties: { detail } }, bounds }) => view.intersects(bounds) && zoom >= (
-        detail === 'traffic_signals' ? mapDetailZoom.trafficSignal : detail === 'parking_aisle' ? mapDetailZoom.parkingAisle : mapDetailZoom.parking));
+        detail === 'traffic_signals' ? mapDetailZoom.trafficSignal : detail === 'toilets' ? mapDetailZoom.restroom
+          : detail === 'parking_aisle' ? mapDetailZoom.parkingAisle : mapDetailZoom.parking));
       detailLayer.clearLayers().addData({ type: 'FeatureCollection', features: shown.map(({ feature }) => feature) } as FeatureCollection);
     });
   }
@@ -537,9 +557,9 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         const { kind, kind_detail: detail, is_link: link } = feature?.props ?? {};
         const mapZoom = zoom - leafletZoomOffset;
         if (kind === 'path') return footpathWidth(zoom);
-        if (localRoadBand(kind, detail) === roadBands.access) return Math.min(4, symbolizer.width.get(zoom, feature));
+        if (localRoadBand(kind, detail) === roadBands.access) return widthAt(roadWidth.service, mapZoom);
         if (link) return symbolizer.width.get(zoom, feature);
-        if (kind === 'highway' || (kind === 'major_road' && detail === 'trunk')) return widthAt(roadWidth.highway, mapZoom);
+        if (kind === 'highway' || (kind === 'major_road' && drawsAsHighway(detail, mapZoom))) return widthAt(roadWidth.highway, mapZoom);
         if (kind === 'major_road') return widthAt(detail === 'primary' ? roadWidth.primary : roadWidth.major, mapZoom);
         if (kind === 'minor_road') return widthAt(roadWidth.local, mapZoom);
         return symbolizer.width.get(zoom, feature);
@@ -549,10 +569,10 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
         lineCap: 'round',
         lineJoin: 'round',
         width: fillWidth,
-        color: (_zoom, feature) => {
+        color: (zoom, feature) => {
           switch (feature?.props.kind) {
             case 'highway': return palette.highway;
-            case 'major_road': return feature?.props.kind_detail === 'trunk' ? palette.highway : palette.major;
+            case 'major_road': return drawsAsHighway(feature?.props.kind_detail, zoom - leafletZoomOffset) ? palette.highway : palette.major;
             case 'minor_road': return feature?.props.kind_detail === 'service' ? palette.minor_service : palette.minor_b;
             case 'path': return palette.footpath;
             default: return palette.other;
@@ -573,10 +593,10 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
           lineCap: 'round',
           lineJoin: 'round',
           width: (zoom, feature) => fillWidth(zoom, feature) + 2,
-          color: (_zoom, feature) => {
+          color: (zoom, feature) => {
             const { kind, kind_detail: detail, is_link: link } = feature?.props ?? {};
             if (link) return palette.link_casing;
-            if (kind === 'highway' || detail === 'trunk') return palette.highway_casing_late;
+            if (kind === 'highway' || (kind === 'major_road' && drawsAsHighway(detail, zoom - leafletZoomOffset))) return palette.highway_casing_late;
             return kind === 'major_road' ? palette.major_casing_late : palette.minor_casing;
           },
         }),

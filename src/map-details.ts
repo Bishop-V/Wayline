@@ -1,40 +1,46 @@
-// Traffic lights, parking lots and parking aisles, which the Protomaps basemap leaves out.
+// Traffic lights, parking lots, parking aisles and public restrooms, which the Protomaps basemap leaves out.
 // scripts/prepare-map-details.mjs builds them from OpenStreetMap, in grid cells and as one regional file.
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { Theme } from './map-palette';
 import { asset } from './region';
+import { roadWidth } from './map-detail';
 
 export const mapDetailsSource = 'map-details';
 export const mapDetailsFile = 'map-details.geojson';
 export const trafficSignalImage = 'wayline-traffic-signal';
 export const parkingHatchImage = 'wayline-parking-hatch';
+export const restroomImage = 'wayline-restroom';
 
 // MapLibre zoom levels. Google shows these one step later on its 256 px tile scale.
-// Google draws lots, aisles and traffic lights from its zoom 17 (MapLibre 16), and none at 16, so they fade
-// in over the half step before.
+// Google draws lots and aisles from its zoom 17 (MapLibre 16), and none at 16, so they fade in over the half step
+// before. Traffic lights and restrooms wait until its zoom 18 (MapLibre 17), when single streets fill the screen.
 export const mapDetailZoom = {
   parking: 15.5,
   parkingAisle: 15.5,
-  trafficSignal: 16,
+  trafficSignal: 17,
+  restroom: 17,
 };
 /** The web map fetches the details once the view gets close to the first zoom that shows them. */
 export const mapDetailsFetchZoom = mapDetailZoom.parking - 1;
 
 export function mapDetailColors(theme: Theme) {
   return theme === 'dark' ? {
-    parking: '#242a32', hatch: 'rgba(255, 255, 255, 0.05)', parkingEdge: '#2f3640', aisle: '#38404b',
-    signalCase: '#f1f3f4', signalBody: '#3c4043',
+    parking: '#242a32', hatch: 'rgba(255, 255, 255, 0.035)', aisle: '#353c46',
+    signalCase: '#f1f3f4', signalBody: '#3c4043', restroom: '#7d8a99',
   } : {
-    // Sampled from Google Maps: a near-white lot with soft grey stripes, a faint edge and blue-grey aisles.
-    parking: '#fdfdfe', hatch: '#eaecf0', parkingEdge: '#e2e5ea', aisle: '#dbe0e8',
+    // Sampled from Google Maps: a white lot with faint grey stripes that stop short of its edge, and blue-grey aisles.
+    parking: '#ffffff', hatch: '#eff1f4', aisle: '#dbe0e8',
     signalCase: '#ffffff', signalBody: '#3c4043',
+    // The services colour that Wayline's own restroom pins use.
+    restroom: '#5f6b78',
   };
 }
 
 const signalLights = ['#ea4335', '#fbbc04', '#34a853'];
 export const trafficSignalSize = { width: 7, height: 15 };
 export const parkingHatchSize = 6;
+export const restroomSize = 15;
 
 const kind = (value: string): ExpressionSpecification => ['==', ['get', 'detail'], value];
 
@@ -99,6 +105,10 @@ export function mapDetailsSourceSpec(data: GeoJSONSourceSpecification['data'] = 
   return { type: 'geojson', data, buffer: 32, tolerance: 0.25 };
 }
 
+/** The plain band along a lot's edge, in CSS pixels; half of it lies inside the lot. */
+export const parkingEdgeStops = [[15.5, 2], [17, 4], [18, 7], [20, 24]] as const;
+const parkingEdgeWidth: ExpressionSpecification = ['interpolate', ['exponential', 1.6], ['zoom'], ...parkingEdgeStops.flat()];
+
 /** Lots sit on the land under buildings and roads. */
 export function parkingLayers(theme: Theme): LayerSpecification[] {
   const colors = mapDetailColors(theme);
@@ -112,21 +122,23 @@ export function parkingLayers(theme: Theme): LayerSpecification[] {
       id: 'parking_hatch', type: 'fill', source: mapDetailsSource, minzoom: mapDetailZoom.parking, filter: kind('parking'),
       paint: { 'fill-pattern': parkingHatchImage, 'fill-opacity': fade },
     },
+    // A plain band in the lot's own colour along its edge, so the stripes stop short of it, as on Google Maps.
     {
-      id: 'parking_outline', type: 'line', source: mapDetailsSource, minzoom: mapDetailZoom.parking, filter: kind('parking'),
-      paint: { 'line-color': colors.parkingEdge, 'line-width': 0.75, 'line-opacity': fade },
+      id: 'parking_edge', type: 'line', source: mapDetailsSource, minzoom: mapDetailZoom.parking, filter: kind('parking'),
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': colors.parking, 'line-width': parkingEdgeWidth, 'line-opacity': fade },
     },
   ];
 }
 
-/** Aisles are wide, soft lines with no casing or name, drawn over the basemap's thin service road. */
+/** Aisles are soft lines with no casing or name, as wide as service roads, drawn over the basemap's own service road. */
 export function parkingAisleLayer(theme: Theme): LayerSpecification {
   return {
     id: 'parking_aisles', type: 'line', source: mapDetailsSource, minzoom: mapDetailZoom.parkingAisle, filter: kind('parking_aisle'),
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
       'line-color': mapDetailColors(theme).aisle,
-      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], mapDetailZoom.parkingAisle, 3, 16, 4, 17, 6, 18, 9.5, 20, 22],
+      'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], ...roadWidth.service.flat()],
       'line-opacity': ['interpolate', ['linear'], ['zoom'], mapDetailZoom.parkingAisle, 0, mapDetailZoom.parkingAisle + 0.5, 1],
     },
   };
@@ -141,6 +153,18 @@ export function trafficSignalLayer(): LayerSpecification {
       'icon-size': ['interpolate', ['linear'], ['zoom'], mapDetailZoom.trafficSignal, 0.85, 18, 1.1],
       'icon-allow-overlap': true,
       'icon-padding': 1,
+    },
+  };
+}
+
+/** A small round restroom sign, which labels make room for, as with traffic lights. */
+export function restroomLayer(): LayerSpecification {
+  return {
+    id: 'restrooms', type: 'symbol', source: mapDetailsSource, minzoom: mapDetailZoom.restroom, filter: kind('toilets'),
+    layout: {
+      'icon-image': restroomImage,
+      'icon-size': ['interpolate', ['linear'], ['zoom'], mapDetailZoom.restroom, 0.9, 19, 1.1],
+      'icon-padding': 2,
     },
   };
 }
@@ -176,11 +200,11 @@ export function drawTrafficSignal(context: Drawing, theme: Theme) {
   });
 }
 
-/** Draws one tile of the lot hatching in CSS pixels: a soft diagonal stripe, a third of the tile wide, that joins up with its neighbours. */
+/** Draws one tile of the lot hatching in CSS pixels: a faint diagonal stripe, a fifth of the tile wide, that joins up with its neighbours. */
 export function drawParkingHatch(context: Drawing, theme: Theme) {
   const size = parkingHatchSize;
   context.strokeStyle = mapDetailColors(theme).hatch;
-  context.lineWidth = 1.6;
+  context.lineWidth = 1.2;
   context.lineCap = 'square';
   for (const offset of [-size, 0, size]) {
     context.beginPath();
@@ -190,9 +214,42 @@ export function drawParkingHatch(context: Drawing, theme: Theme) {
   }
 }
 
-/** The signal and hatching as images for the WebGL map, drawn at twice their CSS size. */
-export function mapDetailImages(theme: Theme) {
-  const pixelRatio = 2;
+/**
+ * Draws the restroom sign in CSS pixels: a round badge with a white edge and two figures, a woman and a man, as on
+ * public restroom signs. Drawn here, not copied from any map's icon.
+ */
+export function drawRestroom(context: Drawing, theme: Theme) {
+  const size = restroomSize;
+  const middle = size / 2;
+  context.fillStyle = '#ffffff';
+  context.beginPath();
+  context.arc(middle, middle, middle, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = mapDetailColors(theme).restroom;
+  context.beginPath();
+  context.arc(middle, middle, middle - 1, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = '#ffffff';
+  for (const x of [middle - 2.6, middle + 2.6]) {
+    context.beginPath();
+    context.arc(x, 4.4, 1.15, 0, Math.PI * 2);
+    context.fill();
+  }
+  // The woman: a dress, wider at the hem.
+  context.beginPath();
+  context.moveTo(middle - 3.6, 6.3);
+  context.lineTo(middle - 1.6, 6.3);
+  context.lineTo(middle - 0.9, 10.2);
+  context.lineTo(middle - 4.3, 10.2);
+  context.closePath();
+  context.fill();
+  // The man: a straight body.
+  roundedRect(context, middle + 1.6, 6.3, 2, 4.8, 0.6);
+  context.fill();
+}
+
+/** The signal, hatching and restroom sign as images for the WebGL map, drawn at the map's pixel density. */
+export function mapDetailImages(theme: Theme, pixelRatio = 2) {
   const image = (width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) => {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(width * pixelRatio);
@@ -208,6 +265,7 @@ export function mapDetailImages(theme: Theme) {
     images: [
       { id: trafficSignalImage, image: image(trafficSignalSize.width, trafficSignalSize.height, (context) => drawTrafficSignal(context, theme)) },
       { id: parkingHatchImage, image: image(parkingHatchSize, parkingHatchSize, (context) => drawParkingHatch(context, theme)) },
+      { id: restroomImage, image: image(restroomSize, restroomSize, (context) => drawRestroom(context, theme)) },
     ],
   };
 }

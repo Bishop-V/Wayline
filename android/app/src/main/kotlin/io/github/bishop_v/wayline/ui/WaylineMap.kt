@@ -67,6 +67,7 @@ private val NAME_ONLY_KINDS = setOf(
 // Images that the map style's traffic light and parking layers name (src/map-details.ts).
 private const val TRAFFIC_SIGNAL_IMAGE = "wayline-traffic-signal"
 private const val PARKING_HATCH_IMAGE = "wayline-parking-hatch"
+private const val RESTROOM_IMAGE = "wayline-restroom"
 
 /** What the rest of the app needs to ask the map. */
 class MapController internal constructor(private val map: MapLibreMap, private val view: MapView) {
@@ -344,6 +345,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
     val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     style.addImage(TRAFFIC_SIGNAL_IMAGE, trafficSignalBitmap(context, dark))
     style.addImage(PARKING_HATCH_IMAGE, parkingHatchBitmap(context, dark))
+    style.addImage(RESTROOM_IMAGE, restroomBitmap(context, dark))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
     val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
@@ -441,7 +443,35 @@ private fun trafficSignalBitmap(context: Context, dark: Boolean): Bitmap {
     return bitmap
 }
 
-/** One tile of the soft diagonal stripes on parking lots, as on the web map. */
+/** The round restroom sign, as on the web map: a woman and a man on the services colour, with a white edge. */
+private fun restroomBitmap(context: Context, dark: Boolean): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = 15f
+    val middle = size / 2
+    val bitmap = Bitmap.createBitmap((size * density).toInt(), (size * density).toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(density, density)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(middle, middle, middle, paint)
+    paint.color = if (dark) 0xFF7D8A99.toInt() else 0xFF5F6B78.toInt()
+    canvas.drawCircle(middle, middle, middle - 1f, paint)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(middle - 2.6f, 4.4f, 1.15f, paint)
+    canvas.drawCircle(middle + 2.6f, 4.4f, 1.15f, paint)
+    val dress = Path().apply {
+        moveTo(middle - 3.6f, 6.3f)
+        lineTo(middle - 1.6f, 6.3f)
+        lineTo(middle - 0.9f, 10.2f)
+        lineTo(middle - 4.3f, 10.2f)
+        close()
+    }
+    canvas.drawPath(dress, paint)
+    canvas.drawRoundRect(RectF(middle + 1.6f, 6.3f, middle + 3.6f, 11.1f), 0.6f, 0.6f, paint)
+    return bitmap
+}
+
+/** One tile of the faint diagonal stripes on parking lots, as on the web map. */
 private fun parkingHatchBitmap(context: Context, dark: Boolean): Bitmap {
     val density = context.resources.displayMetrics.density
     val size = 6f
@@ -449,9 +479,9 @@ private fun parkingHatchBitmap(context: Context, dark: Boolean): Bitmap {
     val canvas = Canvas(bitmap)
     canvas.scale(density, density)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (dark) 0x0DFFFFFF else 0xFFEAECF0.toInt()
+        color = if (dark) 0x09FFFFFF else 0xFFEFF1F4.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 1.6f
+        strokeWidth = 1.2f
         strokeCap = Paint.Cap.SQUARE
     }
     for (offset in listOf(-size, 0f, size)) canvas.drawLine(offset, size, offset + size, 0f, paint)

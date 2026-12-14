@@ -25,7 +25,7 @@ import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
 import { mapPinLayer } from './map-pin-layer';
-import { tilePoiImages, tilePoiPixelRatio } from './poi-symbols';
+import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
@@ -338,16 +338,18 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     const tilePois = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
     placeNames = tilePois?.type === 'symbol' ? tilePois.layout?.['text-field'] : undefined;
     updateStopNames();
-    const details = mapDetailImages(theme);
-    for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio: details.pixelRatio });
+    // Images are drawn at the map's own pixel density, so they stay sharp on 1x, 1.25x and 1.5x screens too.
+    const pixelRatio = map.getPixelRatio();
+    const details = mapDetailImages(theme, pixelRatio);
+    for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio });
     mapDetailsKey = undefined;
     showMapDetails();
-    poiImages ??= tilePoiImages();
+    poiImages ??= tilePoiImages(pixelRatio);
     void poiImages.then((images) => {
       if (map.style !== style) return;
       const matches: string[] = [];
       for (const { kind, id, image } of images) {
-        map.addImage(id, image, { pixelRatio: tilePoiPixelRatio });
+        map.addImage(id, image, { pixelRatio });
         if (kind) matches.push(kind, id);
       }
       const icon: ExpressionSpecification = ['match', ['get', 'kind'], 'park', '', ...matches, 'wayline-poi-default'];

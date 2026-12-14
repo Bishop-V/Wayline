@@ -9,7 +9,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
-| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
+| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
@@ -266,7 +266,7 @@ Other settings are in [transit](transit.md#trip-planning).
 
 ## Adding traffic lights and parking
 
-The map draws traffic lights from zoom 16, and parking lots, with soft diagonal stripes, and their aisles from the same zoom. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
+The map draws traffic lights and public restrooms (`amenity=toilets`, leaving out private ones) from zoom 17, and parking lots, with faint diagonal stripes, and their aisles from zoom 16. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
 
 1. Make Osmium available for this run. On a NixOS host without it installed, use `nix shell nixpkgs#osmium-tool`, or set `OSMIUM_BIN` to an Osmium binary.
 2. Build the details. On its own, `--details` uses the extract already in `.data` for the region (`<region id>-metro.osm.pbf` if present, otherwise `<region id>.osm.pbf`). To cover every city on the map, give it a wider extract with `--details-extract`, a file or a URL:
@@ -275,19 +275,19 @@ The map draws traffic lights from zoom 16, and parking lots, with soft diagonal 
    npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   It writes `public/maps/map-details/` (one small file per quarter-degree cell, plus `cells.json`) and the regional `public/maps/map-details.geojson`, and prints how many signalled junctions, parking lots and parking aisles it found. The map loads only the cells around the view. `--pois` rebuilds the regional details too, but only from the regional extract, so run `--details-extract` again after a catalog refresh to keep the wider cells current.
+   It writes `public/maps/map-details/` (one small file per quarter-degree cell, plus `cells.json`) and the regional `public/maps/map-details.geojson`, and prints how many signalled junctions, restrooms, parking lots and parking aisles it found. The map loads only the cells around the view. `--pois` rebuilds the regional details too, but only from the regional extract, so run `--details-extract` again after a catalog refresh to keep the wider cells current.
 3. Rebuild the site: `npm run build`, or `WAYLINE_BASEMAP=north-america npm run build` for the North America map.
 
 **Check:**
 
 ```sh
-node -e 'const d=JSON.parse(require("fs").readFileSync("public/maps/map-details.geojson","utf8"));const n=k=>d.features.filter(f=>f.properties.detail===k).length;console.log(n("traffic_signals"),"junctions,",n("parking"),"lots,",n("parking_aisle"),"aisles")'
+node -e 'const d=JSON.parse(require("fs").readFileSync("public/maps/map-details.geojson","utf8"));const n=k=>d.features.filter(f=>f.properties.detail===k).length;console.log(n("traffic_signals"),"junctions,",n("toilets"),"restrooms,",n("parking"),"lots,",n("parking_aisle"),"aisles")'
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/map-details.geojson   # 200
 ```
 
 On a server that serves the site with `npm start`, use `http://127.0.0.1:4173` in place of `http://127.0.0.1:8088` here and in the other checks.
 
-Then zoom to a signalled junction in the region and in another city the extract covers, such as Vancouver: a small traffic light should appear at zoom 16, and nearby parking lots should be hatched with grey aisles.
+Then zoom to a signalled junction in the region and in another city the extract covers, such as Vancouver: a small traffic light should appear at zoom 17, nearby parking lots should be hatched with grey aisles from zoom 16, and a park or station with a public restroom should show its round sign at zoom 17.
 
 With `--details-extract`, the details cover the whole extract. Without it, they cover the region's extract only. The cells stay out of the offline pack.
 

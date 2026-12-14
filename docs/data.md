@@ -16,7 +16,7 @@ Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreet
 
 ## Traffic lights and parking
 
-Run `npm run data:prepare -- --details` to extract traffic lights, parking lots and parking aisles from OpenStreetMap with Osmium. The basemap leaves them out, so the map draws them from `public/maps/map-details.geojson` at street zooms. Rebuilding the place catalog also refreshes them. To cover more than the region, see [Adding traffic lights and parking](migration.md#adding-traffic-lights-and-parking).
+Run `npm run data:prepare -- --details` to extract traffic lights, public restrooms, parking lots and parking aisles from OpenStreetMap with Osmium. The basemap leaves them out, so the map draws them from `public/maps/map-details.geojson` at street zooms. Rebuilding the place catalog also refreshes them. To cover more than the region, see [Adding traffic lights and parking](migration.md#adding-traffic-lights-and-parking).
 
 ## Search filters
 
