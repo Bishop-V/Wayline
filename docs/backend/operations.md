@@ -17,7 +17,7 @@
 - **Behind Caddy.** Caddy serves the web app, PMTiles and pack files, and forwards `/api/wayline/` to the server. During the port it also keeps today's paths ([port plan](port-plan.md#how-the-web-app-keeps-working-during-the-move)).
 - **Data releases** live in `/srv/data/wayline/releases/<id>/` with a `current` link. Moving the link and sending the server `SIGHUP` (or waiting for it to notice) swaps releases with no restart.
 - **Upgrades** are a new build and a restart. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
-- **Builds elsewhere.** Data builds run on a bigger machine or in CI and are copied over as finished releases.
+- **Builds as a separate job.** `wayline-build` runs as its own systemd job at low CPU and I/O priority, on the live host today, and writes a new release folder while the old one serves. When Wayline has a build machine, the same job runs there and copies finished releases over. CI builds only the small test area.
 - **Several regions later.** Each region runs the same binary with its own release. The coverage manifest names each region's API address. Accounts stay on one primary.
 - **Docker images** come second, for hosts without Nix.
 - **[Moving a server](../migration.md)** gets the steps for each phase as it lands.

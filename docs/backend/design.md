@@ -19,7 +19,7 @@ This page describes Wayline once the port is done. [The port plan](port-plan.md)
 
 ```mermaid
 flowchart LR
-    subgraph Build[Build machine or CI]
+    subgraph Build[Build job: low priority on the host today, a build machine later]
       Sources["OpenStreetMap, timetables, open datasets"] --> Builder[wayline-build]
       Builder --> Release["Data release: tiles, search index, place store, packs, coverage"]
     end
@@ -41,7 +41,7 @@ flowchart LR
 
 - **One process, many modules.** `wayline-server` is one Rust program. Each feature area is a module that can be switched off in configuration, so a map-only host runs without routing or accounts. A large host can later run several copies with different modules switched on, with no code changes.
 - **Clients talk only to the Wayline API.** They never see Valhalla's or MOTIS's own formats. The one exception is turn-by-turn guidance, which keeps the OSRM route shape that Ferrostar reads ([API](api.md#routing-and-navigation)).
-- **Data is built elsewhere and served read-only.** The serving host never runs a heavy build. It loads a complete data release and swaps to it in one step.
+- **Data is built as a separate job and served read-only.** The server never builds data itself. `wayline-build` runs as its own low-priority job (on the live host today, on a build machine once there is one), and the server loads a complete data release and swaps to it in one step.
 - **Tiles stay static.** Caddy or a CDN serves PMTiles archives and pack files. The server only tells clients where they are.
 - **The web app is static files.** Vite builds it, and Caddy serves it. It no longer needs `vite preview` on the live host.
 
@@ -124,6 +124,8 @@ Rules that keep this extendable:
 Every module implements one trait from `wayline-kit`. This is the main extension point: adding a feature area means adding a crate that implements it ([walkthrough](extending.md#add-a-module)).
 
 ```rust
+// Modules are wired by name in wayline-server/src/modules.rs, never as `dyn Module`,
+// so the trait can use associated types and async methods.
 pub trait Module: Send + Sync + 'static {
     /// Short name used in configuration, logs, metrics and /meta: "search", "routing".
     const NAME: &'static str;
@@ -166,7 +168,7 @@ Every outside engine or service sits behind a trait, so a second implementation 
 | `PlaceSource` | The release's place store, then OpenStreetMap read live for fresher data | Other open datasets with their own ID prefix |
 | `RealtimeFeed` | GTFS-Realtime over HTTP | GBFS for bikes and scooters, SIRI |
 | `ReviewSource`, `PhotoSource` | Mangrove; Commons and Panoramax | Other open sources |
-| `AccountStore` | SQLite | PostgreSQL |
+| `AccountStore` | SQLite | PostgreSQL, once Wayline has a bigger server |
 
 Each adapter turns the engine's own shape into `wayline-model` types at the edge, so nothing else in the server knows which engine answered.
 
@@ -245,7 +247,8 @@ Nothing city-specific is ever in code or defaults. Coverage comes from the data 
 | HTTP client | [reqwest](https://github.com/seanmonstar/reqwest) | One shared client with pooling and per-adapter timeouts |
 | JSON | [serde](https://serde.rs/) | |
 | Search | [tantivy](https://github.com/quickwit-oss/tantivy) | Memory-mapped, prefix and fuzzy queries, opens fast |
-| Place store, packs, accounts | SQLite through [rusqlite](https://github.com/rusqlite/rusqlite) | FTS5 inside packs |
+| Accounts and sync | SQLite through [sqlx](https://github.com/launchbadge/sqlx) | Migrations as numbered files, SQL that PostgreSQL also accepts, so the planned move is small |
+| Place store, packs | SQLite through [rusqlite](https://github.com/rusqlite/rusqlite) | Read-only, FTS5 inside packs. sqlx and rusqlite must use the same `libsqlite3-sys` version, because Cargo links only one SQLite, so the two are upgraded together |
 | Geometry | [geo](https://github.com/georust/geo), [rstar](https://github.com/georust/rstar) | Point-in-polygon, nearest neighbour |
 | OpenStreetMap input | [osmpbf](https://github.com/b-r-u/osmpbf) | In `wayline-build` |
 | GTFS-Realtime | [prost](https://github.com/tokio-rs/prost) | |

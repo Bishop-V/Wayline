@@ -34,7 +34,7 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 | Area pages | Browser calls Nominatim, Wikidata and Wikipedia ([admin-areas.ts](../../src/admin-areas.ts)), plus `areas.geojson` | `GET /areas/{id}` | 4 |
 | Reviews | `place-reviews.json` plus Mangrove from the browser ([reviews.ts](../../src/reviews.ts)) | `GET /places/{id}/reviews` | 4 |
 | Photos | Commons and Panoramax from the browser | `GET /places/{id}/photos` for the list; images still load from their hosts | 4 |
-| OpenStreetMap edits and notes | Browser to OpenStreetMap with the person's token ([osm-api.ts](../../src/osm-api.ts)) | Unchanged. The server only marks edited places stale in its cache | 4 |
+| OpenStreetMap edits and notes | Browser to OpenStreetMap with the person's token ([osm-api.ts](../../src/osm-api.ts)) | Unchanged. After a save, the client calls `POST /places/{id}/refresh` so the server's copy is fresh | 4 |
 | Commons uploads | Browser to Commons with the person's token | Unchanged | none |
 | Offline downloads | `offline-assets.json` and the service worker | `/packs` and pack manifests; several packs at once | 5 |
 | Saved places, lists, Recents | On the device only | Still on the device; opt-in sync through `/sync` | 6 |
@@ -48,7 +48,7 @@ The port follows one pattern for every feature, so each switch is small, checked
 1. **The server answers beside the old path.** The new endpoint goes live on the server while the old path keeps answering. Caddy routes both.
 2. **Old paths can be served by the server too.** Where an old path is simple (`/api/geocode`, `/api/weather`, `/api/account/*`), the server serves it as a compatibility route outside the v1 spec, so Caddy can point that path at Rust and the Node service can stop, with no change in the browser. Compatibility routes live in one file, `wayline-server/src/legacy.rs`, so they are easy to find and remove.
 3. **Compare before switching.** `cargo xtask compare <feature>` sends a fixed set of test requests (from fixtures, never from real visitors) to the old and the new path and reports every difference. Search compares the top results; routing compares durations and distances within a tolerance. A switch needs a clean comparison or a written reason for each difference.
-4. **Switch the client behind a setting.** The web app reads `server_features` from its build settings, one name per feature (`routes`, `trips`, `search` and so on). With a feature on, the client uses the v1 endpoint. With it off, or when the server says `module-disabled`, it uses the old code path. Turning a feature off again is the rollback.
+4. **Switch the client behind a setting.** The web app reads `server_features` from a small settings file that Caddy serves and the app fetches when it starts, so switching a feature on or off needs no rebuild, one name per feature (`routes`, `trips`, `search` and so on). With a feature on, the client uses the v1 endpoint. With it off, or when the server says `module-disabled`, it uses the old code path. Turning a feature off again is the rollback.
 5. **Watch, then remove.** After a feature has run on the server on the live site without errors, a separate pull request removes the old client code, the old Caddy route and any Node script it replaces, and updates [moving a server](../migration.md).
 
 The Android app follows the same pattern with a Kotlin setting. The iOS app starts on the v1 API and never uses old paths.
@@ -102,7 +102,7 @@ The biggest phase, and the one that makes search worldwide.
 3. `/search` and `/search/suggest` with the Photon fallback outside coverage, search quality fixtures in several countries and scripts, and the comparison against today's browser search.
 4. `/places/{id}`, `/areas/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, replacing the browser's calls to Nominatim, Wikidata, Wikipedia and Mangrove.
 5. Web search and place pages move over, then Android. MOTIS's geocoder is no longer used by clients.
-6. A planet build, measured on the live host, decides whether the Photon fallback can be switched off.
+6. Measure index size, memory and build time per region on the live host, and work out what a planet build would need. A planet build waits for a machine that can hold it; until then the Photon fallback stays on for the rest of the world.
 
 ### Phase 5: Shared core and packs (L)
 
@@ -127,6 +127,8 @@ Desktop apps for Windows, macOS and Linux, well after the iOS app ships, on the 
 
 Work the plan wants but today's hardware can't hold. None of it blocks a phase.
 
+- **PostgreSQL with PostGIS.** Better for the long term (several servers writing accounts, replication, spatial queries in the database, live tile layers through Martin), but a database server is too much to add beside Valhalla and MOTIS on today's host. Once Wayline has a bigger server: add a PostgreSQL `AccountStore`, copy accounts and sync across once, and move place and area lookups into PostGIS. The plan keeps this small from the start ([storage](options.md#storage)).
+
 - **Self-hosted Photon.** A planet Photon server needs about 95 GB of disk and 64 GB of memory ([options](options.md#search-engine)), more than the live host has room for. Until a host with that space exists, places outside our own index go to Photon's public server, which is meant only for occasional searches and comes with no guarantee. When there is room, the `search` module's Photon adapter points at our own server with one setting (`WAYLINE_GEOCODER` today), and nothing else changes.
 
 ## Definition of done for a phase
@@ -145,15 +147,19 @@ A phase is done when all of these hold:
 | Risk | How it's handled |
 | --- | --- |
 | The worldwide search index doesn't fit the live host | Measure in phase 4. The Photon fallback keeps worldwide search working meanwhile. The index can be split per region, or read from a separate machine or object storage |
+| Photon's public server limits or blocks Wayline, since it's meant only for occasional searches | One request a second at most, answers cached, positions rounded. If it refuses, search outside our coverage says it's unavailable instead of failing. Self-hosting is a [long-term item](#long-term-after-the-port) |
 | Search results get worse than today's | Search quality fixtures and the comparison step block the switch. The client setting rolls back |
 | Two code paths in the web app for too long | Each old path has a removal pull request planned in the same phase |
 | An upstream service changes its terms or format | Every upstream is behind an adapter with recorded fixtures and can be switched off in config |
+| Feature work stays paused for the whole port | Phases 5 to 8 (shared core, native apps, several regions, desktop) are long-running roadmap work, not a migration. Regular feature work can resume once the web app runs on the server, at the end of phase 4, with the later phases continuing beside it |
+| Data builds slow the live site | Builds run at low CPU and I/O priority and never inside the server. A build that would need more disk or memory than the host has is refused before it starts |
 | Port work stalls halfway | Each phase leaves the live site fully working, so stopping after any phase is safe |
 | Contributors or agents break module boundaries | The boundary check in `cargo xtask check` fails the build |
 
 ## Open questions
 
 - Whether the worldwide index fits the live host, or needs its own machine. Answered by measuring in phase 4.
+- How the browser reads an offline pack: SQLite compiled to WebAssembly, or a compact file the core reads from bytes. Settled with a prototype at the start of phase 5.
 - Whether to keep MOTIS's geocoder as a fallback for addresses where our own index is thin.
 - Whether saved places should be encrypted on the device before sync, so the server can never read them.
 - When live tile layers (closures, fresh edits) become worth serving through Martin.

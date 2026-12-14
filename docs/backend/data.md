@@ -11,7 +11,7 @@
 
 ## The data build
 
-`wayline-build` runs on a build machine or in CI, never on the serving host. It is a set of stages, each a type implementing one `Stage` trait that declares its inputs, its outputs and a version. A stage reruns only when its inputs or its version change, so adding a data source means adding a stage, not editing the others ([walkthrough](extending.md#add-a-data-source)).
+`wayline-build` runs as a separate, low-priority job, never inside the server. Wayline has one machine today, so builds run on the live host at low CPU and I/O priority, writing a new release folder while the old one keeps serving. Regional builds already run this way. A planet build needs more disk and memory than the live host has, so it waits for a bigger machine; until then the Photon fallback covers the rest of the world. It is a set of stages, each a type implementing one `Stage` trait that declares its inputs, its outputs and a version. A stage reruns only when its inputs or its version change, so adding a data source means adding a stage, not editing the others ([walkthrough](extending.md#add-a-data-source)).
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ releases/2027-01-08-planet-3f2a/
 Start with full rebuilds, as [the architecture doc](../architecture.md#worldwide-architecture) says, and measure before adding minutely OpenStreetMap updates. Two things keep the app fresh between rebuilds:
 
 - **Place pages read OpenStreetMap live** when opened, as the web app already does outside the region, and cache the answer briefly. A fresh edit shows on its place page without a rebuild.
-- **Edits made in Wayline** mark that place in the server's cache as stale, so the next read fetches it again.
+- **Edits made in Wayline** go straight from the person's device to OpenStreetMap, so the server can't see them. After a save, the client calls `POST /places/{id}/refresh`, which drops that place from the server's cache so the next read fetches it again. The endpoint needs no account, is rate limited, and only ever causes a fresh read from OpenStreetMap.
 
 ## Worldwide coverage
 
@@ -76,4 +76,4 @@ Following [Ferrostar](https://stadiamaps.github.io/ferrostar/architecture.html)'
 - **Android and iOS:** through UniFFI as a Kotlin and a Swift package, for offline search, place details from packs, opening-hours checks and pack verification.
 - **Web:** compiled to WebAssembly for offline search in the browser, replacing the TypeScript ranking in `place-search.ts` once results match. Desktop apps, much later, link it directly.
 
-Only logic that must give the same answer everywhere goes in the core: text normalisation, query parsing, ranking, category and opening-hours filters, pack schema and reading. User interface, networking and storage stay native on each platform. The core's public API is small and versioned on its own, so the apps can update the core without updating the server, and the other way round.
+Only logic that must give the same answer everywhere goes in the core: text normalisation, query parsing, ranking, category and opening-hours filters, and the pack schema. Reading a pack's database stays on each platform, which hands the rows to the core, so the core keeps its no-I/O rule. How the browser reads a pack (SQLite compiled to WebAssembly, or a compact file the core reads from bytes) is settled with a prototype at the start of phase 5. User interface, networking and storage stay native on each platform. The core's public API is small and versioned on its own, so the apps can update the core without updating the server, and the other way round.

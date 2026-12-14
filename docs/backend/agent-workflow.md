@@ -83,6 +83,8 @@ All server commands go through `cargo xtask`, so there is nothing else to instal
 | `cargo xtask clients` | Regenerate the TypeScript types and check the Kotlin and Swift generation |
 | `cargo xtask new-module <name>` | Create a module crate from the template |
 | `cargo xtask new-endpoint <module> <method> <path>` | Add a handler, router entry and snapshot test stub |
+| `cargo xtask new-migration <module> <name>` | Add a numbered migration to a module |
+| `cargo xtask db-prepare` | Refresh the committed query data after changing a query |
 | `cargo xtask fixtures` | Build the small fixture data release used by tests |
 | `cargo xtask search-quality` | Run the search quality cases and print scores |
 | `cargo xtask compare <feature>` | Compare a new endpoint with the old path it replaces |

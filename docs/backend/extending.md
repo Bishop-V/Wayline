@@ -9,6 +9,7 @@ The server is built so that common changes are additions in one place, with a ge
 - [Add an endpoint](#add-an-endpoint)
 - [Add a module](#add-a-module)
 - [Add a data source](#add-a-data-source)
+- [Add a table](#add-a-table)
 - [Add an engine or upstream service](#add-an-engine-or-upstream-service)
 - [Add a search category or ranking signal](#add-a-search-category-or-ranking-signal)
 - [Add an error](#add-an-error)
@@ -22,6 +23,7 @@ The server is built so that common changes are additions in one place, with a ge
 | --- | --- | --- | --- |
 | An endpoint in an existing area | A handler with `#[utoipa::path]` in that module's `routes.rs` | `server/crates/wayline-<module>/` | `cargo xtask new-endpoint` |
 | A feature area | The `Module` trait | A new `server/crates/wayline-<name>/` | `cargo xtask new-module` |
+| A table the server writes | A migration in the owning module | That module's `migrations/` folder | `cargo xtask new-migration` |
 | A data source in the build | The `Stage` trait | `server/crates/wayline-build/src/stages/` | none |
 | A routing or transit engine, geocoder, realtime feed, photo or review source | The matching trait in `wayline-kit` | An adapter file in the module that uses it | none |
 | A search category or filter | The category table and filter list in `wayline-core` | `server/crates/wayline-core/src/categories/` | none |
@@ -74,6 +76,17 @@ Example: OpenAddresses house numbers.
 4. Add a small sample of the source to `server/fixtures/` and a test that the stage's output on the fixture is what you expect.
 5. Bump the version of any stage whose output changes, so builds rerun it.
 6. Note it in [data](data.md#the-data-build).
+
+## Add a table
+
+Example: lists of saved places shared between people.
+
+1. `cargo xtask new-migration accounts shared-lists` creates a numbered file in `server/crates/wayline-accounts/migrations/`. Only the owning module touches its tables.
+2. Migrations only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
+3. Write SQL that both SQLite and PostgreSQL accept, so the planned move to PostgreSQL needs no rewrite: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
+4. Use sqlx's checked queries, and run `cargo xtask db-prepare` to refresh the committed query data so builds without a database still compile.
+5. Test with a fresh database per test.
+6. If the data is personal, say so in the crate's guide, and hold it in `Private<T>` in code.
 
 ## Add an engine or upstream service
 

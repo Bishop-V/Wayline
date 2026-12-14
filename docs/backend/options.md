@@ -30,7 +30,7 @@ For each big choice: what was considered, what the plan picks, what the pick cos
 | API style | REST and JSON with OpenAPI | gRPC, Connect, GraphQL | Clients need streaming RPCs that WebSocket doesn't cover |
 | Contract | Code-first with utoipa, spec committed and checked | Spec-first with generated server stubs | utoipa can't describe something we need |
 | Search | Own index on tantivy, Photon as optional fallback | Meilisearch, Photon, Nominatim, Pelias | Our index can't reach acceptable quality after phase 4 |
-| Storage | SQLite | PostgreSQL with PostGIS | Several servers must write accounts at once |
+| Storage | SQLite now, PostgreSQL with PostGIS on a bigger server | PostgreSQL from the start | Wayline moves to a bigger server (planned), or several servers must write accounts at once |
 | Street routing | Valhalla | OSRM, GraphHopper | Never likely; the trait allows a second engine |
 | Transit | MOTIS | OpenTripPlanner, our own router | MOTIS stops covering a need |
 | Tiles | Static PMTiles | Martin, a tile server | Live tile layers are needed |
@@ -108,7 +108,9 @@ The hardest choice, because search is Wayline's main product feature and must al
 | **SQLite (pick)** | No server to run or back up separately, one file per store, fast reads, already used by today's accounts. The same schema runs inside packs on phones. Write-ahead log handles our write load easily | One writer at a time per file, and only one machine can write. Spatial queries need our own R-tree instead of PostGIS |
 | PostgreSQL with PostGIS | Rich spatial queries, many writers, replication. Catenary and Nominatim use it | A database server on the host, more memory, separate backups and upgrades. Little of our data needs writes: search and places are read-only releases |
 
-**Cost of the pick:** accounts stay on one primary machine when there are several regions. The `AccountStore` trait leaves room for PostgreSQL if that becomes a limit.
+**Decision:** SQLite while Wayline runs on today's server, and PostgreSQL with PostGIS once it has a bigger one, which is better for the long term. PostgreSQL is a [long-term item](port-plan.md#long-term-after-the-port).
+
+**Keeping that move small:** accounts and sync go through the `AccountStore` trait and use [sqlx](https://github.com/launchbadge/sqlx), which speaks both SQLite and PostgreSQL. Their SQL sticks to what both databases support, and schema changes are numbered migration files. Moving then means a PostgreSQL implementation of the trait, a one-time copy of the data, and PostGIS taking over spatial lookups from the in-memory index.
 
 ## Street routing engine
 
