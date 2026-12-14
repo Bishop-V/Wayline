@@ -41,7 +41,7 @@ What Google Maps shows when you open a place, and how people add to it. Checked 
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | A place can have three kinds of short text: a description the owner writes, an editorial summary written by Google's own writers (shown on the map and by the rating), and snippets built from reviews. A wrong summary can be reported from More > Report summary. Checked 2026-12-13. | [Business summaries help][hc-summaries] | **Partly.** Places linked to Wikidata show a short overview with "Read more" ([places.ts](../../src/places.ts), `renderPlaceDescription` in [main.ts](../../src/main.ts)). No owner descriptions. |
-| **Know before you go** (November 2025, US, Android and iOS): Gemini reads reviews and other sources and lists tips such as how to book, dishes people like and where to park. Each tip opens for more detail. | [Google blog, Nov 2025][blog-nov-2025-holiday] | **Doesn't match.** No AI summaries. |
+| **Know before you go** (November 2025, US, Android and iOS): Gemini reads reviews and other sources and lists tips such as how to book, dishes people like and where to park. Each tip opens for more detail. | [Google blog, Nov 2025][blog-nov-2025-holiday] | **Partly.** **Won't match:** Wayline writes no AI summaries from reviews; its facts come straight from OpenStreetMap tags. On the Overview tab, a "Good to know" section gathers practical facts (parking, wheelchair access, toilets, reservations, payment methods, takeaway or delivery, outdoor seating, Wi-Fi, dogs allowed, smoking) whenever a place has at least two ([good-to-know.ts](../../src/good-to-know.ts), [place-presentation.ts](../../src/place-presentation.ts)). |
 | **Menu highlights:** a restaurant's popular dishes with photos and reviews. **Reserve:** book a table through a booking partner. **Directory** tab at airports: restaurants, shops, lounges, parking and car hire inside. All listed in Google's February 2025 post; platforms not stated. | [Google blog, Feb 2025][blog-20-features] | **Won't match** menu highlights and Reserve: OpenStreetMap has no dish data, and Wayline has no booking partners. Directory: **Not checked** against Wayline's indoor maps ([indoor.ts](../../src/indoor.ts)). |
 
 ## Popular times and wait times
@@ -71,7 +71,7 @@ More on editing in [Contributions](contributions.md).
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| With "Emphasize accessibility info" on (Android, some countries), places show a wheelchair icon, and tapping it gives a summary of entrance, restroom, seating, parking and lift access. | [Accessibility help (Android)][hc-a11y-android] | **Partly.** A wheelchair access row and badge from the OpenStreetMap `wheelchair` tag ([main.ts](../../src/main.ts)). |
+| With "Emphasize accessibility info" on (Android, some countries), places show a wheelchair icon, and tapping it gives a summary of entrance, restroom, seating, parking and lift access. | [Accessibility help (Android)][hc-a11y-android] | **Partly.** A wheelchair access row and badge from the OpenStreetMap `wheelchair` tag ([main.ts](../../src/main.ts)), plus wheelchair access and wheelchair-accessible toilets inside "Good to know" when two or more practical details are present ([good-to-know.ts](../../src/good-to-know.ts)). |
 
 ## Sources
 

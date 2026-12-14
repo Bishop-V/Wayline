@@ -33,7 +33,7 @@ import { createPhotoViewer } from './photo-viewer';
 import { placeHours } from './place-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
-import { appendWheelchairAccess, localitySubtitle, placeRating, wheelchairLabels } from './place-presentation';
+import { appendWheelchairAccess, localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow } from './place-results';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import {
@@ -1424,6 +1424,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   preview.hidden = full.hidden = true;
   overviewPanel.append(actions, preview);
   if (contactInfo.childElementCount) overviewPanel.append(contactInfo);
+  if (!locality) renderGoodToKnow(overviewPanel, place, detail.id + '-good-to-know');
   renderPlaceMedia(overviewPanel, place, photos, (list, index, trigger) => gallery.open(place, list, trigger, index));
   aboutPanel.append(full);
   if (aboutInfo.childElementCount) aboutPanel.append(aboutInfo);

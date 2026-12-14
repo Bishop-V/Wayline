@@ -457,6 +457,21 @@ As with bridges, run `--details-extract` again afterwards if the server uses a w
 
 **Check:** find a casino, a golf course and a campground on the map: a violet die, a green flag and a green tent.
 
+## Good to know practical details
+
+Place pages now show a **Good to know** section on Overview whenever OpenStreetMap tags at least two practical facts (parking, wheelchair access, toilets, reservations, payment methods, takeaway or delivery, outdoor seating, Wi-Fi, dogs allowed, smoking). Places outside the regional catalog read these tags live from OpenStreetMap after a pull and build. Inside the region, rebuild the place catalog so `poi-details` carries them, then build:
+
+```sh
+cd /srv/data/wayline
+git pull
+npm run data:prepare -- --pois
+npm run build
+```
+
+Without rebuilding the catalog everything still works; only places inside the regional catalog wait for the next `--pois` run to show facts beyond `wheelchair`. As with bridges and pins, run `--details-extract` again afterwards if the server uses a wider extract for traffic lights and parking.
+
+**Check:** open a café outside the region (or inside it after rebuilding) that tags outdoor seating, Wi-Fi, or reservations on OpenStreetMap. Its Overview shows **Good to know** with one icon line per tagged fact when at least two are present.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

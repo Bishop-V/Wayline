@@ -1,4 +1,5 @@
 import region from '../config/region.json';
+import { goodToKnowFacts } from './good-to-know';
 import type { Place } from './places';
 import { inRegion } from './region';
 import { placeRatings } from './reviews';
@@ -14,6 +15,23 @@ export function appendWheelchairAccess(metadata: HTMLElement, value: Place['whee
   badge.dataset.tooltip = wheelchairLabels[value];
   badge.append(icon('accessibility'));
   metadata.append(' · ', badge);
+}
+
+export function renderGoodToKnow(panel: HTMLElement, place: Place, headingId: string) {
+  const facts = goodToKnowFacts(place);
+  if (!facts.length) return;
+  const section = element('section', 'detail-good-to-know');
+  section.setAttribute('aria-labelledby', headingId);
+  const heading = element('h3', '', 'Good to know');
+  heading.id = headingId;
+  const list = element('ul', 'detail-info');
+  for (const fact of facts) {
+    const row = element('li', 'detail-info-row');
+    row.append(icon(fact.icon), element('span', '', fact.text));
+    list.append(row);
+  }
+  section.append(heading, list);
+  panel.append(section);
 }
 
 export async function placeRating(place: Place) {

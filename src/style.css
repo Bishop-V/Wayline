@@ -664,6 +664,9 @@
 .detail-description-full[hidden] + .detail-info { border-top: 0; }
 .detail-info-row { display: flex; align-items: flex-start; gap: 0.75rem; min-height: 40px; padding: 0.6rem 0; font-size: 0.875rem; line-height: 1.4; overflow-wrap: anywhere; }
 .detail-info-row a { min-width: 0; }
+.detail-good-to-know { padding: 0.75rem var(--detail-gutter) 0.35rem; border-top: 1px solid var(--border); }
+.detail-good-to-know h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.detail-good-to-know .detail-info { padding: 0; border-top: 0; }
 .detail-copy-row { margin-inline: calc(-1 * var(--detail-gutter)); padding: 0; }
 .detail-copy-button, .detail-website-link { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0.75rem; width: 100%; min-height: 40px; padding: 0.6rem var(--detail-gutter); border: 0; background: transparent; text-align: start; }
 .detail-copy-button:is(:hover, :focus-visible), .detail-website:is(:hover, :focus-within) { background: var(--soft); }

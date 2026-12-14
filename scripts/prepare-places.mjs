@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import polylabel from 'polylabel';
+import { extractPracticalDetails } from '../src/good-to-know.ts';
 
 const otherNameKeys = ['short_name', 'alt_name', 'loc_name', 'official_name', 'old_name', 'nat_name', 'reg_name', 'int_name'];
 
@@ -161,6 +162,7 @@ export function placeRecord(feature, localityKind) {
     checkDate: placeCheckDate(tags),
     lastEdited: placeEditDate(tags['@timestamp']),
     wheelchair: tags.wheelchair,
+    practicalDetails: extractPracticalDetails(tags),
     operator: tags.operator,
     network: tags.network,
     commons: tags.wikimedia_commons,
