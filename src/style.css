@@ -1647,11 +1647,84 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
 }
 .detail-reviews-sort select {
   padding: 0.2rem 0.5rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--panel);
   color: var(--ink);
   font: inherit;
+}
+.detail-review-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+  margin: 0.75rem 0 0.6rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.detail-review-score {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  text-align: center;
+}
+.detail-review-average {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.detail-review-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  color: var(--muted);
+}
+.detail-review-stars .lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.detail-review-stars .lucide.is-filled {
+  color: light-dark(#a9680c, #ffd17a);
+  fill: currentColor;
+}
+.detail-review-count {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.detail-review-bars {
+  display: grid;
+  gap: 0.28rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.detail-review-bar-row {
+  display: grid;
+  grid-template-columns: 0.85rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45rem;
+}
+.detail-review-bar-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.detail-review-bar-track {
+  display: block;
+  height: 0.48rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--soft);
+}
+.detail-review-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: light-dark(#a9680c, #ffd17a);
 }
 /* The tag takes the chips' place while it shows, as Google Maps hides its chips then. */
 #app[data-search-tag] :is(#category-bar, #browse-filter-bar) { display: none; }
