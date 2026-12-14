@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Embedded map powered by Wayline and OpenStreetMap contributors.">
+    <title>Wayline map</title>
+    <link rel="icon" href="/icons/wayline.svg" type="image/svg+xml">
+  </head>
+  <body>
+    <div id="app" class="embed-app">
+      <div id="map" role="region" aria-label="Interactive map"></div>
+      <div id="map-status" class="map-status" role="status" hidden></div>
+      <aside id="embed-card" class="embed-card" aria-label="Map summary">
+        <div class="embed-card-text">
+          <strong id="embed-title">Wayline</strong>
+          <span id="embed-subtitle" hidden></span>
+        </div>
+        <a id="embed-open-full" class="embed-open-full" href="./" target="_blank" rel="noopener noreferrer">
+          <span>View larger map</span>
+          <i data-lucide="external-link" aria-hidden="true"></i>
+        </a>
+      </aside>
+      <div class="embed-controls" aria-label="Zoom" role="group">
+        <button id="embed-zoom-in" type="button" aria-label="Zoom in" title="Zoom in"><i data-lucide="plus"></i></button>
+        <button id="embed-zoom-out" type="button" aria-label="Zoom out" title="Zoom out"><i data-lucide="minus"></i></button>
+      </div>
+      <footer class="embed-footer" aria-label="Map attribution">
+        <div class="attribution">
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://docs.protomaps.com/basemaps/downloads" target="_blank" rel="noopener noreferrer">Protomaps</a>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/embed.ts"></script>
+  </body>
+</html>

@@ -128,7 +128,7 @@ export default defineConfig(async ({ command, mode }) => {
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
       { name: 'wayline-accounts', configureServer: accountRoutes(env, true), configurePreviewServer: accountRoutes(env, false) },
     ],
-    build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html' } } },
+    build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html', embed: 'embed.html' } } },
     server: { proxy: api },
     preview: {
       proxy: api,

@@ -1,0 +1,234 @@
+import './embed.css';
+
+import { areaByReference, areaForPlace, isNameOnly } from './areas';
+import { fullMapUrlFromEmbedUrl, mapHash, parseMapHash } from './embed-code';
+import type { MapPlaceHover, MapView } from './map-renderer';
+import type { Theme } from './map-style';
+import { findPlaceByReference, parseCoordinates, pin } from './places';
+import type { Place, Point } from './places';
+import { onMap, showMapStatus } from './region';
+import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
+import type { RouteOptions, RouteTiming } from './motis';
+import { parseRouteLink } from './route-link';
+import type { LinkStop, RouteLink } from './route-link';
+import { planRoute } from './routing';
+import type { StartView } from './start-view';
+import { byId, initializeIcons } from './ui';
+
+initializeIcons();
+
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const currentTheme = (): Theme => (systemTheme.matches ? 'dark' : 'light');
+const titleEl = byId('embed-title');
+const subtitleEl = byId('embed-subtitle');
+const fullLink = byId<HTMLAnchorElement>('embed-open-full');
+
+let mapView: MapView | undefined;
+let requestCounter = 0;
+let routeController: AbortController | undefined;
+let trackingViewLink = false;
+
+function resolveRouteTiming(timing: RouteLink['timing'], origin: Point): RouteTiming {
+  if (!timing) return { kind: 'now' };
+  const desired = Date.parse(timing.at + ':00Z');
+  if (!Number.isFinite(desired)) return { kind: 'now' };
+  const zone = timeZoneAt(origin) ?? deviceTimeZone();
+  const format = zonedDateFormat('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }, zone);
+  let instant = desired;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const local = format.format(instant).replace(' ', 'T');
+    if (local === timing.at) return { kind: timing.kind, time: new Date(instant).toISOString() };
+    instant += desired - Date.parse(local + ':00Z');
+  }
+  return { kind: 'now' };
+}
+
+function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  mapView?.setTheme(theme);
+}
+
+systemTheme.addEventListener('change', () => applyTheme(currentTheme()));
+applyTheme(currentTheme());
+
+const noopHover: MapPlaceHover = {
+  show() {},
+  leave() {},
+  locality() {},
+  hide() {},
+};
+
+function setSummary(title: string, subtitle?: string) {
+  titleEl.textContent = title || 'Wayline';
+  subtitleEl.textContent = subtitle ?? '';
+  subtitleEl.hidden = !subtitle;
+}
+
+function updateFullMapLink(hash = location.hash) {
+  fullLink.href = fullMapUrlFromEmbedUrl(location.href.split('#')[0] + (hash ? '#' + hash.replace(/^#/, '') : ''));
+}
+
+function formatPointLabel([lon, lat]: Point) {
+  return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+}
+
+async function resolveStop(stop: Exclude<LinkStop, { here: true }>): Promise<Place> {
+  const match = stop.reference
+    ? await findPlaceByReference(stop.reference).catch(() => undefined)
+      ?? await areaByReference(stop.reference).catch(() => undefined)
+    : undefined;
+  if (match && onMap(match.point)) return match;
+  return pin(stop.point, stop.name);
+}
+
+async function applyHash() {
+  const map = mapView;
+  if (!map) return;
+  const request = ++requestCounter;
+  routeController?.abort();
+  routeController = undefined;
+  trackingViewLink = false;
+  updateFullMapLink();
+
+  const routeLink = parseRouteLink(location.hash);
+  if (routeLink) {
+    setSummary('Directions', 'Loading route…');
+    if (routeLink.stops.some((stop) => stop.here)) {
+      const fixedStops = routeLink.stops.filter((stop): stop is Exclude<LinkStop, { here: true }> => !stop.here);
+      const places = await Promise.all(fixedStops.map((stop) => resolveStop(stop)));
+      if (request !== requestCounter) return;
+      const last = places.at(-1);
+      if (last && onMap(last.point)) {
+        map.mark(last.point, false, last.id.startsWith('pin:') ? undefined : last);
+        map.jumpTo?.(last.point, 14);
+        setSummary(`Directions to ${last.name}`, 'Open in Wayline to route from your location');
+      } else {
+        setSummary('Directions', 'Open in Wayline to start');
+      }
+      return;
+    }
+
+    const places = await Promise.all(
+      routeLink.stops.map((stop) => resolveStop(stop as Exclude<LinkStop, { here: true }>)),
+    );
+    if (request !== requestCounter) return;
+    const from = places[0];
+    const to = places.at(-1)!;
+    const modeLabels = { WALK: 'Walk', BIKE: 'Bike', TRANSIT: 'Transit', CAR: 'Drive' } as const;
+    setSummary(`${from.name} → ${to.name}`, modeLabels[routeLink.mode]);
+    const controller = new AbortController();
+    routeController = controller;
+    try {
+      const journeys = await planRoute(
+        places,
+        routeLink.mode,
+        resolveRouteTiming(routeLink.timing, from.point),
+        controller.signal,
+        {
+          transitServices: [],
+          avoid: routeLink.avoid,
+          preference: (routeLink.preference ?? 'recommended') as RouteOptions['preference'],
+        },
+      );
+      if (request !== requestCounter || controller.signal.aborted) return;
+      const journey = journeys[0];
+      if (journey) {
+        map.setRoute(journey);
+        const minutes = Math.max(1, Math.round(journey.duration / 60));
+        setSummary(`${from.name} → ${to.name}`, `${modeLabels[routeLink.mode]} · ${minutes} min`);
+        return;
+      }
+    } catch {
+      if (request !== requestCounter || controller.signal.aborted) return;
+    }
+    map.fitPoints(places.map((place) => place.point), () => {});
+    return;
+  }
+
+  const params = new URLSearchParams(location.hash.slice(1));
+  const reference = params.get('place');
+  const fallback = parseCoordinates(params.get('pin') ?? '');
+  if (reference || fallback) {
+    setSummary(fallback?.name ?? 'Loading place…');
+    const match = reference
+      ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference).catch(() => undefined)
+      : undefined;
+    if (request !== requestCounter) return;
+    const place = match && onMap(match.point) ? match : fallback;
+    if (place && onMap(place.point)) {
+      const isAddressPin = place.id.startsWith('pin:') && place.name === 'Dropped pin';
+      const title = isAddressPin ? formatPointLabel(place.point) : place.name;
+      setSummary(title, isAddressPin ? undefined : place.address || place.area);
+      const area = isNameOnly(place) ? await areaForPlace(place) : undefined;
+      if (request !== requestCounter) return;
+      if (area) {
+        map.showArea(area, true);
+        map.selectTitle(place);
+      } else {
+        map.mark(place.point, true, place.id.startsWith('pin:') ? undefined : place);
+        if (isNameOnly(place)) map.selectTitle(place);
+      }
+      return;
+    }
+  }
+
+  trackingViewLink = true;
+  const view = parseMapHash(location.hash);
+  if (view && onMap(view.center)) {
+    map.clearMark();
+    map.setRoute(undefined);
+    map.jumpTo?.(view.center, view.zoom);
+  }
+  setSummary('Wayline');
+}
+
+function initialStartView(): StartView | undefined {
+  const mapViewHash = parseMapHash(location.hash);
+  if (mapViewHash && onMap(mapViewHash.center)) return mapViewHash;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const fallback = parseCoordinates(params.get('pin') ?? '');
+  if (fallback && onMap(fallback.point)) return { center: fallback.point, zoom: 15.5 };
+  const route = parseRouteLink(location.hash);
+  const firstPoint = route?.stops.find((stop): stop is Exclude<LinkStop, { here: true }> => !stop.here)?.point;
+  if (firstPoint && onMap(firstPoint)) return { center: firstPoint, zoom: 13 };
+  return undefined;
+}
+
+async function boot() {
+  const start = initialStartView();
+  const onClick = (point: Point, place?: Place) => {
+    if (!place) return;
+    const isAddressPin = place.id.startsWith('pin:') && place.name === 'Dropped pin';
+    setSummary(isAddressPin ? formatPointLabel(place.point) : place.name, place.address || place.area);
+  };
+  try {
+    const { createMap } = await import('./map-view');
+    mapView = createMap(currentTheme(), onClick, noopHover, start);
+  } catch (error) {
+    console.warn('WebGL map unavailable in embed; falling back to 2D canvas.', error);
+    try {
+      const { createCanvasMap } = await import('./canvas-map');
+      mapView = await createCanvasMap(currentTheme(), onClick, noopHover, start);
+    } catch {
+      showMapStatus('Wayline could not display the map in this browser.');
+      return;
+    }
+  }
+
+  byId('embed-zoom-in').addEventListener('click', () => mapView?.zoomIn());
+  byId('embed-zoom-out').addEventListener('click', () => mapView?.zoomOut());
+  mapView.onMoveEnd(() => {
+    if (!trackingViewLink || !mapView) return;
+    const { center, zoom } = mapView.browseViewport();
+    updateFullMapLink('#' + mapHash(center, zoom));
+  });
+  mapView.whenReady(() => {
+    showMapStatus('');
+    void applyHash();
+    window.addEventListener('hashchange', () => { void applyHash(); });
+  });
+}
+
+void boot();

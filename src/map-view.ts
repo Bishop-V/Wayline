@@ -719,6 +719,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (!locationDot.isConnected) locationMarker.addTo(map);
     },
     centerOn,
+    jumpTo(targetCenter, targetZoom) {
+      map.jumpTo({ center: targetCenter, zoom: targetZoom });
+    },
     mark(point: Point, fly = true, place) {
       setTitle();
       setArea();

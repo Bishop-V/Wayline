@@ -366,6 +366,7 @@
           <button type="button" data-view-link="route"><i data-lucide="corner-up-right"></i> Directions</button>
           <button type="button" id="add-place" hidden><i data-lucide="map-pin-plus"></i> Add a missing place</button>
           <button type="button" id="edit-map" hidden><i data-lucide="pencil"></i> Edit the map</button>
+          <button type="button" id="share-map" aria-haspopup="dialog" aria-controls="share-dialog"><i data-lucide="share-2"></i> Share or embed map</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
           <button id="open-account" type="button" aria-haspopup="dialog" aria-controls="account" hidden><i data-lucide="circle-user"></i> Account</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
@@ -388,6 +389,53 @@
     <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
       <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close keyboard shortcuts"><i data-lucide="x"></i></button></form></div>
       <div id="shortcuts-list" class="shortcuts-list"></div>
+    </dialog>
+    <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-dialog-title">
+      <div class="dialog-head">
+        <div>
+          <h2 id="share-dialog-title">Share</h2>
+          <p id="share-dialog-subtitle" class="share-dialog-subtitle" hidden></p>
+        </div>
+        <form method="dialog"><button type="submit" class="icon-button" aria-label="Close share dialog"><i data-lucide="x"></i></button></form>
+      </div>
+      <div class="share-tabs" role="tablist" aria-label="Share mode">
+        <button id="share-tab-link" type="button" role="tab" aria-selected="true" aria-controls="share-panel-link">Send a link</button>
+        <button id="share-tab-embed" type="button" role="tab" aria-selected="false" aria-controls="share-panel-embed">Embed a map</button>
+      </div>
+      <div id="share-panel-link" class="share-panel" role="tabpanel" aria-labelledby="share-tab-link">
+        <p class="share-help muted">Copy a link that opens this spot or route in Wayline.</p>
+        <div class="share-copy-row">
+          <label class="sr-only" for="share-link-input">Shareable link</label>
+          <input id="share-link-input" type="url" readonly>
+          <button id="share-link-copy" type="button" class="primary-button">Copy link</button>
+        </div>
+      </div>
+      <div id="share-panel-embed" class="share-panel" role="tabpanel" aria-labelledby="share-tab-embed" hidden>
+        <div class="embed-options-row">
+          <label class="embed-size-label">
+            <span>Size</span>
+            <select id="embed-size">
+              <option value="small">Small (400 × 300)</option>
+              <option value="medium" selected>Medium (600 × 450)</option>
+              <option value="large">Large (800 × 600)</option>
+              <option value="custom">Custom size</option>
+            </select>
+          </label>
+          <div id="embed-custom-sizes" class="embed-custom-sizes" hidden>
+            <label><span>Width</span><input id="embed-custom-width" type="number" min="200" max="4096" value="600"></label>
+            <span aria-hidden="true">×</span>
+            <label><span>Height</span><input id="embed-custom-height" type="number" min="200" max="4096" value="450"></label>
+          </div>
+        </div>
+        <div class="share-copy-row">
+          <label class="sr-only" for="embed-html-input">Embed HTML code</label>
+          <input id="embed-html-input" type="text" readonly>
+          <button id="embed-html-copy" type="button" class="primary-button">Copy HTML</button>
+        </div>
+        <div id="embed-preview-wrap" class="embed-preview-wrap">
+          <iframe id="embed-preview-frame" title="Embedded Wayline map preview" loading="lazy"></iframe>
+        </div>
+      </div>
     </dialog>
     <dialog id="account" class="account" aria-labelledby="account-title">
       <div class="dialog-head"><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>

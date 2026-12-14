@@ -55,6 +55,7 @@ export interface MapView {
   setIndoor(plan?: IndoorPlan): void;
   setLocation(point?: Point): void;
   centerOn(point: Point): void;
+  jumpTo?(center: Point, zoom: number): void;
   mark(point: Point, fly?: boolean, place?: Place): void;
   showArea(area: MapArea, fly?: boolean): void;
   clearMark(): void;
@@ -938,8 +939,13 @@ export function poiOverlay<Marker>(
 }
 
 export function mapPadding(extra = 0) {
-  const map = document.getElementById('map')!.getBoundingClientRect();
-  const panel = document.getElementById('results-panel')!.getBoundingClientRect();
+  const mapElement = document.getElementById('map');
+  const panelElement = document.getElementById('results-panel');
+  if (!mapElement || !panelElement) {
+    return { top: 44 + extra, bottom: 32 + extra, left: 20 + extra, right: 20 + extra };
+  }
+  const map = mapElement.getBoundingClientRect();
+  const panel = panelElement.getBoundingClientRect();
   const sidebarWidth = document.getElementById('map-sidebar')?.offsetWidth ?? 0;
   if (matchMedia('(max-width: 600px)').matches) {
     const routeAtTop = panel.height > 0 && document.getElementById('app')?.hasAttribute('data-directions-open');
