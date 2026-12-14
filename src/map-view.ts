@@ -470,27 +470,48 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     const features = layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
     return featurePlace(features.find(feature => feature.sourceLayer === 'pois') ?? features[0]);
   }
+  let pendingClick: number | undefined;
+  const cancelPendingClick = () => {
+    if (pendingClick !== undefined) {
+      window.clearTimeout(pendingClick);
+      pendingClick = undefined;
+    }
+  };
+  map.on('dblclick', cancelPendingClick);
+  map.on('movestart', cancelPendingClick);
+  map.once('remove', cancelPendingClick);
   map.on('click', ({ lngLat, point, originalEvent }) => {
+    cancelPendingClick();
+    if (originalEvent.detail > 1) return;
     // A click on a measured point removes the point; it is not a click on the map.
     if ((originalEvent.target as Element | null)?.closest?.('.measure-point')) return;
     // Street photos coverage handles its own clicks, as Google Maps does with its street imagery.
     if (overlays.click(point)) return;
     const coordinate: Point = lngLat.wrap().toArray();
     const pinned = poi.placeAt(point);
-    if (pinned) {
-      hover.hide();
-      click(pinned.point, pinned);
-      return;
+    const run = () => {
+      pendingClick = undefined;
+      if (pinned) {
+        hover.hide();
+        click(pinned.point, pinned);
+        return;
+      }
+      if (selectRoute && map.getLayer('alternative-routes') && !document.documentElement.classList.contains('picking')) {
+        const paths = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]], {
+          layers: ['active-route-color', 'alternative-routes'],
+        });
+        const hit = paths[0];
+        const choice = hit?.layer.id === 'alternative-routes' && routeChoices[hit.properties.index];
+        if (choice) { selectRoute(choice); return; }
+      }
+      click(coordinate, labelAt(point));
+    };
+    // Wait past a double-click gesture when double-click zoom is active, so zooming in near a POI never opens it.
+    if (originalEvent.detail === 1 && !document.documentElement.classList.contains('picking')) {
+      pendingClick = window.setTimeout(run, 220);
+    } else {
+      run();
     }
-    if (selectRoute && map.getLayer('alternative-routes') && !document.documentElement.classList.contains('picking')) {
-      const paths = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]], {
-        layers: ['active-route-color', 'alternative-routes'],
-      });
-      const hit = paths[0];
-      const choice = hit?.layer.id === 'alternative-routes' && routeChoices[hit.properties.index];
-      if (choice) { selectRoute(choice); return; }
-    }
-    click(coordinate, labelAt(point));
   });
   let basemapFailed = false;
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
