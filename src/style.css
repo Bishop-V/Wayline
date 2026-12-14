@@ -331,7 +331,6 @@
 #app:not(:has(.results-panel:not([hidden]) #view-explore:not([hidden]))) #browse-filter-bar { display: none; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.45rem; margin: 0 0 0.5rem; }
 .section-heading:not(:has(> :not([hidden]))) { display: none; }
-.search-wider { align-self: flex-start; margin: 0 0 0.5rem; }
 .area-search { border: 1px solid var(--border); border-radius: 9px; background: var(--soft); color: var(--accent); padding: 0.35rem 0.52rem; font-size: 0.8125rem; font-weight: 650; }
 .result-list { list-style: none; padding: 0; margin: 0.35rem 0 0; }
 .result-list li + li { border-top: 1px solid var(--border); }

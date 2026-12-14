@@ -46,8 +46,8 @@ import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, whee
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import {
-  browseCandidates, categories, coversWorld, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, widenBounds,
+  browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -132,7 +132,6 @@ const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
-const searchWider = byId<HTMLButtonElement>('search-wider');
 const routeStatus = byId('route-status');
 const savedStatus = byId('saved-status');
 const resultsPanel = byId('results-panel');
@@ -240,8 +239,6 @@ let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let categoryViewport: ReturnType<MapView['browseViewport']> | undefined;
 let categoryOrigin: Point | undefined;
-/** How many times the person asked to search a wider area than the map shows; each time is 4 times wider. */
-let searchWidening = 0;
 let categoryFrame: symbol | undefined;
 let explorePins: Place[] = [];
 let routeAlongPins: Place[] = [];
@@ -1998,7 +1995,6 @@ function updateBrowse(active?: BrowseQuery) {
   categoryViewport = undefined;
   categoryFrame = undefined;
   categoryOrigin = undefined;
-  searchWidening = 0;
   syncResultsMode();
   byId('browse-filter-bar').hidden = !active;
   browseType.replaceChildren(new Option('All types', ''), ...(active?.kind ? [new Option(kindLabel({ kind: active.kind }), active.kind)] : []));
@@ -2474,7 +2470,6 @@ function refreshBrowseArea() {
   const moved = Math.max(Math.abs(west - previousWest), Math.abs(east - previousEast)) > (previousEast - previousWest) * 0.01
     || Math.max(Math.abs(south - previousSouth), Math.abs(north - previousNorth)) > (previousNorth - previousSouth) * 0.01;
   if (moved) {
-    searchWidening = 0;
     setBrowseLocation();
     if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
     syncNearbySearchControl();
@@ -2487,7 +2482,6 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
   const controller = new AbortController();
   currentSearch = controller;
   const finish = beginSearchLoading(controller.signal);
-  searchWider.hidden = true;
   const query = parseInput ? searchInput.value.trim() : submittedSearch ?? (searchBeforePlace ?? searchInput.value).trim();
   exploreStatus.textContent = (submit || (searchArea && submittedSearch)) && query ? 'Searching…' : '';
   try {
@@ -2533,7 +2527,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       // counts the whole map, including what sits behind the side panel, since its results are then framed
       // beside the panel; moving the map and searching again counts only the part left in view.
       const viewBounds = frame ? requestedViewport?.mapBounds : requestedViewport?.bounds;
-      const bounds = !browseLocation && viewBounds ? widenBounds(viewBounds, 4 ** searchWidening) : undefined;
+      const bounds = !browseLocation ? viewBounds : undefined;
       const options = {
         spread: !browse.nearMe && !browseLocation?.name && (frame || Boolean(bounds)),
         kind: browseType.value || undefined,
@@ -2543,8 +2537,15 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       const candidates = await browseCandidates(browse, center, options);
       const ratings = browse.minRating ? await placeRatings() : undefined;
       if (controller.signal.aborted) return;
-      const result = rankBrowsePlaces(browse, center, candidates, { ...options, rating: ratings && ((place) => ratings(place)?.score) }, candidates.length);
-      const priceLevels = new Set(candidates.flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));
+      const rating = ratings && ((place: Place) => ratings(place)?.score);
+      const result = rankBrowsePlaces(browse, center, candidates, { ...options, rating }, candidates.length);
+      // Nothing matches in view: list the nearest matches beyond it, as Google Maps does, without moving the map.
+      const nearest = !result.length && bounds ? await nearestBeyond(bounds, async (area) => controller.signal.aborted ? [] : rankBrowsePlaces(browse, center,
+        await browseCandidates(browse, center, { ...options, bounds: area, area: undefined }), { ...options, spread: false, bounds: area, rating }, Infinity),
+      resultsPageSize) : [];
+      if (controller.signal.aborted) return;
+      const shown = result.length ? result : nearest;
+      const priceLevels = new Set((result.length ? candidates : nearest).flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));
       browsePrice.disabled = !browse.priceLevel && !priceLevels.size;
       browsePrice.options[0].text = browsePrice.disabled ? 'No price data' : 'Any price';
       if (browsePrice.parentElement) browsePrice.parentElement.hidden = browsePrice.disabled;
@@ -2553,17 +2554,19 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       }
       const category = browse.category ? categories[browse.category].title : browse.kind ? kindLabel({ kind: browse.kind }) : 'Places';
       const title = byId('place-heading');
-      const near = browseLocation?.name ? 'near ' + browseLocation.name : browseLocation ? 'nearby' : 'in this area';
+      const near = browseLocation?.name ? 'near ' + browseLocation.name : browseLocation ? 'nearby' : nearest.length ? 'near this area' : 'in this area';
       const scope = browse.openNow ? (browseLocation?.name ? near + ' · Open now' : 'open now') : near;
       title.textContent = (browse.cuisine ? browseCuisineLabel(browse.cuisine) : category) + ' ' + scope;
       title.hidden = false;
-      categoryOrigin = distanceOrigin();
+      // Places beyond the view show how far they are from the middle of the map, unless there's a better place to measure from.
+      const [[west, south], [east, north]] = bounds ?? [[0, 0], [0, 0]];
+      categoryOrigin = distanceOrigin() ?? (nearest.length ? [(west + east) / 2, (south + north) / 2] : undefined);
       if (!browseType.value) {
-        const types = new Map(result.map((place) => [place.kind, kindLabel(place)]));
+        const types = new Map(shown.map((place) => [place.kind, kindLabel(place)]));
         browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
       }
       if (!browse.cuisine) {
-        const cuisines = extractCuisineOptions(result);
+        const cuisines = extractCuisineOptions(shown);
         browseCuisine.replaceChildren(
           new Option('Any cuisine', ''),
           ...cuisines.map(({ value, label }) => new Option(label, value)),
@@ -2577,15 +2580,16 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
         browseCuisine.value = browse.cuisine;
         if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = false;
       }
-      displayBrowseResults(result);
+      displayBrowseResults(shown);
       if (submit && parseInput) recents.rememberSearch(query, browse.cuisine ? browseCuisineLabel(browse.cuisine) : category);
       categoryViewport = frame ? mapView?.browseViewport() : requestedViewport;
       if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
         && (result.length || nearbySearchArea)) frameBrowseResults(result);
       const statusText = [browse.nearMe && (browseLocation ? 'Near your location' : 'Location unavailable, showing this area'),
-        !result.length && (bounds ? 'No matching places in this area.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
+        !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
+          : bounds ? 'No matching places found.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
       const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
-      if (!result.length && hasActiveFilters) {
+      if (!shown.length && hasActiveFilters) {
         const clear = element('button', 'text-button explore-clear-filters', 'Clear filters');
         clear.type = 'button';
         clear.addEventListener('click', () => {
@@ -2602,7 +2606,6 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       } else {
         exploreStatus.textContent = statusText;
       }
-      searchWider.hidden = Boolean(result.length) || !bounds || coversWorld(bounds);
       return;
     }
     if (!query) {
@@ -3548,13 +3551,7 @@ browseType.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, kind: browseType.value || undefined };
   void runExplore();
 });
-// Nothing matched in view: look again in an area 4 times wider each press, then frame what turns up.
-searchWider.addEventListener('click', () => {
-  searchWidening++;
-  void runExplore(false, true);
-});
 searchResultArea.addEventListener('click', () => {
-  searchWidening = 0;
   setBrowseLocation();
   if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
   syncNearbySearchControl();

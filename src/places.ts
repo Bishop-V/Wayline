@@ -331,6 +331,29 @@ export function coversWorld([[west, south], [east, north]]: PlaceBounds) {
   return west <= -180 && east >= 180 && south <= -85 && north >= 85;
 }
 
+/**
+ * The nearest matches beyond an area that has none, as Google Maps lists the closest ones instead of reporting
+ * nothing. Looks in an area 4 times wider each step until something turns up, then one step wider still, so a
+ * match just past the edge of the smaller area isn't passed over for one in its corner. Results come nearest
+ * first from the middle of the area, and the search stops at the edges of the world.
+ */
+export async function nearestBeyond(bounds: PlaceBounds, find: (area: PlaceBounds) => Promise<Place[]>, limit = 12) {
+  const [[west, south], [east, north]] = bounds;
+  const proximity = proximityTo([(west + east) / 2, (south + north) / 2]);
+  let found: Place[] = [];
+  for (let factor = 4; ; factor *= 4) {
+    const area = widenBounds(bounds, factor);
+    const matches = await find(area);
+    if (matches.length) {
+      found = coversWorld(area) ? matches : await find(widenBounds(bounds, factor * 4));
+      break;
+    }
+    if (coversWorld(area)) break;
+  }
+  return found.map((place) => ({ place, distance: proximity(place.point) }))
+    .sort((a, b) => a.distance - b.distance).slice(0, limit).map(({ place }) => place);
+}
+
 export type BrowseOptions = {
   spread?: boolean; kind?: string; bounds?: PlaceBounds; area?: NearbySearchArea; rating?: (place: Place) => number | undefined;
 };
