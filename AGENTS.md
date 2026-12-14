@@ -39,4 +39,5 @@ Run the checks that match your changes before opening or merging a pull request 
 - [Preparing map and place data](docs/data.md): the `data:prepare` flags for overviews, areas, traffic lights and parking, and search filters.
 - [Transit](docs/transit.md): the trip-planning gateway, Transitous and departure boards.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
+- [Claude on GitHub](docs/claude-github-action.md): the Claude review and `@claude` workflows, and how they're set up.
 - The [README](README.md#documentation) lists the rest of the docs.

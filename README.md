@@ -43,4 +43,6 @@ For a production build, run `npm run build` and then `npm start`. Before a pull 
 
 ## License
 
-Wayline is under the [MIT License](LICENSE). Notices for the data and code it builds on are in [licenses/](licenses/).
+Copyright (c) 2026 Wayline contributors.
+
+Wayline is under the [GNU General Public License, version 3](LICENSE) or, at your option, any later version (`GPL-3.0-or-later`). Notices for the data and code it builds on are in [licenses/](licenses/).

@@ -25,12 +25,18 @@ export type MapPlaceHover = {
 export type Vehicles = FeatureCollection<GeoJSONPoint>;
 /** The traveller's position during turn-by-turn guidance. */
 export type NavigationMarker = { point: Point; bearing: number; follow: boolean };
-/** How the measure tool's points respond: dragging moves one, clicking removes it. */
-export type MeasureEdit = { move(index: number, point: Point): void; remove(index: number): void };
+/** How the measure tool's points respond: dragging moves one, clicking removes it or closes the area at point 1. */
+export type MeasureEdit = { move(index: number, point: Point): void; remove(index: number): void; close?(): void };
+/** Optional display state for the measure tool: closed polygon fill and running total label on the map. */
+export type MeasureOptions = { closed?: boolean; label?: string };
 
 export interface MapView {
   center(): Point;
-  browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds };
+  /**
+   * What the person can see: the centre and bounds of the part the side panels leave uncovered, and
+   * mapBounds, the whole map including what sits behind the panels.
+   */
+  browseViewport(): { center: Point; zoom: number; bounds: PlaceBounds; mapBounds: PlaceBounds };
   /** Named places in the basemap tiles loaded around the view, for searching where no place index reaches. */
   namedPlacesNearby?(): Place[];
   fitPoints(points: Point[], onSettled: () => void): void;
@@ -65,8 +71,8 @@ export interface MapView {
   pointAt(x: number, y: number): Point;
   /** The place pin or map label under a pixel of the map container, if any. */
   placeAt(x: number, y: number): Place | undefined;
-  /** Draws the measure tool's path, or removes it when there are no points. */
-  setMeasure(points: Point[], edit?: MeasureEdit): void;
+  /** Draws the measure tool's path (and optional closed area + label), or removes it when there are no points. */
+  setMeasure(points: Point[], edit?: MeasureEdit, options?: MeasureOptions): void;
   /** What the Layers menu shows: map type, labels, globe and map details. */
   setMapLayers?(state: MapLayerState): void;
   /** The area reachable in the chosen travel time, or nothing to take it away. */
@@ -1011,19 +1017,40 @@ export function navigationPuck() {
   return puck;
 }
 
-/** One point of the measured path: drag it to move it, click it to remove it. */
-export function measurePointElement(index: number, count: number, remove: () => void) {
+/** One point of the measured path: drag it to move it, click it to remove it (or click point 1 with 3+ points to close the area). */
+export function measurePointElement(
+  index: number,
+  count: number,
+  remove: () => void,
+  options?: { closed?: boolean; close?: () => void },
+) {
+  const canClose = !options?.closed && index === 0 && count >= 3 && Boolean(options?.close);
   const point = document.createElement('button');
   point.type = 'button';
   point.className = 'measure-point';
   if (index === count - 1) point.classList.add('measure-point-last');
-  point.setAttribute('aria-label', `Remove point ${index + 1} of the measured path`);
+  if (canClose) point.classList.add('measure-point-closeable');
+  point.title = canClose ? 'Drag to change, click to close area' : 'Drag to change, click to remove';
+  point.setAttribute(
+    'aria-label',
+    canClose ? 'Close measured area at point 1' : `Remove point ${index + 1} of the measured path`,
+  );
   point.addEventListener('click', (event) => {
     event.stopPropagation();
-    // Letting go after a drag also clicks; that moves the point, it doesn't remove it.
+    // Letting go after a drag also clicks; that moves the point, it doesn't remove or close it.
     if (point.dataset.dragged) { delete point.dataset.dragged; return; }
-    remove();
+    if (canClose) options?.close?.();
+    else remove();
   });
   return point;
+}
+
+/** Floating distance label rendered beside the last point of an active measurement. */
+export function measureLabelElement(text: string) {
+  const label = document.createElement('div');
+  label.className = 'measure-map-label';
+  label.setAttribute('aria-hidden', 'true');
+  label.textContent = text;
+  return label;
 }
 

@@ -1,5 +1,7 @@
 import L from 'leaflet';
 import { createScaleBar } from './map-scale';
+import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
+import { distanceUnits } from './map-measure';
 import 'leaflet/dist/leaflet.css';
 import MapboxPoint from '@mapbox/point-geometry';
 import { CenteredTextSymbolizer, CircleSymbolizer, GeomType, GroupSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, OffsetTextSymbolizer, paintRules, PmtilesSource, PolygonSymbolizer } from 'protomaps-leaflet';
@@ -15,7 +17,7 @@ import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import { mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, trafficSignalSize } from './map-details';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
-import { measurePointElement } from './map-renderer';
+import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
@@ -164,7 +166,12 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const navigationAnimation = (durationMs = mapNavigationDurationMs) => ({ animate: !reducedMotion.matches, duration: durationMs / 1000 });
-  const scaleBar = createScaleBar();
+  // Start in the unit the routing config uses, until someone clicks the bar.
+  const scaleBar = createScaleBar(distanceUnits === 'miles' ? 'imperial' : 'metric', {
+    read: () => (resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric'),
+    write: (units) => { saveDistanceUnitPreference(units === 'imperial' ? 'miles' : 'kilometers'); },
+    subscribe: (listener) => { onDistanceUnitsChange((units) => listener(units === 'miles' ? 'imperial' : 'metric')); },
+  });
   map.getContainer().append(scaleBar.element);
   function updateScaleBar() {
     const { x, y } = map.getSize();
@@ -612,11 +619,14 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   });
   setTheme(theme);
 
+  const measureArea = L.polygon([], { pane: 'measure-path', color: '#245a8d', weight: 0, fillColor: '#245a8d', fillOpacity: 0.16, interactive: false }).addTo(map);
   const measureLine = L.layerGroup([
     L.polyline([], { pane: 'measure-path', color: '#ffffff', weight: 5, opacity: 0.9, interactive: false }),
     L.polyline([], { pane: 'measure-path', color: '#1f1f1f', weight: 2.5, interactive: false }),
   ]).addTo(map);
   let measureMarkers: L.Marker[] = [];
+  let measureMarkerState = '';
+  let measureLabelMarker: L.Marker | undefined;
   let measureEdit: MeasureEdit | undefined;
 
   function centerOn(point: Point) {
@@ -661,7 +671,12 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       const point = map.containerPointToLatLng(size.divideBy(2).add(L.point(mapOffset(padding))));
       const sw = map.containerPointToLatLng([padding.left, size.y - padding.bottom]);
       const ne = map.containerPointToLatLng([size.x - padding.right, padding.top]);
-      return { center: [point.lng, point.lat], zoom: map.getZoom() - leafletZoomOffset, bounds: [[sw.lng, sw.lat], [ne.lng, ne.lat]] };
+      const mapSw = map.containerPointToLatLng([0, size.y]);
+      const mapNe = map.containerPointToLatLng([size.x, 0]);
+      return {
+        center: [point.lng, point.lat], zoom: map.getZoom() - leafletZoomOffset, bounds: [[sw.lng, sw.lat], [ne.lng, ne.lat]],
+        mapBounds: [[mapSw.lng, mapSw.lat], [mapNe.lng, mapNe.lat]],
+      };
     },
     fitPoints(points, onSettled) {
       if (!points.length) { onSettled(); return; }
@@ -737,14 +752,22 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       const match = basemapLabelAt(L.point(x, y));
       return match && labelPlace(match);
     },
-    setMeasure(points, edit) {
+    setMeasure(points, edit, options) {
       measureEdit = edit;
-      const path = points.length > 1 ? points.map(latLng) : [];
+      const closed = Boolean(options?.closed && points.length >= 3);
+      const ring = closed ? [...points, points[0]] : points;
+      const path = ring.length > 1 ? ring.map(latLng) : [];
+      measureArea.setLatLngs(closed ? points.map(latLng) : []);
       measureLine.eachLayer((line) => (line as L.Polyline).setLatLngs(path));
-      if (measureMarkers.length !== points.length) {
+      const state = `${points.length}:${closed}`;
+      if (measureMarkerState !== state) {
+        measureMarkerState = state;
         measureMarkers.forEach((marker) => marker.remove());
         measureMarkers = points.map((point, index) => {
-          const element = measurePointElement(index, points.length, () => measureEdit?.remove(index));
+          const element = measurePointElement(index, points.length, () => measureEdit?.remove(index), {
+            closed,
+            close: () => measureEdit?.close?.(),
+          });
           const marker = L.marker(latLng(point), {
             pane: 'measure-points', draggable: true, keyboard: false,
             icon: L.divIcon({ className: '', html: element, iconSize: [12, 12] }),
@@ -758,6 +781,16 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
           return marker;
         });
       } else points.forEach((point, index) => measureMarkers[index].setLatLng(latLng(point)));
+      const label = options?.label;
+      if (label && points.length > 1) {
+        const anchor = latLng(points[points.length - 1]);
+        const icon = L.divIcon({ className: '', html: measureLabelElement(label), iconSize: [0, 0] });
+        if (measureLabelMarker) measureLabelMarker.setLatLng(anchor).setIcon(icon);
+        else measureLabelMarker = L.marker(anchor, { pane: 'measure-points', interactive: false, keyboard: false, icon }).addTo(map);
+      } else if (measureLabelMarker) {
+        measureLabelMarker.remove();
+        measureLabelMarker = undefined;
+      }
     },
     snapshot() {
       // The 2D map is many tile canvases: paint them, pane by pane, into one picture.
