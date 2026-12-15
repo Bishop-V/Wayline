@@ -14,6 +14,7 @@ Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTI
 | [Port plan](port-plan.md) | Every feature today and where it goes, the phase order, how the web app keeps working during the move, and how each switch is checked and rolled back |
 | [Options weighed](options.md) | The alternatives considered for each big choice, with costs, and why the plan picks what it picks |
 | [Extending the server](extending.md) | Extension points, conventions and boundaries, with step-by-step walkthroughs for a new endpoint, module, data source, upstream service and client |
+| [Running on many small servers](many-servers.md) | How the server spreads over several small hosts by role and by area, where data and accounts live, and what that adds to the phases |
 | [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
 | [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
 
@@ -26,6 +27,7 @@ Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTI
 - **One shared core.** Text normalisation, ranking, filters, opening hours and pack reading live in `wayline-core`, built for the server, for Android and iOS through UniFFI, and for the browser through WebAssembly, so offline answers match online ones.
 - **Private by design.** Types that hold queries and locations can't be logged by accident. Metrics use route templates only. Upstream calls never carry the visitor's address.
 - **Built for agents and people to extend.** Every crate has a short guide, every extension point has a walkthrough, and one command (`cargo xtask check`) runs everything CI runs.
+- **Small hosts, not one big one.** The same binary with different modules switched on can spread over several small servers on a private network, with engines split by role first and by area when their data outgrows a host ([many small servers](many-servers.md)).
 - **Port in small, reversible steps.** Today's paths keep working until every client has moved. Each switch is checked against the old answer first, sits behind a client setting, and can be undone by changing that setting.
 
 ## Decisions needed before work starts

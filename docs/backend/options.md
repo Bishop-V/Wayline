@@ -55,6 +55,8 @@ For each big choice: what was considered, what the plan picks, what the pick cos
 
 Wayline picks **one process made of modules** because it runs on one small NixOS machine today, and every extra service is another thing to deploy, monitor and keep in step. The design keeps the door open: modules don't depend on each other, talk through traits and own their own data, so any module can later run as its own process behind the same API with a thin adapter. Radar's geocoder moved the other way, from Elasticsearch and MongoDB to one Rust process, for speed and simpler operations ([Radar](https://radar.com/blog/high-performance-geocoding-in-rust)).
 
+The same binary also spreads over several small hosts: each runs only the modules and engines it has room for, and front doors forward paths between them over a private network ([many small servers](many-servers.md)).
+
 **Cost of the pick:** a crash would take every module down. Mitigated by the panic catcher in the middleware, systemd restarts, and keeping engines (Valhalla, MOTIS) in their own processes.
 
 ## Web framework
