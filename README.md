@@ -2,6 +2,8 @@
 
 Wayline is a privacy-first, open-source web map built on [OpenStreetMap](https://www.openstreetmap.org/). It works anywhere on the map, and one configured region adds full place search, local transit and an offline download.
 
+The demo is available here: phobos-station.uk/wayline/
+
 ## What it does
 
 - **Map and search:** a vector map in light and dark, place and address search, and category browsing with filters.
