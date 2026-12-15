@@ -103,7 +103,7 @@ Generated client code is never edited by hand. Each client folder holds the gene
 
 ## Crates and their boundaries
 
-The crates form layers. A crate may depend only on crates in lower layers, and CI checks this with `cargo xtask check` (it reads `cargo metadata` and fails on any edge not in the table below).
+The crates form layers. A crate may depend only on crates in strictly lower layers, so crates in the same layer never depend on each other, and CI checks this with `cargo xtask check` (it reads `cargo metadata` and fails on any edge not in the table below).
 
 | Layer | Crates | May depend on | Holds |
 | --- | --- | --- | --- |
@@ -135,11 +135,12 @@ pub trait Module: Send + Sync + 'static {
     /// Builds the module from its config and the shared services it asks for.
     async fn build(config: Self::Config, shared: &Shared) -> anyhow::Result<Self> where Self: Sized;
     /// Routes and their OpenAPI descriptions, mounted under /api/wayline/v1.
-    fn routes(&self) -> utoipa_axum::router::OpenApiRouter<AppState>;
+    /// (Plain axum routes until the OpenAPI step of the foundation phase.)
+    fn routes(self: &Arc<Self>) -> utoipa_axum::router::OpenApiRouter;
     /// Ready only when the module can answer: data loaded, engine reachable.
     async fn ready(&self) -> Readiness;
     /// Background work such as polling a feed. The server stops it on shutdown.
-    fn tasks(&self) -> Vec<BackgroundTask> { Vec::new() }
+    fn tasks(self: &Arc<Self>) -> Vec<BackgroundTask> { Vec::new() }
     /// Called when a new data release is in place, to swap indexes without a restart.
     async fn on_release(&self, _release: &Release) -> anyhow::Result<()> { Ok(()) }
 }
@@ -193,7 +194,7 @@ sequenceDiagram
     H-->>C: JSON, Cache-Control, ETag, attribution
 ```
 
-- **Middleware**, in this order: request id, panic catcher (turns a panic into a 500 and a metric, never a crash), overall timeout, body size limit, compression, rate limit, CORS rules, metrics and tracing with the route template only.
+- **Middleware**, from the outside in: request id; logs and metrics with the route template only (outside the rest, so refusals, timeouts and panics are counted too); compression; problem bodies for any error that isn't one yet; panic catcher (turns a panic into a 500 and a metric, never a crash); overall timeout; CORS rules; rate limit; body size limit.
 - **Handlers** are thin: parse and validate input into types, call a service, map the result to a response. No business logic.
 - **Services** hold the logic and know nothing about HTTP, so they are tested without a server.
 - **Adapters** talk to engines and upstreams, each with its own timeout, retry rule, concurrency limit and circuit breaker.

@@ -1,0 +1,33 @@
+# Settings for wayline-server, with every value at its default.
+#
+# Start the server with `wayline-server --config wayline.toml`, and check a file without
+# starting with `wayline-server --config wayline.toml --check-config`. Unknown keys and
+# invalid values stop the server with a message naming the setting.
+
+[server]
+# Where the API listens. Keep it on a local or private address behind Caddy.
+listen = "127.0.0.1:8100"
+# Where Prometheus metrics are served (GET /metrics). Never expose this publicly.
+metrics_listen = "127.0.0.1:8101"
+# How long one request may take before the server answers 503 timed-out, in milliseconds.
+request_timeout_ms = 10000
+# The largest request body accepted, in bytes. Larger bodies get 413 too-large.
+body_limit_bytes = 262144
+# True when Caddy runs on the same host: the visitor's address for rate limits is then the
+# last entry of X-Forwarded-For on connections from this host. It is never logged.
+behind_proxy = true
+
+[server.rate_limit]
+# API requests one visitor may make in a minute. Health checks don't count.
+requests_per_minute = 600
+
+[server.cors]
+# Other web origins allowed to call the API from a browser, like "https://maps.example.org".
+# Empty means only the site serving the API.
+allowed_origins = []
+
+# One section per module, by name. A module with no section, or with `enabled = false`, is
+# switched off. Each module's crate README lists its settings.
+#
+# [modules.search]
+# enabled = true

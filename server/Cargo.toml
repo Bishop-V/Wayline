@@ -16,10 +16,16 @@ wayline-model = { path = "crates/wayline-model" }
 wayline-kit = { path = "crates/wayline-kit" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.
+anyhow = "1"
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+toml = "0.9"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["catch-panic", "compression-br", "compression-gzip", "cors", "limit", "request-id", "util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

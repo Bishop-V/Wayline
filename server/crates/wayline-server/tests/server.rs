@@ -1,0 +1,231 @@
+//! How the server behaves for every module: routes, errors, limits and headers.
+
+mod common;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use common::{get_path, json, send, server};
+
+const PROBLEM: &str = "application/problem+json";
+
+fn content_type(response: &axum::response::Response) -> &str {
+    response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn health_and_module_routes_answer() {
+    let (router, _) = server("[modules.probe]\n").await;
+    assert_eq!(get_path(&router, "/healthz").await.status(), StatusCode::OK);
+    let response = get_path(&router, "/api/wayline/v1/probe/abc").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers().contains_key("x-request-id"));
+}
+
+#[tokio::test]
+async fn readyz_reports_modules_that_are_not_ready() {
+    let (router, _) = server("[modules.probe]\nready = true\n").await;
+    assert_eq!(get_path(&router, "/readyz").await.status(), StatusCode::OK);
+
+    let (router, _) = server("[modules.probe]\nready = false\n").await;
+    let response = get_path(&router, "/readyz").await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = json(response).await;
+    assert_eq!(body["ready"], false);
+    assert_eq!(body["not_ready"][0]["module"], "probe");
+    assert_eq!(body["not_ready"][0]["reason"], "still loading");
+}
+
+#[tokio::test]
+async fn meta_lists_modules_and_limits() {
+    let (router, _) =
+        server("[server.rate_limit]\nrequests_per_minute = 42\n[modules.probe]\n").await;
+    let response = get_path(&router, "/api/wayline/v1/meta").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json(response).await;
+    assert_eq!(body["modules"], serde_json::json!(["probe"]));
+    assert_eq!(body["api_versions"], serde_json::json!(["v1"]));
+    assert_eq!(body["limits"]["requests_per_minute"], 42);
+}
+
+#[tokio::test]
+async fn unknown_paths_are_problems_with_the_request_id() {
+    let (router, _) = server("").await;
+    for path in ["/nothing-here", "/api/wayline/v1/nothing-here"] {
+        let response = get_path(&router, path).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(content_type(&response), PROBLEM);
+        let id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .expect("a request id header");
+        let body = json(response).await;
+        assert_eq!(body["type"], "/api/wayline/v1/problems/not-found");
+        assert_eq!(body["request_id"], id.as_str());
+    }
+}
+
+#[tokio::test]
+async fn the_clients_request_id_is_replaced() {
+    let (router, _) = server("").await;
+    let response = send(
+        &router,
+        Request::get("/healthz")
+            .header("x-request-id", "chosen-by-client")
+            .body(Body::empty())
+            .expect("a valid request"),
+    )
+    .await;
+    let id = response.headers().get("x-request-id").expect("an id");
+    assert_ne!(id, "chosen-by-client");
+}
+
+#[tokio::test]
+async fn wrong_methods_are_problems_and_keep_allow() {
+    let (router, _) = server("[modules.probe]\n").await;
+    let response = send(
+        &router,
+        Request::delete("/api/wayline/v1/meta")
+            .body(Body::empty())
+            .expect("a valid request"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert!(response.headers().contains_key(header::ALLOW));
+    assert_eq!(content_type(&response), PROBLEM);
+    assert_eq!(
+        json(response).await["type"],
+        "/api/wayline/v1/problems/method-not-allowed"
+    );
+}
+
+#[tokio::test]
+async fn large_bodies_are_refused() {
+    let (router, _) = server("[server]\nbody_limit_bytes = 1024\n[modules.probe]\n").await;
+    let response = send(
+        &router,
+        Request::post("/api/wayline/v1/probe/echo")
+            .header(header::CONTENT_LENGTH, "2048")
+            .body(Body::from(vec![b'x'; 2048]))
+            .expect("a valid request"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        json(response).await["type"],
+        "/api/wayline/v1/problems/too-large"
+    );
+}
+
+#[tokio::test]
+async fn panics_become_internal_problems() {
+    let (router, metrics) = server("[modules.probe]\n").await;
+    let response = get_path(&router, "/api/wayline/v1/probe/panic").await;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = json(response).await;
+    assert_eq!(body["type"], "/api/wayline/v1/problems/internal");
+    assert!(body["request_id"].is_string());
+    assert!(metrics.render().contains("status=\"5xx\"} 1"));
+    // The server still answers afterwards.
+    assert_eq!(get_path(&router, "/healthz").await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn slow_requests_time_out() {
+    let (router, _) = server("[server]\nrequest_timeout_ms = 50\n[modules.probe]\n").await;
+    let response = get_path(&router, "/api/wayline/v1/probe/slow").await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        json(response).await["type"],
+        "/api/wayline/v1/problems/timed-out"
+    );
+}
+
+#[tokio::test]
+async fn api_requests_are_rate_limited_with_headers() {
+    let (router, _) =
+        server("[server.rate_limit]\nrequests_per_minute = 2\n[modules.probe]\n").await;
+    let first = get_path(&router, "/api/wayline/v1/probe/a").await;
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(
+        first.headers().get("ratelimit-policy").expect("a policy"),
+        "\"default\";q=2;w=60"
+    );
+    let remaining = first.headers().get("ratelimit").expect("a limit header");
+    assert!(
+        remaining
+            .to_str()
+            .expect("text")
+            .starts_with("\"default\";r=1;t=")
+    );
+
+    assert_eq!(
+        get_path(&router, "/api/wayline/v1/probe/b").await.status(),
+        StatusCode::OK
+    );
+    let limited = get_path(&router, "/api/wayline/v1/probe/c").await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.headers().contains_key(header::RETRY_AFTER));
+    assert_eq!(
+        json(limited).await["type"],
+        "/api/wayline/v1/problems/rate-limited"
+    );
+
+    // Health checks are never limited.
+    assert_eq!(get_path(&router, "/healthz").await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn cors_allows_only_listed_origins() {
+    let (router, _) =
+        server("[server.cors]\nallowed_origins = [\"https://maps.example.org\"]\n").await;
+    let allowed = send(
+        &router,
+        Request::get("/api/wayline/v1/meta")
+            .header(header::ORIGIN, "https://maps.example.org")
+            .body(Body::empty())
+            .expect("a valid request"),
+    )
+    .await;
+    assert_eq!(
+        allowed
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .expect("an allowed origin"),
+        "https://maps.example.org"
+    );
+    let other = send(
+        &router,
+        Request::get("/api/wayline/v1/meta")
+            .header(header::ORIGIN, "https://elsewhere.example.net")
+            .body(Body::empty())
+            .expect("a valid request"),
+    )
+    .await;
+    assert!(
+        !other
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+    );
+}
+
+#[tokio::test]
+async fn metrics_use_route_templates() {
+    let (router, metrics) = server("[modules.probe]\n").await;
+    get_path(&router, "/api/wayline/v1/probe/first").await;
+    get_path(&router, "/api/wayline/v1/probe/second").await;
+    let text = metrics.render();
+    assert!(
+        text.contains(
+            "wayline_http_requests_total{route=\"/api/wayline/v1/probe/{id}\",method=\"GET\",status=\"2xx\"} 2"
+        ),
+        "{text}"
+    );
+}

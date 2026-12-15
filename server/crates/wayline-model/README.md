@@ -9,7 +9,8 @@ None. Modules serve these types.
 ## Where things are
 
 - `lib.rs`: the public list of types
-- `problem.rs`: `Problem`, the RFC 9457 error body every error answer uses
+- `problem.rs`: `Problem`, the RFC 9457 error body every error answer uses, and `ProblemKind`, the catalogue of error types
+- `meta.rs`: `Meta`, the answer to `/meta`, and `ReadyReport`, the answer to `/readyz`
 
 ## Depends on
 
