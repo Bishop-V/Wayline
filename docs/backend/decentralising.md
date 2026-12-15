@@ -18,7 +18,7 @@ The ways Wayline could depend less on any one server or operator, what each woul
   - [Not recommended](#not-recommended)
 - [Comparison](#comparison)
 - [Recommended order](#recommended-order)
-- [The one thing to build now: signed releases](#the-one-thing-to-build-first-signed-releases)
+- [The one thing to build first: signed releases](#the-one-thing-to-build-first-signed-releases)
 
 ## In short
 
@@ -75,7 +75,7 @@ Let anyone mirror the static files (tiles, packs, data releases), the way Linux 
 
 ### 5. Peer to peer for data files
 
-Share large files directly between machines instead of through a server.
+Share large files directly between machines instead of through a server. Versions and status below are as of December 2026.
 
 | Way | What it is | Fit |
 | --- | --- | --- |
@@ -96,6 +96,7 @@ Independent operators run Wayline nodes for their own areas, and the nodes know 
   - **Versions:** nodes upgrade at different times, so the API must stay compatible across versions (the plan's no-breaking-changes rule inside v1 helps).
   - **Seams:** a route or a trip that crosses two nodes' areas can't be planned by either alone.
 - **Cost:** large, and only worth it once other people want to run nodes. Option 3 comes first and grows into this.
+- **Very many small servers:** how apps could find thousands of community servers (a campus, a shopping centre, a city) on their own, and how far to trust them, is worked out in [Many community servers, found automatically](community-servers.md).
 
 ### 7. People keep their own data, encrypted
 
@@ -109,6 +110,8 @@ Saved places, lists and opted-in history live on the person's devices and sync b
 ### 8. Open social protocols for public data
 
 For things people share in public (reviews, public lists, check-ins), use an open network where the person's account and data live with them, not with Wayline.
+
+Status of these protocols is as of December 2026.
 
 | Protocol | What it is | Fit for Wayline |
 | --- | --- | --- |
@@ -139,7 +142,7 @@ For things people share in public (reviews, public lists, check-ins), use an ope
 
 ## Recommended order
 
-1. **First:** sign data releases and packs (below), as soon as releases are built by `wayline-build`. Small, and every later option rests on it.
+1. **First:** sign data releases and packs (below), as soon as releases are built by `wayline-build`. Small, and every later option rests on it. Alongside it, while the API types are written in the foundation phase, add the server document, `source` fields and namespaced ids that [community servers](community-servers.md#what-the-port-should-build-now) need.
 2. **Before phase 6:** choose end-to-end encrypted sync (option 7), so personal data never sits readable on any server and the sync format doesn't have to change later.
 3. **With phases 5 and 7:** make the device the first choice for downloaded areas (option 1).
 4. **After the port:** self-hosted instances with a server setting in the apps (option 3), mirrors for files (option 4), and torrents for whole releases (option 5).
