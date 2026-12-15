@@ -1,9 +1,22 @@
 //! Shared plumbing for the Wayline server's modules.
 //!
-//! This crate is layer 1. It will hold the `Module` trait, configuration loading, the shared
-//! HTTP client, caches, rate limiting and telemetry. For now it holds the privacy wrapper that
-//! everything else builds on. See `README.md` beside this file.
+//! This crate is layer 1: it depends only on `wayline-model`, and modules depend on it instead
+//! of on each other. It holds the `Module` trait, the settings file, the rate limiter, request
+//! metrics and the privacy wrapper. See `README.md` beside this file.
 
+mod metrics;
+mod module;
 mod private;
+mod problem;
+mod rate_limit;
+mod settings;
 
+pub use metrics::{Metrics, StatusClass};
+pub use module::{BackgroundTask, Module, Readiness, Release, Shared};
 pub use private::Private;
+pub use problem::{ApiProblem, PROBLEM_CONTENT_TYPE};
+pub use rate_limit::{Decision, RateLimiter};
+pub use settings::{
+    CorsSettings, ModuleSection, RateLimitSettings, ServerSettings, Settings, SettingsError,
+    Validate,
+};

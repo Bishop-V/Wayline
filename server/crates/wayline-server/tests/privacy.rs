@@ -1,0 +1,101 @@
+//! Logs and metrics must hold nothing a visitor sent: no query text, coordinates, ids from the
+//! path, bodies, addresses or user agents. See docs/backend/operations.md, "Privacy rules".
+
+mod common;
+
+use std::{
+    io::Write,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use axum::{
+    body::Body,
+    http::{Request, header},
+};
+use common::{send, server};
+use tracing_subscriber::fmt::MakeWriter;
+use wayline_server::logging;
+
+const SECRETS: [&str; 6] = [
+    "SECRETQUERY",
+    "12.3456",
+    "65.4321",
+    "987654321",
+    "203.0.113.77",
+    "SECRETAGENT",
+];
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Captured {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
+}
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'writer> MakeWriter<'writer> for Captured {
+    type Writer = Self;
+
+    fn make_writer(&'writer self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn logs_and_metrics_hold_nothing_a_visitor_sent() {
+    let captured = Captured::default();
+    let _logging = tracing::subscriber::set_default(logging::subscriber(captured.clone()));
+    let (router, metrics) = server("[modules.probe]\n").await;
+
+    let paths = [
+        "/api/wayline/v1/probe/987654321?q=SECRETQUERY&at=12.3456,65.4321",
+        "/api/wayline/v1/unknown/987654321?q=SECRETQUERY",
+        "/healthz?q=SECRETQUERY",
+        "/api/wayline/v1/probe/panic?q=SECRETQUERY",
+    ];
+    for path in paths {
+        send(
+            &router,
+            Request::get(path)
+                .header("x-forwarded-for", "203.0.113.77")
+                .header(header::USER_AGENT, "SECRETAGENT")
+                .body(Body::empty())
+                .expect("a valid request"),
+        )
+        .await;
+    }
+    send(
+        &router,
+        Request::post("/api/wayline/v1/probe/echo?near=12.3456,65.4321")
+            .header(header::USER_AGENT, "SECRETAGENT")
+            .body(Body::from("SECRETQUERY 987654321"))
+            .expect("a valid request"),
+    )
+    .await;
+
+    let logs = captured.text();
+    let metrics = metrics.render();
+    assert!(
+        logs.contains("/api/wayline/v1/probe/{id}"),
+        "requests were logged by template: {logs}"
+    );
+    for secret in SECRETS {
+        assert!(!logs.contains(secret), "{secret} reached the logs: {logs}");
+        assert!(!metrics.contains(secret), "{secret} reached the metrics");
+    }
+}

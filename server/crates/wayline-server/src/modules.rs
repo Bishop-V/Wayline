@@ -1,0 +1,125 @@
+use std::{
+    fmt,
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use axum::Router;
+use wayline_kit::{BackgroundTask, Module, Readiness, Settings, Shared};
+use wayline_model::NotReady;
+
+type ReadyCheck = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Readiness> + Send>> + Send + Sync>;
+
+struct Entry {
+    name: &'static str,
+    routes: Router,
+    ready: ReadyCheck,
+}
+
+/// The modules switched on for this host, built from their settings sections.
+#[derive(Default)]
+pub struct Modules {
+    entries: Vec<Entry>,
+    tasks: Mutex<Vec<BackgroundTask>>,
+    check_only: bool,
+}
+
+impl fmt::Debug for Modules {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Modules")
+            .field("names", &self.names())
+            .field("tasks", &self.tasks)
+            .field("check_only", &self.check_only)
+            .finish()
+    }
+}
+
+impl Modules {
+    /// No modules yet. Use [`Modules::add`] for each one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reads `M`'s settings section and, if it is switched on, builds `M`. When only checking
+    /// settings (`--check-config`), the section is read and checked but nothing is built.
+    pub async fn add<M: Module>(
+        &mut self,
+        settings: &mut Settings,
+        shared: &Shared,
+    ) -> anyhow::Result<()> {
+        let Some(section) = settings.take_module::<M::Config>(M::NAME)? else {
+            return Ok(());
+        };
+        if self.check_only {
+            return Ok(());
+        }
+        let module = Arc::new(M::build(section.config, shared).await?);
+        let routes = module.routes();
+        self.tasks
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(module.tasks());
+        let ready: ReadyCheck = Box::new(move || {
+            let module = Arc::clone(&module);
+            Box::pin(async move { module.ready().await })
+        });
+        self.entries.push(Entry {
+            name: M::NAME,
+            routes,
+            ready,
+        });
+        Ok(())
+    }
+
+    /// The names of the modules switched on, in the order they were added.
+    pub fn names(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .map(|entry| entry.name.to_owned())
+            .collect()
+    }
+
+    /// Each module's routes, to mount under the API base.
+    pub(crate) fn routes(&self) -> impl Iterator<Item = Router> + '_ {
+        self.entries.iter().map(|entry| entry.routes.clone())
+    }
+
+    /// The modules that aren't ready, with their reasons.
+    pub async fn not_ready(&self) -> Vec<NotReady> {
+        let mut not_ready = Vec::new();
+        for entry in &self.entries {
+            if let Readiness::NotReady(reason) = (entry.ready)().await {
+                not_ready.push(NotReady {
+                    module: entry.name.to_owned(),
+                    reason,
+                });
+            }
+        }
+        not_ready
+    }
+
+    /// Takes the modules' background work, for the server to run.
+    pub fn take_tasks(&self) -> Vec<BackgroundTask> {
+        std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Builds every module that `settings` switches on, then refuses any section no module took.
+/// With `check_only`, sections are read and checked but nothing is built.
+///
+/// Each module crate is added here with one line, in this form:
+/// `modules.add::<wayline_search::Search>(settings, shared).await?;`
+pub async fn build_modules(
+    settings: &mut Settings,
+    shared: &Shared,
+    check_only: bool,
+) -> anyhow::Result<Modules> {
+    let modules = Modules {
+        check_only,
+        ..Modules::default()
+    };
+    let _ = shared;
+    settings.refuse_unknown_modules()?;
+    Ok(modules)
+}

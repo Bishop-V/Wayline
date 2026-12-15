@@ -93,11 +93,14 @@ The `type` is a path under the API, and the server answers it with a short descr
 | Type | Status | When |
 | --- | --- | --- |
 | `invalid-request` | 400 | A parameter is missing or out of range. Lists each bad field |
-| `not-found` | 404 | No such place, stop, trip, pack or account item |
+| `not-found` | 404 | No such place, stop, trip, pack or account item, or no such path |
+| `method-not-allowed` | 405 | The path exists but not for this method. Sends `Allow` |
+| `too-large` | 413 | The request body is over the server's body limit |
 | `outside-coverage` | 422 | The request needs data this server doesn't have for that area |
 | `no-route` | 422 | The engine found no route between the points |
 | `module-disabled` | 404 | This host has switched the module off |
 | `rate-limited` | 429 | Too many requests. Sends `Retry-After` |
+| `timed-out` | 503 | The whole request took longer than the server's request timeout |
 | `upstream-unavailable` | 503 | An engine or upstream service didn't answer in time. Sends `Retry-After` |
 | `unauthorized`, `forbidden` | 401, 403 | Account endpoints |
 | `internal` | 500 | A bug. The response carries the request id and nothing else |

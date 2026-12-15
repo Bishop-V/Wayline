@@ -1,63 +1,157 @@
-//! `wayline-server [--listen ADDRESS]`
+//! `wayline-server [--config PATH] [--check-config]`
 //!
-//! Starts the server. Settings from a TOML file replace the `--listen` flag in a later step of
-//! the foundation phase.
+//! Starts the server with the settings in `PATH` (every setting has a default, so the file
+//! may be short or absent). `--check-config` reads and checks the settings, then stops.
 
-use std::{net::SocketAddr, process::ExitCode};
+use std::{future::IntoFuture, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
-use wayline_server::{DEFAULT_LISTEN, router};
+use tokio::{net::TcpListener, sync::watch, task::JoinSet};
+use wayline_kit::{Metrics, Settings, Shared};
+use wayline_server::{App, build_modules, logging, metrics_router, router};
+
+const USAGE: &str = "usage: wayline-server [--config PATH] [--check-config]";
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Args {
+    config: Option<PathBuf>,
+    check_only: bool,
+}
+
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
+    let mut parsed = Args::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--config" => {
+                parsed.config = Some(args.next().ok_or("--config needs a path")?.into());
+            }
+            "--check-config" => parsed.check_only = true,
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    Ok(parsed)
+}
+
+#[allow(
+    clippy::print_stderr,
+    reason = "messages before logging starts, and the answer to --check-config"
+)]
+fn say(message: &str) {
+    eprintln!("wayline-server: {message}");
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let listen = match listen_address(std::env::args().skip(1)) {
-        Ok(address) => address,
+    let args = match parse_args(std::env::args().skip(1)) {
+        Ok(args) => args,
         Err(message) => {
-            #[allow(clippy::print_stderr, reason = "logging isn't set up yet in this step")]
-            {
-                eprintln!("wayline-server: {message}");
-            }
+            say(&format!("{message}\n{USAGE}"));
+            return ExitCode::from(2);
+        }
+    };
+    let loaded = match &args.config {
+        Some(path) => Settings::from_path(path),
+        None => Ok(Settings::default()),
+    };
+    let mut settings = match loaded {
+        Ok(settings) => settings,
+        Err(error) => {
+            say(&error.to_string());
             return ExitCode::from(2);
         }
     };
 
-    let listener = match tokio::net::TcpListener::bind(listen).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            #[allow(clippy::print_stderr, reason = "logging isn't set up yet in this step")]
-            {
-                eprintln!("wayline-server: can't listen on {listen}: {error}");
+    if args.check_only {
+        return match build_modules(&mut settings, &Shared::new(), true).await {
+            Ok(_) => {
+                say("settings are valid");
+                ExitCode::SUCCESS
             }
+            Err(error) => {
+                say(&error.to_string());
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    if tracing::subscriber::set_global_default(logging::subscriber(std::io::stdout)).is_err() {
+        say("logging was already set up");
+    }
+    // The default panic message can hold values from a request, so only the place is logged.
+    std::panic::set_hook(Box::new(|info| {
+        let place = info
+            .location()
+            .map(|location| format!("{}:{}", location.file(), location.line()));
+        tracing::error!(place = ?place, "panicked");
+    }));
+
+    let shared = Shared::new();
+    let modules = match build_modules(&mut settings, &shared, false).await {
+        Ok(modules) => modules,
+        Err(error) => {
+            tracing::error!(error = %error, "can't start the modules");
             return ExitCode::FAILURE;
         }
     };
-
-    let served = axum::serve(listener, router())
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
-    match served {
+    match run(settings, modules).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            #[allow(clippy::print_stderr, reason = "logging isn't set up yet in this step")]
-            {
-                eprintln!("wayline-server: stopped: {error}");
-            }
+            tracing::error!(error = %error, "stopped");
             ExitCode::FAILURE
         }
     }
 }
 
-/// Reads `--listen ADDRESS` from the arguments, or gives the default.
-fn listen_address(mut args: impl Iterator<Item = String>) -> Result<SocketAddr, String> {
-    let mut listen = DEFAULT_LISTEN.to_owned();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--listen" => listen = args.next().ok_or("--listen needs an address")?,
-            other => return Err(format!("unknown argument {other}")),
-        }
+async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Result<()> {
+    let server = settings.server;
+    let tasks = modules.take_tasks();
+    let metrics = Arc::new(Metrics::default());
+    let app = Arc::new(App::new(server.clone(), modules, Arc::clone(&metrics)));
+    let names = app.modules().names();
+
+    let api = TcpListener::bind(server.listen)
+        .await
+        .map_err(|error| anyhow::anyhow!("can't listen on {}: {error}", server.listen))?;
+    let metrics_listener = TcpListener::bind(server.metrics_listen)
+        .await
+        .map_err(|error| anyhow::anyhow!("can't listen on {}: {error}", server.metrics_listen))?;
+
+    let mut background = JoinSet::new();
+    for task in tasks {
+        tracing::info!(task = task.name, "starting background task");
+        background.spawn(task.run);
     }
-    listen
-        .parse()
-        .map_err(|_| format!("{listen} isn't an address like {DEFAULT_LISTEN}"))
+
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = stop.send(true);
+    });
+
+    tracing::info!(
+        listen = %server.listen,
+        metrics_listen = %server.metrics_listen,
+        modules = ?names,
+        "listening"
+    );
+    let api_server = axum::serve(
+        api,
+        router(app).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(wait_for_stop(stopped.clone()))
+    .into_future();
+    let metrics_server = axum::serve(metrics_listener, metrics_router(metrics))
+        .with_graceful_shutdown(wait_for_stop(stopped))
+        .into_future();
+    let (api_result, metrics_result) = tokio::join!(api_server, metrics_server);
+    background.abort_all();
+    api_result?;
+    metrics_result?;
+    tracing::info!("stopped cleanly");
+    Ok(())
+}
+
+async fn wait_for_stop(mut stopped: watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stop| *stop).await;
 }
 
 /// Finishes open requests and stops on Ctrl-C or SIGTERM (what systemd sends).
@@ -84,7 +178,7 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::listen_address;
+    use super::{Args, parse_args};
 
     fn args(list: &[&str]) -> impl Iterator<Item = String> {
         list.iter()
@@ -94,21 +188,21 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_localhost() {
-        let address = listen_address(args(&[])).expect("the default parses");
-        assert!(address.ip().is_loopback());
+    fn no_arguments_means_defaults() {
+        assert_eq!(parse_args(args(&[])), Ok(Args::default()));
     }
 
     #[test]
-    fn takes_the_listen_flag() {
-        let address = listen_address(args(&["--listen", "127.0.0.1:9000"])).expect("parses");
-        assert_eq!(address.port(), 9000);
+    fn takes_the_config_path_and_check_flag() {
+        let parsed = parse_args(args(&["--config", "wayline.toml", "--check-config"]))
+            .expect("valid arguments");
+        assert_eq!(parsed.config.as_deref(), Some("wayline.toml".as_ref()));
+        assert!(parsed.check_only);
     }
 
     #[test]
     fn refuses_unknown_arguments() {
-        assert!(listen_address(args(&["--port", "1"])).is_err());
-        assert!(listen_address(args(&["--listen"])).is_err());
-        assert!(listen_address(args(&["--listen", "nowhere"])).is_err());
+        assert!(parse_args(args(&["--listen", "127.0.0.1:1"])).is_err());
+        assert!(parse_args(args(&["--config"])).is_err());
     }
 }

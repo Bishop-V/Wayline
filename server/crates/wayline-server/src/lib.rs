@@ -1,51 +1,76 @@
-//! The Wayline server's wiring: which routes it serves and how it starts.
+//! The Wayline server's wiring: settings, modules, middleware and the routes every host serves.
 //!
-//! Layer 3: wiring only, no feature logic. Feature areas arrive as modules in their own crates.
-//! See `README.md` beside this file.
+//! Layer 3: wiring only, no feature logic. Feature areas arrive as modules in their own crates
+//! and are added in `modules.rs`. See `README.md` beside this file.
+
+mod app;
+pub mod logging;
+mod middleware;
+mod modules;
+mod routes;
+
+use std::sync::Arc;
 
 use axum::{Router, routing::get};
+use tower::ServiceBuilder;
+use tower_http::{
+    catch_panic::CatchPanicLayer, compression::CompressionLayer, limit::RequestBodyLimitLayer,
+};
+use wayline_kit::Metrics;
 
-/// Where the server listens when no address is given.
-pub const DEFAULT_LISTEN: &str = "127.0.0.1:8100";
+pub use app::App;
+pub use middleware::RequestId;
+pub use modules::{Modules, build_modules};
 
-/// The server's routes.
-pub fn router() -> Router {
-    Router::new().route("/healthz", get(healthz))
-}
+/// Every API path starts with this.
+pub const API_BASE: &str = "/api/wayline/v1";
 
-/// Liveness: answers as soon as the process can serve requests.
-async fn healthz() -> &'static str {
-    "ok"
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::{body::Body, http::Request, http::StatusCode};
-    use tower::ServiceExt;
-
-    #[tokio::test]
-    async fn healthz_answers_ok() {
-        let response = super::router()
-            .oneshot(
-                Request::get("/healthz")
-                    .body(Body::empty())
-                    .expect("a valid request"),
-            )
-            .await
-            .expect("the router answers");
-        assert_eq!(response.status(), StatusCode::OK);
+/// The API's routes with the whole middleware stack.
+///
+/// Middleware, from the outside in: request id, logs and metrics (route template only),
+/// compression, problem bodies for every error, panic catcher, overall timeout, CORS, rate
+/// limit, body size limit.
+pub fn router(app: Arc<App>) -> Router {
+    let mut api = Router::new()
+        .route("/meta", get(routes::meta))
+        .with_state(Arc::clone(&app));
+    for module_routes in app.modules().routes() {
+        api = api.merge(module_routes);
     }
 
-    #[tokio::test]
-    async fn unknown_paths_are_not_found() {
-        let response = super::router()
-            .oneshot(
-                Request::get("/nothing-here")
-                    .body(Body::empty())
-                    .expect("a valid request"),
-            )
-            .await
-            .expect("the router answers");
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    }
+    let body_limit = usize::try_from(app.server().body_limit_bytes).unwrap_or(usize::MAX);
+    let stack = ServiceBuilder::new()
+        .layer(axum::middleware::from_fn(middleware::request_id))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&app),
+            middleware::observe,
+        ))
+        .layer(CompressionLayer::new())
+        .layer(axum::middleware::from_fn(middleware::problems))
+        .layer(CatchPanicLayer::custom(middleware::panic_response))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&app),
+            middleware::timeout,
+        ))
+        .layer(middleware::cors(app.server()))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&app),
+            middleware::rate_limit,
+        ))
+        .layer(RequestBodyLimitLayer::new(body_limit));
+
+    Router::new()
+        .route("/healthz", get(routes::healthz))
+        .route("/readyz", get(routes::readyz))
+        .fallback(routes::not_found)
+        .with_state(app)
+        .nest(API_BASE, api)
+        .layer(stack)
+}
+
+/// The metrics listener's routes: only `GET /metrics`. Serve this on a private address.
+pub fn metrics_router(metrics: Arc<Metrics>) -> Router {
+    Router::new()
+        .route("/metrics", get(routes::metrics))
+        .with_state(metrics)
 }

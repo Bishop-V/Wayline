@@ -6,7 +6,7 @@ use std::fmt;
 /// soon as they arrive. `Debug` and `Display` print `[private]`, so a stray `?value` in a log
 /// line shows nothing. Read the value with [`Private::expose`], which is easy to search for in
 /// review.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Private<T>(T);
 
 impl<T> Private<T> {
