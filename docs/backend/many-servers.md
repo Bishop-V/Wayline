@@ -29,6 +29,8 @@ How Wayline can spread across several small servers instead of needing one big o
 
 ## What "decentralised" can mean here
 
+This page is about one operator's hosts. [Decentralising Wayline](decentralising.md) compares the options beyond that, including the device, self-hosted instances, mirrors and people keeping their own data.
+
 | Kind | What it is | Fit for Wayline |
 | --- | --- | --- |
 | **Spread over your own hosts (pick now)** | One operator, several machines that share the work and cover for each other | Uses hardware that exists today. Every piece is a small step from the one-host plan |

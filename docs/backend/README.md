@@ -15,6 +15,7 @@ Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTI
 | [Options weighed](options.md) | The alternatives considered for each big choice, with costs, and why the plan picks what it picks |
 | [Extending the server](extending.md) | Extension points, conventions and boundaries, with step-by-step walkthroughs for a new endpoint, module, data source, upstream service and client |
 | [Running on many small servers](many-servers.md) | How the server spreads over several small hosts by role and by area, where data and accounts live, and what that adds to the phases |
+| [Decentralising Wayline](decentralising.md) | Options for depending less on one server or operator (the device, self-hosted instances, mirrors, peer to peer, federation, people keeping their own data), compared, with an order. Not decided yet |
 | [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
 | [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
 
@@ -28,6 +29,7 @@ Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTI
 - **Private by design.** Types that hold queries and locations can't be logged by accident. Metrics use route templates only. Upstream calls never carry the visitor's address.
 - **Built for agents and people to extend.** Every crate has a short guide, every extension point has a walkthrough, and one command (`cargo xtask check`) runs everything CI runs.
 - **Small hosts, not one big one.** The same binary with different modules switched on can spread over several small servers on a private network, with engines split by role first and by area when their data outgrows a host ([many small servers](many-servers.md)).
+- **Decentralising, later.** The options beyond one operator's hosts are compared in [Decentralising Wayline](decentralising.md); signed data releases are the first step any of them needs.
 - **Port in small, reversible steps.** Today's paths keep working until every client has moved. Each switch is checked against the old answer first, sits behind a client setting, and can be undone by changing that setting.
 
 ## Decisions needed before work starts
