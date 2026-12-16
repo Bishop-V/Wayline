@@ -26,6 +26,7 @@ bytes = "1"
 httpdate = "1"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.3"
+osmpbf = "0.3"
 # Outbound HTTP for modules. TLS is rustls with the ring provider, so no OpenSSL or aws-lc.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "query", "form"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

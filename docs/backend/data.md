@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | `inputs` | Pinned source list: OpenStreetMap extracts or the planet, the basemap, timetables, optional Who's On First, OpenAddresses, Wikidata | Downloaded files, each with version, checksum and licence recorded |
 | `places` | OpenStreetMap, Wikidata | Places, addresses, streets and boundaries with kinds and subtitles from the same tables the web app uses today (`place-types.json`, `place-subtitles.json`) and an importance score |
-| `admin-areas` | Boundaries, Who's On First | The area hierarchy for each place and address, and the point-in-polygon index for reverse lookup |
+| `admin-areas` | Boundaries, Who's On First | The administrative areas with their outlines; the place store then holds the area hierarchy for each place and an index for reverse lookup |
 | `addresses` | Places, OpenAddresses | Address points and street interpolation where house numbers are missing |
 | `search-index` | Places, areas, addresses | The server's tantivy index: all names, alternate and multilingual names, prefixes, categories, importance |
 | `place-store` | Places, areas | The read-only SQLite place store with details |
@@ -26,6 +26,8 @@
 | `packs` | Everything above | One folder per pack with its parts and manifest |
 | `coverage` | Everything above | The coverage manifest |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
+
+The `places`, `admin-areas` and `place-store` stages are built. How to run them is in [wayline-build](../../server/crates/wayline-build/README.md).
 
 Today's Node scripts in `scripts/prepare-*.mjs` keep working during the port. Each stage that replaces one is checked to give the same output on the test area before the script is removed ([port plan](port-plan.md)).
 
@@ -37,8 +39,7 @@ A release is a folder with a manifest:
 releases/2027-01-08-planet-3f2a/
   release.json          id, created, sources with versions and licences, every file with size and hash
   search/               tantivy index
-  places.sqlite         place store
-  areas.bin             admin areas and reverse index
+  places.sqlite         place store, with admin areas and the reverse lookup index
   coverage.json
   packs/<pack-id>/manifest.json
 ```
