@@ -1,0 +1,165 @@
+//! Compatibility routes keep their old answers through the whole middleware stack.
+
+use std::{net::SocketAddr, sync::Arc};
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    extract::ConnectInfo,
+    http::{Request, header},
+};
+use tower::ServiceExt as _;
+use wayline_kit::{Metrics, Settings, Shared};
+use wayline_server::{App, build_modules, router};
+
+async fn server_with_accounts(folder: &std::path::Path) -> Router {
+    let database = folder.join("accounts.db");
+    let text = format!(
+        "[modules.accounts]\ndatabase = {:?}\nsecure_cookies = false\n",
+        database.to_string_lossy()
+    );
+    let mut settings = Settings::from_toml(&text).expect("valid settings");
+    let modules = build_modules(&mut settings, &Shared::new(), false)
+        .await
+        .expect("accounts build");
+    let app = Arc::new(App::new(
+        settings.server,
+        modules,
+        Arc::new(Metrics::default()),
+    ));
+    router(app)
+}
+
+fn temporary_folder() -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let folder =
+        std::env::temp_dir().join(format!("wayline-legacy-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a temporary folder");
+    folder
+}
+
+async fn post(router: &Router, path: &str, body: &str) -> axum::response::Response {
+    let mut request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "198.51.100.4")
+        .body(Body::from(body.to_owned()))
+        .expect("a request");
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40_000))));
+    router.clone().oneshot(request).await.expect("an answer")
+}
+
+#[tokio::test]
+async fn the_web_apps_account_paths_answer_as_the_node_service_did() {
+    let folder = temporary_folder();
+    let router = server_with_accounts(&folder).await;
+
+    let me = router
+        .clone()
+        .oneshot(
+            Request::get("/api/account/me")
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("an answer");
+    assert_eq!(me.status().as_u16(), 200);
+    assert_eq!(
+        me.headers()
+            .get("x-wayline-accounts")
+            .map(|value| value.as_bytes()),
+        Some(&b"1"[..])
+    );
+    assert_eq!(
+        me.headers()
+            .get(header::CACHE_CONTROL)
+            .map(|value| value.as_bytes()),
+        Some(&b"no-store"[..])
+    );
+    assert!(me.headers().get("x-request-id").is_some());
+    let body = to_bytes(me.into_body(), usize::MAX).await.expect("a body");
+    assert_eq!(&body[..], br#"{"account":null}"#);
+
+    // Errors keep their old JSON, not a problem body, so the web app can show the words.
+    let refused = post(
+        &router,
+        "/api/account/register",
+        r#"{"username":"x","password":"long enough password"}"#,
+    )
+    .await;
+    assert_eq!(refused.status().as_u16(), 400);
+    assert_eq!(
+        refused
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.as_bytes()),
+        Some(&b"application/json"[..])
+    );
+    let body = to_bytes(refused.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("Usernames are"))
+    );
+
+    let created = post(
+        &router,
+        "/api/account/register",
+        r#"{"username":"gale","password":"long enough password"}"#,
+    )
+    .await;
+    assert_eq!(created.status().as_u16(), 200);
+    assert!(
+        created
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(
+                |cookie| cookie.starts_with("wayline_session=") && cookie.contains("HttpOnly")
+            )
+    );
+
+    // Paths beside the old ones are still the server's own.
+    let other = router
+        .clone()
+        .oneshot(
+            Request::get("/api/account")
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("an answer");
+    assert_eq!(other.status().as_u16(), 404);
+    assert_eq!(
+        other
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.as_bytes()),
+        Some(&b"application/problem+json"[..])
+    );
+
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn checking_settings_builds_nothing() {
+    let folder = temporary_folder();
+    let database = folder.join("never-made.db");
+    let text = format!(
+        "[modules.accounts]\ndatabase = {:?}\n",
+        database.to_string_lossy()
+    );
+    let mut settings = Settings::from_toml(&text).expect("valid settings");
+    let modules = build_modules(&mut settings, &Shared::new(), true)
+        .await
+        .expect("the section checks");
+    assert_eq!(modules.names(), vec![String::from("accounts")]);
+    assert!(!database.exists());
+    let _ = std::fs::remove_dir_all(folder);
+}
