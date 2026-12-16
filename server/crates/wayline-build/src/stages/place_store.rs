@@ -13,8 +13,9 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqliteSynchronous},
 };
 
-use super::{admin_areas::AREAS_FILE, places::PLACES_FILE};
+use super::{addresses::ADDRESSES_FILE, admin_areas::AREAS_FILE, places::PLACES_FILE};
 use crate::{
+    address::Address,
     area::Area,
     geometry::Point,
     lookup::{AreaIndex, bounds_contain},
@@ -26,10 +27,10 @@ use crate::{
 pub const PLACE_STORE_FILE: &str = "places.sqlite";
 
 /// Stored as SQLite's `user_version`, so a reader can refuse a store it doesn't understand.
-pub const PLACE_STORE_SCHEMA_VERSION: i64 = 2;
+pub const PLACE_STORE_SCHEMA_VERSION: i64 = 3;
 
 /// Sets `user_version` to [`PLACE_STORE_SCHEMA_VERSION`]; a test checks the two agree.
-const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 2";
+const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 3";
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE places (
@@ -67,6 +68,20 @@ const SCHEMA: &[&str] = &[
         polygons TEXT NOT NULL
     )",
     "CREATE VIRTUAL TABLE areas_by_bounds USING rtree(area, west, east, south, north)",
+    "CREATE TABLE addresses (
+        id TEXT PRIMARY KEY,
+        house_number TEXT NOT NULL,
+        street TEXT NOT NULL,
+        place TEXT,
+        unit TEXT,
+        postcode TEXT,
+        city TEXT,
+        lon REAL NOT NULL,
+        lat REAL NOT NULL,
+        areas TEXT NOT NULL
+    )",
+    "CREATE INDEX addresses_by_position ON addresses(lat, lon)",
+    "CREATE INDEX addresses_by_street ON addresses(street, house_number)",
 ];
 
 /// Reads `places.jsonl` and writes `places.sqlite`.
@@ -95,16 +110,22 @@ impl Stage for PlaceStore {
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let places = context.work_file(PLACES_FILE);
+        let addresses = context.work_file(ADDRESSES_FILE);
         let areas = Areas::read(&context.work_file(AREAS_FILE))?;
         write_atomically(&context.work_file(PLACE_STORE_FILE), |path| {
             tokio::runtime::Builder::new_current_thread()
                 .build()?
-                .block_on(write_store(&places, &areas, path))
+                .block_on(write_store(&places, &addresses, &areas, path))
         })
     }
 }
 
-async fn write_store(source: &Path, areas: &Areas, path: &Path) -> anyhow::Result<()> {
+async fn write_store(
+    source: &Path,
+    addresses: &Path,
+    areas: &Areas,
+    path: &Path,
+) -> anyhow::Result<()> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -191,6 +212,39 @@ async fn write_store(source: &Path, areas: &Areas, path: &Path) -> anyhow::Resul
         .execute(&mut *transaction)
         .await?;
         count += 1;
+    }
+
+    let mut address_count = 0_u64;
+    for line in BufReader::new(File::open(addresses)?).lines() {
+        let line = line?;
+        if line.is_empty() {
+            continue;
+        }
+        let address: Address = serde_json::from_str(&line)
+            .with_context(|| format!("{ADDRESSES_FILE}, line {}", address_count + 1))?;
+        sqlx::query(
+            "INSERT INTO addresses (id, house_number, street, place, unit, postcode, city, lon,
+                lat, areas)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&address.id)
+        .bind(&address.house_number)
+        .bind(&address.street)
+        .bind(&address.place)
+        .bind(&address.unit)
+        .bind(&address.postcode)
+        .bind(&address.city)
+        .bind(address.point[0])
+        .bind(address.point[1])
+        .bind(serde_json::to_string(
+            &areas
+                .containing(address.point)
+                .map(|area| area.id.as_str())
+                .collect::<Vec<_>>(),
+        )?)
+        .execute(&mut *transaction)
+        .await?;
+        address_count += 1;
     }
     transaction.commit().await?;
 

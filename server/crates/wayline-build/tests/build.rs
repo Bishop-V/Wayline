@@ -7,10 +7,13 @@ use std::{collections::BTreeMap, fs, path::Path};
 use sqlx::{Connection as _, Row as _, sqlite::SqliteConnection};
 use support::{node, relation, way};
 use wayline_build::{
+    address::Address,
     area::Area,
     place::Place,
     stage::{Context, Outcome, run_all},
-    stages::{self, AREAS_FILE, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PLACES_FILE},
+    stages::{
+        self, ADDRESSES_FILE, AREAS_FILE, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PLACES_FILE,
+    },
 };
 
 fn test_extract(path: &Path) {
@@ -154,6 +157,35 @@ fn test_extract(path: &Path) {
                 ("admin_level", "4"),
             ],
         ),
+        // Addresses: an unnamed house in the county, a building outline in Berlin, a house
+        // numbered by its hamlet in Japan, and a house number with no street, which isn't one.
+        node(
+            70,
+            36.75,
+            -1.35,
+            &[("addr:housenumber", "4B"), ("addr:street", "Moi Avenue")],
+        ),
+        node(71, 13.40, 52.50, &[]),
+        node(72, 13.401, 52.50, &[]),
+        node(73, 13.401, 52.501, &[]),
+        node(74, 13.40, 52.501, &[]),
+        way(
+            209,
+            &[71, 72, 73, 74, 71],
+            &[
+                ("building", "house"),
+                ("addr:housenumber", "7"),
+                ("addr:street", "Gartenweg"),
+                ("addr:postcode", "10115"),
+            ],
+        ),
+        node(
+            75,
+            139.69,
+            35.66,
+            &[("addr:housenumber", "3-1"), ("addr:place", "Kamiyama")],
+        ),
+        node(76, 139.69, 35.661, &[("addr:housenumber", "9")]),
         // A boundary with no level isn't an administrative area.
         way(
             208,
@@ -195,6 +227,7 @@ async fn an_extract_becomes_places_and_a_place_store() {
         vec![
             ("places", Outcome::Ran),
             ("admin-areas", Outcome::Ran),
+            ("addresses", Outcome::Ran),
             ("place-store", Outcome::Ran)
         ]
     );
@@ -221,6 +254,36 @@ async fn an_extract_becomes_places_and_a_place_store() {
     assert_eq!(areas[1].bounds, [36.7, -1.4, 36.9, -1.2]);
     let [lon, lat] = areas[1].point;
     assert!((lon - 36.8).abs() < 0.001 && (lat + 1.3).abs() < 0.001);
+
+    let addresses: Vec<Address> = fs::read_to_string(context.work.join(ADDRESSES_FILE))
+        .expect("addresses file")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("an address"))
+        .collect();
+    let found: Vec<(&str, &str, &str)> = addresses
+        .iter()
+        .map(|address| {
+            (
+                address.id.as_str(),
+                address.house_number.as_str(),
+                address.street.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("osm:node:1", "12", "Lindenstraße"),
+            ("osm:node:70", "4B", "Moi Avenue"),
+            ("osm:node:75", "3-1", ""),
+            ("osm:way:209", "7", "Gartenweg"),
+        ],
+        "nodes first, then ways, and never a number with no street or place"
+    );
+    assert_eq!(addresses[2].place.as_deref(), Some("Kamiyama"));
+    assert_eq!(addresses[3].postcode.as_deref(), Some("10115"));
+    let [lon, lat] = addresses[3].point;
+    assert!((lon - 13.4005).abs() < 0.0001 && (lat - 52.5005).abs() < 0.0001);
 
     let places = read_places(&context.work);
     let ids: Vec<&str> = places.keys().map(String::as_str).collect();
@@ -295,6 +358,18 @@ async fn an_extract_becomes_places_and_a_place_store() {
             .expect("a place's areas");
         assert_eq!(found, expected, "{place}");
     }
+    let house_areas: String =
+        sqlx::query_scalar("SELECT areas FROM addresses WHERE id = 'osm:node:70'")
+            .fetch_one(&mut store)
+            .await
+            .expect("the house's areas");
+    assert_eq!(house_areas, r#"["osm:relation:400","osm:way:205"]"#);
+    let addresses_stored: i64 = sqlx::query_scalar("SELECT count(*) FROM addresses")
+        .fetch_one(&mut store)
+        .await
+        .expect("an address count");
+    assert_eq!(addresses_stored, 4);
+
     let parents: String =
         sqlx::query_scalar("SELECT parents FROM areas WHERE id = 'osm:relation:400'")
             .fetch_one(&mut store)
@@ -333,6 +408,7 @@ fn stages_rerun_only_when_their_inputs_change() {
         vec![
             ("places", Outcome::Skipped),
             ("admin-areas", Outcome::Skipped),
+            ("addresses", Outcome::Skipped),
             ("place-store", Outcome::Skipped)
         ]
     );
@@ -345,6 +421,7 @@ fn stages_rerun_only_when_their_inputs_change() {
         vec![
             ("places", Outcome::Skipped),
             ("admin-areas", Outcome::Skipped),
+            ("addresses", Outcome::Skipped),
             ("place-store", Outcome::Ran)
         ]
     );
@@ -365,6 +442,7 @@ fn stages_rerun_only_when_their_inputs_change() {
         vec![
             ("places", Outcome::Ran),
             ("admin-areas", Outcome::Ran),
+            ("addresses", Outcome::Ran),
             ("place-store", Outcome::Ran)
         ]
     );
@@ -378,6 +456,7 @@ fn stages_rerun_only_when_their_inputs_change() {
         vec![
             ("places", Outcome::Ran),
             ("admin-areas", Outcome::Ran),
+            ("addresses", Outcome::Ran),
             ("place-store", Outcome::Ran)
         ]
     );

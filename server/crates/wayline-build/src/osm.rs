@@ -87,6 +87,20 @@ pub fn read_named(path: &Path, visit: impl FnMut(Feature)) -> anyhow::Result<Rea
 pub fn read_matching(
     path: &Path,
     keep: impl Fn(&BTreeMap<String, String>) -> bool,
+    visit: impl FnMut(Feature),
+) -> anyhow::Result<ReadCounts> {
+    read_where(
+        path,
+        |tags| (tags.contains_key("name") || tags.contains_key("name:en")) && keep(tags),
+        visit,
+    )
+}
+
+/// Calls `visit` with every tagged object whose tags pass `keep`, named or not, such as the
+/// unnamed houses that carry an address.
+pub fn read_where(
+    path: &Path,
+    keep: impl Fn(&BTreeMap<String, String>) -> bool,
     mut visit: impl FnMut(Feature),
 ) -> anyhow::Result<ReadCounts> {
     let kept = |tags: Option<BTreeMap<String, String>>| tags.filter(|tags| keep(tags));
@@ -97,7 +111,7 @@ pub fn read_matching(
     reader(path)?
         .for_each(|element| match element {
             Element::Node(node) => {
-                if let Some(tags) = kept(named(node.tags())) {
+                if let Some(tags) = kept(tagged(node.tags())) {
                     counts.nodes += 1;
                     visit(Feature {
                         kind: ObjectKind::Node,
@@ -109,7 +123,7 @@ pub fn read_matching(
                 }
             }
             Element::DenseNode(node) => {
-                if let Some(tags) = kept(named(node.tags())) {
+                if let Some(tags) = kept(tagged(node.tags())) {
                     counts.nodes += 1;
                     visit(Feature {
                         kind: ObjectKind::Node,
@@ -126,7 +140,7 @@ pub fn read_matching(
                 if !closed {
                     return;
                 }
-                if let Some(tags) = kept(named(way.tags())) {
+                if let Some(tags) = kept(tagged(way.tags())) {
                     if tags.get("area").map(String::as_str) == Some("no") {
                         return;
                     }
@@ -141,7 +155,7 @@ pub fn read_matching(
                 }
             }
             Element::Relation(relation) => {
-                let Some(tags) = kept(named(relation.tags())) else {
+                let Some(tags) = kept(tagged(relation.tags())) else {
                     return;
                 };
                 if !matches!(
@@ -231,11 +245,14 @@ fn reader(path: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<std::f
     ElementReader::from_path(path).with_context(|| format!("opening {}", path.display()))
 }
 
-fn named<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<BTreeMap<String, String>> {
-    let tags: BTreeMap<String, String> = tags
-        .map(|(key, value)| (key.to_owned(), value.to_owned()))
-        .collect();
-    (tags.contains_key("name") || tags.contains_key("name:en")).then_some(tags)
+/// The object's tags, or `None` when it has none, as most nodes don't.
+fn tagged<'a>(
+    mut tags: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<BTreeMap<String, String>> {
+    let (key, value) = tags.next()?;
+    let mut all = BTreeMap::from([(key.to_owned(), value.to_owned())]);
+    all.extend(tags.map(|(key, value)| (key.to_owned(), value.to_owned())));
+    Some(all)
 }
 
 fn feature(kind: ObjectKind, pending: Pending, polygons: Vec<Polygon>) -> Feature {
