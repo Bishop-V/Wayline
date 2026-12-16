@@ -44,7 +44,10 @@ let
       '';
 
   listen = cfg.settings.server.listen or "127.0.0.1:8100";
-  listenPort = lib.toInt (lib.last (lib.splitString ":" listen));
+  # `listen` is an address and port, like "127.0.0.1:8100" or "[::]:8100".
+  listenPortText = lib.last (lib.splitString ":" listen);
+  listenHasPort = builtins.match "[0-9]+" listenPortText != null;
+  listenPort = lib.toInt listenPortText;
 in
 {
   options.services.wayline = {
@@ -125,6 +128,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = listenHasPort;
+        message = "services.wayline.settings.server.listen must be an address and port, like \"127.0.0.1:8100\"; got \"${listen}\".";
+      }
+    ];
+
     services.wayline.package = lib.mkDefault pkgs.wayline;
 
     environment.systemPackages = [ cfg.package ];
