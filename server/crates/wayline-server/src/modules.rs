@@ -9,7 +9,7 @@ use axum::Router;
 use std::collections::BTreeMap;
 use wayline_kit::{BackgroundTask, Module, Readiness, Settings, Shared};
 
-use wayline_model::{Coverage, NotReady};
+use wayline_model::{Coverage, NotReady, Source};
 
 type ReadyCheck = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Readiness> + Send>> + Send + Sync>;
 
@@ -137,11 +137,20 @@ pub async fn build_modules(
     shared: &Shared,
     check_only: bool,
 ) -> anyhow::Result<Modules> {
-    let modules = Modules {
+    let mut modules = Modules {
         check_only,
         ..Modules::default()
     };
-    let _ = shared;
+    // Every answer a module gives names this server as its source.
+    let identity = &settings.server.identity;
+    let shared = &shared.clone().with_source(Source {
+        server: identity.id.clone(),
+        name: identity.name.clone(),
+    });
+    modules
+        .add::<wayline_context::Context>(settings, shared)
+        .await?;
+    // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)
 }

@@ -21,7 +21,7 @@ Every error answer is a problem body from the catalogue in `wayline-model`, with
 - `cli/`: `wayline init`, which writes a settings file, and `wayline doctor`, which says what to fix before going public
 - `lib.rs`: the routes and the middleware stack, in order, and `openapi()`, which lists every path in the OpenAPI description
 - `middleware.rs`: request id, logs and metrics, problem bodies, timeout, rate limit, CORS
-- `modules.rs`: `build_modules`, where each module crate is added with one line
+- `modules.rs`: `build_modules`, where each module crate is added with one line, and which gives modules the server's identity for the `source` of their answers
 - `routes.rs`: `/healthz`, `/readyz`, `/meta`, `/.well-known/wayline-server`, `/openapi.json`, `/metrics`, each with its `#[utoipa::path]`
 - `logging.rs`: JSON log lines
 - `tests/`: behaviour (`server.rs`), the privacy test (`privacy.rs`) and the example settings (`settings.rs`)

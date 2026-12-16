@@ -26,6 +26,13 @@ http://127.0.0.1:8088 {
 		file_server
 	}
 
+	# The Wayline server (wayline serve). The app asks it first for weather, air quality and the
+	# Wikimedia sign-in, and falls back to the older routes below while it isn't running.
+	@wayline path /api/wayline/* /.well-known/wayline-server
+	handle @wayline {
+		reverse_proxy 127.0.0.1:8100
+	}
+
 	handle /api/weather {
 		rewrite * /weatherapi/locationforecast/2.0/compact?lat={query.lat}&lon={query.lon}
 		reverse_proxy https://api.met.no {

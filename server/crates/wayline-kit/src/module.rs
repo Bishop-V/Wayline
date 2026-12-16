@@ -2,6 +2,7 @@ use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 
 use axum::Router;
 use serde::de::DeserializeOwned;
+use wayline_model::Source;
 
 use crate::{
     Metrics, Validate,
@@ -79,12 +80,13 @@ pub struct Release {
     pub path: PathBuf,
 }
 
-/// Services every module may use: the shared outbound HTTP client and the server's metrics.
-/// Grows as caches and the traits between modules arrive.
+/// Services every module may use: the shared outbound HTTP client, the server's metrics and
+/// who the server is. Grows as caches and the traits between modules arrive.
 #[derive(Debug, Clone)]
 pub struct Shared {
     http: HttpClient,
     metrics: Arc<Metrics>,
+    source: Source,
 }
 
 impl Default for Shared {
@@ -104,7 +106,25 @@ impl Shared {
         Self {
             http: HttpClient::default(),
             metrics,
+            source: Source {
+                server: "wayline.test".to_owned(),
+                name: "Wayline".to_owned(),
+            },
         }
+    }
+
+    /// The same services, for the server named in `source`: its id and name from the
+    /// `[server.identity]` settings.
+    #[must_use]
+    pub fn with_source(mut self, source: Source) -> Self {
+        self.source = source;
+        self
+    }
+
+    /// Who this server is, for the `source` of every answer a module gives. Until the server
+    /// sets it, the development identity `wayline.test`.
+    pub fn source(&self) -> &Source {
+        &self.source
     }
 
     /// The metrics modules and their upstreams record into.

@@ -68,7 +68,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | | `GET /live` (WebSocket) | Subscribe to a map view or a stop and receive updates |
 | Packs | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
 | | `GET /packs/{id}/manifest` | One pack's files with hashes, source dates and attribution |
-| Context | `GET /weather`, `GET /air-quality` | Cached forecasts and readings for a rounded location or view |
+| Context | `GET /weather`, `GET /air-quality`, `POST /oauth/wikimedia/token` | Cached forecasts and readings for rounded positions, and the Wikimedia sign-in token exchange ([wayline-context](../../server/crates/wayline-context/README.md)) |
 | Accounts | `POST /account/sessions`, `DELETE /account/sessions/current`, `GET/PATCH/DELETE /account`, `POST /account/password` | Sign in, sign out, account settings |
 | | `POST /account/osm`, `DELETE /account/osm` | Finish OpenStreetMap sign-in, link or unlink |
 | | `POST /account/devices`, `GET /account/devices`, `DELETE /account/devices/{id}` | Tokens for native apps, one per device |

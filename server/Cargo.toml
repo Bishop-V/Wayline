@@ -14,11 +14,13 @@ publish = false
 # Crates in this workspace. Which crate may depend on which is checked by `cargo xtask check`.
 wayline-model = { path = "crates/wayline-model" }
 wayline-kit = { path = "crates/wayline-kit" }
+wayline-context = { path = "crates/wayline-context" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.
 anyhow = "1"
 axum = "0.8"
 bytes = "1"
+httpdate = "1"
 clap = { version = "4", features = ["derive", "env"] }
 # Outbound HTTP for modules. TLS is rustls with the ring provider, so no OpenSSL or aws-lc.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "query", "form"] }

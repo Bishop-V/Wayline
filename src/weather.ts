@@ -1,4 +1,5 @@
 import type { Point } from './places';
+import { serverWeather, thisSite } from './server-api';
 
 type Forecast = {
   time: string;
@@ -14,7 +15,20 @@ export function weatherCell([lon, lat]: Point) {
   return new URLSearchParams({ lat: round(lat), lon: round(lon) }).toString();
 }
 
+/** The forecast for a cell from `weatherCell`: this site's Wayline server first, then the older forecast path. */
 export async function areaForecast(cell: string) {
+  const params = new URLSearchParams(cell);
+  const point: Point = [Number(params.get('lon')), Number(params.get('lat'))];
+  try {
+    const answer = await serverWeather(thisSite(), point, { signal: AbortSignal.timeout(8000) });
+    return { temperature: Math.round(answer.temperature_c), ...summarize(answer.symbol ?? '') };
+  } catch {
+    // Until every Wayline site runs the server's context module.
+    return legacyForecast(cell);
+  }
+}
+
+async function legacyForecast(cell: string) {
   const url = new URL(import.meta.env.BASE_URL + 'api/weather', document.baseURI);
   url.search = cell;
   const response = await fetch(url, { signal: AbortSignal.timeout(8000) });

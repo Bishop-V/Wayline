@@ -19,7 +19,7 @@ The dialog explains the Commons rules before sign-in: own photos only, the licen
 
 ## How sign-in works
 
-Wayline uses OAuth 2.0 with PKCE as a **non-confidential client**, so there is no client secret anywhere. The browser goes to Meta-Wiki to approve Wayline, comes back to the site with a one-time code, and swaps it for an access token. The swap goes through this site's server at `/api/wikimedia/oauth2/access_token` (see the [Caddyfile](../config/Caddyfile) and `vite.config.mjs`) only so the browser does not depend on cross-origin access to Wikimedia's token endpoint; the server stores nothing. Uploads then go straight from the browser to Commons, using the Action API's `crossorigin` parameter.
+Wayline uses OAuth 2.0 with PKCE as a **non-confidential client**, so there is no client secret anywhere. The browser goes to Meta-Wiki to approve Wayline, comes back to the site with a one-time code, and swaps it for an access token. The swap goes through this site's Wayline server at `/api/wayline/v1/oauth/wikimedia/token` (see the [context module](../server/crates/wayline-context/README.md)), or the older `/api/wikimedia/oauth2/access_token` route in the [Caddyfile](../config/Caddyfile) and `vite.config.mjs` where that server isn't running yet, only so the browser does not depend on cross-origin access to Wikimedia's token endpoint; the server stores nothing. Uploads then go straight from the browser to Commons, using the Action API's `crossorigin` parameter.
 
 Tokens last four hours and live in the tab's session storage. Wikimedia does not currently issue working refresh tokens to non-confidential clients ([T323855](https://phabricator.wikimedia.org/T323855)), so contributors sign in again after that.
 

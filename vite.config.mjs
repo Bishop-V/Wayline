@@ -10,7 +10,11 @@ import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
+// The Wayline server (`wayline serve`), for the parts of the site it already answers.
+const wayline = process.env.WAYLINE_SERVER || 'http://127.0.0.1:8100';
 const api = {
+  '/api/wayline/': { target: wayline, changeOrigin: true },
+  '/.well-known/wayline-server': { target: wayline, changeOrigin: true },
   '^/api/valhalla/(route|status|isochrone)$': {
     target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),
   },
