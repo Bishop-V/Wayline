@@ -3,7 +3,10 @@ use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 use axum::Router;
 use serde::de::DeserializeOwned;
 
-use crate::Validate;
+use crate::{
+    Metrics, Validate,
+    http::{HttpClient, Upstream, UpstreamSettings},
+};
 
 /// One feature area of the server: search, places, routing, transit and so on.
 ///
@@ -76,16 +79,52 @@ pub struct Release {
     pub path: PathBuf,
 }
 
-/// Services every module may use. Grows as the shared HTTP client, caches and the traits
-/// between modules arrive.
-#[derive(Debug, Clone, Default)]
+/// Services every module may use: the shared outbound HTTP client and the server's metrics.
+/// Grows as caches and the traits between modules arrive.
+#[derive(Debug, Clone)]
 pub struct Shared {
-    _private: (),
+    http: HttpClient,
+    metrics: Arc<Metrics>,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Shared {
-    /// The shared services for one server.
+    /// The shared services for one server, with metrics of their own.
     pub fn new() -> Self {
-        Self::default()
+        Self::with_metrics(Arc::new(Metrics::default()))
+    }
+
+    /// The shared services, recording into the server's metrics.
+    pub fn with_metrics(metrics: Arc<Metrics>) -> Self {
+        Self {
+            http: HttpClient::default(),
+            metrics,
+        }
+    }
+
+    /// The metrics modules and their upstreams record into.
+    pub fn metrics(&self) -> &Arc<Metrics> {
+        &self.metrics
+    }
+
+    /// An outside service for a module to call, named for metrics (`weather`, `valhalla`), with
+    /// its own limits. Every upstream shares one connection pool. Call it once per service in
+    /// [`Module::build`] and keep the result. Fails only if the HTTP client can't be set up.
+    pub fn upstream(
+        &self,
+        name: &'static str,
+        settings: &UpstreamSettings,
+    ) -> anyhow::Result<Upstream> {
+        Ok(Upstream::new(
+            name,
+            self.http.get()?,
+            settings,
+            Arc::clone(&self.metrics),
+        ))
     }
 }
