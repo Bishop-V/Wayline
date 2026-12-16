@@ -172,6 +172,12 @@ pub async fn build_modules(
     {
         modules.add_legacy(crate::legacy::accounts(&accounts));
     }
+    if let Some(search) = modules
+        .add::<wayline_search::Search>(settings, shared)
+        .await?
+    {
+        modules.add_legacy(crate::legacy::search(&search));
+    }
     // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)

@@ -1,6 +1,30 @@
 # wayline-search
 
-Wayline's place search. Layer 2. For now it holds the search index: `wayline-build` writes it and the server will read it. The `search` module's endpoints (`/search`, `/search/suggest`, `/reverse`) and the Photon fallback for places outside the index come next, as the [port plan](../../../docs/backend/port-plan.md) sets out for phase 4.
+The `search` module: Wayline's place search. Layer 2. It holds the search index, which `wayline-build` writes and the server will read, and the Photon fallback for places outside the index, which for now answers the web app's old `/api/geocode` path. The v1 endpoints (`/search`, `/search/suggest`, `/reverse`) come next, as the [port plan](../../../docs/backend/port-plan.md) sets out for phase 4.
+
+## Settings
+
+Off unless `wayline.toml` has a `[modules.search]` section. Every key has a default; the example settings file lists them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `photon_url` | Photon's public server | A Photon-compatible geocoder's `/api/` address. Empty turns the fallback off, and `/api/geocode` is then not served |
+| `photon_spacing_ms` | 1000 for the public server, 0 for any other | The least time between two calls to the geocoder |
+| `photon_max_waiting` | 4 | Searches that may wait for their turn; more are answered 429 |
+| `cache_entries` | 500 | Geocoder answers kept |
+| `cache_hours` | 6 | How long an answer is kept |
+| `http.timeout_ms` | 6500 | And the other [outbound limits](../wayline-kit/README.md) |
+
+## The Photon fallback
+
+`GET /api/geocode` is a port of the web app's `scripts/geocoder.mjs`, rule for rule, so the Node middleware can stop with no change in the browser. It's a compatibility route: it answers in the old shape, not as a problem, and isn't in the OpenAPI description.
+
+- **The search.** `q` with its spaces tidied, at most 200 characters, `lang=en`, and `limit` from 1 to 10 (8 when not given). A missing or empty `q` is a bare 400.
+- **The position.** `lat` and `lon` are passed on only together, rounded to a tenth of a degree (about 11 km), with `zoom` rounded and held to 0 to 18.
+- **Nothing of the visitor's** is passed on: no address, cookies or headers. The geocoder sees Wayline's own `User-Agent`.
+- **Taking turns.** Calls are spaced by `photon_spacing_ms`. A search that would wait behind `photon_max_waiting` others is a bare 429, as is a 429 from the geocoder. Anything else that goes wrong, including an answer that isn't JSON, is a bare 503.
+- **The cache.** Answers are kept by their tidied query for `cache_hours`, the least recently used going first when full. The same search asked twice at once goes to the geocoder once. A failure is never kept.
+- Answers go back as the geocoder sent them, with `Cache-Control: public, max-age=3600`.
 
 ## The index
 
@@ -24,12 +48,14 @@ Words are split on letters and digits only, so a name written without spaces, as
 
 ## Where things are
 
+- `lib.rs`: the module, its settings and the `/api/geocode` handler
 - `index.rs`: the fields, the word splitter, `IndexWriter`, `SearchIndex` and the ranking
+- `photon.rs`: the geocoder's query, cache and turn-taking
 
 ## Depends on
 
-tantivy (no zstd, so no C code), serde and anyhow. Nothing from the rest of the workspace yet.
+tantivy (no zstd, so no C code), axum, tokio, serde and anyhow, and `wayline-kit` for the shared outbound client.
 
 ## Tests
 
-`cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version.
+`cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/api/geocode` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. No test reaches the network.

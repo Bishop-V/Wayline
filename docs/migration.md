@@ -481,6 +481,20 @@ A site served by Caddy alone, without the preview server, uses the `/api/geocode
 
 **Check:** with the map on the region, search `Vancouver`, `Halifax` or `Denver` (or any city outside the region). The city shows in the suggestions with its province or state, and opening it moves the map there. Search a well-known station in that city: its page opens with an address and Directions. Search a street there by name with the city after it. A credit line for Photon shows under the suggestions.
 
+### Search beyond the region from the Rust server
+
+The Rust server's `search` module answers `/api/geocode` the same way, with the same spacing, cache, rounding and limits, so the preview server's geocoder can stop. It stays off until a `[modules.search]` section is added to `wayline.toml`. Its settings replace the two environment variables: `photon_url` (empty turns it off) and `photon_spacing_ms` (unset means 1000 for the public server and 0 for any other). The example settings file lists them all.
+
+When moving over, add the section and restart `wayline`. Then send `/api/geocode` to the Rust server: in [config/Caddyfile](../config/Caddyfile), replace the `/api/geocode` block with the one below; where the preview server serves the site, add it to Caddy's site block ahead of the route to the preview server. Unlike the old block, this one may use Photon's public server, since the Rust server spaces and caches its calls.
+
+```caddyfile
+handle /api/geocode {
+	reverse_proxy 127.0.0.1:8100
+}
+```
+
+Use the address `wayline` listens on (`listen` in `wayline.toml`). **Check:** `curl -s 'http://127.0.0.1:8100/api/geocode?q=Vancouver' | head -c 200` shows Photon's answer, and the search check above still passes on the site.
+
 ## Good to know practical details
 
 Place pages now show a **Good to know** section on Overview whenever OpenStreetMap tags at least two practical facts (parking, wheelchair access, toilets, reservations, payment methods, takeaway or delivery, outdoor seating, Wi-Fi, dogs allowed, smoking). Places outside the regional catalog read these tags live from OpenStreetMap after a pull and build. Inside the region, rebuild the place catalog so `poi-details` carries them, then build:
