@@ -4,6 +4,7 @@
   lib,
   rustPlatform,
   rustc,
+  cacert,
 }:
 
 let
@@ -36,6 +37,9 @@ rustPlatform.buildRustPackage {
     "wayline"
   ];
   cargoTestFlags = [ "--workspace" ];
+  # The outbound HTTP client loads the system's certificate authorities when it is built, and
+  # the build sandbox has none, so the tests get nixpkgs' bundle.
+  nativeCheckInputs = [ cacert ];
 
   meta = {
     description = "Wayline server: search, places, routing and transit for Wayline map apps";
