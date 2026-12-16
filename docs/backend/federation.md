@@ -79,9 +79,9 @@ One program, with subcommands:
 
 | Command | What it does |
 | --- | --- |
-| `wayline init` | Writes a commented `wayline.toml`. Asks for the domain, name, contact, kind and modules, or takes them as flags for scripts (`--id`, `--name`, `--operator`, `--contact`, `--kind`, `--coverage-bbox`). Refuses to overwrite a file unless told to |
+| `wayline init` | Writes a short, commented `wayline.toml`. Asks for the domain, name, operator, contact, kind and area at a terminal, or takes them as flags for scripts (`--id`, `--name`, `--operator`, `--contact`, `--kind`, `--coverage-bbox`, `--listen`, `--yes`). Checks the result before writing, and refuses to overwrite a file without `--force` |
 | `wayline check` | Reads and checks the settings, then stops. Every error names the setting |
-| `wayline doctor` | Checks a setup end to end and prints what to fix: settings valid, addresses free, the id looks like a domain, coverage set for an overlay, and, with `--public`, that `https://<id>/.well-known/wayline-server` answers with this server's document and allows any origin |
+| `wayline doctor` | Prints what to fix before going public: the settings check, then warnings for a test id, a missing operator, contact, area or privacy policy, and metrics on a public address; then asks the server running on its local address which server it is. It prints the `curl` command that shows what apps see from outside. A `--public` check that fetches the domain itself comes with the shared HTTP client in phase 1 |
 | `wayline serve` | Runs the server. What the program did before this command existed |
 | `wayline spec` | Prints the API's OpenAPI description |
 | `wayline version` | Prints the version and the API versions |
@@ -92,8 +92,8 @@ Later commands, each with the step that needs it: `wayline key` (make and show t
 
 | Way | For | What is in the repository |
 | --- | --- | --- |
-| Container image | Anyone with Docker or Podman | A `Dockerfile` that builds a small static image, and a `compose.yaml` that runs it with Caddy for HTTPS |
-| Static binary | A plain Linux server, no containers | A musl build for x86 and ARM, run by a short systemd unit in the docs |
+| Container image | Anyone with Docker or Podman | A `Dockerfile` that builds a small image around the static program, and `server/deploy/compose.yaml`, which runs it with Caddy for HTTPS |
+| Static binary | A plain Linux server, no containers | A musl build for x86 and ARM, run by the systemd unit in `server/deploy/` |
 | NixOS module | NixOS hosts, including Wayline's own | `services.wayline`, phase 0 step 6 |
 
 HTTPS comes from Caddy in front, as on Wayline's own hosts, because it gets certificates automatically and needs a two-line config. The server itself speaks plain HTTP on a local address.
@@ -104,7 +104,7 @@ HTTPS comes from Caddy in front, as on Wayline's own hosts, because it gets cert
 2. `wayline init` and answer the questions.
 3. `wayline doctor`.
 4. Point Caddy at the server (the compose file does this already).
-5. `wayline doctor --public` once the domain points at the server.
+5. Once the domain points at the server, the `curl` command `wayline doctor` prints shows what apps see.
 
 The operator guide, `server/RUNNING.md`, walks through exactly this.
 
@@ -141,7 +141,7 @@ Small choices made while building, so they can be revisited:
 - **Coverage in settings** is a list of rings or, with `init --coverage-bbox`, a box. A GeoJSON file setting comes when someone needs large, detailed areas.
 - **No built-in HTTPS.** Caddy in front is simpler and already how Wayline runs.
 - **The development id** is `wayline.test`, under a domain reserved for testing, so a forgotten setting can never claim a real domain. `wayline doctor` warns about it.
-- **No install script piped to a shell.** Installing is a container pull, a binary download or a NixOS option, each of which can be checked.
+- **No install script piped to a shell.** Installing is a container build, a binary build or a NixOS option, each of which can be checked. Published images and binaries come once releases start.
 
 ## Review of the plan
 
