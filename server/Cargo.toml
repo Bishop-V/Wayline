@@ -15,12 +15,14 @@ publish = false
 wayline-model = { path = "crates/wayline-model" }
 wayline-kit = { path = "crates/wayline-kit" }
 wayline-accounts = { path = "crates/wayline-accounts" }
+wayline-context = { path = "crates/wayline-context" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.
 anyhow = "1"
 axum = "0.8"
 base64 = "0.22"
 bytes = "1"
+httpdate = "1"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.3"
 # Outbound HTTP for modules. TLS is rustls with the ring provider, so no OpenSSL or aws-lc.

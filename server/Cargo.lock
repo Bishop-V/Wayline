@@ -2332,6 +2332,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wayline-context"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "httpdate",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "utoipa",
+ "wayline-kit",
+ "wayline-model",
+]
+
+[[package]]
 name = "wayline-kit"
 version = "0.1.0"
 dependencies = [
@@ -2373,6 +2389,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "wayline-accounts",
+ "wayline-context",
  "wayline-kit",
  "wayline-model",
 ]

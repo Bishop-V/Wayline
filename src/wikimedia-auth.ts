@@ -122,20 +122,32 @@ async function fetchUsername(token: string) {
   return user.name;
 }
 
-async function exchange(code: string, pending: PendingSignIn): Promise<WikimediaSession> {
-  const response = await fetch(new URL(settings.tokenUrl, base), {
+// The token path from before this site ran a Wayline server, tried when the server isn't there.
+const legacyTokenUrl = 'api/wikimedia/oauth2/access_token';
+
+async function postToken(url: string, form: URLSearchParams) {
+  return fetch(new URL(url, base), {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      client_id: clientId,
-      redirect_uri: redirectUri(),
-      code_verifier: pending.verifier,
-    }),
+    body: form,
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
   });
+}
+
+async function exchange(code: string, pending: PendingSignIn): Promise<WikimediaSession> {
+  const form = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    client_id: clientId,
+    redirect_uri: redirectUri(),
+    code_verifier: pending.verifier,
+  });
+  let response = await postToken(settings.tokenUrl, form).catch(() => undefined);
+  // No JSON at all means no Wayline server answered: it isn't running on this site yet.
+  const answered = response?.headers.get('Content-Type')?.includes('json');
+  if (!answered && settings.tokenUrl !== legacyTokenUrl) response = await postToken(legacyTokenUrl, form);
+  if (!response) throw new Error('Wikimedia sign-in did not finish. Please try again.');
   const body = await response.json().catch(() => undefined) as { access_token?: string; expires_in?: number } | undefined;
   if (!response.ok || !body?.access_token) throw new Error('Wikimedia sign-in did not finish. Please try again.');
   const expires = Date.now() + Math.max(60, Number(body.expires_in) || 4 * 3600) * 1000;

@@ -47,9 +47,17 @@ export class ServerUnreachable extends Error {
 
 type Options = {
   signal?: AbortSignal;
+  /** Query parameters, such as a position. */
+  query?: Record<string, string>;
   /** For tests. */
   fetch?: typeof fetch;
 };
+
+/** This site's own Wayline server: the API under the site's base path. */
+export function thisSite(): URL {
+  const base = typeof document === 'undefined' ? 'http://localhost/' : document.baseURI;
+  return new URL(import.meta.env?.BASE_URL ?? './', base);
+}
 
 /**
  * GETs a JSON path from a Wayline server. `server` is the server's root, such as
@@ -59,6 +67,7 @@ export async function getJson<P extends JsonGetPath>(server: string | URL, path:
   const root = new URL(server);
   if (!root.pathname.endsWith('/')) root.pathname += '/';
   const url = new URL(path.replace(/^\//, ''), root);
+  if (options.query) url.search = new URLSearchParams(options.query).toString();
   const send = options.fetch ?? fetch;
   let response: Response;
   try {
@@ -87,3 +96,14 @@ export const serverMeta = (server: string | URL, options?: Options) => getJson(s
 
 /** A server's own document, from its domain's well-known address. */
 export const serverDocument = (server: string | URL, options?: Options) => getJson(server, '/.well-known/wayline-server', options);
+
+/** The next hour's forecast near a position, from `/weather`. */
+export const serverWeather = (server: string | URL, [lon, lat]: readonly [number, number], options?: Options) =>
+  getJson(server, '/api/wayline/v1/weather', { ...options, query: { lat: String(lat), lon: String(lon) } });
+
+/** The air quality index at each position, in the same order, from `/air-quality`. */
+export const serverAirQuality = (server: string | URL, points: readonly (readonly [number, number])[], options?: Options) =>
+  getJson(server, '/api/wayline/v1/air-quality', {
+    ...options,
+    query: { lat: points.map(([, lat]) => lat.toFixed(3)).join(','), lon: points.map(([lon]) => lon.toFixed(3)).join(',') },
+  });

@@ -116,6 +116,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     struct Doc;
 
     let mut doc = Doc::openapi();
+    doc.merge(wayline_context::openapi());
     // cargo xtask new-module adds each module's description above this line.
     doc.info.version = API_VERSION.to_owned();
     doc

@@ -49,24 +49,49 @@ test('air quality samples cover the whole view, wherever it is', () => {
   assert.equal(layers.aqiBand(35, 'european').label, 'Fair');
 });
 
-test('air quality uses European AQI in Europe and US AQI elsewhere', async () => {
+test('air quality asks this site\'s server and picks European AQI in Europe, US AQI elsewhere', async () => {
   const originalFetch = globalThis.fetch;
+  const asked: URL[] = [];
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
-    assert.equal(url.searchParams.get('current'), 'european_aqi,us_aqi');
-    return new Response(JSON.stringify([
-      { current: { european_aqi: 35, us_aqi: 75 } },
-      { current: { european_aqi: 35, us_aqi: 75 } },
-      { current: { european_aqi: 35, us_aqi: 75 } },
-    ]), { headers: { 'Content-Type': 'application/json' } });
+    asked.push(url);
+    assert.equal(url.pathname, '/api/wayline/v1/air-quality');
+    assert.equal(url.searchParams.get('lat'), '48.860,51.050,35.680');
+    assert.equal(url.searchParams.get('lon'), '2.350,-114.070,139.690');
+    const reading = { european_aqi: 35, us_aqi: 75 };
+    return new Response(JSON.stringify({
+      source: { server: 'maps.example.org', name: 'Example' },
+      provider: { name: 'Open-Meteo', url: 'https://open-meteo.com/', licence: 'CC-BY-4.0' },
+      readings: [{ lat: 48.85, lon: 2.35, ...reading }, { lat: 51.05, lon: -114.05, ...reading }, { lat: 35.7, lon: 139.7, ...reading }],
+    }), { headers: { 'Content-Type': 'application/json' } });
   };
   try {
-    const readings = await layers.airQualityAt([[2.35, 48.86], [-114.07, 51.05], [139.69, 35.68]]);
+    const readings = await layers.airQualityAt([[2.35, 48.86], [-114.07, 51.05], [139.69, 35.68]], undefined, 'https://maps.example.org/');
+    assert.equal(asked.length, 1);
     assert.deepEqual(readings, [
       { point: [2.35, 48.86], aqi: 35, scale: 'european' },
       { point: [-114.07, 51.05], aqi: 75, scale: 'us' },
       { point: [139.69, 35.68], aqi: 75, scale: 'us' },
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('air quality goes to the provider when this site has no Wayline server yet', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/api/wayline/')) return new Response('Not found', { status: 404 });
+    assert.equal(url.searchParams.get('current'), 'european_aqi,us_aqi');
+    return new Response(JSON.stringify([
+      { current: { european_aqi: 35, us_aqi: 75 } },
+      { current: { european_aqi: 35, us_aqi: null } },
+    ]), { headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const readings = await layers.airQualityAt([[2.35, 48.86], [-123.12, 49.28]], undefined, 'https://maps.example.org/');
+    assert.deepEqual(readings, [{ point: [2.35, 48.86], aqi: 35, scale: 'european' }]);
   } finally {
     globalThis.fetch = originalFetch;
   }

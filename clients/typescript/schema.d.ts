@@ -21,6 +21,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/air-quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Air quality at a set of positions
+         * @description The current European and United States air quality indexes at each position, such as a
+         *     grid over the map view. Positions are rounded to 0.05 degrees (about 5 km) before the
+         *     provider is asked, and readings are cached for 15 minutes.
+         */
+        get: operations["air_quality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/meta": {
         parameters: {
             query?: never;
@@ -38,6 +60,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/oauth/wikimedia/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish signing in to Wikimedia
+         * @description Trades a Wikimedia sign-in code (or a refresh token) for an access token, for uploading
+         *     photos to Wikimedia Commons in the person's name. The body is the standard OAuth 2.0 token
+         *     form with PKCE, as `application/x-www-form-urlencoded`. The answer is never cached and sets
+         *     no cookies.
+         */
+        post: operations["token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/openapi.json": {
         parameters: {
             query?: never;
@@ -47,6 +92,28 @@ export interface paths {
         };
         /** This API's OpenAPI description, the same as `server/openapi.json` in the repository. */
         get: operations["openapi_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/weather": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The weather near a place
+         * @description The next hour's forecast for the grid point nearest the position, rounded to 0.05 degrees
+         *     (about 5 km) before the provider is asked. Answers are cached until the provider says the
+         *     forecast changes, so they carry a `Cache-Control` max-age.
+         */
+        get: operations["weather"];
         put?: never;
         post?: never;
         delete?: never;
@@ -102,6 +169,43 @@ export interface components {
             kind: "sign-in";
             /** @description Where people sign in. */
             sign_in_url: string;
+        };
+        /**
+         * @description The answer to `GET /api/wayline/v1/air-quality`: the current air quality index at each
+         *     position asked for.
+         */
+        AirQuality: {
+            /** @description Who provided the readings. */
+            provider: components["schemas"]["Provider"];
+            /** @description One reading for each position asked for, in the same order. */
+            readings: components["schemas"]["AirReading"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+        };
+        /** @description The air quality at one position, rounded to a grid of 0.05 degrees (about 5 km). */
+        AirReading: {
+            /**
+             * Format: int32
+             * @description The European air quality index (0 and up; above 100 is extremely poor). Missing when
+             *     the provider has no reading here.
+             */
+            european_aqi?: number | null;
+            /**
+             * Format: double
+             * @description The grid point's latitude, in degrees.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description The grid point's longitude, in degrees.
+             */
+            lon: number;
+            /**
+             * Format: int32
+             * @description The United States air quality index (0 to 500). Missing when the provider has no
+             *     reading here.
+             */
+            us_aqi?: number | null;
         };
         /** @description A GeoJSON `MultiPolygon` with longitude and latitude in degrees, simplified. */
         Coverage: {
@@ -204,6 +308,18 @@ export interface components {
             /** @description The problem type: `/api/wayline/v1/problems/<slug>`. */
             type: string;
         };
+        /**
+         * @description Who provides the data behind an answer, credited as its licence asks. Apps show it beside
+         *     the data.
+         */
+        Provider: {
+            /** @description The licence the data is under, as an SPDX id where there is one: `CC-BY-4.0`. */
+            licence: string;
+            /** @description The provider's name, for people: `MET Norway`. */
+            name: string;
+            /** @description The provider's web page. */
+            url: string;
+        };
         /** @description The answer to `GET /readyz`. */
         ReadyReport: {
             /** @description The modules that aren't ready, with the reason each gave. */
@@ -273,6 +389,57 @@ export interface components {
             /** @description The server's id, as in its [`ServerDocument`]. */
             server: string;
         };
+        /**
+         * @description The answer to `GET /api/wayline/v1/weather`: the forecast for the next hour near a place.
+         *
+         *     The position is rounded to a grid of 0.05 degrees (about 5 km) before the provider is asked,
+         *     and the answer is for that grid point, so nearby places share one answer.
+         */
+        Weather: {
+            /**
+             * Format: double
+             * @description The grid point the forecast is for, latitude in degrees.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description The grid point the forecast is for, longitude in degrees.
+             */
+            lon: number;
+            /** @description Who made the forecast. */
+            provider: components["schemas"]["Provider"];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /**
+             * @description The sky and precipitation for the next hours as a symbol code, such as `clearsky_day`,
+             *     `partlycloudy_night` or `lightrain`. Missing when the provider gave none.
+             */
+            symbol?: string | null;
+            /**
+             * Format: double
+             * @description The air temperature, in degrees Celsius.
+             */
+            temperature_c: number;
+            /** @description The time the forecast is for, in RFC 3339. */
+            time: string;
+        };
+        /**
+         * @description The answer to `POST /api/wayline/v1/oauth/wikimedia/token`: a Wikimedia access token for
+         *     the person signing in, to upload photos to Wikimedia Commons in their name.
+         */
+        WikimediaToken: {
+            /** @description The access token. */
+            access_token: string;
+            /**
+             * Format: int64
+             * @description Seconds until the access token stops working.
+             */
+            expires_in?: number | null;
+            /** @description A token that gets a new access token, when Wikimedia gave one. */
+            refresh_token?: string | null;
+            /** @description The token type, `Bearer`. */
+            token_type: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -298,6 +465,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerDocument"];
+                };
+            };
+        };
+    };
+    air_quality: {
+        parameters: {
+            query: {
+                /**
+                 * @description Latitudes in degrees, separated by commas
+                 * @example -33.87,52.52
+                 */
+                lat: string;
+                /**
+                 * @description Longitudes in degrees, separated by commas, as many as latitudes (at most 64)
+                 * @example 151.21,13.40
+                 */
+                lon: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A reading for each position, in the order asked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AirQuality"];
+                };
+            };
+            /** @description Missing or invalid positions, or more than 64 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The provider couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -331,6 +547,49 @@ export interface operations {
             };
         };
     };
+    token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `grant_type` (`authorization_code` or `refresh_token`), `client_id`, and either `code`, `redirect_uri` and `code_verifier`, or `refresh_token` */
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": unknown;
+            };
+        };
+        responses: {
+            /** @description The access token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikimediaToken"];
+                };
+            };
+            /** @description An incomplete form, or Wikimedia refused the code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Wikimedia couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     openapi_json: {
         parameters: {
             query?: never;
@@ -347,6 +606,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    weather: {
+        parameters: {
+            query: {
+                /** @description Latitude in degrees, -90 to 90 */
+                lat: number;
+                /** @description Longitude in degrees, -180 to 180 */
+                lon: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The forecast */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Weather"];
+                };
+            };
+            /** @description A missing or invalid position */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The forecast provider couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

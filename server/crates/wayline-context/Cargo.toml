@@ -1,0 +1,27 @@
+[package]
+name = "wayline-context"
+description = "Weather, air quality and the Wikimedia sign-in for the Wayline server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+httpdate.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utoipa.workspace = true
+wayline-kit.workspace = true
+wayline-model.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+httpdate.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

@@ -512,6 +512,26 @@ Any later `npm run data:prepare` run fetches missing ranges too, so this step on
 
 **Check:** `curl -sI "https://<your site>/wayline/maps/fonts/Noto%20Sans%20Regular/7680-7935.pbf"` answers 200, and the browser console shows no glyph 404s while you pan around a city whose names use accents beyond Western European ones.
 
+## Weather, air quality and Wikimedia sign-in from the Wayline server
+
+The app now asks the site's Wayline server (`wayline serve`, see [server/RUNNING.md](../server/RUNNING.md)) for the weather card, the air quality layer and the Wikimedia sign-in for Commons uploads, under `/api/wayline/v1/`. The server rounds positions to about 5 km before asking MET Norway or Open-Meteo, keeps answers for as long as the provider allows, and sends nothing about the visitor. Until the server runs on a site, the app falls back to the older routes (`/api/weather`, Open-Meteo straight from the browser, `/api/wikimedia/oauth2/access_token`), so a pull and a build change nothing on their own.
+
+To switch a site over, turn the context module on in the server's settings and start it:
+
+```toml
+[modules.context]
+enabled = true
+```
+
+```sh
+wayline check --config /etc/wayline/wayline.toml
+sudo systemctl restart wayline   # or however the server is run
+```
+
+The preview server passes `/api/wayline/` and `/.well-known/wayline-server` to `http://127.0.0.1:8100` (change it with `WAYLINE_SERVER`). A site served by Caddy alone gets the same from the `@wayline` block in [config/Caddyfile](../config/Caddyfile); restart Caddy after pulling. Leave the older routes in place until the server has run for a while: the app only uses them when the server doesn't answer.
+
+**Check:** `curl -s "https://<your site>/wayline/api/wayline/v1/weather?lat=49.28&lon=-123.12"` answers JSON with `temperature_c` and the MET Norway credit, and a second call within the hour comes back at once from the server's cache, with a smaller `max-age`. On the map, the weather card shows, the air quality layer draws, and signing in to Wikimedia from a place's photos still finishes.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
