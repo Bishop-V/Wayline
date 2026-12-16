@@ -37,6 +37,15 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 
 `SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
 
+## Limits
+
+The same limits as the Node service: 30 failed sign-ins per visitor and 10 per username every 15 minutes, and 20 new accounts per visitor every hour.
+
+- An attempt is counted before the slow password check, and given back if the check never ran or the request succeeded, so guesses sent all at once can't get past the limit.
+- IPv6 visitors are counted by their /64 network, since one home or phone usually holds a whole /64.
+- The username limit means someone can keep a username's owner from signing in for 15 minutes by guessing wrong ten times. The Node service works the same way; it trades that for slowing down guessing aimed at one account from many addresses.
+- Counts live in memory and start again when the server restarts or once a day.
+
 ## Depends on
 
 `wayline-kit`, axum, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, serde_json and tokio.

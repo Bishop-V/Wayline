@@ -606,6 +606,35 @@ async fn too_many_wrong_passwords_slow_the_guessing_down() {
     assert_eq!(blocked.status, 429);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn guesses_sent_at_once_still_stop_at_the_limit() {
+    let site = Site::new().await;
+    let mut call = site.browser();
+    call.post(
+        "register",
+        json!({ "username": "finn", "password": PASSWORD }),
+    )
+    .await;
+    let mut guesses = tokio::task::JoinSet::new();
+    for _ in 0..15 {
+        let mut guesser = site.browser();
+        guesses.spawn(async move {
+            guesser
+                .post(
+                    "sign-in",
+                    json!({ "username": "finn", "password": "a wrong guess!" }),
+                )
+                .await
+                .status
+        });
+    }
+    let statuses = guesses.join_all().await;
+    let checked = statuses.iter().filter(|status| **status == 401).count();
+    let refused = statuses.iter().filter(|status| **status == 429).count();
+    assert_eq!(checked, 10, "{statuses:?}");
+    assert_eq!(refused, 5, "{statuses:?}");
+}
+
 /// A copy of an accounts file made by the Node service (see `fixtures/README.md`), in a fresh
 /// folder, so the test never changes the fixture.
 fn copy_of_node_file() -> std::path::PathBuf {

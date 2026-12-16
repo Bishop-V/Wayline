@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     hash::{BuildHasher, Hash, RandomState},
+    net::{IpAddr, Ipv6Addr},
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
@@ -52,6 +53,9 @@ impl Attempts {
 
     fn with<T>(&self, now: Instant, work: impl FnOnce(&mut State) -> T) -> T {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        // A new secret makes every old key unreadable, so all counts start again at once. A
+        // visitor who knows when that happens gets a fresh allowance then, at most once a day,
+        // which is the price of keeping nothing that could follow them between days.
         if now.duration_since(state.rotated) >= ROTATE {
             state.hasher = RandomState::new();
             state.rotated = now;
@@ -61,10 +65,7 @@ impl Attempts {
     }
 
     /// Whether `key` has used up its attempts for now.
-    pub(crate) fn blocked(&self, key: &(impl Hash + ?Sized)) -> bool {
-        self.blocked_at(key, Instant::now())
-    }
-
+    #[cfg(test)]
     fn blocked_at(&self, key: &(impl Hash + ?Sized), now: Instant) -> bool {
         self.with(now, |state| {
             let hashed = state.hasher.hash_one(key);
@@ -74,12 +75,25 @@ impl Attempts {
         })
     }
 
-    /// Counts one attempt for `key`.
-    pub(crate) fn count(&self, key: &(impl Hash + ?Sized)) {
-        self.count_at(key, Instant::now());
+    /// Counts one attempt for `key`, whether or not it has any left.
+    #[cfg(test)]
+    fn count_at(&self, key: &(impl Hash + ?Sized), now: Instant) {
+        self.add_at(key, now, None);
     }
 
-    fn count_at(&self, key: &(impl Hash + ?Sized), now: Instant) {
+    /// Counts one attempt for `key` if it has any left, checking and counting in one step, so
+    /// requests that arrive together can't all pass the check before any of them is counted.
+    /// Gives `false`, and counts nothing, when `key` has used up its attempts.
+    pub(crate) fn reserve(&self, key: &(impl Hash + ?Sized)) -> bool {
+        self.reserve_at(key, Instant::now())
+    }
+
+    fn reserve_at(&self, key: &(impl Hash + ?Sized), now: Instant) -> bool {
+        self.add_at(key, now, Some(self.limit))
+    }
+
+    /// Adds one attempt, unless `limit` is given and already reached. Gives whether it added.
+    fn add_at(&self, key: &(impl Hash + ?Sized), now: Instant, limit: Option<u32>) -> bool {
         self.with(now, |state| {
             let hashed = state.hasher.hash_one(key);
             let window = self.window;
@@ -92,6 +106,9 @@ impl Attempts {
                     start: now,
                     count: 0,
                 };
+            }
+            if limit.is_some_and(|limit| entry.count >= limit) {
+                return false;
             }
             entry.count = entry.count.saturating_add(1);
             if state.seen.len() > MOST_KEYS {
@@ -109,6 +126,18 @@ impl Attempts {
                     state.seen.remove(&oldest);
                 }
             }
+            true
+        })
+    }
+
+    /// Gives back one attempt that [`Attempts::reserve`] took, when it turned out not to count,
+    /// such as a sign-in that succeeded.
+    pub(crate) fn release(&self, key: &(impl Hash + ?Sized)) {
+        self.with(Instant::now(), |state| {
+            let hashed = state.hasher.hash_one(key);
+            if let Some(entry) = state.seen.get_mut(&hashed) {
+                entry.count = entry.count.saturating_sub(1);
+            }
         });
     }
 
@@ -121,11 +150,51 @@ impl Attempts {
     }
 }
 
+/// The address that limits are counted by. One home or phone usually has a whole IPv6 /64
+/// network, so an IPv6 address counts by its first 64 bits; an IPv4 address written as IPv6
+/// counts as the IPv4 address.
+pub(crate) fn visitor_key(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V4(_) => address,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let network = u128::from(v6) & !((1_u128 << 64) - 1);
+                IpAddr::V6(Ipv6Addr::from(network))
+            }
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
     use super::Attempts;
+
+    #[test]
+    fn reserving_counts_only_while_attempts_are_left() {
+        let attempts = Attempts::new(2, Duration::from_secs(60));
+        let start = Instant::now();
+        assert!(attempts.reserve_at("carmen", start));
+        assert!(attempts.reserve_at("carmen", start));
+        assert!(!attempts.reserve_at("carmen", start));
+        assert!(attempts.blocked_at("carmen", start));
+        attempts.release("carmen");
+        assert!(!attempts.blocked_at("carmen", start));
+        assert!(attempts.reserve_at("carmen", start));
+        assert!(attempts.reserve_at("carmen", start + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn ipv6_visitors_are_counted_by_their_network() {
+        use std::net::IpAddr;
+        let key = |text: &str| super::visitor_key(text.parse::<IpAddr>().expect("an address"));
+        assert_eq!(key("2001:db8:1:2:aaaa::1"), key("2001:db8:1:2:bbbb::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("::ffff:192.0.2.7"), key("192.0.2.7"));
+        assert_ne!(key("192.0.2.7"), key("192.0.2.8"));
+    }
 
     #[test]
     fn blocks_after_the_limit_until_the_window_ends() {

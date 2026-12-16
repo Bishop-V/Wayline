@@ -4,7 +4,10 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use axum::{
@@ -19,6 +22,7 @@ use serde_json::{Map, Value, json};
 use wayline_kit::Visitor;
 
 use crate::{
+    attempts::visitor_key,
     osm::OsmServer,
     service::{Answer, CookieChange, Refusal, SESSION_DAYS, Service},
     store::AccountStore,
@@ -122,6 +126,8 @@ async fn read_body(body: Body) -> Result<Map<String, Value>, Refusal> {
     }
 }
 
+static MISSING_VISITOR_LOGGED: AtomicBool = AtomicBool::new(false);
+
 async fn handle<S: AccountStore, O: OsmServer>(
     State(service): State<Arc<Service<S, O>>>,
     Path(route): Path<String>,
@@ -130,9 +136,17 @@ async fn handle<S: AccountStore, O: OsmServer>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let visitor = visitor.map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |Extension(visitor)| {
-        *visitor.0.expose()
-    });
+    let visitor = match visitor {
+        Some(Extension(visitor)) => visitor_key(*visitor.0.expose()),
+        None => {
+            // Every visitor then shares one set of limits. That fails safe, but it means the
+            // server isn't putting the visitor on requests, so say so once.
+            if !MISSING_VISITOR_LOGGED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("account requests carry no visitor address; limits are shared");
+            }
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        }
+    };
     match answer(&service, &route, visitor, &method, &headers, body).await {
         Ok(answer) => send(
             StatusCode::OK,

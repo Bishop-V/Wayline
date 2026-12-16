@@ -264,6 +264,10 @@ Other settings are in [transit](transit.md#trip-planning).
 
    It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Menu → Account** should appear, and **Sign in with OpenStreetMap** there should come back signed in.
 
+### Accounts in the Rust server
+
+The Rust server has its own accounts module, which reads the same `.data/accounts.db`. It stays off until a `[modules.accounts]` section is added to `wayline.toml`. Leave that section out while the Node accounts service above still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site. When moving over, stop the Node service, add the section with `database` pointing at the same file, restart `wayline`, and point Caddy's `/api/account/*` route at the Rust server.
+
 ## Adding traffic lights and parking
 
 The map draws traffic lights and public restrooms (`amenity=toilets`, leaving out private ones) from zoom 17, and parking lots, with faint diagonal stripes, and their aisles from zoom 16. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.

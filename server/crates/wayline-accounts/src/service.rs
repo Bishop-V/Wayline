@@ -434,19 +434,24 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         if session.is_some() {
             return Err(Refusal::new(409, "You are already signed in."));
         }
-        if self.creations.blocked(&visitor) {
+        // Counted before the slow hash, so requests sent together can't all slip under the
+        // limit, and given back if no account is made.
+        if !self.creations.reserve(&visitor) {
             return Err(Refusal::new(
                 429,
                 "Too many new accounts from here. Try again later.",
             ));
         }
-        let username = check_username(&text(body, "username"))?;
-        let password = check_password(text(body, "password"))?;
-        let hash = blocking(move || password::hash(&password))
-            .await?
-            .map_err(|_| Refusal::went_wrong(500))?;
-        let id = self.store.create(&username, &hash, now_ms()).await?;
-        self.creations.count(&visitor);
+        let created = async {
+            let username = check_username(&text(body, "username"))?;
+            let password = check_password(text(body, "password"))?;
+            let hash = blocking(move || password::hash(&password))
+                .await?
+                .map_err(|_| Refusal::went_wrong(500))?;
+            Ok::<_, Refusal>(self.store.create(&username, &hash, now_ms()).await?)
+        }
+        .await;
+        let id = created.inspect_err(|_| self.creations.release(&visitor))?;
         let cookie = self.start_session(id).await?;
         let account = self.describe(id).await?;
         Ok(Answer::of(json!({ "account": account })).with_cookie(cookie))
@@ -460,31 +465,49 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         body: &Map<String, Value>,
     ) -> Result<Answer, Refusal> {
         let username = text(body, "username").trim().to_lowercase();
-        if self.sign_ins.blocked(&visitor) || self.usernames.blocked(username.as_str()) {
+        // Each try is counted as a failure before the slow check, so a burst of requests can't
+        // try more passwords than the limits allow. A sign-in that succeeds gives its count back.
+        let visitor_left = self.sign_ins.reserve(&visitor);
+        if !visitor_left || !self.usernames.reserve(username.as_str()) {
+            if visitor_left {
+                self.sign_ins.release(&visitor);
+            }
             return Err(Refusal::new(
                 429,
                 "Too many sign-in attempts. Wait a few minutes and try again.",
             ));
         }
-        let account = if username.is_empty() {
-            None
-        } else {
-            self.store.by_username(&username).await?
+        let checked = async {
+            let account = if username.is_empty() {
+                None
+            } else {
+                self.store.by_username(&username).await?
+            };
+            let stored = account
+                .as_ref()
+                .and_then(|account| account.password.clone())
+                .unwrap_or_else(|| self.decoy.to_string());
+            let password = text(body, "password");
+            let matches = blocking(move || password::verify(&password, &stored)).await?;
+            Ok::<_, Refusal>(account.filter(|account| matches && account.password.is_some()))
+        }
+        .await;
+        let account = match checked {
+            Ok(Some(account)) => account,
+            Ok(None) => {
+                return Err(Refusal::new(
+                    401,
+                    "That username and password don\u{2019}t match.",
+                ));
+            }
+            // Nothing was checked, so nothing counts.
+            Err(refusal) => {
+                self.sign_ins.release(&visitor);
+                self.usernames.release(username.as_str());
+                return Err(refusal);
+            }
         };
-        let stored = account
-            .as_ref()
-            .and_then(|account| account.password.clone())
-            .unwrap_or_else(|| self.decoy.to_string());
-        let password = text(body, "password");
-        let matches = blocking(move || password::verify(&password, &stored)).await?;
-        let Some(account) = account.filter(|account| matches && account.password.is_some()) else {
-            self.sign_ins.count(&visitor);
-            self.usernames.count(username.as_str());
-            return Err(Refusal::new(
-                401,
-                "That username and password don\u{2019}t match.",
-            ));
-        };
+        self.sign_ins.release(&visitor);
         self.usernames.clear(username.as_str());
         self.end_session(session).await?;
         let cookie = self.start_session(account.id).await?;
@@ -678,17 +701,14 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         if account.and_then(|account| account.password).is_none() {
             return Err(Refusal::new(400, "Add a username and password first."));
         }
-        if self.sign_ins.blocked(&visitor) {
+        if !self.sign_ins.reserve(&visitor) {
             return Err(Refusal::too_many_attempts());
         }
-        let password = check_password(text(body, "password"))?;
-        if let Err(refusal) = self
-            .check_account_password(session.account_id, text(body, "current"))
-            .await
-        {
-            self.sign_ins.count(&visitor);
-            return Err(refusal);
-        }
+        let password = check_password(text(body, "password"))
+            .inspect_err(|_| self.sign_ins.release(&visitor))?;
+        self.check_account_password(session.account_id, text(body, "current"))
+            .await?;
+        self.sign_ins.release(&visitor);
         let hash = blocking(move || password::hash(&password))
             .await?
             .map_err(|_| Refusal::went_wrong(500))?;
@@ -708,16 +728,12 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         body: &Map<String, Value>,
     ) -> Result<Answer, Refusal> {
         let session = Self::require(session)?;
-        if self.sign_ins.blocked(&visitor) {
+        if !self.sign_ins.reserve(&visitor) {
             return Err(Refusal::too_many_attempts());
         }
-        if let Err(refusal) = self
-            .check_account_password(session.account_id, text(body, "password"))
-            .await
-        {
-            self.sign_ins.count(&visitor);
-            return Err(refusal);
-        }
+        self.check_account_password(session.account_id, text(body, "password"))
+            .await?;
+        self.sign_ins.release(&visitor);
         self.store.delete(session.account_id).await?;
         Ok(Answer::of(json!({ "account": null })).with_cookie(CookieChange::Clear))
     }
