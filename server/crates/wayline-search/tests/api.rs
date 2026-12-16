@@ -257,3 +257,61 @@ async fn bad_requests_are_problems() {
         );
     }
 }
+
+#[tokio::test]
+async fn kinds_of_place_are_searched_by_word_or_category() {
+    let (address, asked) = fake_geocoder().await;
+    let app = app(Some(build_index("kinds")), Some(address)).await;
+
+    // An everyday word for a kind of place, with or without "near me".
+    for uri in [
+        "/search?q=coffee&lat=50&lon=10",
+        "/search?q=Cafes%20near%20me&lat=50&lon=10",
+        "/search?category=coffee&lat=50&lon=10",
+    ] {
+        let (status, _, answer) = get_json(&app, uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(ids(&answer), ["osm:node:1"], "{uri}");
+    }
+    // A category with words narrows by name.
+    let (_, _, answer) = get_json(&app, "/search?category=parks&q=riverside").await;
+    assert_eq!(ids(&answer), ["osm:way:2"]);
+    let (_, _, answer) = get_json(&app, "/search?category=parks&q=mill").await;
+    assert!(ids(&answer).is_empty());
+    // A kind this server has none of stays empty: the worldwide geocoder only knows names.
+    let (_, _, answer) = get_json(&app, "/search?q=gas%20stations").await;
+    assert!(ids(&answer).is_empty());
+    assert!(
+        asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
+
+    let (status, _, answer) = get_json(&app, "/search?category=nightclubs").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["type"], "/api/wayline/v1/problems/invalid-request");
+}
+
+#[tokio::test]
+async fn the_category_chips_come_in_order() {
+    let app = app(None, None).await;
+    let (status, cache, answer) = get_json(&app, "/search/categories").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=86400"));
+    let categories = answer["categories"].as_array().expect("categories");
+    let ids: Vec<&str> = categories
+        .iter()
+        .map(|category| category["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(
+        ids,
+        ["food", "hotels", "bars", "coffee", "parks", "transit"]
+    );
+    assert_eq!(categories[3]["title"], "Coffee");
+    assert_eq!(categories[3]["icon"], "coffee");
+    assert_eq!(
+        categories[3]["kinds"],
+        serde_json::json!(["cafe", "coffee_shop"])
+    );
+}

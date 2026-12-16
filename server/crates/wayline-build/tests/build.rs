@@ -402,6 +402,7 @@ async fn an_extract_becomes_places_and_a_place_store() {
                 near: None,
                 limit: 10,
                 prefix: true,
+                kinds: Vec::new(),
             })
             .expect("a search")
     };

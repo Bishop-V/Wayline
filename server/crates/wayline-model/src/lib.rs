@@ -12,7 +12,10 @@ mod server;
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use problem::{PROBLEM_TYPE_BASE, Problem, ProblemKind};
-pub use search::{FoundIn, Nearby, ResultType, Reverse, SearchResult, SearchResults};
+pub use search::{
+    FoundIn, Nearby, ResultType, Reverse, SearchCategories, SearchCategory, SearchResult,
+    SearchResults,
+};
 pub use server::{
     Access, Coverage, CoverageType, FloorRange, Privacy, ServerDocument, ServerKind, Source,
     is_server_id,

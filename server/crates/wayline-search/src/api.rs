@@ -17,11 +17,11 @@ use axum::{
 use serde::Deserialize;
 use wayline_kit::ApiProblem;
 use wayline_model::{
-    FoundIn, Nearby, Problem, ProblemKind, Provider, ResultType, Reverse, SearchResult,
-    SearchResults,
+    FoundIn, Nearby, Problem, ProblemKind, Provider, ResultType, Reverse, SearchCategories,
+    SearchCategory, SearchResult, SearchResults,
 };
 
-use crate::{Hit, Query, Record, Search, SearchIndex, photon};
+use crate::{Hit, Query, Record, Search, SearchIndex, categories, photon};
 
 /// The longest query accepted, in characters, as for the old geocoder path.
 const LONGEST_QUERY: usize = 200;
@@ -35,6 +35,8 @@ const PLACE_WITHIN_M: f64 = 40.0;
 /// How long answers from the index may be kept by browsers and caches, in seconds. The index
 /// changes only with a new data release.
 const INDEX_MAX_AGE: u32 = 300;
+/// The category list changes only with a new server version.
+const CATEGORIES_MAX_AGE: u32 = 86_400;
 /// The same for answers from the worldwide geocoder, which the server keeps for hours itself.
 const WORLDWIDE_MAX_AGE: u32 = 3_600;
 
@@ -57,6 +59,7 @@ fn photon_provider() -> Provider {
 #[derive(Debug, Deserialize)]
 pub(crate) struct SearchQuery {
     q: Option<String>,
+    category: Option<String>,
     lat: Option<String>,
     lon: Option<String>,
     limit: Option<String>,
@@ -164,25 +167,29 @@ fn cached(max_age: u32, body: impl IntoResponse) -> Response {
         .into_response()
 }
 
-/// Search by name
+/// Search by name or kind of place
 ///
 /// Places, areas and addresses whose names match every word of `q`, best first. With `lat`
-/// and `lon`, nearer results rank higher. Results come from this server's own data; when it
-/// has nothing, the server asks a worldwide geocoder, and those results say `worldwide` in
-/// `found_in`. Neither the query nor the position is written to the logs.
+/// and `lon`, nearer results rank higher. When `q` names a kind of place ("coffee", "gas
+/// stations near me") or `category` is given, the results are places of that kind, nearest
+/// and most important first, and `q` with a `category` narrows them by name. Results come
+/// from this server's own data; when a search by name finds nothing there, the server asks a
+/// worldwide geocoder, and those results say `worldwide` in `found_in`. Neither the query nor
+/// the position is written to the logs.
 #[utoipa::path(
     get,
     path = "/api/wayline/v1/search",
     tag = "search",
     params(
-        ("q" = String, Query, description = "What to look for, 1 to 200 characters"),
+        ("q" = Option<String>, Query, description = "What to look for, 1 to 200 characters. Needed unless `category` is given"),
+        ("category" = Option<String>, Query, description = "A category id from `/search/categories`: only places of its kinds"),
         ("lat" = Option<f64>, Query, description = "Latitude to prefer results near, with `lon`"),
         ("lon" = Option<f64>, Query, description = "Longitude to prefer results near, with `lat`"),
         ("limit" = Option<u32>, Query, description = "Most results, 1 to 20; 10 when missing"),
     ),
     responses(
         (status = 200, description = "The results, best first", body = SearchResults),
-        (status = 400, description = "A missing query or an invalid parameter", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 400, description = "A missing query, an unknown category or an invalid parameter", body = wayline_model::Problem, content_type = "application/problem+json"),
         (status = 503, description = "This server had nothing and the worldwide geocoder couldn't be asked", body = wayline_model::Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -190,9 +197,29 @@ pub(crate) async fn search(
     State(search): State<Arc<Search>>,
     QueryString(query): QueryString<SearchQuery>,
 ) -> Result<Response, ApiProblem> {
-    let text = text(query.q.as_deref())?;
     let near = near(query.lat.as_deref(), query.lon.as_deref())?;
     let limit = limit(query.limit.as_deref(), SEARCH_LIMIT)?;
+    let (text, kinds) = match blank_to_none(query.category.as_deref()) {
+        Some(id) => {
+            let category = categories::category(id).ok_or_else(|| {
+                invalid("`category` must be an id from /search/categories".to_owned())
+            })?;
+            let text = match blank_to_none(query.q.as_deref()) {
+                Some(q) => self::text(Some(q))?,
+                None => String::new(),
+            };
+            let kinds = category.kinds.iter().map(|&kind| kind.to_owned()).collect();
+            (text, kinds)
+        }
+        None => {
+            let text = self::text(query.q.as_deref())?;
+            match categories::kinds_meant(&text) {
+                Some(kinds) => (String::new(), kinds),
+                None => (text, Vec::new()),
+            }
+        }
+    };
+    let by_kind = !kinds.is_empty();
     let mut results = Vec::new();
     if let Some(index) = &search.index {
         let index_query = Query {
@@ -200,6 +227,7 @@ pub(crate) async fn search(
             near,
             limit,
             prefix: false,
+            kinds,
         };
         results = on_index(index, move |index| index.search(&index_query))
             .await?
@@ -209,7 +237,9 @@ pub(crate) async fn search(
     }
     let mut attribution = vec![openstreetmap()];
     let mut max_age = INDEX_MAX_AGE;
+    // The worldwide geocoder only finds names, so a search by kind stays with the index.
     if results.is_empty()
+        && !by_kind
         && let Some(photon) = &search.photon
     {
         let mut params = HashMap::from([
@@ -288,6 +318,7 @@ pub(crate) async fn suggest(
             near,
             limit,
             prefix,
+            kinds: Vec::new(),
         };
         results = on_index(index, move |index| index.search(&index_query))
             .await?
@@ -301,6 +332,34 @@ pub(crate) async fn suggest(
         attribution: vec![openstreetmap()],
     };
     Ok(cached(INDEX_MAX_AGE, Json(answer)))
+}
+
+/// The category chips
+///
+/// The categories the apps show as chips under the search box, in order, so every app shows
+/// the same ones. Pass a category's `id` to `/search` as `category`.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/search/categories",
+    tag = "search",
+    responses(
+        (status = 200, description = "The categories, in the order to show them", body = SearchCategories),
+    ),
+)]
+pub(crate) async fn search_categories(State(search): State<Arc<Search>>) -> Response {
+    let answer = SearchCategories {
+        source: search.source.clone(),
+        categories: categories::CATEGORIES
+            .iter()
+            .map(|category| SearchCategory {
+                id: category.id.to_owned(),
+                title: category.title.to_owned(),
+                icon: category.icon.to_owned(),
+                kinds: category.kinds.iter().map(|&kind| kind.to_owned()).collect(),
+            })
+            .collect(),
+    };
+    cached(CATEGORIES_MAX_AGE, Json(answer))
 }
 
 #[derive(Debug, Deserialize)]

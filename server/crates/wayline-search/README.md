@@ -9,6 +9,8 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 | Endpoint | What it does |
 | --- | --- |
 | `GET /search?q=&lat=&lon=&limit=` | Places, areas and addresses matching every word of `q`, best first, 10 by default and at most 20. With `lat` and `lon` (both or neither), nearer results rank higher. When the index finds nothing, or there is no index, the Photon fallback is asked and its results say `"found_in": "worldwide"` |
+| `GET /search?category=&q=` | Places of a category's kinds, nearest and most important first; `q` narrows them by name. A `q` that is an everyday word for a kind of place ("coffee", "gas stations near me") searches the same way. These read the index alone, since the fallback only finds names |
+| `GET /search/categories` | The category chips in the order the apps show them: `id`, `title`, `icon` (a Lucide icon name) and `kinds` |
 | `GET /search/suggest?q=&lat=&lon=&limit=` | The same while typing: the last word may be cut short once it has two letters. 5 by default, at most 10. Reads the index alone, since a shared geocoder allowing one call a second can't keep up with key presses |
 | `GET /reverse?lat=&lon=` | The nearest address within 60 m and the nearest place within 40 m, with the areas they're in. Reads the index alone, so a visitor's exact position never leaves the server. `covered` is false when there is no index |
 
@@ -55,6 +57,8 @@ A [tantivy](https://github.com/quickwit-oss/tantivy) index in one folder, opened
 
 Every word of a query must match a name, a kind or an area, with names counting the most. With `prefix` set, as while someone is typing, the last word also matches the start of a longer word. Words of five letters or more also match with one letter wrong, added, missing or swapped, except words that are all digits, since a postcode or house number one digit off is somewhere else.
 
+A query's `kinds` keeps only entries of those kinds. With kinds and no words, every entry of those kinds matches equally, and importance and distance alone rank them.
+
 `SearchIndex::nearest` finds the entries of given kinds within a distance of a point, nearest first, for `/reverse`.
 
 The score is tantivy's text score multiplied by `1 + importance`, and, when the query gives a position, by a closeness factor that runs from 1.5 at that position through 1.0 at 10 km to 0.5 far away. Importance comes from the build: areas by their level, towns and cities above other places, big parks and campuses by their size, and anything with a Wikidata item a little higher.
@@ -64,7 +68,8 @@ Words are split on letters and digits only, so a name written without spaces, as
 ## Where things are
 
 - `lib.rs`: the module, its settings, its OpenAPI description and the `/api/geocode` handler
-- `api.rs`: the `/search`, `/search/suggest` and `/reverse` handlers
+- `api.rs`: the `/search`, `/search/suggest`, `/search/categories` and `/reverse` handlers
+- `categories.rs`: the category chips and the everyday words for kinds of place. The web app keeps the same lists in `src/places.ts` and `src/place-search.ts` until its search moves to the server; change both together until then
 - `index.rs`: the fields, the word splitter, `IndexWriter`, `SearchIndex`, the ranking and `nearest`
 - `photon.rs`: the geocoder's query, cache and turn-taking, and reading its answers as results
 
@@ -74,4 +79,4 @@ tantivy (no zstd, so no C code), axum, tokio, serde, utoipa, tracing and anyhow,
 
 ## Tests
 
-`cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/api/geocode` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. `tests/api.rs` runs the v1 endpoints over a small index with a fake geocoder: the fallback asked only when the index has nothing, suggestions, `/reverse`, no index, and bad parameters. No test reaches the network.
+`cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/api/geocode` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. `tests/api.rs` runs the v1 endpoints over a small index with a fake geocoder: the fallback asked only when the index has nothing, kinds of place by word and by category, the category chips, suggestions, `/reverse`, no index, and bad parameters. No test reaches the network.

@@ -1,6 +1,6 @@
 //! The `search` module: finding places by name. It holds the search index, which the data
 //! build writes with [`IndexWriter`] and the server reads with [`SearchIndex`], the
-//! `/search`, `/search/suggest` and `/reverse` endpoints that read it, and the Photon
+//! `/search`, `/search/suggest`, `/search/categories` and `/reverse` endpoints, and the Photon
 //! fallback for places outside the index, also served at the web app's old `/api/geocode`
 //! path.
 //!
@@ -8,6 +8,7 @@
 //! `docs/backend/port-plan.md`.
 
 mod api;
+mod categories;
 mod index;
 mod photon;
 
@@ -163,6 +164,7 @@ impl Module for Search {
         Router::new()
             .route("/search", get(api::search))
             .route("/search/suggest", get(api::suggest))
+            .route("/search/categories", get(api::search_categories))
             .route("/reverse", get(api::reverse))
             .with_state(Arc::clone(self))
     }
@@ -180,12 +182,14 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
     #[derive(utoipa::OpenApi)]
     #[openapi(
-        paths(api::search, api::suggest, api::reverse),
+        paths(api::search, api::suggest, api::search_categories, api::reverse),
         components(schemas(
             wayline_model::SearchResults,
             wayline_model::SearchResult,
             wayline_model::ResultType,
             wayline_model::FoundIn,
+            wayline_model::SearchCategories,
+            wayline_model::SearchCategory,
             wayline_model::Reverse,
             wayline_model::Nearby,
             wayline_model::Provider,

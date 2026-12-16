@@ -97,6 +97,7 @@ fn search(index: &SearchIndex, text: &str, prefix: bool, near: Option<[f64; 2]>)
             near,
             limit: 10,
             prefix,
+            kinds: Vec::new(),
         })
         .expect("a search")
 }
@@ -231,4 +232,30 @@ fn finds_what_is_nearest_a_point() {
             .expect("a lookup")
             .is_empty()
     );
+}
+
+#[test]
+fn kinds_alone_or_with_words_narrow_the_results() {
+    let index = build("kinds");
+    let by_kind = |text: &str, kinds: &[&str], near| {
+        index
+            .search(&Query {
+                text: text.to_owned(),
+                near,
+                limit: 10,
+                prefix: false,
+                kinds: kinds.iter().map(|&kind| kind.to_owned()).collect(),
+            })
+            .expect("a search")
+    };
+    // Every café, nearest first, with no words at all.
+    let munich = [11.58, 48.14];
+    assert_eq!(
+        ids(&by_kind("", &["cafe", "coffee_shop"], Some(munich))),
+        ["osm:node:2", "osm:node:1"]
+    );
+    // Words narrow them, and a kind no entry has finds nothing.
+    assert_eq!(ids(&by_kind("berlin", &["cafe"], None)), ["osm:node:1"]);
+    assert!(by_kind("", &["fuel"], None).is_empty());
+    assert!(by_kind("burger", &["cafe"], None).is_empty());
 }
