@@ -63,7 +63,7 @@ Everything later phases build on. No feature moves yet.
 
 1. Create the `server/` workspace with `wayline-model`, `wayline-kit`, `wayline-server` and `xtask`, workspace lints, `rust-toolchain.toml`, and `cargo-deny` settings.
 2. `Module` trait, configuration loading and validation, the middleware stack, `/meta`, `/healthz`, `/readyz`, the privacy wrapper types and the logging and metrics setup ([operations](operations.md)).
-3. OpenAPI generation, `server/openapi.json`, the breaking-change check, and `clients/typescript` with a typed fetch wrapper in the web app.
+3. OpenAPI generation, `server/openapi.json`, the breaking-change check, and `clients/typescript` with a typed fetch wrapper in the web app. The types already carry what [federation](community-servers.md#what-the-port-builds-phase-by-phase) needs: the server document in `/meta` and at `/.well-known/wayline-server`, a `source` on every answer, namespaced ids with domain server ids, open CORS on public reads, and the `overlay` kind.
 4. CI workflow for the server, `cargo xtask check`, and the docs skeleton: `server/AGENTS.md`, a guide per crate, and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
 5. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services. The module takes a list of roles per host and every engine address as a setting, so later hosts need no change to it ([many small servers](many-servers.md#what-this-changes-in-the-port-plan)).
 
@@ -110,6 +110,7 @@ The biggest phase, and the one that makes search worldwide.
 2. `wayline-ffi`: WebAssembly build for the web, UniFFI for Android.
 3. Pack stages in `wayline-build`, `/coverage`, `/packs`, pack manifests, and the map detail stage.
 4. Web offline downloads use packs and the WebAssembly core. The browser's TypeScript index is retired. Android offline search uses the core.
+5. Server discovery, coverage checks, ranking and merging in `wayline-core`, with Wayline's own server as the only entry in the built-in list ([community servers](community-servers.md#the-plan)).
 
 ### Phase 6: Native apps and sync (L)
 
@@ -117,7 +118,7 @@ Device tokens, native OpenStreetMap sign-in, `/sync` for saved places and lists,
 
 ### Phase 7: Several regions and offline routing (L)
 
-Several hosts and areas ([many small servers](many-servers.md)), which can start earlier, as soon as one engine's data outgrows the host it is on. Coverage-aware routing between regional servers, published pack releases for self-hosters, and offline routing with Valhalla on phones once measured.
+Several hosts and areas ([many small servers](many-servers.md)), which can start earlier, as soon as one engine's data outgrows the host it is on. Coverage-aware routing between regional servers, published pack releases for self-hosters, and offline routing with Valhalla on phones once measured. Federation opens to other operators here: the signed registry, self-registration, add-by-link and the block list, with Wayline's own regions as the first entries ([community servers](community-servers.md#the-plan)).
 
 ### Phase 8: Desktop apps, much later
 
@@ -125,9 +126,13 @@ Desktop apps for Windows, macOS and Linux, well after the iOS app ships, on the 
 
 ## Long term, after the port
 
-Work the plan wants but today's hardware can't hold. None of it blocks a phase.
+Work the plan wants after the port, mostly because today's hardware can't hold it yet. None of it blocks a phase.
 
 - **PostgreSQL with PostGIS.** Better for the long term (several servers writing accounts, replication, spatial queries in the database, live tile layers through Martin), but a database server is too much to add beside Valhalla and MOTIS on today's host. Once Wayline has a bigger server: add a PostgreSQL `AccountStore`, copy accounts and sync across once, and move place and area lookups into PostGIS. The plan keeps this small from the start ([storage](options.md#storage)).
+
+- **Delegated regional registries** for community servers, once one registry has too much to review ([community servers](community-servers.md#the-plan)).
+
+- **A discovery standard for any app.** Not now: too much to design before accounts are settled. Kept with the reasons in [future plans](community-servers.md#future-plans-a-discovery-standard-for-any-app).
 
 - **Self-hosted Photon.** A planet Photon server needs about 95 GB of disk and 64 GB of memory ([options](options.md#search-engine)), more than the live host has room for. Until a host with that space exists, places outside our own index go to Photon's public server, which is meant only for occasional searches and comes with no guarantee. When there is room, the `search` module's Photon adapter points at our own server with one setting (`WAYLINE_GEOCODER` today), and nothing else changes.
 
@@ -164,3 +169,4 @@ A phase is done when all of these hold:
 - Whether saved places should be encrypted on the device before sync, so the server can never read them.
 - When live tile layers (closures, fresh edits) become worth serving through Martin.
 - How one host's packs can be installed against another host.
+- How accounts work across federated servers: one account everywhere or one per server, sign-in for private overlays, and which servers sync goes through. Waits for the accounts design ([community servers](community-servers.md#open-questions-that-depend-on-accounts)).

@@ -1,6 +1,6 @@
 # Many community servers, found automatically
 
-How Wayline could work with a very large number of small servers run by other people (a university campus, a shopping centre, a hospital, a city), which the apps find and use on their own, with no one asking for a setting to be changed. It compares ways for apps to find those servers and decide how far to trust them, and says what the port should build now so this can be added later without a rewrite. **Status: options and a recommendation, not decided yet.** It builds on [Decentralising Wayline](decentralising.md), options 3 and 6.
+How Wayline could work with a very large number of small servers run by other people (a university campus, a shopping centre, a hospital, a city), which the apps find and use on their own, with no one asking for a setting to be changed. It compares ways for apps to find those servers and decide how far to trust them, and sets out the plan. **Status: decided in December 2026 that Wayline becomes a federated system, built as part of the Rust port ([the plan](#the-plan)). A discovery standard that any app could use is a [future plan](#future-plans-a-discovery-standard-for-any-app), not part of the port.** It builds on [Decentralising Wayline](decentralising.md), options 3 and 6.
 
 ## Contents
 
@@ -12,9 +12,11 @@ How Wayline could work with a very large number of small servers run by other pe
 - [Trust, spam and bad servers](#trust-spam-and-bad-servers)
 - [Privacy](#privacy)
 - [Browser limits](#browser-limits)
-- [Recommendation](#recommendation)
-- [What the port should build now](#what-the-port-should-build-now)
+- [The plan](#the-plan)
+- [What the port builds, phase by phase](#what-the-port-builds-phase-by-phase)
+- [Open questions that depend on accounts](#open-questions-that-depend-on-accounts)
 - [How this changes the decentralising order](#how-this-changes-the-decentralising-order)
+- [Future plans: a discovery standard for any app](#future-plans-a-discovery-standard-for-any-app)
 - [Further reading](#further-reading)
 
 ## In short
@@ -23,8 +25,9 @@ How Wayline could work with a very large number of small servers run by other pe
 - **Finding servers is the hard part, and it is separate from serving.** Every server describes itself in one signed document: what it covers, what it offers, who runs it. How apps *find* those documents can change over time (a list built into the app, a signed registry, delegated regional registries, spatial DNS) without changing the servers or the map.
 - **Trust matters more than discovery.** Once anyone can add a server, some will be wrong, slow, logging or scams. Trust tiers, coverage limits, source labels on every answer and a block list are what keep "anyone can host" safe.
 - **Privacy:** looking up servers for where someone is looking reveals that place to whoever answers. Downloading the directory for a large area at once, and keeping it on the device, avoids that.
-- **Recommended:** start with a signed registry that anyone can join by proving they control their domain, plus "add this server" links and QR codes. Keep the documents in a shape that [OpenFLAME](#5-spatial-dns-openflame)-style spatial DNS or delegated regional registries can publish later, once there are hundreds of servers and other maintainers.
-- **Build now:** the server document, a server key, a `source` on every answer, namespaced ids, open CORS on public reads, and the discovery and ranking code in `wayline-core`. These are cheap while the API types are being written and expensive to change after clients ship.
+- **The plan:** Wayline becomes a federated system. Apps find servers through a signed registry that anyone can join by proving they control their domain, plus "add this server" links and QR codes. Delegated regional registries come later, once there are hundreds of servers and other maintainers.
+- **In the port:** the server document, a server key, a `source` on every answer, namespaced ids, open CORS on public reads and an overlay kind go into the foundation phase, while the API types are written. Discovery and ranking go into `wayline-core` in phase 5, and the registry with self-registration comes with several regions in phase 7.
+- **Later:** anything that depends on how accounts work across servers stays open until accounts are designed. A discovery standard that other apps could share, like [OpenFLAME](#5-spatial-dns-openflame), is a future plan.
 
 ## What a community server is
 
@@ -166,32 +169,59 @@ Native apps can use any network method; the web app can't.
 - **Content Security Policy.** The web app has to be allowed to connect to servers it doesn't know in advance, so its `connect-src` can't list them all. Either it allows any HTTPS origin for API calls, or it sends community requests through Wayline's own server, which then sees them. Direct is better for privacy; the policy should still forbid scripts and frames from those servers.
 - **HTTPS only**, so every community server needs a certificate; tools like Caddy make that automatic.
 
-## Recommendation
+## The plan
 
-1. **Now, in the port:** build the parts listed in the [next section](#what-the-port-should-build-now). They cost little now and decide whether the rest is possible later.
-2. **When a second operator wants to run a server:** a signed registry (option 2) with open self-registration (option 3) and add-by-link (option 9). This is enough for "anyone can host their campus and the app picks it up", in every client including the web app, with no new kind of service beyond a small checker and static files.
-3. **When one registry has too much to review:** delegated regional registries (option 4), with the same documents.
-4. **If spatial DNS gains wider use:** publish Wayline servers in it as well (option 5). Wayline's apps would then also find servers registered by others, and other apps would find Wayline's.
+Wayline becomes a federated system: many servers, run by Wayline's operator and by others, that the apps find and combine on their own. The port builds it in steps, so each phase still leaves a working site.
 
-Not recommended for discovery: servers gossiping to each other at large scale (option 6) and peer to peer lookup (option 7).
+1. **Foundation phase:** the server document, the server key, `source` fields, namespaced ids, open CORS for public reads and the overlay kind ([below](#what-the-port-builds-phase-by-phase)). Wayline's own server is the only entry in the built-in list (option 1). Nothing changes for people using the apps yet, but every answer already says where it came from.
+2. **Phase 5, shared core:** discovery, coverage checks, ranking and merging in `wayline-core`, behind one interface, with the built-in list as its first source. Every client uses the same code, so the web and native apps behave the same.
+3. **Phase 7, several regions:** the signed registry (option 2) with open self-registration (option 3) and add-by-link (option 9). Wayline's own regional servers are the first entries, so the registry is in real use before anyone else joins. This is enough for "anyone can host their campus and the app picks it up", in every client including the web app, with no new kind of service beyond a small checker and static files.
+4. **After the port, when one registry has too much to review:** delegated regional registries (option 4), with the same documents.
 
-## What the port should build now
+Not planned: servers gossiping to each other at large scale (option 6), peer to peer lookup (option 7) and spatial DNS (option 5), which belongs to the [future plans](#future-plans-a-discovery-standard-for-any-app).
 
-| What | Where | Why now |
-| --- | --- | --- |
-| The server document in `/meta` and at `/.well-known/wayline-server`, with coverage, kind, operator, access and privacy fields | `wayline-model`, the `meta` route | `/meta` is being defined now; adding required fields after clients ship is a breaking change |
-| A server key and a signed document | `wayline-core`, sharing the Ed25519 code planned for [signed releases](decentralising.md#the-one-thing-to-build-first-signed-releases) | One signing scheme for releases and servers |
-| A `source` field on every result, place and layer | `wayline-model` response types | Merging and labelling need it, and it can't be inferred later |
-| Namespaced ids: `osm:…` and `feed:…` as today, and `{server-id}:{local-id}` for a server's own features | The id rules in [API](api.md) | So ids from many servers never collide |
-| Public read endpoints answer any origin without credentials | CORS settings in `wayline-server` | Community servers run the same binary, so the default must already work for them |
-| Discovery, coverage checks and ranking behind one interface, with the built-in list as the first implementation | `wayline-core`, used by the apps and by the [front door](many-servers.md#the-front-door) | The apps call one interface; registries, delegation and spatial DNS plug in behind it without changing map, search or routing code |
-| An `overlay` kind, valid with only some modules switched on | Module settings, `/meta` | Already almost true; needs only the kind and its rules |
+## What the port builds, phase by phase
 
-Not now: the registry service, delegation, DNS, gossip and peer to peer.
+| What | Phase | Where | Why then |
+| --- | --- | --- | --- |
+| The server document in `/meta` and at `/.well-known/wayline-server`, with coverage, kind, operator, access and privacy fields | 0, step 3 | `wayline-model`, the `meta` route | `/meta` is being defined now; adding required fields after clients ship is a breaking change |
+| Namespaced ids: `osm:…` and `feed:…` as today, and `{server-id}:{local-id}` for a server's own features. A server id is always a domain name with at least one dot, so it can never be mistaken for `osm` or `feed` | 0, step 3 | The id rules in [API](api.md) | So ids from many servers never collide |
+| A `source` field on every result, place and layer | 0, step 3, then each module as it is ported | `wayline-model` response types | Merging and labelling need it, and it can't be inferred later |
+| Public read endpoints answer any origin without credentials | 0, step 3 | CORS settings in `wayline-server` | Community servers run the same binary, so the default must already work for them |
+| An `overlay` kind, valid with only some modules switched on | 0, step 3 | Module settings, `/meta` | Already almost true; needs only the kind and its rules |
+| A server key and a signed document | With the first signed data release | `wayline-core`, sharing the Ed25519 code planned for [signed releases](decentralising.md#the-one-thing-to-build-first-signed-releases) | One signing scheme for releases and servers |
+| Discovery, coverage checks, ranking and merging behind one interface, with the built-in list as the first source | 5 | `wayline-core`, used by the apps and by the [front door](many-servers.md#the-front-door) | The apps call one interface; registries and delegation plug in behind it without changing map, search or routing code |
+| The signed registry, self-registration checker, add-by-link and the block list | 7 | A registry repository, a small checker service, the apps | Wayline's own regions are its first users |
+
+Not in the port: delegation, DNS, gossip and peer to peer.
+
+## Open questions that depend on accounts
+
+How accounts will work is not decided yet, and these wait for that decision rather than being settled here:
+
+- Whether one account works on every server, each server keeps its own accounts, or a person signs in to other servers with an account from a server they already use.
+- How someone signs in to a private overlay, such as floor plans only a campus's staff may see, and where that server's token is kept on the device.
+- Whether saved places and lists sync through Wayline's own server only, or through any server the person chooses, and how that fits with [end-to-end encrypted sync](decentralising.md#7-people-keep-their-own-data-encrypted).
+- Whether reviews and edits made on a community server belong to that server, to the person, or to Wayline.
+
+The foundation phase leaves room for all of them: the `access` field already says whether a server needs a sign-in and how, and tokens are kept per server.
 
 ## How this changes the decentralising order
 
-[Decentralising Wayline](decentralising.md#recommended-order) recommends signed releases first. This page adds one step alongside it: put the server document, `source` fields, namespaced ids and open CORS for public reads into the API types while they are being written in the foundation phase. The registry and self-registration replace "self-hosted instances" and come before full federation, which they make simpler.
+[Decentralising Wayline](decentralising.md#recommended-order) recommends signed releases first. This page adds one step alongside it: put the server document, `source` fields, namespaced ids and open CORS for public reads into the API types while they are being written in the foundation phase. Federation then moves from "later, if wanted" into the port, through the registry and self-registration in phase 7.
+
+## Future plans: a discovery standard for any app
+
+**Not part of the port.** Decided in December 2026: a standard that any app could use is too much to design now, above all because how accounts will work across servers isn't known yet. Wayline's own federation comes first, and this stays here for later.
+
+The idea, in the spirit of [OpenFLAME](#5-spatial-dns-openflame) and the Spatial Name System: the directory of "who serves this area" would not belong to Wayline. Any map, campus, transit or game app could publish and look up servers in it.
+
+- **A neutral directory.** Entries say who serves an area and which services they offer, signed by the operator, with nothing Wayline-specific in them. It could live in a registry like option 2, in delegated registries like option 4, or in spatial DNS like option 5.
+- **Named services.** Each entry lists services by name, for example a neutral `tiles` or `indoor` service, and app-specific ones such as `wayline:transit`, `wayline:offline-packs` or `wayline:reviews`. An app uses the entries that offer services it understands and ignores the rest.
+- **Wayline on top.** A Wayline server would still publish its full server document behind `/meta`; the neutral entry only points at it. Wayline's own signed list of reviewed servers would sit on top of the shared directory, so trust stays Wayline's decision even when discovery is shared.
+- **A lookup module.** The Rust server could answer lookups for the directory as one more module, for clients that can't follow it themselves, such as the web app with spatial DNS.
+
+What would need settling first: how accounts and sign-ins work across servers ([open questions](#open-questions-that-depend-on-accounts)), who maintains the neutral format, and whether other apps want to share it. The server document built in the port is kept small and separate from the rest of `/meta`, so it can be mapped onto a neutral entry later without changing clients.
 
 ## Further reading
 

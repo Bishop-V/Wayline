@@ -96,6 +96,7 @@ Independent operators run Wayline nodes for their own areas, and the nodes know 
   - **Versions:** nodes upgrade at different times, so the API must stay compatible across versions (the plan's no-breaking-changes rule inside v1 helps).
   - **Seams:** a route or a trip that crosses two nodes' areas can't be planned by either alone.
 - **Cost:** large, and only worth it once other people want to run nodes. Option 3 comes first and grows into this.
+- **Decided (December 2026):** Wayline becomes a federated system as part of the port; see [the plan](community-servers.md#the-plan).
 - **Very many small servers:** how apps could find thousands of community servers (a campus, a shopping centre, a city) on their own, and how far to trust them, is worked out in [Many community servers, found automatically](community-servers.md).
 
 ### 7. People keep their own data, encrypted
@@ -142,11 +143,12 @@ Status of these protocols is as of December 2026.
 
 ## Recommended order
 
-1. **First:** sign data releases and packs (below), as soon as releases are built by `wayline-build`. Small, and every later option rests on it. Alongside it, while the API types are written in the foundation phase, add the server document, `source` fields and namespaced ids that [community servers](community-servers.md#what-the-port-should-build-now) need.
+1. **First:** sign data releases and packs (below), as soon as releases are built by `wayline-build`. Small, and every later option rests on it. Alongside it, while the API types are written in the foundation phase, add the server document, `source` fields and namespaced ids that [community servers](community-servers.md#what-the-port-builds-phase-by-phase) need.
 2. **Before phase 6:** choose end-to-end encrypted sync (option 7), so personal data never sits readable on any server and the sync format doesn't have to change later.
 3. **With phases 5 and 7:** make the device the first choice for downloaded areas (option 1).
 4. **After the port:** self-hosted instances with a server setting in the apps (option 3), mirrors for files (option 4), and torrents for whole releases (option 5).
-5. **Later, if wanted:** federation (option 6), iroh for phones sharing packs, and open protocols for public lists and reviews (option 8).
+5. **Federation, now part of the port (decided December 2026):** community servers found through a signed registry, self-registration and links, built in phases 0, 5 and 7 as [community servers](community-servers.md#the-plan) sets out. Delegated regional registries follow after the port.
+6. **Later, if wanted:** iroh for phones sharing packs, open protocols for public lists and reviews (option 8), and a [discovery standard for any app](community-servers.md#future-plans-a-discovery-standard-for-any-app).
 
 ## The one thing to build first: signed releases
 
