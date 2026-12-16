@@ -27,6 +27,8 @@
 | `coverage` | Everything above | The coverage manifest |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
 
+The `places` and `place-store` stages are built. How to run them is in [wayline-build](../../server/crates/wayline-build/README.md).
+
 Today's Node scripts in `scripts/prepare-*.mjs` keep working during the port. Each stage that replaces one is checked to give the same output on the test area before the script is removed ([port plan](port-plan.md)).
 
 ## Data releases

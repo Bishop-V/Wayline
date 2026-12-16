@@ -19,8 +19,11 @@ wayline-kit = { path = "crates/wayline-kit" }
 anyhow = "1"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
+osmpbf = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "net", "signal", "time"] }
 toml = "0.9"
 tower = { version = "0.5", features = ["util"] }

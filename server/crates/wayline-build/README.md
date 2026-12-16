@@ -1,0 +1,67 @@
+# wayline-build
+
+Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a program of its own that never runs inside the server. The plan for the whole build is in [data](../../../docs/backend/data.md).
+
+This first part has two stages:
+
+| Stage | Reads | Writes |
+| --- | --- | --- |
+| `places` | The extract | `places.jsonl`: every named place, one JSON object a line |
+| `place-store` | `places.jsonl` | `places.sqlite`: the read-only place store |
+
+Admin areas, addresses, the search index and the release folder come next.
+
+## Running it
+
+```sh
+cargo run --release -p wayline-build -- --extract north-america-latest.osm.pbf --work .data/build
+```
+
+- `--extract` is any `.osm.pbf` file, from one city up to the planet. No other tool is needed.
+- `--work` is where every stage writes. Outputs stay there between runs.
+- `--stage places` runs only the named stages. Repeat it to name more than one.
+- `--force` reruns stages that are up to date.
+
+A stage reruns only when its inputs (by SHA-256) or its version changed, or one of its outputs is missing. So running the build again after a failure picks up where it stopped, and a stage writes each file under a `.part` name until it's finished. `stages.json` in the work folder records the last successful run of each stage.
+
+On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
+
+## Places
+
+The `places` stage keeps the same objects and fields as the web app's place catalog (`scripts/prepare-places.mjs`), so the two agree:
+
+- **Which objects.** Nodes, closed ways and multipolygon or boundary relations with a `name` or `name:en` tag. Open ways have no area, so they're left out. A relation whose outline isn't all in the extract is left out and counted in the log.
+- **Kind.** The first of `tourism`, `amenity`, `shop`, `leisure`, a bus stop or trailhead, `railway`, `public_transport`, an aerodrome, `historic`, a bridge, a building, then a town or other locality that has a Wikidata item.
+- **Point.** The node, or the point inside the largest polygon farthest from its edges (the polylabel algorithm), to six decimals.
+- **Names, address and dates.** The English name where there is one, every other name as aliases, a one-line address, the newest in-person check date and the day of the last edit.
+- **Area** for parks, reserves, gardens, campuses and Indigenous lands, and a `campus` mark on buildings and car parks inside a campus of a hectare or more.
+- **Tags.** Every tag is kept, so place pages can show details such as opening hours without asking OpenStreetMap.
+
+Two differences from the Node script: it reads the whole extract rather than one configured region, and a locality counts as a place when it has a Wikidata item, without needing the basemap's list of places.
+
+## The place store
+
+One `places` table with the fields above, `aliases` and `tags` as JSON, and indexes by kind, position and Wikidata item. SQLite's `user_version` holds the schema version, `PLACE_STORE_SCHEMA_VERSION`, so a reader can refuse a store it doesn't understand. The file is written once and only read after that.
+
+## Where things are
+
+- `main.rs`: the command
+- `stage.rs`: the `Stage` trait and the runner that skips stages that are up to date
+- `stages/`: one file per stage, and `stages::all()`, the order they run in
+- `osm.rs`: reads named objects and assembles their outlines
+- `place.rs`: the place record and its rules
+- `geometry.rs`: areas, point-in-polygon and polylabel
+
+## Depends on
+
+osmpbf, sqlx (SQLite), sha2, serde_json, clap and tokio. Nothing from the rest of the workspace yet; the text rules shared with the apps will come from `wayline-core`.
+
+## Tests
+
+`cargo test -p wayline-build`. `tests/build.rs` writes a small extract with places on four continents, in several scripts, runs the stages and checks what they wrote. `tests/support` writes PBF files, so the tests need no downloads.
+
+## Common changes
+
+- **A new data source:** a new stage in `stages/`, added to `stages::all()` after the stages it reads.
+- **A change to a stage's output:** bump its `version()`, so the next build reruns it and the stages after it.
+- **A new place field:** add it to `Place` and to the place store's table, and bump both stages' versions and `PLACE_STORE_SCHEMA_VERSION`.

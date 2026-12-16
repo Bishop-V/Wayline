@@ -1,0 +1,144 @@
+//! The `place-store` stage: the read-only SQLite place store the server answers from.
+
+use std::{
+    fs::File,
+    io::{BufRead as _, BufReader},
+    path::{Path, PathBuf},
+};
+
+use anyhow::Context as _;
+use sqlx::{
+    Connection as _,
+    sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqliteSynchronous},
+};
+
+use super::places::PLACES_FILE;
+use crate::{
+    place::Place,
+    stage::{Context, Stage, write_atomically},
+};
+
+/// The file this stage writes in the work folder.
+pub const PLACE_STORE_FILE: &str = "places.sqlite";
+
+/// Stored as SQLite's `user_version`, so a reader can refuse a store it doesn't understand.
+pub const PLACE_STORE_SCHEMA_VERSION: i64 = 1;
+
+/// Sets `user_version` to [`PLACE_STORE_SCHEMA_VERSION`]; a test checks the two agree.
+const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 1";
+
+const SCHEMA: &[&str] = &[
+    "CREATE TABLE places (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        lon REAL NOT NULL,
+        lat REAL NOT NULL,
+        area_m2 INTEGER,
+        address TEXT,
+        street TEXT,
+        house_number TEXT,
+        religion TEXT,
+        is_shop INTEGER NOT NULL,
+        campus INTEGER NOT NULL,
+        check_date TEXT,
+        last_edited TEXT,
+        wikidata TEXT,
+        aliases TEXT NOT NULL,
+        tags TEXT NOT NULL
+    )",
+    "CREATE INDEX places_by_kind ON places(kind)",
+    "CREATE INDEX places_by_position ON places(lat, lon)",
+    "CREATE INDEX places_by_wikidata ON places(wikidata) WHERE wikidata IS NOT NULL",
+];
+
+/// Reads `places.jsonl` and writes `places.sqlite`.
+#[derive(Debug, Clone, Copy)]
+pub struct PlaceStore;
+
+impl Stage for PlaceStore {
+    fn name(&self) -> &'static str {
+        "place-store"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn inputs(&self, context: &Context) -> Vec<PathBuf> {
+        vec![context.work_file(PLACES_FILE)]
+    }
+
+    fn outputs(&self, context: &Context) -> Vec<PathBuf> {
+        vec![context.work_file(PLACE_STORE_FILE)]
+    }
+
+    fn run(&self, context: &Context) -> anyhow::Result<()> {
+        let source = context.work_file(PLACES_FILE);
+        write_atomically(&context.work_file(PLACE_STORE_FILE), |path| {
+            tokio::runtime::Builder::new_current_thread()
+                .build()?
+                .block_on(write_store(&source, path))
+        })
+    }
+}
+
+async fn write_store(source: &Path, path: &Path) -> anyhow::Result<()> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        // One writer and nobody reading until the file is renamed into place, so no journal.
+        .journal_mode(SqliteJournalMode::Off)
+        .synchronous(SqliteSynchronous::Off);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    for statement in SCHEMA {
+        sqlx::query(*statement).execute(&mut connection).await?;
+    }
+
+    let mut transaction = connection.begin().await?;
+    let mut count = 0_u64;
+    for line in BufReader::new(File::open(source)?).lines() {
+        let line = line?;
+        if line.is_empty() {
+            continue;
+        }
+        let place: Place = serde_json::from_str(&line)
+            .with_context(|| format!("{PLACES_FILE}, line {}", count + 1))?;
+        sqlx::query(
+            "INSERT INTO places (id, name, kind, lon, lat, area_m2, address, street,
+                house_number, religion, is_shop, campus, check_date, last_edited, wikidata,
+                aliases, tags)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&place.id)
+        .bind(&place.name)
+        .bind(&place.kind)
+        .bind(place.point[0])
+        .bind(place.point[1])
+        .bind(place.area_m2)
+        .bind(&place.address)
+        .bind(&place.street)
+        .bind(&place.house_number)
+        .bind(&place.religion)
+        .bind(place.is_shop)
+        .bind(place.campus)
+        .bind(&place.check_date)
+        .bind(&place.last_edited)
+        .bind(&place.wikidata)
+        .bind(serde_json::to_string(&place.aliases)?)
+        .bind(serde_json::to_string(&place.tags)?)
+        .execute(&mut *transaction)
+        .await?;
+        count += 1;
+    }
+    transaction.commit().await?;
+
+    sqlx::query(SET_SCHEMA_VERSION)
+        .execute(&mut connection)
+        .await?;
+    sqlx::query("ANALYZE").execute(&mut connection).await?;
+    sqlx::query("VACUUM").execute(&mut connection).await?;
+    connection.close().await?;
+    tracing::info!(places = count, "place store written");
+    Ok(())
+}
