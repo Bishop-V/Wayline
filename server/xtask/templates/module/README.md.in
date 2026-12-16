@@ -1,0 +1,31 @@
+# wayline-{{name}}
+
+The `{{name}}` module. Say in one paragraph what it serves and what it doesn't. Layer 2: it may depend only on `wayline-model` and `wayline-kit`, never on another module.
+
+## Endpoints
+
+None yet. Add one with `cargo xtask new-endpoint {{name}} <method> <path>`, then list it here with one line.
+
+## Where things are
+
+- `lib.rs`: the `{{Type}}` module and its `Module` implementation
+- `config.rs`: its section of `wayline.toml`
+- `routes.rs`: handlers, their OpenAPI descriptions, and the endpoint tests
+- `service.rs`: the logic, kept apart from HTTP so it can be tested on its own
+
+## Depends on
+
+`wayline-kit` and `wayline-model`. List here any trait from `wayline-kit` it needs, and which module provides it.
+
+## Settings
+
+`[modules.{{name}}]` in `wayline.toml`, switched off unless `enabled = true`. It has no settings of its own yet. See [`server/config/wayline.example.toml`](../../config/wayline.example.toml).
+
+## Tests
+
+`cargo test -p wayline-{{name}}`
+
+## Common changes
+
+- [Add an endpoint](../../../docs/backend/extending.md#add-an-endpoint)
+- [Extending the server](../../../docs/backend/extending.md) for the rest

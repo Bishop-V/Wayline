@@ -142,6 +142,7 @@ pub async fn build_modules(
         ..Modules::default()
     };
     let _ = shared;
+    // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)
 }
