@@ -245,6 +245,14 @@ fn stages_rerun_only_when_their_inputs_change() {
         vec![("places", Outcome::Ran), ("place-store", Outcome::Ran)]
     );
     assert_eq!(read_places(&context.work).len(), 1);
+
+    // A stage record that can't be read means every stage runs again.
+    fs::write(context.work.join("stages.json"), "not json").expect("spoiling the record");
+    let spoiled = run_all(&stages::all(), &context, false).expect("the fifth build");
+    assert_eq!(
+        spoiled,
+        vec![("places", Outcome::Ran), ("place-store", Outcome::Ran)]
+    );
 }
 
 fn tempfolder(name: &str) -> std::path::PathBuf {

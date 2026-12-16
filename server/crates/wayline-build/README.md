@@ -17,12 +17,16 @@ Admin areas, addresses, the search index and the release folder come next.
 cargo run --release -p wayline-build -- --extract north-america-latest.osm.pbf --work .data/build
 ```
 
-- `--extract` is any `.osm.pbf` file, from one city up to the planet. No other tool is needed.
+- `--extract` is any `.osm.pbf` file. No other tool is needed.
 - `--work` is where every stage writes. Outputs stay there between runs.
 - `--stage places` runs only the named stages. Repeat it to name more than one.
 - `--force` reruns stages that are up to date.
 
-A stage reruns only when its inputs (by SHA-256) or its version changed, or one of its outputs is missing. So running the build again after a failure picks up where it stopped, and a stage writes each file under a `.part` name until it's finished. `stages.json` in the work folder records the last successful run of each stage.
+A stage reruns only when its inputs (by SHA-256, read again only when a file's size or change time differs) or its version changed, or one of its outputs is missing. So running the build again after a failure picks up where it stopped, and a stage writes each file under a `.part` name until it's finished. `stages.json` in the work folder records the last successful run of each stage.
+
+## Size
+
+The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
 
 On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
 

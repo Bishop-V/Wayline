@@ -60,6 +60,17 @@ pub enum Outcome {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct State {
     stages: BTreeMap<String, Record>,
+    /// The last hash of each input, with the size and change time it was taken at, so an
+    /// unchanged multi-gigabyte extract isn't read again just to find it unchanged.
+    #[serde(default)]
+    hashes: BTreeMap<String, Hashed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Hashed {
+    size: u64,
+    modified_ns: u128,
+    sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,7 +91,10 @@ pub fn run_all(
         .with_context(|| format!("creating {}", context.work.display()))?;
     let state_path = context.work_file(STATE_FILE);
     let mut state: State = match fs::read(&state_path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            tracing::warn!(%error, "the stage record can't be read, so every stage runs again");
+            State::default()
+        }),
         Err(_) => State::default(),
     };
 
@@ -88,7 +102,7 @@ pub fn run_all(
     for stage in stages {
         let mut inputs = BTreeMap::new();
         for input in stage.inputs(context) {
-            let digest = hash_file(&input)
+            let digest = cached_hash(&mut state.hashes, &input)
                 .with_context(|| format!("{}: reading {}", stage.name(), input.display()))?;
             inputs.insert(input.display().to_string(), digest);
         }
@@ -124,10 +138,44 @@ pub fn run_all(
 }
 
 fn write_state(path: &Path, state: &State) -> anyhow::Result<()> {
-    let part = path.with_extension("json.part");
-    fs::write(&part, serde_json::to_vec_pretty(state)?)?;
-    fs::rename(&part, path)?;
-    Ok(())
+    write_atomically(path, |part| {
+        fs::write(part, serde_json::to_vec_pretty(state)?)?;
+        Ok(())
+    })
+}
+
+/// The input's hash, read again only when its size or change time differs from last time.
+fn cached_hash(hashes: &mut BTreeMap<String, Hashed>, path: &Path) -> anyhow::Result<String> {
+    let metadata = fs::metadata(path)?;
+    let size = metadata.len();
+    let modified_ns = metadata
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let key = path.display().to_string();
+    if let Some(known) = hashes.get(&key)
+        && known.size == size
+        && known.modified_ns == modified_ns
+    {
+        return Ok(known.sha256.clone());
+    }
+    let started = Instant::now();
+    tracing::info!(file = %path.display(), bytes = size, "hashing");
+    let sha256 = hash_file(path)?;
+    tracing::info!(
+        file = %path.display(),
+        seconds = started.elapsed().as_secs_f64(),
+        "hashed"
+    );
+    hashes.insert(
+        key,
+        Hashed {
+            size,
+            modified_ns,
+            sha256: sha256.clone(),
+        },
+    );
+    Ok(sha256)
 }
 
 /// The SHA-256 of a file's contents, in lower-case hex.
@@ -149,7 +197,8 @@ pub fn hash_file(path: &Path) -> anyhow::Result<String> {
         .collect())
 }
 
-/// Writes a file under a temporary name, then renames it into place.
+/// Writes a file under a temporary name, flushes it to disk, then renames it into place, so a
+/// crash or power loss never leaves a cut-short file under the finished name.
 pub fn write_atomically(
     path: &Path,
     write: impl FnOnce(&Path) -> anyhow::Result<()>,
@@ -159,6 +208,15 @@ pub fn write_atomically(
     let part = PathBuf::from(part);
     let _ = fs::remove_file(&part);
     write(&part)?;
+    fs::File::open(&part)
+        .and_then(|file| file.sync_all())
+        .with_context(|| format!("flushing {}", part.display()))?;
     fs::rename(&part, path).with_context(|| format!("moving {} into place", path.display()))?;
+    // Flush the folder too, so the rename itself survives a power loss.
+    if let Some(folder) = path.parent()
+        && let Ok(folder) = fs::File::open(folder)
+    {
+        let _ = folder.sync_all();
+    }
     Ok(())
 }
