@@ -81,8 +81,8 @@ All server commands go through `cargo xtask`, so there is nothing else to instal
 | `cargo xtask check` | Format, lints, tests, boundaries, spec, breaking-change check, example config, privacy test, doc links |
 | `cargo xtask spec` | Regenerate `server/openapi.json` |
 | `cargo xtask clients` | Regenerate the TypeScript types and check the Kotlin and Swift generation |
-| `cargo xtask new-module <name>` | Create a module crate from the template |
-| `cargo xtask new-endpoint <module> <method> <path>` | Add a handler, router entry and snapshot test stub |
+| `cargo xtask new-module <name>` | Create a module crate from the template and register it, switched off |
+| `cargo xtask new-endpoint <module> <method> <path>` | Add a handler stub with its OpenAPI description, its route and a test |
 | `cargo xtask new-migration <module> <name>` | Add a numbered migration to a module |
 | `cargo xtask db-prepare` | Refresh the committed query data after changing a query |
 | `cargo xtask fixtures` | Build the small fixture data release used by tests |
@@ -108,7 +108,7 @@ With that, the plan pages, the crate guides and the generators, an agent can sta
 
 ## Decision records
 
-Each choice in [options weighed](options.md) becomes a short record in `docs/backend/decisions/` once approved, numbered in order (`0001-rust-and-axum.md`): the context, the decision, the alternatives and the cost. Changing a recorded decision means adding a new record that replaces it, so the history stays readable.
+Each choice in [options weighed](options.md) becomes a short record in [`docs/backend/decisions/`](decisions/README.md) once approved, numbered in order (`0001-rust-and-axum.md`): the context, the decision, the alternatives and the cost. Changing a recorded decision means adding a new record that replaces it, so the history stays readable.
 
 ## Keeping docs true
 

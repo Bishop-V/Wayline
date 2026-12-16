@@ -1,0 +1,2 @@
+//! The module's logic, kept apart from HTTP so it can be tested without a server. Handlers in
+//! `routes.rs` parse the request, call a function here, and turn its result into an answer.
