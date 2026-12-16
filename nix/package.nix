@@ -5,6 +5,8 @@
   rustPlatform,
   rustc,
   cacert,
+  pkg-config,
+  sqlite,
 }:
 
 let
@@ -37,6 +39,9 @@ rustPlatform.buildRustPackage {
     "wayline"
   ];
   cargoTestFlags = [ "--workspace" ];
+  # Accounts keep their data in SQLite; the build links nixpkgs' library.
+  nativeBuildInputs = [ pkg-config ];
+  buildInputs = [ sqlite ];
   # The outbound HTTP client loads the system's certificate authorities when it is built, and
   # the build sandbox has none, so the tests get nixpkgs' bundle.
   nativeCheckInputs = [ cacert ];
