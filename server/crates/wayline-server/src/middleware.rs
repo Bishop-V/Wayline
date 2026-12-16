@@ -18,7 +18,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use tower_http::cors::{AllowOrigin, CorsLayer};
-use wayline_kit::{ApiProblem, Decision, PROBLEM_CONTENT_TYPE, ServerSettings, StatusClass};
+use wayline_kit::{
+    ApiProblem, Decision, PROBLEM_CONTENT_TYPE, Private, ServerSettings, StatusClass, Visitor,
+};
 use wayline_model::{Problem, ProblemKind};
 
 use crate::{API_BASE, App};
@@ -163,7 +165,7 @@ pub(crate) async fn timeout(State(app): State<Arc<App>>, request: Request, next:
 /// The visitor's address: the connection's, or with `behind_proxy` and a connection from this
 /// host, the last address in `X-Forwarded-For`, which the local Caddy adds. Used only as a
 /// rate limit key, never logged.
-fn visitor(request: &Request, behind_proxy: bool) -> IpAddr {
+fn visitor_address(request: &Request, behind_proxy: bool) -> IpAddr {
     let Some(peer) = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -187,6 +189,29 @@ fn visitor(request: &Request, behind_proxy: bool) -> IpAddr {
     peer
 }
 
+/// Puts the visitor's address in the request's extensions as a [`Visitor`], for the rate limit
+/// and for modules with limits of their own.
+pub(crate) async fn visitor(
+    State(app): State<Arc<App>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let address = visitor_address(&request, app.server().behind_proxy);
+    request
+        .extensions_mut()
+        .insert(Visitor(Private::new(address)));
+    next.run(request).await
+}
+
+fn visitor_of(request: &Request) -> IpAddr {
+    request
+        .extensions()
+        .get::<Visitor>()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |visitor| {
+            *visitor.0.expose()
+        })
+}
+
 fn rate_limit_headers(headers: &mut HeaderMap, limit: u32, remaining: u32, reset_secs: u64) {
     if let Ok(value) = HeaderValue::from_str(&format!("\"default\";q={limit};w=60")) {
         headers.insert(RATE_LIMIT_POLICY, value);
@@ -205,7 +230,7 @@ pub(crate) async fn rate_limit(
     if !request.uri().path().starts_with(API_BASE) {
         return next.run(request).await;
     }
-    let key = visitor(&request, app.server().behind_proxy);
+    let key = visitor_of(&request);
     match app.limiter().check(key) {
         Decision::Allowed {
             limit,
