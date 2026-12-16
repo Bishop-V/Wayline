@@ -43,6 +43,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/isochrones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Travel time areas
+         * @description The area reachable from a place within each travel time, by car, bicycle or on foot, as
+         *     GeoJSON polygons.
+         */
+        post: operations["isochrones"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/meta": {
         parameters: {
             query?: never;
@@ -95,6 +116,49 @@ export interface paths {
         get: operations["openapi_json"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan street routes
+         * @description Routes for driving, cycling or walking from the start through any stops to the destination,
+         *     as Wayline's own route model: summary figures, legs, steps and lines. Every stop must be
+         *     inside the area this server routes in.
+         */
+        post: operations["routes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/routes/navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan routes for turn-by-turn guidance
+         * @description The same request as `POST /routes`, answered in the OSRM shape with banner and voice
+         *     instructions, which turn-by-turn guidance (Ferrostar) reads on the web, Android and iOS.
+         */
+        post: operations["navigation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -220,6 +284,11 @@ export interface components {
          * @enum {string}
          */
         CoverageType: "MultiPolygon";
+        /**
+         * @description How distances are written in spoken and banner instructions.
+         * @enum {string}
+         */
+        DistanceUnits: "metric" | "imperial";
         /** @description The floors an overlay covers, as OpenStreetMap `level` numbers. */
         FloorRange: {
             /**
@@ -232,6 +301,30 @@ export interface components {
              * @description The lowest floor, such as `-1` for a basement.
              */
             lowest: number;
+        };
+        /** @description The body of `POST /api/wayline/v1/isochrones`. */
+        IsochroneRequest: {
+            /** @description The place to start from, `[longitude, latitude]`. */
+            center: number[];
+            /** @description Travel times to draw an area for, in minutes: 1 to 4 of them, each from 1 to 120. */
+            minutes: number[];
+            /** @description How the area is travelled. */
+            mode: components["schemas"]["StreetMode"];
+        };
+        /**
+         * @description The answer to `POST /api/wayline/v1/isochrones`: a GeoJSON `FeatureCollection` with one
+         *     polygon feature for each travel time, largest first, each with a `contour` property holding
+         *     its minutes.
+         */
+        Isochrones: {
+            /** @description GeoJSON features, one for each travel time. */
+            features: Record<string, never>[];
+            /** @description Who made the areas, and the map data they follow. */
+            providers: components["schemas"]["Provider"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Always `FeatureCollection`. */
+            type: string;
         };
         /** @description Limits a client should stay within. */
         Limits: {
@@ -268,6 +361,25 @@ export interface components {
             server: components["schemas"]["ServerDocument"];
             /** @description The server's version. */
             server_version: string;
+        };
+        /**
+         * @description The answer to `POST /api/wayline/v1/routes/navigation`: routes in the OSRM shape, with the
+         *     banner and voice instructions that turn-by-turn guidance (Ferrostar) reads.
+         */
+        NavigationRoutes: {
+            /** @description Always `Ok`, as OSRM answers when it found routes. */
+            code: string;
+            /** @description Who made the routes, and the map data they follow. */
+            providers: components["schemas"]["Provider"][];
+            /**
+             * @description OSRM route objects, with legs, steps, `bannerInstructions` and `voiceInstructions`, and
+             *     lines as encoded polylines with precision 6.
+             */
+            routes: Record<string, never>[];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description OSRM waypoint objects: where each stop met the road. */
+            waypoints?: Record<string, never>[];
         };
         /** @description One module that isn't ready. */
         NotReady: {
@@ -327,6 +439,122 @@ export interface components {
             not_ready: components["schemas"]["NotReady"][];
             /** @description True when every switched-on module is ready. */
             ready: boolean;
+        };
+        /** @description One way to travel between all the stops. */
+        Route: {
+            /**
+             * Format: double
+             * @description The whole length, in metres.
+             */
+            distance_m: number;
+            /**
+             * Format: double
+             * @description The expected travel time, in seconds.
+             */
+            duration_s: number;
+            /** @description One leg between each stop and the next. */
+            legs: components["schemas"]["RouteLeg"][];
+            /** @description The whole route's line, as an encoded polyline with precision 6. */
+            shape: string;
+        };
+        /**
+         * @description Something a driving route keeps away from where it can.
+         * @enum {string}
+         */
+        RouteAvoid: "tolls" | "highways" | "ferries";
+        /** @description The part of a route between one stop and the next. */
+        RouteLeg: {
+            /**
+             * Format: double
+             * @description The leg's length, in metres.
+             */
+            distance_m: number;
+            /**
+             * Format: double
+             * @description The leg's expected travel time, in seconds.
+             */
+            duration_s: number;
+            /** @description The leg's line, as an encoded polyline with precision 6. */
+            shape: string;
+            /** @description The turns along the leg, from leaving the stop to arriving at the next. */
+            steps: components["schemas"]["RouteStep"][];
+            /**
+             * @description The main roads the leg follows, for telling routes apart: `A2, IC19`. Empty when the
+             *     engine gave none.
+             */
+            summary?: string;
+        };
+        /**
+         * @description What a route favours over the default, which is the quickest reasonable route.
+         * @enum {string}
+         */
+        RoutePreference: "fastest" | "shortest" | "fewer-hills" | "accessible";
+        /** @description The body of `POST /api/wayline/v1/routes` and `POST /api/wayline/v1/routes/navigation`. */
+        RouteRequest: {
+            /** @description Up to two other routes as well, when there are exactly two stops. */
+            alternatives?: boolean;
+            /** @description What a driving route keeps away from. Ignored for cycling and walking. */
+            avoid?: components["schemas"]["RouteAvoid"][];
+            /**
+             * Format: double
+             * @description The direction of travel at the start, in degrees clockwise from north, so a new route
+             *     keeps going the way the person is already heading.
+             */
+            heading?: number | null;
+            /**
+             * @description The language of instructions, as a BCP 47 tag such as `en-US` or `pt-PT`. The server's
+             *     default when missing.
+             */
+            language?: string | null;
+            /** @description How the route is travelled. */
+            mode: components["schemas"]["StreetMode"];
+            preference?: components["schemas"]["RoutePreference"] | null;
+            /**
+             * @description The start, any stops in order, and the destination, each `[longitude, latitude]`. From
+             *     2 to 20 positions, with no two in a row the same.
+             */
+            stops: number[][];
+            /** @description How distances are written in instructions. */
+            units?: components["schemas"]["DistanceUnits"];
+        };
+        /** @description One manoeuvre and the stretch of road after it. */
+        RouteStep: {
+            /**
+             * Format: double
+             * @description The length of the stretch after the manoeuvre, in metres.
+             */
+            distance_m: number;
+            /**
+             * Format: double
+             * @description The expected time for that stretch, in seconds.
+             */
+            duration_s: number;
+            /** @description The written instruction, in the request's language. */
+            instruction?: string | null;
+            /** @description Where the manoeuvre is, `[longitude, latitude]`. */
+            location: number[];
+            /**
+             * @description The kind of manoeuvre, as in OSRM: `depart`, `turn`, `continue`, `new name`, `merge`,
+             *     `on ramp`, `off ramp`, `fork`, `roundabout`, `rotary`, `exit roundabout`, `arrive` and so
+             *     on.
+             */
+            maneuver: string;
+            /** @description Which way, as in OSRM: `left`, `slight right`, `sharp left`, `straight`, `uturn`. */
+            modifier?: string | null;
+            /** @description The street's name, or its number when it has no name. */
+            street?: string | null;
+        };
+        /**
+         * @description The answer to `POST /api/wayline/v1/routes`: Wayline's own route model, the same whatever
+         *     engine made the routes.
+         */
+        Routes: {
+            /** @description Who made the routes, and the map data they follow, credited as their licence asks. */
+            providers: components["schemas"]["Provider"][];
+            /** @description The best route first, then any alternatives. */
+            routes: components["schemas"]["Route"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
         };
         /**
          * @description What a server says about itself, so apps and registries can find it, show who runs it and
@@ -390,6 +618,11 @@ export interface components {
             /** @description The server's id, as in its [`ServerDocument`]. */
             server: string;
         };
+        /**
+         * @description How a street route is travelled.
+         * @enum {string}
+         */
+        StreetMode: "drive" | "bike" | "walk";
         /**
          * @description The answer to `GET /api/wayline/v1/weather`: the forecast for the next hour near a place.
          *
@@ -519,6 +752,57 @@ export interface operations {
             };
         };
     };
+    isochrones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IsochroneRequest"];
+            };
+        };
+        responses: {
+            /** @description One polygon for each travel time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Isochrones"];
+                };
+            };
+            /** @description A request outside the limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A place outside this server's area (`outside-coverage`), or no road near it (`no-route`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The routing engine didn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     meta: {
         parameters: {
             query?: never;
@@ -616,6 +900,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    routes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteRequest"];
+            };
+        };
+        responses: {
+            /** @description The best route, then any alternatives */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Routes"];
+                };
+            };
+            /** @description A request outside the limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The routing engine didn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    navigation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteRequest"];
+            };
+        };
+        responses: {
+            /** @description OSRM routes with guidance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavigationRoutes"];
+                };
+            };
+            /** @description A request outside the limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The routing engine didn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

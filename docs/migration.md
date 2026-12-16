@@ -536,6 +536,33 @@ The preview server passes `/api/wayline/` and `/.well-known/wayline-server` to `
 
 **Check:** `curl -s "https://<your site>/wayline/api/wayline/v1/weather?lat=49.28&lon=-123.12"` answers JSON with `temperature_c` and the MET Norway credit, and a second call within the hour comes back at once from the server's cache, with a smaller `max-age`. On the map, the weather card shows, the air quality layer draws, and signing in to Wikimedia from a place's photos still finishes.
 
+## Street routes from the Wayline server
+
+The Wayline server can plan driving, cycling and walking routes through the same Valhalla service the site already runs. Nothing uses it yet: the apps keep calling `/api/valhalla/route` until the server's answers have been compared against it, so turning it on changes nothing for visitors.
+
+To turn it on, add the routing module to the server's settings. Point `valhalla_url` at the Valhalla service if it isn't on the same machine at port 8002:
+
+```toml
+[modules.routing]
+enabled = true
+# valhalla_url = "http://127.0.0.1:8002"
+```
+
+```sh
+wayline check --config /etc/wayline/wayline.toml
+sudo systemctl restart wayline   # or however the server is run
+```
+
+The server refuses routes with a stop outside the area set in `[server.identity] coverage`, or in the module's own `coverage` when it has one. With neither, it routes anywhere Valhalla can.
+
+**Check:** a walking route between two nearby streets in the site's area answers JSON with `routes` and a Valhalla credit:
+
+```sh
+curl -s -X POST "https://<your site>/wayline/api/wayline/v1/routes" \
+  -H 'content-type: application/json' \
+  -d '{"mode":"walk","stops":[[<lon>,<lat>],[<lon>,<lat>]]}'
+```
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

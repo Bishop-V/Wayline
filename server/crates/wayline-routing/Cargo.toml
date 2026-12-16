@@ -1,0 +1,25 @@
+[package]
+name = "wayline-routing"
+description = "Street routes, turn-by-turn guidance and travel time areas for the Wayline server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utoipa.workspace = true
+wayline-kit.workspace = true
+wayline-model.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

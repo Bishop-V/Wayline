@@ -5,6 +5,7 @@
 //! metrics, the shared outbound HTTP client, the privacy wrapper and the visitor's address. See
 //! `README.md` beside this file.
 
+mod coverage;
 pub mod http;
 mod metrics;
 mod module;
@@ -14,6 +15,7 @@ mod rate_limit;
 mod settings;
 mod visitor;
 
+pub use coverage::covers;
 pub use http::{
     USER_AGENT, Upstream, UpstreamError, UpstreamOutcome, UpstreamRequest, UpstreamResponse,
     UpstreamSettings,
