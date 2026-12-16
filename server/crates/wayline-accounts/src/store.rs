@@ -202,8 +202,17 @@ const SCHEMA: [&str; 4] = [
     "CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions(account_id)",
 ];
 
-const ACCOUNT: &str = "SELECT a.id, a.username, a.password, a.created_at, l.osm_id, l.osm_name
-    FROM accounts a LEFT JOIN osm_links l ON l.account_id = a.id";
+/// One account with its OpenStreetMap link, chosen by `$clause`. A macro, so
+/// every query stays a fixed string that sqlx accepts without auditing.
+macro_rules! account_where {
+    ($clause:literal) => {
+        concat!(
+            "SELECT a.id, a.username, a.password, a.created_at, l.osm_id, l.osm_name
+    FROM accounts a LEFT JOIN osm_links l ON l.account_id = a.id WHERE ",
+            $clause
+        )
+    };
+}
 
 /// Accounts in one SQLite file.
 #[derive(Debug, Clone)]
@@ -253,11 +262,10 @@ impl SqliteStore {
 
     async fn one_account(
         &self,
-        clause: &str,
+        sql: &'static str,
         value: Value<'_>,
     ) -> StoreResult<Option<StoredAccount>> {
-        let sql = format!("{ACCOUNT} WHERE {clause}");
-        let query = sqlx::query(&sql);
+        let query = sqlx::query(sql);
         let query = match value {
             Value::Int(value) => query.bind(value),
             Value::Text(value) => query.bind(value),
@@ -294,16 +302,18 @@ impl AccountStore for SqliteStore {
     }
 
     async fn account(&self, id: AccountId) -> StoreResult<Option<StoredAccount>> {
-        self.one_account("a.id = ?", Value::Int(id)).await
+        self.one_account(account_where!("a.id = ?"), Value::Int(id))
+            .await
     }
 
     async fn by_username(&self, lower: &str) -> StoreResult<Option<StoredAccount>> {
-        self.one_account("lower(a.username) = ?", Value::Text(lower))
+        self.one_account(account_where!("lower(a.username) = ?"), Value::Text(lower))
             .await
     }
 
     async fn by_osm(&self, osm_id: i64) -> StoreResult<Option<StoredAccount>> {
-        self.one_account("l.osm_id = ?", Value::Int(osm_id)).await
+        self.one_account(account_where!("l.osm_id = ?"), Value::Int(osm_id))
+            .await
     }
 
     async fn create(&self, username: &str, password: &str, now: i64) -> StoreResult<AccountId> {
@@ -374,7 +384,7 @@ impl AccountStore for SqliteStore {
 
     async fn link_osm(&self, id: AccountId, osm: &OsmLink, now: i64) -> StoreResult<LinkOutcome> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let current = sqlx::query(&format!("{ACCOUNT} WHERE a.id = ?"))
+        let current = sqlx::query(account_where!("a.id = ?"))
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
@@ -388,7 +398,7 @@ impl AccountStore for SqliteStore {
             Some(link) => return Ok(LinkOutcome::LinkedElsewhere(link.name)),
             None => {}
         }
-        let owner = sqlx::query(&format!("{ACCOUNT} WHERE l.osm_id = ?"))
+        let owner = sqlx::query(account_where!("l.osm_id = ?"))
             .bind(osm.id)
             .fetch_optional(&mut *tx)
             .await?
