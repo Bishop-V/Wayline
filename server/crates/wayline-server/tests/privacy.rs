@@ -14,7 +14,8 @@ use axum::{
 };
 use common::{send, server};
 use tracing_subscriber::fmt::MakeWriter;
-use wayline_server::logging;
+use wayline_kit::{Metrics, Settings, Shared};
+use wayline_server::{App, build_modules, logging, router};
 
 const SECRETS: [&str; 6] = [
     "SECRETQUERY",
@@ -93,6 +94,48 @@ async fn logs_and_metrics_hold_nothing_a_visitor_sent() {
     assert!(
         logs.contains("/api/wayline/v1/probe/{id}"),
         "requests were logged by template: {logs}"
+    );
+    for secret in SECRETS {
+        assert!(!logs.contains(secret), "{secret} reached the logs: {logs}");
+        assert!(!metrics.contains(secret), "{secret} reached the metrics");
+    }
+}
+
+#[tokio::test]
+async fn searches_leave_no_words_or_positions_in_the_logs() {
+    let captured = Captured::default();
+    let _logging = tracing::subscriber::set_default(logging::subscriber(captured.clone()));
+    let mut settings =
+        Settings::from_toml("[modules.search]\nphoton_url = \"\"\n").expect("valid settings");
+    let modules = build_modules(&mut settings, &Shared::new(), false)
+        .await
+        .expect("search builds");
+    let metrics = Arc::new(Metrics::default());
+    let router = router(Arc::new(App::new(
+        settings.server,
+        modules,
+        Arc::clone(&metrics),
+    )));
+    for path in [
+        "/api/wayline/v1/search?q=SECRETQUERY&lat=12.3456&lon=65.4321",
+        "/api/wayline/v1/search/suggest?q=SECRETQUERY&lat=12.3456&lon=65.4321",
+        "/api/wayline/v1/reverse?lat=12.3456&lon=65.4321",
+        "/api/wayline/v1/search?q=SECRETQUERY&lat=12.3456",
+    ] {
+        send(
+            &router,
+            Request::get(path)
+                .header(header::USER_AGENT, "SECRETAGENT")
+                .body(Body::empty())
+                .expect("a valid request"),
+        )
+        .await;
+    }
+    let logs = captured.text();
+    let metrics = metrics.render();
+    assert!(
+        logs.contains("/api/wayline/v1/search"),
+        "searches were logged by path: {logs}"
     );
     for secret in SECRETS {
         assert!(!logs.contains(secret), "{secret} reached the logs: {logs}");

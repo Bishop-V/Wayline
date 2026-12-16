@@ -23,8 +23,10 @@ use axum::{
         header::{ACCEPT, CONTENT_TYPE},
     },
 };
+use serde::Deserialize;
 use tokio::sync::OnceCell;
 use wayline_kit::Upstream;
+use wayline_model::{FoundIn, ResultType, SearchResult};
 
 /// Photon's public server.
 pub const PUBLIC_PHOTON: &str = "https://photon.komoot.io/api/";
@@ -260,6 +262,131 @@ impl Drop for Waiting<'_> {
     }
 }
 
+/// The parts of a Photon answer that become search results.
+#[derive(Debug, Deserialize)]
+struct Answered {
+    #[serde(default)]
+    features: Vec<Feature>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Feature {
+    geometry: Geometry,
+    #[serde(default)]
+    properties: Properties,
+}
+
+#[derive(Debug, Deserialize)]
+struct Geometry {
+    coordinates: Vec<f64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Properties {
+    osm_type: Option<String>,
+    osm_id: Option<u64>,
+    osm_key: Option<String>,
+    osm_value: Option<String>,
+    #[serde(rename = "type")]
+    layer: Option<String>,
+    name: Option<String>,
+    housenumber: Option<String>,
+    street: Option<String>,
+    locality: Option<String>,
+    district: Option<String>,
+    city: Option<String>,
+    county: Option<String>,
+    state: Option<String>,
+    country: Option<String>,
+}
+
+/// Photon's layers that are settlements and administrative areas rather than places.
+const AREA_LAYERS: [&str; 7] = [
+    "country", "state", "county", "city", "district", "locality", "other",
+];
+
+/// The search results in a Photon answer. Features with no OpenStreetMap id, no position or
+/// nothing to call them are left out; an answer that isn't Photon's shape gives none.
+pub(crate) fn results(body: &[u8]) -> Vec<SearchResult> {
+    let Ok(answer) = serde_json::from_slice::<Answered>(body) else {
+        return Vec::new();
+    };
+    answer.features.into_iter().filter_map(result).collect()
+}
+
+fn result(feature: Feature) -> Option<SearchResult> {
+    let properties = feature.properties;
+    let element = match properties.osm_type.as_deref()? {
+        "N" => "node",
+        "W" => "way",
+        "R" => "relation",
+        _ => return None,
+    };
+    let id = format!("osm:{element}:{}", properties.osm_id?);
+    let [lon, lat] = feature.geometry.coordinates.get(..2)? else {
+        return None;
+    };
+    let (lon, lat) = (*lon, *lat);
+    if !(lon.is_finite() && lat.is_finite()) {
+        return None;
+    }
+    let non_empty = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let address = match (
+        non_empty(&properties.housenumber),
+        non_empty(&properties.street).or_else(|| non_empty(&properties.locality)),
+    ) {
+        (Some(number), Some(street)) => Some(format!("{number} {street}")),
+        _ => None,
+    };
+    let is_area = properties.osm_key.as_deref() == Some("boundary")
+        || properties.osm_key.as_deref() == Some("place")
+        || properties
+            .layer
+            .as_deref()
+            .is_some_and(|layer| AREA_LAYERS.contains(&layer));
+    let (result_type, name) = match non_empty(&properties.name) {
+        Some(name) if is_area => (ResultType::Area, name),
+        Some(name) => (ResultType::Place, name),
+        None => (ResultType::Address, address?),
+    };
+    let mut areas: Vec<String> = Vec::new();
+    for area in [
+        &properties.district,
+        &properties.city,
+        &properties.county,
+        &properties.state,
+        &properties.country,
+    ] {
+        if let Some(area) = non_empty(area)
+            && area != name
+            && !areas.contains(&area)
+        {
+            areas.push(area);
+        }
+    }
+    Some(SearchResult {
+        id,
+        result_type,
+        name,
+        kind: if result_type == ResultType::Place {
+            non_empty(&properties.osm_value)
+        } else {
+            None
+        },
+        lat,
+        lon,
+        areas,
+        found_in: FoundIn::Worldwide,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,5 +456,39 @@ mod tests {
             query(&[("q", "x"), ("lat", "1"), ("lon", "2"), ("zoom", "-0.4")]).as_deref(),
             Some("q=x&lang=en&lat=1.0&lon=2.0&zoom=0&limit=8")
         );
+    }
+
+    #[test]
+    fn answers_become_results() {
+        let body = br#"{"type":"FeatureCollection","features":[
+            {"geometry":{"type":"Point","coordinates":[13.38,52.51]},
+             "properties":{"osm_type":"N","osm_id":42,"osm_key":"amenity","osm_value":"cafe",
+                           "type":"house","name":"Cafe Riverton","city":"Riverton","country":"Exampleland"}},
+            {"geometry":{"type":"Point","coordinates":[13.4,52.52]},
+             "properties":{"osm_type":"R","osm_id":7,"osm_key":"place","osm_value":"city",
+                           "type":"city","name":"Riverton","state":"North","country":"Exampleland"}},
+            {"geometry":{"type":"Point","coordinates":[13.41,52.53]},
+             "properties":{"osm_type":"W","osm_id":9,"osm_key":"building","osm_value":"yes",
+                           "type":"house","housenumber":"12","street":"Mill Road","city":"Riverton"}},
+            {"geometry":{"type":"Point","coordinates":[13.41,52.53]},
+             "properties":{"osm_type":"N","osm_key":"amenity","name":"No id"}},
+            {"geometry":{"type":"Point","coordinates":[13.41]},
+             "properties":{"osm_type":"N","osm_id":1,"name":"No position"}}
+        ]}"#;
+        let results = results(body);
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].id, "osm:node:42");
+        assert_eq!(results[0].result_type, ResultType::Place);
+        assert_eq!(results[0].kind.as_deref(), Some("cafe"));
+        assert_eq!(results[0].areas, ["Riverton", "Exampleland"]);
+        assert_eq!((results[0].lat, results[0].lon), (52.51, 13.38));
+        assert_eq!(results[0].found_in, FoundIn::Worldwide);
+        assert_eq!(results[1].result_type, ResultType::Area);
+        assert_eq!(results[1].kind, None);
+        assert_eq!(results[1].areas, ["North", "Exampleland"]);
+        assert_eq!(results[2].result_type, ResultType::Address);
+        assert_eq!(results[2].name, "12 Mill Road");
+        assert_eq!(results[2].id, "osm:way:9");
+        assert!(super::results(b"<html>").is_empty());
     }
 }

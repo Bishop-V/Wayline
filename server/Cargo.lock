@@ -3208,7 +3208,10 @@ dependencies = [
  "tantivy",
  "tokio",
  "tower",
+ "tracing",
+ "utoipa",
  "wayline-kit",
+ "wayline-model",
 ]
 
 [[package]]

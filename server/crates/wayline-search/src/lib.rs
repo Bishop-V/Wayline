@@ -1,16 +1,19 @@
 //! The `search` module: finding places by name. It holds the search index, which the data
-//! build writes with [`IndexWriter`] and the server reads with [`SearchIndex`], and the Photon
-//! fallback for places outside the index, served for now at the web app's old
-//! `/api/geocode` path. The `/search`, `/search/suggest` and `/reverse` endpoints come next.
+//! build writes with [`IndexWriter`] and the server reads with [`SearchIndex`], the
+//! `/search`, `/search/suggest` and `/reverse` endpoints that read it, and the Photon
+//! fallback for places outside the index, also served at the web app's old `/api/geocode`
+//! path.
 //!
 //! Layer 2. See `README.md` beside this file, `docs/backend/data.md` and
 //! `docs/backend/port-plan.md`.
 
+mod api;
 mod index;
 mod photon;
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
+use anyhow::Context as _;
 use axum::{
     Router,
     extract::{Query as QueryString, State},
@@ -20,6 +23,7 @@ use axum::{
 };
 use serde::Deserialize;
 use wayline_kit::{Module, Readiness, Shared, UpstreamSettings, Validate};
+use wayline_model::Source;
 
 pub use index::{
     Entry, Hit, INDEX_SCHEMA_VERSION, IndexWriter, Query, Record, SearchIndex, normalise,
@@ -30,6 +34,10 @@ pub use photon::PUBLIC_PHOTON;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// The folder of the search index the data build writes (`work/search` in its work
+    /// folder). Empty means no index: searches go to the fallback alone and `/reverse` says
+    /// it has no data.
+    pub index: String,
     /// A Photon-compatible geocoder's `/api/` address, for places outside Wayline's own index.
     /// Photon's public server by default; empty turns the fallback off.
     pub photon_url: String,
@@ -49,6 +57,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            index: String::new(),
             photon_url: PUBLIC_PHOTON.to_owned(),
             photon_spacing_ms: None,
             photon_max_waiting: 4,
@@ -75,6 +84,9 @@ impl Validate for Config {
         if self.photon_spacing_ms.is_some_and(|ms| ms > 60_000) {
             return Err("`photon_spacing_ms` must be at most 60000".to_owned());
         }
+        if self.index.trim() != self.index {
+            return Err("`index` must not start or end with spaces".to_owned());
+        }
         if !(1..=1_000).contains(&self.photon_max_waiting) {
             return Err("`photon_max_waiting` must be between 1 and 1000".to_owned());
         }
@@ -90,12 +102,15 @@ impl Validate for Config {
 
 /// The `search` module.
 pub struct Search {
+    source: Source,
+    index: Option<Arc<SearchIndex>>,
     photon: Option<photon::Photon>,
 }
 
 impl std::fmt::Debug for Search {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Search")
+            .field("index", &self.index.is_some())
             .field("photon", &self.photon.is_some())
             .finish_non_exhaustive()
     }
@@ -106,6 +121,15 @@ impl Module for Search {
     type Config = Config;
 
     async fn build(config: Config, shared: &Shared) -> anyhow::Result<Self> {
+        let index = if config.index.is_empty() {
+            None
+        } else {
+            let folder = PathBuf::from(&config.index);
+            let index = tokio::task::spawn_blocking(move || SearchIndex::open(&folder))
+                .await
+                .context("opening the search index")??;
+            Some(Arc::new(index))
+        };
         let photon = if config.photon_url.is_empty() {
             None
         } else {
@@ -128,18 +152,49 @@ impl Module for Search {
                 },
             ))
         };
-        Ok(Self { photon })
+        Ok(Self {
+            source: shared.source().clone(),
+            index,
+            photon,
+        })
     }
 
     fn routes(self: &Arc<Self>) -> Router {
-        // The v1 search endpoints come with the index; until then only the old path below.
         Router::new()
+            .route("/search", get(api::search))
+            .route("/search/suggest", get(api::suggest))
+            .route("/reverse", get(api::reverse))
+            .with_state(Arc::clone(self))
     }
 
     async fn ready(&self) -> Readiness {
-        // Nothing is loaded yet, and a geocoder that is down only fails its own searches.
+        // The index is opened before the server starts, or the server doesn't start, and a
+        // geocoder that is down only fails its own searches.
         Readiness::Ready
     }
+}
+
+/// This module's part of the OpenAPI description, merged into the server's.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    use utoipa::OpenApi as _;
+
+    #[derive(utoipa::OpenApi)]
+    #[openapi(
+        paths(api::search, api::suggest, api::reverse),
+        components(schemas(
+            wayline_model::SearchResults,
+            wayline_model::SearchResult,
+            wayline_model::ResultType,
+            wayline_model::FoundIn,
+            wayline_model::Reverse,
+            wayline_model::Nearby,
+            wayline_model::Provider,
+        )),
+        tags((name = "search", description = "Search by name and what is at a point")),
+    )]
+    struct Doc;
+
+    Doc::openapi()
 }
 
 impl Search {

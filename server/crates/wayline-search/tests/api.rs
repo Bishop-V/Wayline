@@ -1,0 +1,259 @@
+//! `/search`, `/search/suggest` and `/reverse` over a small index, with a fake worldwide
+//! geocoder on this machine, so no test reaches the network.
+
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    extract::{RawQuery, State},
+    http::{Request, StatusCode, header},
+    response::IntoResponse,
+    routing::get,
+};
+use serde_json::Value;
+use tower::ServiceExt;
+use wayline_kit::{Module, Shared};
+use wayline_search::{Config, Entry, IndexWriter, Record, Search};
+
+const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
+    {"geometry":{"type":"Point","coordinates":[-70.25,43.66]},
+     "properties":{"osm_type":"R","osm_id":5,"osm_key":"place","osm_value":"city","type":"city",
+                   "name":"Faraway","state":"Coastal","country":"Elsewhere"}}]}"#;
+
+type Asked = Arc<Mutex<Vec<String>>>;
+
+async fn fake_geocoder() -> (SocketAddr, Asked) {
+    let asked = Asked::default();
+    let app = Router::new()
+        .route(
+            "/api/",
+            get(
+                |State(asked): State<Asked>, RawQuery(query): RawQuery| async move {
+                    asked
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(query.unwrap_or_default());
+                    ([(header::CONTENT_TYPE, "application/json")], WORLDWIDE).into_response()
+                },
+            ),
+        )
+        .with_state(Arc::clone(&asked));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (address, asked)
+}
+
+fn entry(id: &str, record: Record, name: &str, point: [f64; 2]) -> Entry {
+    Entry {
+        id: id.to_owned(),
+        record,
+        name: name.to_owned(),
+        other_names: Vec::new(),
+        kind: None,
+        point,
+        areas: vec!["Riverton".to_owned(), "Exampleland".to_owned()],
+        other_words: Vec::new(),
+        importance: 0.1,
+    }
+}
+
+fn build_index(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-search-api-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    for entry in [
+        Entry {
+            kind: Some("cafe".to_owned()),
+            ..entry("osm:node:1", Record::Place, "Mill Cafe", [10.0, 50.0])
+        },
+        Entry {
+            kind: Some("park".to_owned()),
+            ..entry("osm:way:2", Record::Place, "Riverside Park", [10.01, 50.01])
+        },
+        Entry {
+            kind: Some("administrative".to_owned()),
+            areas: vec!["Exampleland".to_owned()],
+            importance: 0.6,
+            ..entry("osm:relation:3", Record::Area, "Riverton", [10.0, 50.0])
+        },
+        entry(
+            "osm:node:4",
+            Record::Address,
+            "12 Mill Road",
+            [10.0002, 50.0002],
+        ),
+    ] {
+        writer.add(&entry).expect("adding");
+    }
+    writer.finish().expect("finishing");
+    folder
+}
+
+async fn app(index: Option<PathBuf>, geocoder: Option<SocketAddr>) -> Router {
+    let config = Config {
+        index: index
+            .map(|folder| folder.display().to_string())
+            .unwrap_or_default(),
+        photon_url: geocoder
+            .map(|address| format!("http://{address}/api/"))
+            .unwrap_or_default(),
+        photon_spacing_ms: Some(0),
+        ..Config::default()
+    };
+    let search = Arc::new(Search::build(config, &Shared::new()).await.expect("build"));
+    search.routes()
+}
+
+async fn get_json(app: &Router, uri: &str) -> (StatusCode, Option<String>, Value) {
+    let response = app
+        .clone()
+        .oneshot(Request::get(uri).body(Body::empty()).expect("request"))
+        .await
+        .expect("response");
+    let status = response.status();
+    let cache = response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let body = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+    let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    (status, cache, json)
+}
+
+fn ids(answer: &Value) -> Vec<&str> {
+    answer["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .map(|result| result["id"].as_str().expect("id"))
+        .collect()
+}
+
+#[tokio::test]
+async fn search_reads_the_index_and_asks_worldwide_only_when_it_has_nothing() {
+    let (address, asked) = fake_geocoder().await;
+    let app = app(Some(build_index("search")), Some(address)).await;
+
+    let (status, cache, answer) = get_json(&app, "/search?q=mill%20cafe&lat=50&lon=10").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=300"));
+    assert_eq!(ids(&answer), ["osm:node:1"]);
+    let first = &answer["results"][0];
+    assert_eq!(first["type"], "place");
+    assert_eq!(first["kind"], "cafe");
+    assert_eq!(first["found_in"], "index");
+    assert_eq!(first["areas"][0], "Riverton");
+    assert_eq!(answer["attribution"].as_array().map(Vec::len), Some(1));
+    // An area from the index carries no kind.
+    let (_, _, answer) = get_json(&app, "/search?q=riverton").await;
+    assert_eq!(answer["results"][0]["id"], "osm:relation:3");
+    assert_eq!(answer["results"][0]["type"], "area");
+    assert!(answer["results"][0].get("kind").is_none());
+    assert!(
+        asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
+
+    let (status, cache, answer) =
+        get_json(&app, "/search?q=faraway&lat=43.6612&lon=-70.2553").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert_eq!(ids(&answer), ["osm:relation:5"]);
+    assert_eq!(answer["results"][0]["found_in"], "worldwide");
+    assert_eq!(answer["results"][0]["areas"][0], "Coastal");
+    assert_eq!(answer["attribution"].as_array().map(Vec::len), Some(2));
+    // The geocoder gets the words and a rounded position, nothing more.
+    let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert_eq!(asked, ["q=faraway&lang=en&lat=43.7&lon=-70.3&limit=10"]);
+}
+
+#[tokio::test]
+async fn suggestions_complete_the_last_word_from_the_index_alone() {
+    let (address, asked) = fake_geocoder().await;
+    let app = app(Some(build_index("suggest")), Some(address)).await;
+    let (status, _, answer) = get_json(&app, "/search/suggest?q=riversi").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&answer), ["osm:way:2"]);
+    // One letter isn't treated as the start of a word.
+    let (_, _, answer) = get_json(&app, "/search/suggest?q=r").await;
+    assert!(ids(&answer).is_empty());
+    let (_, _, answer) = get_json(&app, "/search/suggest?q=faraw").await;
+    assert!(ids(&answer).is_empty());
+    assert!(
+        asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn reverse_finds_the_address_and_place_at_a_point() {
+    let app = app(Some(build_index("reverse")), None).await;
+    let (status, _, answer) = get_json(&app, "/reverse?lat=50.0001&lon=10.0001").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["covered"], true);
+    assert_eq!(answer["address"]["id"], "osm:node:4");
+    assert_eq!(answer["address"]["name"], "12 Mill Road");
+    assert_eq!(answer["place"]["id"], "osm:node:1");
+    let distance = answer["place"]["distance_m"].as_f64().expect("a distance");
+    assert!((10.0..20.0).contains(&distance), "{distance}");
+    assert_eq!(
+        answer["areas"],
+        serde_json::json!(["Riverton", "Exampleland"])
+    );
+
+    // Far from everything: nothing, but still covered.
+    let (_, _, answer) = get_json(&app, "/reverse?lat=51&lon=11").await;
+    assert!(answer.get("address").is_none() && answer.get("place").is_none());
+    assert_eq!(answer["covered"], true);
+}
+
+#[tokio::test]
+async fn without_an_index_searches_go_worldwide_and_reverse_says_so() {
+    let (address, _) = fake_geocoder().await;
+    let app = app(None, Some(address)).await;
+    let (_, _, answer) = get_json(&app, "/search?q=anything").await;
+    assert_eq!(ids(&answer), ["osm:relation:5"]);
+    let (_, _, answer) = get_json(&app, "/reverse?lat=50&lon=10").await;
+    assert_eq!(answer["covered"], false);
+
+    // With neither, a search is simply empty.
+    let app = self::app(None, None).await;
+    let (status, _, answer) = get_json(&app, "/search?q=anything").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(ids(&answer).is_empty());
+}
+
+#[tokio::test]
+async fn bad_requests_are_problems() {
+    let app = app(Some(build_index("bad")), None).await;
+    for uri in [
+        "/search",
+        "/search?q=%20%20",
+        "/search?q=cafe&lat=50",
+        "/search?q=cafe&limit=21",
+        "/search/suggest?q=cafe&limit=11",
+        "/reverse?lat=50",
+        "/reverse?lat=91&lon=10",
+    ] {
+        let (status, _, answer) = get_json(&app, uri).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(
+            answer["type"], "/api/wayline/v1/problems/invalid-request",
+            "{uri}"
+        );
+    }
+}

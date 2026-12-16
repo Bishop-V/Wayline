@@ -199,3 +199,36 @@ fn an_index_from_another_schema_is_refused() {
     let error = SearchIndex::open(&folder).err().expect("a refusal");
     assert!(error.to_string().contains("schema version"), "{error}");
 }
+
+#[test]
+fn finds_what_is_nearest_a_point() {
+    let index = build("nearest");
+    // A point about 13 metres from the address, and 2 km from the cafés in Berlin.
+    let found = index
+        .nearest([13.4006, 52.5006], 100.0, &[Record::Address], 5)
+        .expect("a lookup");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0.id, "osm:way:209");
+    assert!((5.0..20.0).contains(&found[0].1), "{}", found[0].1);
+
+    // Only the kinds asked for, nearest first, and nothing past the distance.
+    let found = index
+        .nearest(
+            [13.4006, 52.5005],
+            3_000.0,
+            &[Record::Place, Record::Address],
+            5,
+        )
+        .expect("a lookup");
+    let ids: Vec<&str> = found.iter().map(|(hit, _)| hit.id.as_str()).collect();
+    assert_eq!(ids[0], "osm:way:209");
+    assert!(ids.contains(&"osm:node:1") && ids.contains(&"osm:node:3"));
+    assert!(!ids.contains(&"osm:relation:401"));
+    assert!(found.windows(2).all(|pair| pair[0].1 <= pair[1].1));
+    assert!(
+        index
+            .nearest([13.6, 52.6], 100.0, &[Record::Place, Record::Address], 5)
+            .expect("a lookup")
+            .is_empty()
+    );
+}
