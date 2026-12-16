@@ -25,7 +25,8 @@ services:
     image: caddy:2
     restart: unless-stopped
     # Sharing the server's network lets Caddy reach it at 127.0.0.1:8100, the server's default
-    # address, and lets the server take the visitor's address from what Caddy passes on.
+    # address (keep `listen` there), and lets the server take the visitor's address from what
+    # Caddy passes on.
     # The metrics address, 127.0.0.1:8101, stays out of reach from outside.
     network_mode: "service:wayline"
     environment:

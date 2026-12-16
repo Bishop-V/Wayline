@@ -37,6 +37,8 @@ docker compose exec wayline wayline doctor
 
 `wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, and writes `settings/wayline.toml`. Put `WAYLINE_DOMAIN=maps.example.org` in a `.env` file beside `compose.yaml` so later commands don't need it.
 
+Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
+
 To update, pull the repository and run `docker compose build && docker compose up -d`.
 
 ## Without containers

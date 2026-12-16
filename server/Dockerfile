@@ -5,15 +5,15 @@
 
 FROM rust:1.97.0-alpine AS build
 RUN apk add --no-cache musl-dev
-# Use the image's own toolchain, which matches rust-toolchain.toml, without adding the
-# formatter and linter that file asks for.
+# Use the image's own toolchain without adding the formatter and linter that
+# rust-toolchain.toml asks for. Keep this and the tag above in step with that file.
 ENV RUSTUP_TOOLCHAIN=1.97.0
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p wayline-server --bin wayline \
     && cp target/release/wayline /wayline
 
-FROM alpine:3
+FROM alpine:3.25
 RUN adduser -D -H -u 10001 wayline
 COPY --from=build /wayline /usr/local/bin/wayline
 USER wayline
