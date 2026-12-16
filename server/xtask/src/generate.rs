@@ -122,6 +122,7 @@ pub(crate) fn new_endpoint(root: &Path, args: &[String]) -> Result<(), String> {
     if !METHODS.contains(&method.as_str()) {
         return Err(format!("the method must be one of {}", METHODS.join(", ")));
     }
+    check_module_name(module)?;
     let endpoint = Endpoint::parse(&method, path)?;
     let names = Names::of(module);
     let routes_rs = root
@@ -517,6 +518,19 @@ mod tests {
             "pl aces",
         ] {
             assert!(check_module_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn new_endpoint_refuses_a_bad_module_name_before_touching_files() {
+        let root = Path::new("/nonexistent");
+        for bad in ["../../x", "Foo_bar", "kit"] {
+            let args = [bad.to_owned(), "get".to_owned(), "/x".to_owned()];
+            let error = new_endpoint(root, &args).expect_err(bad);
+            assert!(
+                error.contains("module name") || error.contains("isn't a module"),
+                "{error}"
+            );
         }
     }
 
