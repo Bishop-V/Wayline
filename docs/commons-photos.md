@@ -41,7 +41,7 @@ This needs the maintainer's own Wikimedia account and is done once per site addr
    - **Allowed IP ranges:** leave the defaults.
    - Read and accept the developer agreement.
 3. Submit. Copy the **client application key** (client ID). Wikimedia also shows a secret; Wayline does not use it.
-4. Put the client ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`.
+4. Put the client ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`. Where the site runs a Wayline server, put the same client ID in its settings as `wikimedia_client_id` under `[modules.context]`: the server finishes sign-ins only for that app.
 5. Deploy the build and the updated Caddyfile, then reload Caddy.
 
 Until an OAuth administrator approves the app, only the account that registered it can sign in. That is enough to test the whole flow. Approval usually takes a few days; the [OAuth app guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) explain what reviewers check, and non-confidential OAuth 2 clients are an accepted case for browser apps.

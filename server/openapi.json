@@ -132,7 +132,7 @@
           "context"
         ],
         "summary": "Finish signing in to Wikimedia",
-        "description": "Trades a Wikimedia sign-in code (or a refresh token) for an access token, for uploading\nphotos to Wikimedia Commons in the person's name. The body is the standard OAuth 2.0 token\nform with PKCE, as `application/x-www-form-urlencoded`. The answer is never cached and sets\nno cookies.",
+        "description": "Trades a Wikimedia sign-in code (or a refresh token) for an access token, for uploading\nphotos to Wikimedia Commons in the person's name. The body is the standard OAuth 2.0 token\nform with PKCE, as `application/x-www-form-urlencoded`. Only the site's own Wikimedia app\ncan sign in this way, and a server that hasn't set its client id answers 404. The answer is\nnever cached and sets no cookies.",
         "operationId": "token",
         "requestBody": {
           "description": "`grant_type` (`authorization_code` or `refresh_token`), `client_id`, and either `code`, `redirect_uri` and `code_verifier`, or `refresh_token`",
@@ -152,7 +152,17 @@
             }
           },
           "400": {
-            "description": "An incomplete form, or Wikimedia refused the code",
+            "description": "An incomplete form, another app's client id, or Wikimedia refused the code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server hasn't set its Wikimedia app, so it doesn't finish sign-ins",
             "content": {
               "application/problem+json": {
                 "schema": {

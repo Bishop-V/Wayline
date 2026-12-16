@@ -73,8 +73,9 @@ export interface paths {
          * Finish signing in to Wikimedia
          * @description Trades a Wikimedia sign-in code (or a refresh token) for an access token, for uploading
          *     photos to Wikimedia Commons in the person's name. The body is the standard OAuth 2.0 token
-         *     form with PKCE, as `application/x-www-form-urlencoded`. The answer is never cached and sets
-         *     no cookies.
+         *     form with PKCE, as `application/x-www-form-urlencoded`. Only the site's own Wikimedia app
+         *     can sign in this way, and a server that hasn't set its client id answers 404. The answer is
+         *     never cached and sets no cookies.
          */
         post: operations["token"];
         delete?: never;
@@ -570,8 +571,17 @@ export interface operations {
                     "application/json": components["schemas"]["WikimediaToken"];
                 };
             };
-            /** @description An incomplete form, or Wikimedia refused the code */
+            /** @description An incomplete form, another app's client id, or Wikimedia refused the code */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description This server hasn't set its Wikimedia app, so it doesn't finish sign-ins */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

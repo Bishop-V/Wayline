@@ -125,6 +125,19 @@ async function fetchUsername(token: string) {
 // The token path from before this site ran a Wayline server, tried when the server isn't there.
 const legacyTokenUrl = 'api/wikimedia/oauth2/access_token';
 
+/**
+ * Whether the Wayline server's token route wasn't there to finish the sign-in, so the older
+ * route should be tried. Only answers that show the code wasn't used count: no answer at all, a
+ * 404 (no server, or one that hasn't set this site's Wikimedia app), a 502 or 503 from the proxy,
+ * or a page that isn't JSON from a site without the server. Any other answer stands, since the
+ * server may already have spent the one-time code.
+ */
+export function needsLegacyRoute(response: Pick<Response, 'status' | 'headers'> | undefined) {
+  if (!response) return true;
+  if ([404, 502, 503].includes(response.status)) return true;
+  return response.status < 500 && !response.headers.get('Content-Type')?.includes('json');
+}
+
 async function postToken(url: string, form: URLSearchParams) {
   return fetch(new URL(url, base), {
     method: 'POST',
@@ -144,9 +157,7 @@ async function exchange(code: string, pending: PendingSignIn): Promise<Wikimedia
     code_verifier: pending.verifier,
   });
   let response = await postToken(settings.tokenUrl, form).catch(() => undefined);
-  // No JSON at all means no Wayline server answered: it isn't running on this site yet.
-  const answered = response?.headers.get('Content-Type')?.includes('json');
-  if (!answered && settings.tokenUrl !== legacyTokenUrl) response = await postToken(legacyTokenUrl, form);
+  if (needsLegacyRoute(response) && settings.tokenUrl !== legacyTokenUrl) response = await postToken(legacyTokenUrl, form);
   if (!response) throw new Error('Wikimedia sign-in did not finish. Please try again.');
   const body = await response.json().catch(() => undefined) as { access_token?: string; expires_in?: number } | undefined;
   if (!response.ok || !body?.access_token) throw new Error('Wikimedia sign-in did not finish. Please try again.');

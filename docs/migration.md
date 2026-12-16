@@ -517,7 +517,11 @@ To switch a site over, turn the context module on in the server's settings and s
 ```toml
 [modules.context]
 enabled = true
+# The same client id as wikimedia.clientId in config/contribute.json, for photo uploads.
+wikimedia_client_id = "<client id>"
 ```
+
+The server finishes Wikimedia sign-ins only for that client id. Leave it out if the site has no Wikimedia app; the app then keeps using the older sign-in route.
 
 ```sh
 wayline check --config /etc/wayline/wayline.toml

@@ -85,4 +85,5 @@ follows_wayline_privacy_rules = false
 # weather_url = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 # air_quality_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
 # wikimedia_token_url = "https://meta.wikimedia.org/w/rest.php/oauth2/access_token"
+# wikimedia_client_id = ""       # this site's Wikimedia app; the sign-in route is off without it
 # cache_entries = 10000          # grid points kept in each cache
