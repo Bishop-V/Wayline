@@ -1,0 +1,68 @@
+//! The module's HTTP handlers. `cargo xtask new-endpoint {{name}} <method> <path>` adds one,
+//! with its route, its OpenAPI description and a test.
+
+use std::sync::Arc;
+
+use axum::Router;
+
+use crate::{{Type}};
+
+/// The module's routes, relative to the API base.
+pub(crate) fn router(module: Arc<{{Type}}>) -> Router {
+    Router::new()
+        // cargo xtask new-endpoint adds routes above this line.
+        .with_state(module)
+}
+
+/// This module's paths, merged into the server's API description.
+pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
+    use utoipa::OpenApi as _;
+
+    #[derive(utoipa::OpenApi)]
+    #[openapi(paths(
+        // cargo xtask new-endpoint adds paths above this line.
+    ))]
+    struct Doc;
+
+    Doc::openapi()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        response::Response,
+    };
+    use tower::ServiceExt as _;
+    use wayline_kit::{Module as _, Shared};
+
+    use crate::{{Type}};
+
+    /// Builds the module with default settings and asks it `method uri`.
+    async fn answer(method: &str, uri: &str) -> Response {
+        let module = {{Type}}::build(Default::default(), &Shared::new())
+            .await
+            .expect("the module builds");
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::empty())
+            .expect("a request");
+        Arc::new(module)
+            .routes()
+            .oneshot(request)
+            .await
+            .expect("an answer")
+    }
+
+    #[tokio::test]
+    async fn other_paths_are_not_found() {
+        let response = answer("GET", "/{{name}}/no-such-path").await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    // cargo xtask new-endpoint adds tests above this line.
+}

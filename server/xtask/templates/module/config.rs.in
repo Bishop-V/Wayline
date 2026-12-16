@@ -1,0 +1,27 @@
+use serde::Deserialize;
+use wayline_kit::Validate;
+
+/// The `[modules.{{name}}]` section of `wayline.toml`, without `enabled` and `coverage`, which
+/// the server reads itself. Unknown keys are refused, and every setting needs a default.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {}
+
+impl Validate for Config {
+    fn validate(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+    use wayline_kit::Validate;
+
+    #[test]
+    fn an_empty_section_is_valid_and_unknown_keys_are_refused() {
+        let config: Config = toml::from_str("").expect("an empty section");
+        assert_eq!(config.validate(), Ok(()));
+        assert!(toml::from_str::<Config>("no_such_setting = 1").is_err());
+    }
+}
