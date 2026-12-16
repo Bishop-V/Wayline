@@ -2,15 +2,22 @@
 //!
 //! This crate is layer 1: it depends only on `wayline-model`, and modules depend on it instead
 //! of on each other. It holds the `Module` trait, the settings file, the rate limiter, request
-//! metrics and the privacy wrapper. See `README.md` beside this file.
+//! metrics, the shared outbound HTTP client, the privacy wrapper and the visitor's address. See
+//! `README.md` beside this file.
 
+pub mod http;
 mod metrics;
 mod module;
 mod private;
 mod problem;
 mod rate_limit;
 mod settings;
+mod visitor;
 
+pub use http::{
+    USER_AGENT, Upstream, UpstreamError, UpstreamOutcome, UpstreamRequest, UpstreamResponse,
+    UpstreamSettings,
+};
 pub use metrics::{Metrics, StatusClass};
 pub use module::{BackgroundTask, Module, Readiness, Release, Shared};
 pub use private::Private;
@@ -20,3 +27,4 @@ pub use settings::{
     CorsSettings, IdentitySettings, ModuleSection, RateLimitSettings, ServerSettings, Settings,
     SettingsError, Validate, check_rings,
 };
+pub use visitor::Visitor;

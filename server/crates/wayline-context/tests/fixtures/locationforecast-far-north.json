@@ -1,0 +1,16 @@
+{
+  "type": "Feature",
+  "geometry": { "type": "Point", "coordinates": [-21.95, 64.15, 20] },
+  "properties": {
+    "meta": { "updated_at": "2026-12-16T17:30:02Z", "units": { "air_temperature": "celsius" } },
+    "timeseries": [
+      {
+        "time": "2026-12-16T18:00:00Z",
+        "data": {
+          "instant": { "details": { "air_temperature": -4.3 } },
+          "next_6_hours": { "summary": { "symbol_code": "lightsnow" }, "details": { "precipitation_amount": 0.4 } }
+        }
+      }
+    ]
+  }
+}

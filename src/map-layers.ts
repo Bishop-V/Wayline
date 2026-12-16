@@ -4,6 +4,7 @@ import settings from '../config/map-layers.json';
 import contribute from '../config/contribute.json';
 import { iso1A2Code } from '@rapideditor/country-coder';
 import type { Point } from './places';
+import { serverAirQuality, thisSite } from './server-api';
 
 export type MapType = 'default' | 'satellite';
 export type MapDetail = 'transit' | 'traffic' | 'biking' | 'terrain' | 'streetPhotos' | 'wildfires' | 'airQuality';
@@ -152,11 +153,30 @@ export function sampleGrid([west, south, east, north]: readonly [number, number,
 }
 
 export type AirReading = { point: Point; aqi: number; scale: AqiScale };
-/** Current AQI at each point, using the European scale in Europe and US scale elsewhere. */
-export async function airQualityAt(points: Point[], signal?: AbortSignal): Promise<AirReading[]> {
-  const source = layerSources.airQuality;
-  if (!source || !points.length) return [];
-  const url = new URL(source.api);
+type AirIndexes = { european_aqi?: number | null; us_aqi?: number | null };
+/**
+ * Current AQI at each point, using the European scale in Europe and US scale elsewhere. Asks
+ * this site's Wayline server, which rounds positions before the provider sees them; until every
+ * site runs it, falls back to the provider in `config/map-layers.json`.
+ */
+export async function airQualityAt(points: Point[], signal?: AbortSignal, server: string | URL = thisSite()): Promise<AirReading[]> {
+  if (!layerSources.airQuality || !points.length) return [];
+  let indexes: AirIndexes[];
+  try {
+    indexes = (await serverAirQuality(server, points, { signal })).readings;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    indexes = await providerAirQuality(points, signal);
+  }
+  return points.flatMap((point, index) => {
+    const scale = aqiScaleAt(point);
+    const aqi = indexes[index]?.[scale === 'european' ? 'european_aqi' : 'us_aqi'];
+    return typeof aqi === 'number' && Number.isFinite(aqi) ? [{ point, aqi: Math.round(aqi), scale }] : [];
+  });
+}
+
+async function providerAirQuality(points: Point[], signal?: AbortSignal): Promise<AirIndexes[]> {
+  const url = new URL(layerSources.airQuality!.api);
   url.search = new URLSearchParams({
     latitude: points.map(([, lat]) => lat.toFixed(3)).join(','),
     longitude: points.map(([lon]) => lon.toFixed(3)).join(','),
@@ -165,14 +185,11 @@ export async function airQualityAt(points: Point[], signal?: AbortSignal): Promi
   const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error('Air quality is unavailable right now.');
   const body = await response.json() as unknown;
-  const list = (Array.isArray(body) ? body : [body]) as { current?: { european_aqi?: unknown; us_aqi?: unknown } }[];
-  return list.flatMap((entry, index) => {
-    const point = points[index];
-    if (!point) return [];
-    const scale = aqiScaleAt(point);
-    const aqi = entry?.current?.[scale === 'european' ? 'european_aqi' : 'us_aqi'];
-    return typeof aqi === 'number' && Number.isFinite(aqi) ? [{ point, aqi: Math.round(aqi), scale }] : [];
-  });
+  const list = (Array.isArray(body) ? body : [body]) as { current?: Record<string, unknown> }[];
+  return list.map((entry) => ({
+    european_aqi: typeof entry?.current?.european_aqi === 'number' ? entry.current.european_aqi : null,
+    us_aqi: typeof entry?.current?.us_aqi === 'number' ? entry.current.us_aqi : null,
+  }));
 }
 
 // Travel time: the area reachable from a place, from Valhalla's isochrone service.

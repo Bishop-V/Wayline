@@ -65,3 +65,35 @@ follows_wayline_privacy_rules = false
 # [modules.search]
 # enabled = true
 # coverage = [[[-1.5, 50.2], [-1.2, 50.2], [-1.2, 50.5], [-1.5, 50.5], [-1.5, 50.2]]]
+#
+# Accounts: usernames and passwords, OpenStreetMap sign-in, and web sessions. Reads the Node
+# accounts service's file as it is. See crates/wayline-accounts/README.md.
+# [modules.accounts]
+# enabled = true
+# database = ".data/accounts.db"
+# osm_website = "https://www.openstreetmap.org"
+# osm_api = "https://api.openstreetmap.org"
+# # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
+# osm_client_id = ""
+# secure_cookies = true
+#
+# A module that calls an outside service has an `http` table with that service's limits. These
+# are the defaults; set only what you change.
+#
+# [modules.search.http]
+# timeout_ms = 5000              # one call, waiting for a free slot included
+# max_concurrent = 8             # calls open at once; the rest wait
+# breaker_failures = 5           # failures in a row before calls are paused
+# breaker_cooldown_secs = 30     # how long they stay paused before one trial call
+# max_body_bytes = 4194304       # largest answer accepted
+#
+# The context module: weather, air quality and the Wikimedia sign-in for photo uploads, each
+# from an outside service. Positions are rounded to 0.05 degrees (about 5 km) before they are
+# sent, and nothing of the visitor's is passed on. These are its defaults.
+#
+# [modules.context]
+# enabled = true
+# weather_url = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+# air_quality_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
+# wikimedia_token_url = "https://meta.wikimedia.org/w/rest.php/oauth2/access_token"
+# cache_entries = 10000          # grid points kept in each cache

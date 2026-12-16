@@ -9,7 +9,7 @@ use axum::Router;
 use std::collections::BTreeMap;
 use wayline_kit::{BackgroundTask, Module, Readiness, Settings, Shared};
 
-use wayline_model::{Coverage, NotReady};
+use wayline_model::{Coverage, NotReady, Source};
 
 type ReadyCheck = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Readiness> + Send>> + Send + Sync>;
 
@@ -28,6 +28,8 @@ pub struct Modules {
     check_only: bool,
     /// When only checking settings, the modules whose sections were read and checked.
     checked: Vec<&'static str>,
+    /// Old paths that modules still serve, outside the API base. See `legacy.rs`.
+    legacy: Vec<Router>,
 }
 
 impl fmt::Debug for Modules {
@@ -49,17 +51,20 @@ impl Modules {
     /// Reads `M`'s settings section and, if it is switched on, builds `M`. When only checking
     /// settings (`wayline check` and `wayline doctor`), the section is read and checked but
     /// nothing is built.
+    ///
+    /// Gives back the module when it was built, for wiring that only this crate does, such as
+    /// compatibility routes.
     pub async fn add<M: Module>(
         &mut self,
         settings: &mut Settings,
         shared: &Shared,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<Arc<M>>> {
         let Some(section) = settings.take_module::<M::Config>(M::NAME)? else {
-            return Ok(());
+            return Ok(None);
         };
         if self.check_only {
             self.checked.push(M::NAME);
-            return Ok(());
+            return Ok(None);
         }
         let coverage = section.coverage;
         let module = Arc::new(M::build(section.config, shared).await?);
@@ -68,8 +73,9 @@ impl Modules {
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(module.tasks());
+        let ready_module = Arc::clone(&module);
         let ready: ReadyCheck = Box::new(move || {
-            let module = Arc::clone(&module);
+            let module = Arc::clone(&ready_module);
             Box::pin(async move { module.ready().await })
         });
         self.entries.push(Entry {
@@ -78,7 +84,17 @@ impl Modules {
             routes,
             ready,
         });
-        Ok(())
+        Ok(Some(module))
+    }
+
+    /// Serves old paths for a module, outside the API base.
+    pub(crate) fn add_legacy(&mut self, routes: Router) {
+        self.legacy.push(routes);
+    }
+
+    /// The old paths modules still serve.
+    pub(crate) fn legacy_routes(&self) -> impl Iterator<Item = Router> + '_ {
+        self.legacy.iter().cloned()
     }
 
     /// The area of each module that states one, by name, for the server document.
@@ -137,11 +153,26 @@ pub async fn build_modules(
     shared: &Shared,
     check_only: bool,
 ) -> anyhow::Result<Modules> {
-    let modules = Modules {
+    let mut modules = Modules {
         check_only,
         ..Modules::default()
     };
-    let _ = shared;
+    // Every answer a module gives names this server as its source.
+    let identity = &settings.server.identity;
+    let shared = &shared.clone().with_source(Source {
+        server: identity.id.clone(),
+        name: identity.name.clone(),
+    });
+    modules
+        .add::<wayline_context::Context>(settings, shared)
+        .await?;
+    if let Some(accounts) = modules
+        .add::<wayline_accounts::Accounts>(settings, shared)
+        .await?
+    {
+        modules.add_legacy(crate::legacy::accounts(&accounts));
+    }
+    // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)
 }

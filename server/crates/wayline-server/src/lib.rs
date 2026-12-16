@@ -4,6 +4,7 @@
 //! and are added in `modules.rs`. See `README.md` beside this file.
 
 mod app;
+mod legacy;
 pub mod logging;
 mod middleware;
 mod modules;
@@ -30,9 +31,10 @@ pub const API_VERSION: &str = "v1";
 
 /// The API's routes with the whole middleware stack.
 ///
-/// Middleware, from the outside in: request id, logs and metrics (route template only),
-/// compression, problem bodies for every error, panic catcher, overall timeout, CORS, rate
-/// limit, body size limit.
+/// Middleware, from the outside in: request id, the visitor's address, logs and metrics (route
+/// template only), compression, problem bodies for every error, panic catcher, overall
+/// timeout, CORS, rate limit, body size limit. Compatibility routes (`legacy.rs`) sit outside
+/// the API base, so the rate limit leaves them to their module.
 pub fn router(app: Arc<App>) -> Router {
     let mut api = Router::new()
         .route("/meta", get(routes::meta))
@@ -45,6 +47,10 @@ pub fn router(app: Arc<App>) -> Router {
     let body_limit = usize::try_from(app.server().body_limit_bytes).unwrap_or(usize::MAX);
     let stack = ServiceBuilder::new()
         .layer(axum::middleware::from_fn(middleware::request_id))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&app),
+            middleware::visitor,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&app),
             middleware::observe,
@@ -63,7 +69,8 @@ pub fn router(app: Arc<App>) -> Router {
         ))
         .layer(RequestBodyLimitLayer::new(body_limit));
 
-    Router::new()
+    let legacy: Vec<Router> = app.modules().legacy_routes().collect();
+    let mut root = Router::new()
         .route("/healthz", get(routes::healthz))
         .route("/readyz", get(routes::readyz))
         .route(
@@ -72,14 +79,17 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .fallback(routes::not_found)
         .with_state(app)
-        .nest(API_BASE, api)
-        .layer(stack)
+        .nest(API_BASE, api);
+    for routes in legacy {
+        root = root.merge(routes);
+    }
+    root.layer(stack)
 }
 
 /// The API's OpenAPI description, built from the route and type annotations.
 ///
 /// `server/openapi.json` holds the same document; `cargo xtask spec` rewrites it, and a test
-/// fails when the two differ. Module routes add their paths here as modules arrive.
+/// fails when the two differ. Each module's own description is merged in here.
 pub fn openapi() -> utoipa::openapi::OpenApi {
     use utoipa::OpenApi as _;
 
@@ -106,6 +116,8 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     struct Doc;
 
     let mut doc = Doc::openapi();
+    doc.merge(wayline_context::openapi());
+    // cargo xtask new-module adds each module's description above this line.
     doc.info.version = API_VERSION.to_owned();
     doc
 }

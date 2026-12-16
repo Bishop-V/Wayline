@@ -264,6 +264,10 @@ Other settings are in [transit](transit.md#trip-planning).
 
    It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Menu → Account** should appear, and **Sign in with OpenStreetMap** there should come back signed in.
 
+### Accounts in the Rust server
+
+The Rust server has its own accounts module, which reads the same `.data/accounts.db`. It stays off until a `[modules.accounts]` section is added to `wayline.toml`. Leave that section out while the Node accounts service above still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site. When moving over, stop the Node service, add the section with `database` pointing at the same file, restart `wayline`, and point Caddy's `/api/account/*` route at the Rust server.
+
 ## Adding traffic lights and parking
 
 The map draws traffic lights and public restrooms (`amenity=toilets`, leaving out private ones) from zoom 17, and parking lots, with faint diagonal stripes, and their aisles from zoom 16. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
@@ -507,6 +511,26 @@ sudo systemctl restart wayline.service
 Any later `npm run data:prepare` run fetches missing ranges too, so this step only matters until the next one.
 
 **Check:** `curl -sI "https://<your site>/wayline/maps/fonts/Noto%20Sans%20Regular/7680-7935.pbf"` answers 200, and the browser console shows no glyph 404s while you pan around a city whose names use accents beyond Western European ones.
+
+## Weather, air quality and Wikimedia sign-in from the Wayline server
+
+The app now asks the site's Wayline server (`wayline serve`, see [server/RUNNING.md](../server/RUNNING.md)) for the weather card, the air quality layer and the Wikimedia sign-in for Commons uploads, under `/api/wayline/v1/`. The server rounds positions to about 5 km before asking MET Norway or Open-Meteo, keeps answers for as long as the provider allows, and sends nothing about the visitor. Until the server runs on a site, the app falls back to the older routes (`/api/weather`, Open-Meteo straight from the browser, `/api/wikimedia/oauth2/access_token`), so a pull and a build change nothing on their own.
+
+To switch a site over, turn the context module on in the server's settings and start it:
+
+```toml
+[modules.context]
+enabled = true
+```
+
+```sh
+wayline check --config /etc/wayline/wayline.toml
+sudo systemctl restart wayline   # or however the server is run
+```
+
+The preview server passes `/api/wayline/` and `/.well-known/wayline-server` to `http://127.0.0.1:8100` (change it with `WAYLINE_SERVER`). A site served by Caddy alone gets the same from the `@wayline` block in [config/Caddyfile](../config/Caddyfile); restart Caddy after pulling. Leave the older routes in place until the server has run for a while: the app only uses them when the server doesn't answer.
+
+**Check:** `curl -s "https://<your site>/wayline/api/wayline/v1/weather?lat=49.28&lon=-123.12"` answers JSON with `temperature_c` and the MET Norway credit, and a second call within the hour comes back at once from the server's cache, with a smaller `max-age`. On the map, the weather card shows, the air quality layer draws, and signing in to Wikimedia from a place's photos still finishes.
 
 ## Not covered here
 

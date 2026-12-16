@@ -1,0 +1,28 @@
+{
+  "type": "Feature",
+  "geometry": { "type": "Point", "coordinates": [151.2, -33.85, 12] },
+  "properties": {
+    "meta": {
+      "updated_at": "2026-12-16T17:42:11Z",
+      "units": { "air_pressure_at_sea_level": "hPa", "air_temperature": "celsius", "cloud_area_fraction": "%", "precipitation_amount": "mm", "relative_humidity": "%", "wind_from_direction": "degrees", "wind_speed": "m/s" }
+    },
+    "timeseries": [
+      {
+        "time": "2026-12-16T18:00:00Z",
+        "data": {
+          "instant": { "details": { "air_pressure_at_sea_level": 1012.4, "air_temperature": 21.6, "cloud_area_fraction": 12.5, "relative_humidity": 71.2, "wind_from_direction": 48.3, "wind_speed": 4.1 } },
+          "next_12_hours": { "summary": { "symbol_code": "fair_day" }, "details": {} },
+          "next_1_hours": { "summary": { "symbol_code": "clearsky_night" }, "details": { "precipitation_amount": 0.0 } },
+          "next_6_hours": { "summary": { "symbol_code": "fair_night" }, "details": { "precipitation_amount": 0.0 } }
+        }
+      },
+      {
+        "time": "2026-12-16T19:00:00Z",
+        "data": {
+          "instant": { "details": { "air_pressure_at_sea_level": 1012.1, "air_temperature": 21.1, "cloud_area_fraction": 20.3, "relative_humidity": 73.0, "wind_from_direction": 50.1, "wind_speed": 3.8 } },
+          "next_1_hours": { "summary": { "symbol_code": "partlycloudy_night" }, "details": { "precipitation_amount": 0.0 } }
+        }
+      }
+    ]
+  }
+}

@@ -40,7 +40,8 @@ pub(crate) struct InitArgs {
     /// The area the server has data for, as a box: west,south,east,north in degrees.
     #[arg(long, value_name = "WEST,SOUTH,EAST,NORTH", allow_hyphen_values = true)]
     coverage_bbox: Option<String>,
-    /// Where the API listens. Use 0.0.0.0:8100 inside a container.
+    /// Where the API listens. Keep the default, 127.0.0.1:8100, behind a proxy on the same
+    /// machine, including the compose setup.
     #[arg(long)]
     listen: Option<SocketAddr>,
     /// Ask nothing, and use the defaults for anything not given.

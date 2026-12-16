@@ -82,7 +82,7 @@ One program, with subcommands:
 | --- | --- |
 | `wayline init` | Writes a short, commented `wayline.toml`. Asks for the domain, name, operator, contact, kind and area at a terminal, or takes them as flags for scripts (`--id`, `--name`, `--operator`, `--contact`, `--kind`, `--coverage-bbox`, `--listen`, `--yes`). Checks the result before writing, and refuses to overwrite a file without `--force` |
 | `wayline check` | Reads and checks the settings, then stops. Every error names the setting |
-| `wayline doctor` | Prints what to fix before going public: the settings check, then warnings for a test id, a missing operator, contact, area or privacy policy, and metrics on a public address; then asks the server running on its local address which server it is. It prints the `curl` command that shows what apps see from outside. A `--public` check that fetches the domain itself comes with the shared HTTP client in phase 1 |
+| `wayline doctor` | Prints what to fix before going public: the settings check, then warnings for a test id, a missing operator, contact, area or privacy policy, metrics on a public address, and an API that listens beyond loopback while it expects a proxy on the same machine; then asks the server running on its local address which server it is. It prints the `curl` command that shows what apps see from outside. A `--public` check that fetches the domain itself comes with the shared HTTP client in phase 1 |
 | `wayline serve` | Runs the server. What the program did before this command existed |
 | `wayline spec` | Prints the API's OpenAPI description |
 | `wayline version` | Prints the version and the API versions |

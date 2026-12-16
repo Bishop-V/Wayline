@@ -3,7 +3,7 @@
     "clientId": "",
     "redirectUri": "",
     "authorizeUrl": "https://meta.wikimedia.org/w/rest.php/oauth2/authorize",
-    "tokenUrl": "api/wikimedia/oauth2/access_token",
+    "tokenUrl": "api/wayline/v1/oauth/wikimedia/token",
     "commonsApi": "https://commons.wikimedia.org/w/api.php",
     "wikidataApi": "https://www.wikidata.org/w/api.php"
   },
