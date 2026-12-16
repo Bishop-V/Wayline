@@ -1,0 +1,6 @@
+# Serves a Wayline server over HTTPS. Caddy gets the certificate for the domain by itself.
+# The metrics address is not passed on, so metrics stay private.
+{$WAYLINE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8100
+}

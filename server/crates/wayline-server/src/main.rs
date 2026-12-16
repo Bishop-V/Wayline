@@ -1,90 +1,125 @@
-//! `wayline-server [--config PATH] [--check-config] [--print-openapi]`
+//! The `wayline` command: sets up, checks and runs a Wayline server.
 //!
-//! Starts the server with the settings in `PATH` (every setting has a default, so the file
-//! may be short or absent). `--check-config` reads and checks the settings, then stops.
-//! `--print-openapi` prints the API's OpenAPI description and stops; `cargo xtask spec` uses it.
+//! `wayline init` writes a settings file, `wayline check` checks it, `wayline doctor` says what
+//! to fix before a server goes public, and `wayline serve` (the default) starts it. Run
+//! `wayline --help` for the rest.
+
+mod cli;
 
 use std::{future::IntoFuture, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
+use clap::{Parser, Subcommand};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Settings, Shared};
 use wayline_server::{App, build_modules, logging, metrics_router, router};
 
-const USAGE: &str = "usage: wayline-server [--config PATH] [--check-config] [--print-openapi]";
+use crate::cli::{doctor, init, say, show};
 
-#[derive(Debug, Default, PartialEq, Eq)]
+/// Sets up, checks and runs a Wayline server.
+#[derive(Debug, Parser)]
+#[command(name = "wayline", version, about)]
 struct Args {
+    /// The settings file. Without it, `./wayline.toml` is used if it exists, and otherwise every
+    /// setting is at its default.
+    #[arg(
+        long,
+        short,
+        global = true,
+        env = "WAYLINE_CONFIG",
+        value_name = "PATH"
+    )]
     config: Option<PathBuf>,
-    check_only: bool,
-    print_openapi: bool,
+
+    #[command(subcommand)]
+    command: Option<Command>,
 }
 
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
-    let mut parsed = Args::default();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--config" => {
-                parsed.config = Some(args.next().ok_or("--config needs a path")?.into());
-            }
-            "--check-config" => parsed.check_only = true,
-            "--print-openapi" => parsed.print_openapi = true,
-            other => return Err(format!("unknown argument {other}")),
-        }
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Writes a settings file for a new server, asking for anything not given as an option.
+    Init(Box<init::InitArgs>),
+    /// Checks the settings file and stops.
+    Check,
+    /// Checks the settings and the running server, and says what to fix before going public.
+    Doctor,
+    /// Starts the server. This is what `wayline` does with no command.
+    Serve,
+    /// Prints the API's OpenAPI description.
+    Spec,
+    /// Prints the program's version and the API version it serves.
+    Version,
+}
+
+/// The file in the current folder that is used when no settings file is named.
+const DEFAULT_CONFIG: &str = "wayline.toml";
+
+/// Which settings file to read: the one named, else `./wayline.toml` if it exists, else none.
+fn settings_path(named: Option<PathBuf>) -> Option<PathBuf> {
+    named.or_else(|| {
+        let local = PathBuf::from(DEFAULT_CONFIG);
+        local.is_file().then_some(local)
+    })
+}
+
+fn load_settings(path: Option<&PathBuf>) -> Result<Settings, String> {
+    match path {
+        Some(path) => Settings::from_path(path).map_err(|error| error.to_string()),
+        None => Ok(Settings::default()),
     }
-    Ok(parsed)
-}
-
-#[allow(
-    clippy::print_stderr,
-    reason = "messages before logging starts, and the answer to --check-config"
-)]
-fn say(message: &str) {
-    eprintln!("wayline-server: {message}");
-}
-
-#[allow(clippy::print_stdout, reason = "the answer to --print-openapi")]
-fn print_openapi() {
-    print!("{}", wayline_server::openapi_json());
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let args = match parse_args(std::env::args().skip(1)) {
-        Ok(args) => args,
-        Err(message) => {
-            say(&format!("{message}\n{USAGE}"));
-            return ExitCode::from(2);
-        }
-    };
-    if args.print_openapi {
-        print_openapi();
-        return ExitCode::SUCCESS;
+    let args = Args::parse();
+    let command = args.command.unwrap_or(Command::Serve);
+    if let Command::Init(init_args) = &command {
+        return init::run(init_args);
     }
-    let loaded = match &args.config {
-        Some(path) => Settings::from_path(path),
-        None => Ok(Settings::default()),
-    };
-    let mut settings = match loaded {
+    match command {
+        Command::Spec => {
+            show(&wayline_server::openapi_json());
+            return ExitCode::SUCCESS;
+        }
+        Command::Version => {
+            show(&format!(
+                "wayline {}\nAPI {}\n",
+                env!("CARGO_PKG_VERSION"),
+                wayline_server::API_VERSION
+            ));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+
+    let path = settings_path(args.config);
+    let mut settings = match load_settings(path.as_ref()) {
         Ok(settings) => settings,
-        Err(error) => {
-            say(&error.to_string());
+        Err(message) => {
+            say(&message);
             return ExitCode::from(2);
         }
     };
 
-    if args.check_only {
-        return match build_modules(&mut settings, &Shared::new(), true).await {
+    match command {
+        Command::Check => match build_modules(&mut settings, &Shared::new(), true).await {
             Ok(_) => {
-                say("settings are valid");
+                say(&match &path {
+                    Some(path) => format!("{} is valid", path.display()),
+                    None => "no settings file, and the defaults are valid".to_owned(),
+                });
                 ExitCode::SUCCESS
             }
             Err(error) => {
                 say(&error.to_string());
                 ExitCode::from(2)
             }
-        };
+        },
+        Command::Doctor => doctor::run(settings, path.as_deref()).await,
+        _ => serve(settings, path).await,
     }
+}
 
+async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
     if tracing::subscriber::set_global_default(logging::subscriber(std::io::stdout)).is_err() {
         say("logging was already set up");
     }
@@ -95,6 +130,10 @@ async fn main() -> ExitCode {
             .map(|location| format!("{}:{}", location.file(), location.line()));
         tracing::error!(place = ?place, "panicked");
     }));
+    match &path {
+        Some(path) => tracing::info!(settings = %path.display(), "read settings"),
+        None => tracing::info!("no settings file, so every setting is at its default"),
+    }
 
     let shared = Shared::new();
     let modules = match build_modules(&mut settings, &shared, false).await {
@@ -190,36 +229,38 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, parse_args};
+    use clap::{CommandFactory, Parser};
 
-    fn args(list: &[&str]) -> impl Iterator<Item = String> {
-        list.iter()
-            .map(|arg| (*arg).to_owned())
-            .collect::<Vec<_>>()
-            .into_iter()
+    use super::{Args, Command};
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Args::command().debug_assert();
     }
 
     #[test]
-    fn no_arguments_means_defaults() {
-        assert_eq!(parse_args(args(&[])), Ok(Args::default()));
+    fn no_command_means_serve() {
+        let args = Args::try_parse_from(["wayline"]).expect("valid arguments");
+        assert!(args.command.is_none());
+        assert!(args.config.is_none());
     }
 
     #[test]
-    fn takes_the_config_path_and_check_flag() {
-        let parsed = parse_args(args(&["--config", "wayline.toml", "--check-config"]))
-            .expect("valid arguments");
-        assert_eq!(parsed.config.as_deref(), Some("wayline.toml".as_ref()));
-        assert!(parsed.check_only);
-        assert!(
-            parse_args(args(&["--print-openapi"]))
-                .expect("valid")
-                .print_openapi
-        );
+    fn takes_the_settings_file_before_or_after_the_command() {
+        for list in [
+            ["wayline", "--config", "a.toml", "check"],
+            ["wayline", "check", "--config", "a.toml"],
+        ] {
+            let args = Args::try_parse_from(list).expect("valid arguments");
+            assert_eq!(args.config.as_deref(), Some("a.toml".as_ref()));
+            assert!(matches!(args.command, Some(Command::Check)));
+        }
     }
 
     #[test]
     fn refuses_unknown_arguments() {
-        assert!(parse_args(args(&["--listen", "127.0.0.1:1"])).is_err());
-        assert!(parse_args(args(&["--config"])).is_err());
+        assert!(Args::try_parse_from(["wayline", "--listen", "127.0.0.1:1"]).is_err());
+        assert!(Args::try_parse_from(["wayline", "--config"]).is_err());
+        assert!(Args::try_parse_from(["wayline", "launch"]).is_err());
     }
 }

@@ -479,12 +479,22 @@
             "$ref": "#/components/schemas/ServerKind",
             "description": "Whether the server answers everything for its area or adds to another server's map."
           },
+          "module_coverage": {
+            "type": "object",
+            "description": "The area of each module that covers less than the server, by module name. A module not\nlisted covers the server's whole `coverage`. Absent when no module has its own area.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Coverage"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "modules": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The modules switched on, by name, as in `/meta`."
+            "description": "The modules switched on, by name, as in `/meta`: `search`, `routing`. Apps pick a server\nper module, so search can go to one server and routing to another."
           },
           "name": {
             "type": "string",

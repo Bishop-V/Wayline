@@ -150,21 +150,12 @@ impl Validate for IdentitySettings {
         if self.name.trim().is_empty() {
             return Err("server.identity.name must not be empty".into());
         }
-        for (index, ring) in self.coverage.iter().enumerate() {
-            let closed = ring.first() == ring.last();
-            if ring.len() < 4 || !closed {
-                return Err(format!(
-                    "server.identity.coverage[{index}] must be a closed ring of at least 4 points, ending where it starts"
-                ));
-            }
-            let in_range = ring
-                .iter()
-                .all(|[lon, lat]| (-180.0..=180.0).contains(lon) && (-90.0..=90.0).contains(lat));
-            if !in_range {
-                return Err(format!(
-                    "server.identity.coverage[{index}] has a point outside longitude -180 to 180 or latitude -90 to 90"
-                ));
-            }
+        check_rings("server.identity.coverage", &self.coverage)?;
+        if self.kind == ServerKind::Overlay && self.coverage.is_empty() {
+            return Err(
+                "server.identity.coverage must be set for an overlay, so apps only ask it about its own area"
+                    .into(),
+            );
         }
         if let Some([lowest, highest]) = self.floors
             && lowest > highest
@@ -217,6 +208,28 @@ impl Validate for ServerSettings {
     }
 }
 
+/// Checks polygon rings given as `[longitude, latitude]` points: each closed, with at least
+/// four points, inside the valid ranges. `key` names the setting in the message.
+pub fn check_rings(key: &str, rings: &[Vec<[f64; 2]>]) -> Result<(), String> {
+    for (index, ring) in rings.iter().enumerate() {
+        let closed = ring.first() == ring.last();
+        if ring.len() < 4 || !closed {
+            return Err(format!(
+                "{key}[{index}] must be a closed ring of at least 4 points, ending where it starts"
+            ));
+        }
+        let in_range = ring
+            .iter()
+            .all(|[lon, lat]| (-180.0..=180.0).contains(lon) && (-90.0..=90.0).contains(lat));
+        if !in_range {
+            return Err(format!(
+                "{key}[{index}] has a point outside longitude -180 to 180 or latitude -90 to 90"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Why the settings couldn't be used.
 #[derive(Debug)]
 pub enum SettingsError {
@@ -255,6 +268,9 @@ impl Settings {
 
     /// Takes one module's section out of the settings, so that what's left at the end is
     /// unknown. Gives `None` when the section is missing or says `enabled = false`.
+    ///
+    /// Two keys are the server's, not the module's: `enabled`, and `coverage`, the area this
+    /// module has data for when it is smaller than the server's.
     pub fn take_module<C: DeserializeOwned + Validate>(
         &mut self,
         name: &str,
@@ -274,13 +290,23 @@ impl Settings {
         if !enabled {
             return Ok(None);
         }
+        let coverage = match table.remove("coverage") {
+            None => Vec::new(),
+            Some(value) => value.try_into().map_err(|error| {
+                SettingsError::Invalid(format!(
+                    "modules.{name}.coverage must be a list of [longitude, latitude] rings: {error}"
+                ))
+            })?,
+        };
+        check_rings(&format!("modules.{name}.coverage"), &coverage)
+            .map_err(SettingsError::Invalid)?;
         let config: C = toml::Value::Table(table)
             .try_into()
             .map_err(|error| SettingsError::Invalid(format!("modules.{name}: {error}")))?;
         config
             .validate()
             .map_err(|message| SettingsError::Invalid(format!("modules.{name}: {message}")))?;
-        Ok(Some(ModuleSection { config }))
+        Ok(Some(ModuleSection { config, coverage }))
     }
 
     /// Fails if any module section is left that no module took.
@@ -299,6 +325,9 @@ impl Settings {
 pub struct ModuleSection<C> {
     /// The module's own settings.
     pub config: C,
+    /// The area this module has data for, when smaller than the server's. Empty means the
+    /// server's coverage.
+    pub coverage: Vec<Vec<[f64; 2]>>,
 }
 
 #[cfg(test)]
@@ -364,6 +393,7 @@ mod tests {
             "coverage = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]",
             "coverage = [[[0.0, 0.0], [200.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]",
             "floors = [3, 1]",
+            "kind = \"overlay\"",
             "sign_in_url = \"http://example.org\"",
         ] {
             let text = format!("[server.identity]\n{bad}\n");
@@ -405,5 +435,31 @@ mod tests {
         let mut settings =
             Settings::from_toml("[modules.example]\nlimit = 1\nextra = 2\n").expect("valid file");
         assert!(settings.take_module::<Example>("example").is_err());
+    }
+
+    #[test]
+    fn a_module_may_state_its_own_area() {
+        let mut settings = Settings::from_toml(
+            "[modules.example]\nlimit = 1\ncoverage = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]\n",
+        )
+        .expect("valid file");
+        let section = settings
+            .take_module::<Example>("example")
+            .expect("a valid section")
+            .expect("switched on");
+        assert_eq!(section.config.limit, 1);
+        assert_eq!(section.coverage.len(), 1);
+
+        let mut settings = Settings::from_toml(
+            "[modules.example]\nlimit = 1\ncoverage = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]]\n",
+        )
+        .expect("valid file");
+        let error = settings
+            .take_module::<Example>("example")
+            .expect_err("an open ring");
+        assert!(
+            error.to_string().contains("modules.example.coverage"),
+            "{error}"
+        );
     }
 }

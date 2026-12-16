@@ -8,8 +8,7 @@ use axum::{
 };
 use wayline_kit::Metrics;
 use wayline_model::{
-    Access, Coverage, CoverageType, FloorRange, Limits, Meta, Privacy, Problem, ReadyReport,
-    ServerDocument,
+    Access, Coverage, FloorRange, Limits, Meta, Privacy, Problem, ReadyReport, ServerDocument,
 };
 
 use crate::{App, middleware::KeepBody};
@@ -63,7 +62,7 @@ pub(crate) async fn meta(State(app): State<Arc<App>>) -> Json<Meta> {
     Json(Meta {
         server: server_document(&app),
         server_version: env!("CARGO_PKG_VERSION").to_owned(),
-        api_versions: vec!["v1".to_owned()],
+        api_versions: vec![crate::API_VERSION.to_owned()],
         modules: app.modules().names(),
         release: None,
         limits: Limits {
@@ -99,26 +98,19 @@ pub(crate) async fn openapi_json() -> Response {
 /// Builds the server document from the identity settings and what is running.
 pub(crate) fn server_document(app: &App) -> ServerDocument {
     let identity = &app.server().identity;
-    let coverage = (!identity.coverage.is_empty()).then(|| Coverage {
-        kind: CoverageType::MultiPolygon,
-        coordinates: identity
-            .coverage
-            .iter()
-            .map(|ring| vec![ring.clone()])
-            .collect(),
-    });
     ServerDocument {
         id: identity.id.clone(),
         name: identity.name.clone(),
         operator: identity.operator.clone(),
         contact: identity.contact.clone(),
         kind: identity.kind,
-        coverage,
+        coverage: Coverage::from_rings(&identity.coverage),
         floors: identity
             .floors
             .map(|[lowest, highest]| FloorRange { lowest, highest }),
         modules: app.modules().names(),
-        api: vec!["v1".to_owned()],
+        module_coverage: app.modules().coverage(),
+        api: vec![crate::API_VERSION.to_owned()],
         data_date: None,
         access: match &identity.sign_in_url {
             Some(url) => Access::SignIn {

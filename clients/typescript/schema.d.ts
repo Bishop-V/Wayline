@@ -240,7 +240,17 @@ export interface components {
             key?: string | null;
             /** @description Whether the server answers everything for its area or adds to another server's map. */
             kind: components["schemas"]["ServerKind"];
-            /** @description The modules switched on, by name, as in `/meta`. */
+            /**
+             * @description The area of each module that covers less than the server, by module name. A module not
+             *     listed covers the server's whole `coverage`. Absent when no module has its own area.
+             */
+            module_coverage?: {
+                [key: string]: components["schemas"]["Coverage"];
+            };
+            /**
+             * @description The modules switched on, by name, as in `/meta`: `search`, `routing`. Apps pick a server
+             *     per module, so search can go to one server and routing to another.
+             */
             modules: string[];
             /** @description The server's name, shown to people as the source of answers. */
             name: string;

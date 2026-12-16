@@ -1,0 +1,455 @@
+//! `wayline doctor`: says what to fix before a server goes public.
+//!
+//! It reads the settings, checks them as `wayline check` does, looks for settings that are
+//! valid but not ready for the public, and asks the running server on its local address
+//! which server it is. It can't see the server from outside; it prints the command that does.
+
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    path::Path,
+    process::ExitCode,
+    time::Duration,
+};
+
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    time::timeout,
+};
+use wayline_kit::{Settings, Shared};
+use wayline_model::ServerKind;
+use wayline_server::build_modules;
+
+use super::show;
+
+/// The path of the server document, which says which server answers.
+const SERVER_DOCUMENT: &str = "/.well-known/wayline-server";
+
+/// How long the running server has to answer.
+const WAIT: Duration = Duration::from_secs(3);
+
+/// How serious a finding is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Level {
+    /// Fine.
+    Ok,
+    /// Something to know or to fix before going public.
+    Warning,
+    /// Something wrong now.
+    Problem,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Finding {
+    pub(crate) level: Level,
+    pub(crate) message: String,
+}
+
+impl Finding {
+    fn new(level: Level, message: impl Into<String>) -> Self {
+        Self {
+            level,
+            message: message.into(),
+        }
+    }
+}
+
+pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode {
+    let mut findings = vec![match path {
+        Some(path) => Finding::new(
+            Level::Ok,
+            format!("read the settings in {}", path.display()),
+        ),
+        None => Finding::new(
+            Level::Warning,
+            "no settings file, so every setting is at its default; `wayline init` writes one",
+        ),
+    }];
+    match build_modules(&mut settings, &Shared::new(), true).await {
+        Ok(modules) => {
+            let names = modules.names();
+            findings.push(if names.is_empty() {
+                Finding::new(
+                    Level::Warning,
+                    "no modules are switched on, so the server only answers health checks, /meta and its server document",
+                )
+            } else {
+                Finding::new(Level::Ok, format!("modules switched on: {}", names.join(", ")))
+            });
+        }
+        Err(error) => findings.push(Finding::new(Level::Problem, error.to_string())),
+    }
+    findings.extend(review(&settings));
+    findings.push(check_running(settings.server.listen, &settings.server.identity.id).await);
+
+    let mut text = String::new();
+    for finding in &findings {
+        let label = match finding.level {
+            Level::Ok => "ok",
+            Level::Warning => "warning",
+            Level::Problem => "problem",
+        };
+        text.push_str(&format!("{label}: {}\n", finding.message));
+    }
+    let id = &settings.server.identity.id;
+    if !is_test_id(id) {
+        text.push_str(&format!(
+            "\nOnce the server is public, this shows what apps see:\n  curl https://{id}{SERVER_DOCUMENT}\n"
+        ));
+    }
+    show(&text);
+    if findings
+        .iter()
+        .any(|finding| finding.level == Level::Problem)
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// True for ids under names kept for testing, which no public server can have.
+fn is_test_id(id: &str) -> bool {
+    [".test", ".example", ".invalid", ".localhost"]
+        .iter()
+        .any(|suffix| id.ends_with(suffix))
+}
+
+/// Settings that are valid but need a look before the server goes public.
+pub(crate) fn review(settings: &Settings) -> Vec<Finding> {
+    let server = &settings.server;
+    let identity = &server.identity;
+    let mut findings = Vec::new();
+    if is_test_id(&identity.id) {
+        findings.push(Finding::new(
+            Level::Warning,
+            format!(
+                "server.identity.id is {}, which is for testing only; set it to the domain this server is reached at",
+                identity.id
+            ),
+        ));
+    }
+    if identity.operator.trim().is_empty() {
+        findings.push(Finding::new(
+            Level::Warning,
+            "server.identity.operator is empty; apps show who runs a server",
+        ));
+    }
+    if identity.contact.trim().is_empty() {
+        findings.push(Finding::new(
+            Level::Warning,
+            "server.identity.contact is empty; give an email address or web page",
+        ));
+    }
+    if identity.kind == ServerKind::Region && identity.coverage.is_empty() {
+        findings.push(Finding::new(
+            Level::Warning,
+            "server.identity.coverage is empty, so apps can't tell which area this server knows",
+        ));
+    }
+    if identity.privacy_policy_url.is_none() {
+        findings.push(Finding::new(
+            Level::Warning,
+            "server.identity.privacy_policy_url is not set",
+        ));
+    }
+    let metrics = server.metrics_listen.ip();
+    if metrics.is_unspecified() {
+        findings.push(Finding::new(
+            Level::Warning,
+            format!(
+                "server.metrics_listen is {}, every address; make sure that port can't be reached from outside",
+                server.metrics_listen
+            ),
+        ));
+    } else if !is_private(metrics) {
+        findings.push(Finding::new(
+            Level::Problem,
+            format!(
+                "server.metrics_listen is {}, a public address; metrics must stay private",
+                server.metrics_listen
+            ),
+        ));
+    }
+    findings
+}
+
+/// Loopback, private and link-local addresses.
+fn is_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    }
+}
+
+/// The address to reach a server listening on `listen` from this machine.
+pub(crate) fn local_address(listen: SocketAddr) -> SocketAddr {
+    let ip = match listen.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip => ip,
+    };
+    SocketAddr::new(ip, listen.port())
+}
+
+/// Asks the server running on `listen` for its server document and compares its id.
+pub(crate) async fn check_running(listen: SocketAddr, id: &str) -> Finding {
+    let address = local_address(listen);
+    let answer = match timeout(WAIT, fetch(address)).await {
+        Ok(Ok(answer)) => answer,
+        Ok(Err(FetchError::NotRunning)) | Err(_) => {
+            return Finding::new(
+                Level::Warning,
+                format!(
+                    "no server answers at {address}; start it with `wayline serve`, then run `wayline doctor` again"
+                ),
+            );
+        }
+        Ok(Err(FetchError::Unreadable(why))) => {
+            return Finding::new(
+                Level::Problem,
+                format!("the server at {address} answered something unreadable: {why}"),
+            );
+        }
+    };
+    let (status, body) = answer;
+    if status != 200 {
+        return Finding::new(
+            Level::Problem,
+            format!("the server at {address} answered {SERVER_DOCUMENT} with status {status}"),
+        );
+    }
+    let answered_id = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|document| document.get("id")?.as_str().map(str::to_owned));
+    match answered_id {
+        Some(answered) if answered == id => Finding::new(
+            Level::Ok,
+            format!("the server at {address} is running and answers as {id}"),
+        ),
+        Some(answered) => Finding::new(
+            Level::Problem,
+            format!(
+                "the server at {address} answers as {answered}, but the settings say {id}; restart it to use these settings, or check that it is this server"
+            ),
+        ),
+        None => Finding::new(
+            Level::Problem,
+            format!("the server at {address} answered {SERVER_DOCUMENT} without an id"),
+        ),
+    }
+}
+
+#[derive(Debug)]
+enum FetchError {
+    NotRunning,
+    Unreadable(String),
+}
+
+/// A plain HTTP/1.1 request for the server document. The server is local and speaks plain
+/// HTTP, so this needs no HTTP client.
+async fn fetch(address: SocketAddr) -> Result<(u16, String), FetchError> {
+    let mut stream = TcpStream::connect(address)
+        .await
+        .map_err(|_| FetchError::NotRunning)?;
+    let request = format!(
+        "GET {SERVER_DOCUMENT} HTTP/1.1\r\nHost: {address}\r\nAccept: application/json\r\nUser-Agent: wayline-doctor\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|error| FetchError::Unreadable(error.to_string()))?;
+    let mut bytes = Vec::new();
+    stream
+        .take(1 << 20)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|error| FetchError::Unreadable(error.to_string()))?;
+    parse_response(&bytes).map_err(FetchError::Unreadable)
+}
+
+/// The status and body of an HTTP/1.1 response, undoing chunked transfer encoding.
+pub(crate) fn parse_response(bytes: &[u8]) -> Result<(u16, String), String> {
+    let text = String::from_utf8_lossy(bytes);
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .ok_or("the response has no end of headers")?;
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(|line| line.split(' ').nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or("the response has no status")?;
+    let chunked = lines.any(|line| {
+        line.split_once(':').is_some_and(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("transfer-encoding")
+                && value.to_ascii_lowercase().contains("chunked")
+        })
+    });
+    let body = if chunked {
+        unchunk(body)?
+    } else {
+        body.to_owned()
+    };
+    Ok((status, body))
+}
+
+fn unchunk(mut rest: &str) -> Result<String, String> {
+    let mut body = String::new();
+    loop {
+        let (size, after) = rest.split_once("\r\n").ok_or("a chunk has no size")?;
+        let size = usize::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|_| "a chunk size is not a number")?;
+        if size == 0 {
+            return Ok(body);
+        }
+        let chunk = after.get(..size).ok_or("a chunk is cut short")?;
+        body.push_str(chunk);
+        rest = after
+            .get(size..)
+            .and_then(|tail| tail.strip_prefix("\r\n"))
+            .ok_or("a chunk is cut short")?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{net::SocketAddr, sync::Arc};
+
+    use tokio::net::TcpListener;
+    use wayline_kit::{Metrics, Settings, Shared};
+    use wayline_server::{App, build_modules, router};
+
+    use super::{Level, check_running, local_address, parse_response, review};
+
+    fn settings(text: &str) -> Settings {
+        Settings::from_toml(text).expect("valid settings")
+    }
+
+    #[test]
+    fn the_defaults_need_a_look_before_going_public() {
+        let findings = review(&Settings::default());
+        let text: Vec<_> = findings
+            .iter()
+            .map(|finding| finding.message.as_str())
+            .collect();
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.level == Level::Warning)
+        );
+        for part in [
+            "identity.id",
+            "operator",
+            "contact",
+            "coverage",
+            "privacy_policy_url",
+        ] {
+            assert!(
+                text.iter().any(|line| line.contains(part)),
+                "nothing about {part}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_filled_in_server_has_nothing_to_fix() {
+        let findings = review(&settings(
+            r#"
+[server.identity]
+id = "maps.example.org"
+operator = "Example Group"
+contact = "maps@example.org"
+coverage = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]
+privacy_policy_url = "https://maps.example.org/privacy"
+"#,
+        ));
+        assert_eq!(findings, vec![]);
+    }
+
+    #[test]
+    fn public_metrics_are_a_problem() {
+        let findings = review(&settings(
+            "[server]\nmetrics_listen = \"203.0.113.5:8101\"\n",
+        ));
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.level == Level::Problem
+                    && finding.message.contains("metrics"))
+        );
+        let everywhere = review(&settings("[server]\nmetrics_listen = \"0.0.0.0:8101\"\n"));
+        assert!(
+            everywhere
+                .iter()
+                .any(|finding| finding.level == Level::Warning
+                    && finding.message.contains("metrics"))
+        );
+    }
+
+    #[test]
+    fn asks_every_address_through_this_machine() {
+        let any: SocketAddr = "0.0.0.0:8100".parse().expect("an address");
+        assert_eq!(
+            local_address(any),
+            "127.0.0.1:8100".parse().expect("an address")
+        );
+        let any6: SocketAddr = "[::]:8100".parse().expect("an address");
+        assert_eq!(
+            local_address(any6),
+            "[::1]:8100".parse().expect("an address")
+        );
+        let set: SocketAddr = "10.0.0.2:8100".parse().expect("an address");
+        assert_eq!(local_address(set), set);
+    }
+
+    #[test]
+    fn reads_plain_and_chunked_answers() {
+        let plain = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}";
+        assert_eq!(parse_response(plain), Ok((200, "{}".to_owned())));
+        let chunked =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n{\"a\r\n4\r\n\":1}\r\n0\r\n\r\n";
+        assert_eq!(parse_response(chunked), Ok((200, "{\"a\":1}".to_owned())));
+        assert!(parse_response(b"nonsense").is_err());
+    }
+
+    async fn start(settings: Settings) -> SocketAddr {
+        let mut settings = settings;
+        let modules = build_modules(&mut settings, &Shared::new(), false)
+            .await
+            .expect("modules");
+        let app = Arc::new(App::new(
+            settings.server,
+            modules,
+            Arc::new(Metrics::default()),
+        ));
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let address = listener.local_addr().expect("an address");
+        tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                router(app).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn checks_which_server_is_running() {
+        let address = start(Settings::default()).await;
+        let found = check_running(address, "wayline.test").await;
+        assert_eq!(found.level, Level::Ok, "{}", found.message);
+        let other = check_running(address, "maps.example.org").await;
+        assert_eq!(other.level, Level::Problem, "{}", other.message);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_server_is_only_a_warning() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let address = listener.local_addr().expect("an address");
+        drop(listener);
+        let found = check_running(address, "wayline.test").await;
+        assert_eq!(found.level, Level::Warning, "{}", found.message);
+    }
+}

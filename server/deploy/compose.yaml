@@ -1,0 +1,41 @@
+# A Wayline server with Caddy in front, which gets and renews the HTTPS certificate.
+# RUNNING.md (one folder up) has the steps. In short, from this folder:
+#
+#   mkdir -p settings
+#   docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
+#   WAYLINE_DOMAIN=maps.example.org docker compose up -d
+#   docker compose exec wayline wayline doctor
+
+services:
+  wayline:
+    build:
+      context: ..
+    image: wayline:local
+    restart: unless-stopped
+    volumes:
+      # Holds wayline.toml. `wayline init` writes it here.
+      - ./settings:/etc/wayline
+    # Caddy uses this container's network (below), so its ports are published here.
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # Sharing the server's network lets Caddy reach it at 127.0.0.1:8100, the server's default
+    # address (keep `listen` there), and lets the server take the visitor's address from what
+    # Caddy passes on.
+    # The metrics address, 127.0.0.1:8101, stays out of reach from outside.
+    network_mode: "service:wayline"
+    environment:
+      WAYLINE_DOMAIN: ${WAYLINE_DOMAIN:?set WAYLINE_DOMAIN to the domain this server is reached at}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

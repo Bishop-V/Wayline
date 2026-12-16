@@ -51,14 +51,16 @@ fn spec() -> Result<(), String> {
             "--locked",
             "-p",
             "wayline-server",
+            "--bin",
+            "wayline",
             "--",
-            "--print-openapi",
+            "spec",
         ])
         .output()
         .map_err(|error| format!("can't run cargo: {error}"))?;
     if !output.status.success() {
         return Err(format!(
-            "wayline-server --print-openapi failed:\n{}",
+            "wayline spec failed:\n{}",
             String::from_utf8_lossy(&output.stderr)
         ));
     }

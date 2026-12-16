@@ -267,3 +267,24 @@ async fn metrics_use_route_templates() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn each_module_can_state_its_own_area() {
+    let (router, _) = server(
+        "[server.identity]\ncoverage = [[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 0.0]]]\n\
+         [modules.probe]\ncoverage = [[[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 1.0]]]\n",
+    )
+    .await;
+    let document = json(get_path(&router, "/.well-known/wayline-server").await).await;
+    assert_eq!(document["modules"], serde_json::json!(["probe"]));
+    assert_eq!(document["module_coverage"]["probe"]["type"], "MultiPolygon");
+    assert_eq!(
+        document["module_coverage"]["probe"]["coordinates"][0][0][1],
+        serde_json::json!([2.0, 1.0])
+    );
+
+    let (whole_area, _) = server("[modules.probe]\n").await;
+    let document = json(get_path(&whole_area, "/.well-known/wayline-server").await).await;
+    assert_eq!(document["modules"], serde_json::json!(["probe"]));
+    assert!(document.get("module_coverage").is_none());
+}

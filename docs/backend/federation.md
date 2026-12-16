@@ -50,7 +50,8 @@ The server document, served at `/.well-known/wayline-server` and as `server` in 
 | `kind` | `region` or `overlay` | Settings |
 | `coverage` | The area the server has data for, as a GeoJSON `MultiPolygon` | Settings, later from the data release |
 | `floors` | For an overlay inside a building, the lowest and highest floor | Settings |
-| `modules` | Each module running, by `name`, with its own `coverage` when it covers less than the server | The running server |
+| `modules` | The modules running, by name | The running server |
+| `module_coverage` | The area of each module that covers less than the server, by module name; absent when none does | Each module's `coverage` setting |
 | `api` | The API versions answered, such as `v1` | The running server |
 | `data_date` | When the served data was built | The data release, once there are releases |
 | `access` | `public`, or `sign-in` with where to sign in | Settings |
@@ -106,7 +107,7 @@ HTTPS comes from Caddy in front, as on Wayline's own hosts, because it gets cert
 4. Point Caddy at the server (the compose file does this already).
 5. Once the domain points at the server, the `curl` command `wayline doctor` prints shows what apps see.
 
-The operator guide, `server/RUNNING.md`, walks through exactly this.
+The operator guide, [server/RUNNING.md](../../server/RUNNING.md), walks through exactly this.
 
 ## Build order
 
@@ -129,7 +130,7 @@ Published binaries and images (a release on GitHub and an image in a registry) n
 - **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. Whether accounts work across servers waits for the accounts design ([open questions](community-servers.md#open-questions-that-depend-on-accounts)). Endpoints that need a sign-in use the origin list in `server.cors.allowed_origins`, separate from public reads.
 - **Delegated registries.** Use the same documents; only the way apps fetch the list changes, behind the discovery interface in `wayline-core`.
 - **A shared standard for any app** ([future plans](community-servers.md#future-plans-a-discovery-standard-for-any-app)). The server document is its own type, separate from the rest of `/meta`, and its module names are plain strings. A neutral entry could point at it, and Wayline's module names could become service names such as `wayline:transit`, without changing clients.
-- **New modules** add a name to `modules` and, where needed, their own coverage. Adding fields to the document is additive, and CI refuses breaking changes inside v1.
+- **New modules** add a name to `modules` and, where needed, their own area in `module_coverage`. Adding fields to the document is additive, and CI refuses breaking changes inside v1.
 
 ## Choices made
 
@@ -149,7 +150,7 @@ A review of this plan against three questions: is it reasonable, does it extend 
 
 | Finding | Change |
 | --- | --- |
-| Per-module discovery needs per-module coverage. A server may have transit for one city but search for a whole province; a list of module names alone can't say that, and changing a list of strings into objects later would break clients | `modules` in the server document is a list of objects with `name` and an optional `coverage`, from the start |
+| Per-module discovery needs per-module coverage. A server may have transit for one city but search for a whole province; a list of module names alone can't say that, and changing that list's items into objects would break clients | `module_coverage` maps a module's name to its own area, beside the list of names in `modules`, so the list stays as it shipped and no client breaks |
 | The development default id could end up in production | `wayline doctor` warns while the id ends in `.test` |
 | An overlay with no coverage would be asked about everywhere | Overlays must state coverage; `wayline check` refuses an overlay without it |
 | Overlays offering base tiles or street routing would make the map and turn instructions change at a building's edge | Overlays may not offer them, enforced as those modules arrive |
