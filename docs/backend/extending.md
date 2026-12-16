@@ -93,7 +93,7 @@ Example: lists of saved places shared between people.
 Example: GraphHopper as a second routing engine.
 
 1. Implement `RoutingEngine` in `wayline-routing/src/engines/graphhopper.rs`, converting GraphHopper's answers into `wayline-model` routes at the edge.
-2. Use the shared HTTP client from `wayline-kit` with the adapter's own timeout, concurrency limit and circuit breaker settings.
+2. Use the shared HTTP client from `wayline-kit`: get an `Upstream` with `shared.upstream("graphhopper", &config.http)` in `Module::build`, where `http` is an `UpstreamSettings` field in the module's config with the adapter's own timeout, concurrency limit and circuit breaker settings. Never build a client of your own. The [`wayline-kit` guide](../../server/crates/wayline-kit/README.md#calling-an-outside-service) shows the calls and the privacy rules.
 3. Record a few real answers as fixtures in `server/fixtures/graphhopper/`, and test the conversion against them. CI never calls the real engine.
 4. Add the `kind = "graphhopper"` option to the module's config and to the example config.
 5. If the service is a public one run by someone else, write down its terms (limits, contact header, credits) in the adapter's doc comment and enforce them in code, as the Photon and Transitous adapters do.

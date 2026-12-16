@@ -13,16 +13,47 @@ None.
 - `settings.rs`: `Settings`, the whole `wayline.toml`, which refuses unknown keys and invalid values; `take_module` gives a module its own section
 - `problem.rs`: `ApiProblem`, a catalogue problem as an HTTP response
 - `rate_limit.rs`: per-visitor limits over one-minute windows, keyed by a keyed hash that is replaced daily
-- `metrics.rs`: request counts and durations by route template and status class, as Prometheus text
+- `http.rs`: the shared outbound HTTP client: `Upstream`, one per outside service, with its own timeout, concurrency limit, circuit breaker and body size limit from `UpstreamSettings`
+- `metrics.rs`: request counts and durations by route template and status class, and outbound calls by upstream and outcome, as Prometheus text
 - `private.rs`: `Private<T>`, which prints `[private]` in logs, so search text, coordinates and IDs never reach them
 
 ## Depends on
 
-`wayline-model`, axum, serde and toml.
+`wayline-model`, axum, reqwest (with rustls and its *ring* provider, so no OpenSSL or aws-lc), tokio, serde and toml.
+
+## Calling an outside service
+
+Every call to a service outside the server goes through an `Upstream` from `Shared`, never through a client of its own, so all of them share one connection pool and the same privacy rules.
+
+```rust
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub base_url: String,
+    pub http: UpstreamSettings, // the [modules.<name>.http] table
+}
+
+// In Module::build: one upstream per service, kept for the module's life.
+let weather = shared.upstream("weather", &config.http)?;
+
+// In a handler:
+let answer = weather
+    .get(&format!("{}/forecast", config.base_url))
+    .query(&[("lat", lat), ("lon", lon)])
+    .send()
+    .await?   // UpstreamError turns into a 503 upstream-unavailable problem
+    .ok()?;   // a non-success status becomes an error too
+let forecast: Forecast = answer.json()?;
+```
+
+- **Limits:** `timeout_ms` covers waiting for a free slot and reading the whole answer. `max_concurrent` calls run at once and the rest wait. After `breaker_failures` failures in a row (timeouts, connection errors, 5xx and 429 answers) the breaker opens and calls fail at once for `breaker_cooldown_secs`; then one trial call goes through, and a good answer closes it. Answers over `max_body_bytes` are refused. A module's `Validate` should call `self.http.validate()`.
+- **Privacy:** every request carries `User-Agent: Wayline/<version> (+https://github.com/Bishop-V/Wayline)` and nothing else by default: no cookies, no `Referer`, no visitor headers. Never pass on a header the visitor sent. `UpstreamError` holds no URL, query or body, so it is safe to log. Round coordinates before they leave the server when the service doesn't need them exact.
+- **Metrics:** `wayline_upstream_requests_total{upstream, outcome}` with outcomes `ok`, `failure`, `timeout` and `rejected` (breaker open), and `wayline_upstream_breaker_opened_total{upstream}`. They land in the server's `/metrics` when the server builds `Shared::with_metrics` with its own `Metrics`.
+- **Tests:** point the module at a local axum fake upstream or recorded answers. CI never calls the real service.
 
 ## Settings
 
-Defines the `[server]` section. See [`server/config/wayline.example.toml`](../../config/wayline.example.toml).
+Defines the `[server]` section, and `UpstreamSettings` for modules to embed as their `http` table. See [`server/config/wayline.example.toml`](../../config/wayline.example.toml).
 
 ## Tests
 
