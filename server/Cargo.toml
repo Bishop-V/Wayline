@@ -20,15 +20,19 @@ wayline-accounts = { path = "crates/wayline-accounts" }
 anyhow = "1"
 axum = "0.8"
 base64 = "0.22"
+bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.3"
+# Outbound HTTP for modules. TLS is rustls with the ring provider, so no OpenSSL or aws-lc.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "query", "form"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 subtle = "2"
-tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "net", "signal", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 toml = "0.9"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["catch-panic", "compression-br", "compression-gzip", "cors", "limit", "request-id", "util"] }

@@ -29,6 +29,12 @@ allow = [
     "BSL-1.0",
 ]
 confidence-threshold = 0.9
+# The bundled list of trusted root certificates (Mozilla's CA list, which is
+# data, not code) is published under a permissive data licence. Allowed for
+# that one crate only.
+exceptions = [
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
 
 [licenses.private]
 # Workspace crates aren't published, and carry the project's own licence.

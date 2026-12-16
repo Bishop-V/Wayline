@@ -17,6 +17,8 @@ cargo xtask check
 
 It runs formatting, lints (warnings fail), tests and the crate boundary check, which is everything CI runs on the server.
 
+To add a module or an endpoint, start with `cargo xtask new-module <name>` or `cargo xtask new-endpoint <module> <method> <path>`; they write the boilerplate and the wiring ([extending the server](../docs/backend/extending.md)). The generators edit shared files at lines that start `// cargo xtask new-…`; leave those lines in place.
+
 After changing an API type or route, also run `cargo xtask spec` here and `npm run api:types` in the repository root, and commit `server/openapi.json` and `clients/typescript/`. CI fails when either is out of date, and refuses breaking changes to the API inside v1.
 
 ## Rules

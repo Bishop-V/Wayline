@@ -76,3 +76,13 @@ follows_wayline_privacy_rules = false
 # # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
 # osm_client_id = ""
 # secure_cookies = true
+#
+# A module that calls an outside service has an `http` table with that service's limits. These
+# are the defaults; set only what you change.
+#
+# [modules.search.http]
+# timeout_ms = 5000              # one call, waiting for a free slot included
+# max_concurrent = 8             # calls open at once; the rest wait
+# breaker_failures = 5           # failures in a row before calls are paused
+# breaker_cooldown_secs = 30     # how long they stay paused before one trial call
+# max_body_bytes = 4194304       # largest answer accepted

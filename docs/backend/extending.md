@@ -48,7 +48,7 @@ The server is built so that common changes are additions in one place, with a ge
 
 Example: `GET /places/{id}/hours`, returning a place's opening hours for the next seven days.
 
-1. **Generate the skeleton.** `cargo xtask new-endpoint places get /places/{id}/hours` adds a handler stub with its `#[utoipa::path]` description, registers it in the module's router, and adds a snapshot test stub.
+1. **Generate the skeleton.** `cargo xtask new-endpoint places get /places/{id}/hours` adds a handler stub, `get_places_id_hours`, with its `#[utoipa::path]` description, registers it in the module's router and API description, and adds a test. The stub answers 404 until it's written, and the test says so; change both. Path parameters use `{name}` with letters, digits and `_`.
 2. **Add the types** in `wayline-model` (`PlaceHours`, `DayHours`), with doc comments, which become the spec's descriptions, and an example.
 3. **Write the service function** in `wayline-places/src/service.rs`. It takes the place ID and a clock, calls `wayline-core`'s opening-hours code, and returns `PlaceHours` or a module error.
 4. **Fill in the handler**: parse the ID, call the service, return JSON with `Cache-Control` for an hour.
@@ -59,12 +59,10 @@ Example: `GET /places/{id}/hours`, returning a place's opening hours for the nex
 
 ## Add a module
 
-1. `cargo xtask new-module <name>` creates `server/crates/wayline-<name>/` with `Cargo.toml`, `lib.rs` implementing `Module`, `config.rs`, `routes.rs`, `service.rs`, `README.md` from the guide template, and a test.
-2. Add the crate to the layer table in `xtask` so the boundary check knows it.
-3. Register it in `wayline-server/src/modules.rs`, the one place where modules are built and the traits they need are passed in.
-4. Add its section to `server/config/wayline.example.toml`, switched off by default until it's ready.
-5. If it needs another module's data, add a trait in `wayline-kit` and have `wayline-server` pass the implementation in. Never depend on the other module's crate.
-6. Add it to the module table in [the finished system](design.md#modules) and to `server/AGENTS.md`.
+1. `cargo xtask new-module <name>` creates `server/crates/wayline-<name>/` with `Cargo.toml`, `lib.rs` implementing `Module`, `config.rs`, `routes.rs`, `service.rs`, `README.md` from the guide template, and tests. It also does the wiring: the crate's layer in `xtask/src/boundaries.rs`, its line in `build_modules` in `wayline-server/src/modules.rs` (the one place where modules are built and the traits they need are passed in), its API description merged in `wayline-server/src/lib.rs`, the workspace and server `Cargo.toml` lines, and a commented section in `server/config/wayline.example.toml`, so it stays switched off until a server turns it on. The new crate passes `cargo xtask check` as generated.
+2. Fill in its `README.md` and settings, then add endpoints with `cargo xtask new-endpoint`.
+3. If it needs another module's data, add a trait in `wayline-kit` and have `wayline-server` pass the implementation in. Never depend on the other module's crate.
+4. Add it to the module table in [the finished system](design.md#modules) and to `server/AGENTS.md`.
 
 ## Add a data source
 
@@ -93,7 +91,7 @@ Example: lists of saved places shared between people.
 Example: GraphHopper as a second routing engine.
 
 1. Implement `RoutingEngine` in `wayline-routing/src/engines/graphhopper.rs`, converting GraphHopper's answers into `wayline-model` routes at the edge.
-2. Use the shared HTTP client from `wayline-kit` with the adapter's own timeout, concurrency limit and circuit breaker settings.
+2. Use the shared HTTP client from `wayline-kit`: get an `Upstream` with `shared.upstream("graphhopper", &config.http)` in `Module::build`, where `http` is an `UpstreamSettings` field in the module's config with the adapter's own timeout, concurrency limit and circuit breaker settings. Never build a client of your own. The [`wayline-kit` guide](../../server/crates/wayline-kit/README.md#calling-an-outside-service) shows the calls and the privacy rules.
 3. Record a few real answers as fixtures in `server/fixtures/graphhopper/`, and test the conversion against them. CI never calls the real engine.
 4. Add the `kind = "graphhopper"` option to the module's config and to the example config.
 5. If the service is a public one run by someone else, write down its terms (limits, contact header, credits) in the adapter's doc comment and enforce them in code, as the Photon and Transitous adapters do.

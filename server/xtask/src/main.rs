@@ -4,6 +4,8 @@
 //! - `check`: everything CI runs on the server: formatting, lints, tests and crate boundaries.
 //! - `boundaries`: only the crate boundary check.
 //! - `spec`: rewrites `server/openapi.json` from the server's route and type annotations.
+//! - `new-module <name>`: creates a module crate from the template and registers it.
+//! - `new-endpoint <module> <method> <path>`: adds a handler, its route and a test stub.
 //!
 //! The other commands in docs/backend/agent-workflow.md arrive with the steps that need them.
 
@@ -14,6 +16,7 @@
 )]
 
 mod boundaries;
+mod generate;
 
 use std::{
     path::{Path, PathBuf},
@@ -21,13 +24,20 @@ use std::{
 };
 
 fn main() -> ExitCode {
-    let command = std::env::args().nth(1);
-    let result = match command.as_deref() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (command, rest) = args.split_first().map_or((None, &[][..]), |(first, rest)| {
+        (Some(first.as_str()), rest)
+    });
+    let result = match command {
         Some("check") => check(),
         Some("boundaries") => boundaries::check(&workspace_root()),
         Some("spec") => spec(),
+        Some("new-module") => generate::new_module(&workspace_root(), rest),
+        Some("new-endpoint") => generate::new_endpoint(&workspace_root(), rest),
         _ => {
-            eprintln!("usage: cargo xtask <check|boundaries|spec>");
+            eprintln!(
+                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>>"
+            );
             return ExitCode::from(2);
         }
     };

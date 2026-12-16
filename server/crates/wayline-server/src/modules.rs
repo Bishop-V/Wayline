@@ -163,6 +163,7 @@ pub async fn build_modules(
     {
         modules.add_legacy(crate::legacy::accounts(&accounts));
     }
+    // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)
 }
