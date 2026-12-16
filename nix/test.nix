@@ -1,0 +1,39 @@
+# A NixOS virtual machine that runs the module with its defaults plus a test identity, and
+# checks that the server starts and answers. Run with `nix flake check` or
+# `nix build .#checks.x86_64-linux.nixos`.
+{ module, package }:
+{
+  name = "wayline";
+
+  nodes.machine = {
+    imports = [ module ];
+    services.wayline = {
+      enable = true;
+      inherit package;
+      settings.server.identity = {
+        id = "maps.example.org";
+        name = "Example Maps";
+        coverage = [
+          [
+            [ 0 0 ]
+            [ 1 0 ]
+            [ 1 1 ]
+            [ 0 1 ]
+            [ 0 0 ]
+          ]
+        ];
+      };
+    };
+  };
+
+  testScript = ''
+    machine.wait_for_unit("wayline.service")
+    machine.wait_for_open_port(8100)
+    machine.succeed("curl --fail -s http://127.0.0.1:8100/healthz")
+    machine.succeed("curl --fail -s http://127.0.0.1:8100/readyz")
+    known = machine.succeed("curl --fail -s http://127.0.0.1:8100/.well-known/wayline-server")
+    assert "maps.example.org" in known, known
+    machine.succeed("curl --fail -s http://127.0.0.1:8101/metrics | grep -q wayline_")
+    machine.succeed("wayline check --config /etc/wayline/wayline.toml")
+  '';
+}

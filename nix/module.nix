@@ -1,0 +1,188 @@
+# services.wayline: runs a Wayline server as a locked-down systemd service, with its
+# settings written from Nix and checked at build time, and an optional Caddy site in front.
+#
+#   services.wayline = {
+#     enable = true;
+#     settings.server.identity = {
+#       id = "maps.example.org";
+#       name = "Example Maps";
+#       operator = "Example";
+#       contact = "maps@example.org";
+#     };
+#     roles = [ "search" ];
+#     caddy.virtualHost = "maps.example.org";
+#   };
+#
+# `settings` takes every key of server/config/wayline.example.toml.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.services.wayline;
+  toml = pkgs.formats.toml { };
+
+  roleSettings = lib.genAttrs cfg.roles (_: {
+    enabled = true;
+  });
+  settings = lib.recursiveUpdate { modules = roleSettings; } cfg.settings;
+
+  # The settings file, checked by the same `wayline check` the server runs at start, so a
+  # wrong key or value fails the build rather than the service.
+  configFile =
+    pkgs.runCommand "wayline.toml"
+      {
+        nativeBuildInputs = [ cfg.package ];
+        unchecked = toml.generate "wayline-unchecked.toml" settings;
+      }
+      ''
+        wayline check --config "$unchecked"
+        cp "$unchecked" "$out"
+      '';
+
+  listen = cfg.settings.server.listen or "127.0.0.1:8100";
+  listenPort = lib.toInt (lib.last (lib.splitString ":" listen));
+in
+{
+  options.services.wayline = {
+    enable = lib.mkEnableOption "the Wayline server";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      description = "The package that provides the `wayline` program.";
+    };
+
+    settings = lib.mkOption {
+      type = toml.type;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          server.identity = {
+            id = "maps.example.org";
+            name = "Example Maps";
+            coverage = [ [ [ -1.5 50.2 ] [ -1.2 50.2 ] [ -1.2 50.5 ] [ -1.5 50.5 ] [ -1.5 50.2 ] ] ];
+          };
+          modules.search.http.timeout_ms = 3000;
+        }
+      '';
+      description = ''
+        Settings written to the server's TOML file, in the same form as
+        `server/config/wayline.example.toml`. Values left out keep their defaults. The file
+        is checked with `wayline check` when the system is built.
+      '';
+    };
+
+    roles = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [
+        "search"
+        "routing"
+      ];
+      description = ''
+        The modules this host runs. Each name switches on `modules.<name>`, the same as
+        setting `modules.<name>.enabled = true`. Other settings for a module still go in
+        `settings.modules.<name>`.
+      '';
+    };
+
+    logLevel = lib.mkOption {
+      type = lib.types.str;
+      default = "info";
+      example = "wayline_server=debug,info";
+      description = "The value of WAYLINE_LOG: a log level, or a filter by crate.";
+    };
+
+    memoryMax = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "1G";
+      description = "The most memory the service may use (systemd MemoryMax). Null means no limit.";
+    };
+
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Open the API's listen port in the firewall. Leave this off when Caddy runs on the same
+        host, which is the usual setup. The metrics port is never opened.
+      '';
+    };
+
+    caddy.virtualHost = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "maps.example.org";
+      description = ''
+        A domain for Caddy to serve the API on over HTTPS. Caddy is switched on, gets the
+        certificate itself and passes requests to the server. Metrics are not passed on.
+        Null leaves Caddy alone, so another proxy can be used.
+      '';
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    services.wayline.package = lib.mkDefault pkgs.wayline;
+
+    environment.systemPackages = [ cfg.package ];
+    environment.etc."wayline/wayline.toml".source = configFile;
+
+    systemd.services.wayline = {
+      description = "Wayline server";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      restartTriggers = [ configFile ];
+      environment.WAYLINE_LOG = cfg.logLevel;
+
+      serviceConfig = {
+        ExecStart = "${lib.getExe cfg.package} serve --config /etc/wayline/wayline.toml";
+        Restart = "on-failure";
+        DynamicUser = true;
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        ProtectProc = "invisible";
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged"
+        ];
+        CapabilityBoundingSet = "";
+        UMask = "0077";
+      }
+      // lib.optionalAttrs (cfg.memoryMax != null) { MemoryMax = cfg.memoryMax; };
+    };
+
+    networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [ listenPort ];
+
+    services.caddy = lib.mkIf (cfg.caddy.virtualHost != null) {
+      enable = true;
+      virtualHosts.${cfg.caddy.virtualHost}.extraConfig = ''
+        encode zstd gzip
+        reverse_proxy ${listen}
+      '';
+    };
+  };
+}

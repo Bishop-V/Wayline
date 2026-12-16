@@ -66,6 +66,24 @@ jobs:
           docker run --rm -v "$PWD/settings:/etc/wayline" wayline:ci init --yes --id maps.example.org --coverage-bbox=0,0,1,1
           docker run --rm -v "$PWD/settings:/etc/wayline" wayline:ci check
 
+  nix:
+    name: Nix package and NixOS module
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Let the NixOS test use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: system-features = nixos-test benchmark big-parallel kvm
+      - name: Build the package
+        run: nix build .#wayline -L
+      - name: Run the NixOS module in a virtual machine
+        run: nix build .#checks.x86_64-linux.nixos -L
+
   api-changes:
     name: API breaking changes
     if: github.event_name == 'pull_request'

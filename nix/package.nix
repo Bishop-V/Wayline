@@ -1,0 +1,47 @@
+# The `wayline` program, built from server/ with nixpkgs' Rust and the locked dependencies
+# in server/Cargo.lock. The server's tests run in the check phase.
+{
+  lib,
+  rustPlatform,
+  rustc,
+}:
+
+let
+  manifest = (lib.importTOML ../server/Cargo.toml).workspace.package;
+in
+assert lib.assertMsg (lib.versionAtLeast rustc.version manifest.rust-version)
+  "Wayline needs Rust ${manifest.rust-version} or newer; this nixpkgs has ${rustc.version}.";
+rustPlatform.buildRustPackage {
+  pname = "wayline";
+  inherit (manifest) version;
+
+  src = lib.fileset.toSource {
+    root = ../server;
+    fileset = lib.fileset.unions [
+      ../server/Cargo.toml
+      ../server/Cargo.lock
+      ../server/crates
+      ../server/xtask
+      ../server/config
+      ../server/openapi.json
+    ];
+  };
+
+  cargoLock.lockFile = ../server/Cargo.lock;
+
+  cargoBuildFlags = [
+    "--package"
+    "wayline-server"
+    "--bin"
+    "wayline"
+  ];
+  cargoTestFlags = [ "--workspace" ];
+
+  meta = {
+    description = "Wayline server: search, places, routing and transit for Wayline map apps";
+    homepage = "https://github.com/Bishop-V/Wayline";
+    license = lib.licenses.gpl3Plus;
+    mainProgram = "wayline";
+    platforms = lib.platforms.linux;
+  };
+}
