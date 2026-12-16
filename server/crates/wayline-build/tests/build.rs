@@ -12,9 +12,11 @@ use wayline_build::{
     place::Place,
     stage::{Context, Outcome, Stage as _, run_all},
     stages::{
-        self, ADDRESSES_FILE, AREAS_FILE, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PLACES_FILE,
+        self, ADDRESSES_FILE, AREAS_FILE, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION,
+        PLACES_FILE, SEARCH_INDEX_FOLDER,
     },
 };
+use wayline_search::{Query, Record, SearchIndex};
 
 fn test_extract(path: &Path) {
     let mut objects = vec![
@@ -228,6 +230,7 @@ async fn an_extract_becomes_places_and_a_place_store() {
             ("places", Outcome::Ran),
             ("admin-areas", Outcome::Ran),
             ("addresses", Outcome::Ran),
+            ("search-index", Outcome::Ran),
             ("place-store", Outcome::Ran)
         ]
     );
@@ -389,6 +392,35 @@ async fn an_extract_becomes_places_and_a_place_store() {
     .await
     .expect("areas near Nairobi");
     assert_eq!(near_nairobi, ["osm:relation:400", "osm:way:205"]);
+
+    // The search index finds places, areas and addresses, each with the areas it's in.
+    let index = SearchIndex::open(&context.work.join(SEARCH_INDEX_FOLDER)).expect("the index");
+    let search = |text: &str| {
+        index
+            .search(&Query {
+                text: text.to_owned(),
+                near: None,
+                limit: 10,
+                prefix: true,
+            })
+            .expect("a search")
+    };
+    let cafe = search("cafe morgen");
+    assert_eq!(cafe[0].id, "osm:node:1");
+    assert_eq!(cafe[0].areas, ["Berlin"]);
+    assert_eq!(search("yoyogi")[0].id, "osm:way:100");
+    assert_eq!(search("代々木公園")[0].id, "osm:way:100");
+    let county = search("example cou");
+    assert_eq!(county[0].id, "osm:relation:400");
+    assert_eq!(county[0].record, Record::Area);
+    assert_eq!(county[0].kind.as_deref(), Some("administrative"));
+    assert_eq!(county[0].areas, ["Example Country"]);
+    let house = search("4b moi avenue");
+    assert_eq!(house[0].id, "osm:node:70");
+    assert_eq!(house[0].name, "4B Moi Avenue");
+    assert_eq!(house[0].areas, ["Example County", "Example Country"]);
+    assert_eq!(search("3-1 kamiyama")[0].name, "3-1 Kamiyama");
+    assert_eq!(search("gartenweg 10115")[0].id, "osm:way:209");
 }
 
 #[test]
@@ -409,6 +441,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("places", Outcome::Skipped),
             ("admin-areas", Outcome::Skipped),
             ("addresses", Outcome::Skipped),
+            ("search-index", Outcome::Skipped),
             ("place-store", Outcome::Skipped)
         ]
     );
@@ -422,9 +455,25 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("places", Outcome::Skipped),
             ("admin-areas", Outcome::Skipped),
             ("addresses", Outcome::Skipped),
+            ("search-index", Outcome::Skipped),
             ("place-store", Outcome::Ran)
         ]
     );
+
+    // The search index is a folder, and a missing one reruns its stage too.
+    fs::remove_dir_all(context.work.join(SEARCH_INDEX_FOLDER)).expect("removing the index");
+    let rebuilt = run_all(&stages::all(), &context, false).expect("rebuilding the index");
+    assert_eq!(
+        rebuilt,
+        vec![
+            ("places", Outcome::Skipped),
+            ("admin-areas", Outcome::Skipped),
+            ("addresses", Outcome::Skipped),
+            ("search-index", Outcome::Ran),
+            ("place-store", Outcome::Skipped)
+        ]
+    );
+    assert!(!context.work.join("search.part").exists());
 
     // A new extract reruns everything after it.
     support::write(
@@ -443,6 +492,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("places", Outcome::Ran),
             ("admin-areas", Outcome::Ran),
             ("addresses", Outcome::Ran),
+            ("search-index", Outcome::Ran),
             ("place-store", Outcome::Ran)
         ]
     );
@@ -450,10 +500,15 @@ fn stages_rerun_only_when_their_inputs_change() {
 
     // A stage reruns when any file it reads changes, so each stage lists every file it reads.
     let store_inputs = stages::PlaceStore.inputs(&context);
+    let index_inputs = stages::SearchIndex.inputs(&context);
     for file in [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE] {
         assert!(
             store_inputs.contains(&context.work.join(file)),
             "the place store reads {file}"
+        );
+        assert!(
+            index_inputs.contains(&context.work.join(file)),
+            "the search index reads {file}"
         );
     }
 
@@ -466,6 +521,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("places", Outcome::Ran),
             ("admin-areas", Outcome::Ran),
             ("addresses", Outcome::Ran),
+            ("search-index", Outcome::Ran),
             ("place-store", Outcome::Ran)
         ]
     );

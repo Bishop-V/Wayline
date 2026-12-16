@@ -16,6 +16,7 @@ wayline-model = { path = "crates/wayline-model" }
 wayline-kit = { path = "crates/wayline-kit" }
 wayline-accounts = { path = "crates/wayline-accounts" }
 wayline-context = { path = "crates/wayline-context" }
+wayline-search = { path = "crates/wayline-search" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.
 anyhow = "1"
@@ -35,6 +36,8 @@ serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 subtle = "2"
+# The search index. No zstd, so no C code: lz4 compresses the stored fields.
+tantivy = { version = "0.27", default-features = false, features = ["mmap", "lz4-compression"] }
 tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 toml = "0.9"
 tower = { version = "0.5", features = ["util"] }
