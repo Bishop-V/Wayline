@@ -2,7 +2,7 @@
 
 How a person's account works when there are many Wayline servers: who they are, where they sign in, how other servers know them, and where their saved places live. [Building the federated system](federation.md) left this open; this page fills it in. What people see on today's single server is in [Accounts](../accounts.md).
 
-**Status: proposed, December 2026.** The parts marked **Decided** were agreed while discussing this design. The parts marked **Proposed** are the suggested answer and wait for review. [Open questions](#open-questions) lists what still needs a choice.
+**Status: proposed, December 2026.** The parts marked **Decided** are settled in this proposal. The parts marked **Proposed** are the suggested answer and wait for review. [Open questions](#open-questions) lists what still needs a choice.
 
 ## Contents
 
@@ -22,7 +22,7 @@ How a person's account works when there are many Wayline servers: who they are, 
 - **A person is a Wayline address**, like `sam@maps.example.org`: a name and the domain of their home server, the same shape as an email, Matrix or Mastodon address. **Decided.**
 - **Only home servers hold accounts.** People sign in there with a password, OpenStreetMap or, later, a fediverse account. **Decided.**
 - **Other servers never hold accounts.** A server that needs a sign-in checks a short-lived signed pass from the person's home server. Public servers need nothing. **Decided** in outline; the pass format is **Proposed**.
-- **Saved places belong to the person's list, not to the servers the places came from.** The list lives on the device, with a private synced copy on the home server. Other servers never see it. **Decided.**
+- **Saved places belong to the person's list, not to the servers the places came from.** The list lives on the device, with a private synced copy on the home server. Other servers never see it. With the proposed default key, the home server's operator could read it; private sync below closes that. **Decided.**
 - **Private by default.** Saved places, lists and history are never public unless the person shares them. **Decided.**
 - **Who holds the key for synced lists is open.** The proposal: the home server holds it by default so a new device just works, and people can turn on private sync, where only their devices can read the list. **Proposed**, with the alternatives under [open questions](#open-questions).
 - **Servers stay light.** A home server is today's accounts module plus a few small endpoints. A server that only checks passes needs no database for it. **Decided.**
@@ -44,13 +44,13 @@ The answer is a small JSON document that names the account and links to:
 - the home server's [server document](federation.md#what-a-server-tells-others) at `/.well-known/wayline-server`, and
 - the sign-in issuer, with OpenID Connect's standard link type (`http://openid.net/specs/connect/1.0/issuer`), so the sign-in steps below can be found without anything Wayline-specific.
 
-WebFinger answers only for accounts that exist and gives nothing else about them: no display name, no OpenStreetMap link, no saved places. A server can turn the WebFinger answer off for accounts that don't want to be found; sign-in then needs the full address typed in, which it does anyway.
+WebFinger answers only for accounts that exist and gives nothing else about them: no display name, no OpenStreetMap link, no saved places. That lets anyone check whether a username exists on a server, as with email and Mastodon. This is accepted, because the address is meant to be shared, and the answer is rate limited per visitor like sign-in attempts so nobody can list a server's accounts quickly. A server can turn the WebFinger answer off for accounts that don't want to be found; sign-in then needs the full address typed in, which it does anyway.
 
 ### What the person types
 
 - **Nothing, usually.** The app remembers the address after the first sign-in, so later sign-ins and other servers use it without asking.
 - **On a new device**, when nothing is remembered, the app asks one question: "What's your Wayline address?" Then it sends the person to their home server to sign in.
-- **With OpenStreetMap**, a new device can skip even that question. After the first sign-in, the app keeps the home address in the person's OpenStreetMap user preferences (under a key such as `wayline:home`), which only that person's own OpenStreetMap sign-in can read. On a new device, "Sign in with OpenStreetMap" reads it and goes to the right home server. Writing preferences needs the `write_prefs` permission, which the app doesn't ask for today ([open question](#open-questions)).
+- **With OpenStreetMap**, a new device could skip even that question, if [open question 3](#open-questions) is answered yes. After the first sign-in, the app keeps the home address in the person's OpenStreetMap user preferences (under a key such as `wayline:home`), which only that person's own OpenStreetMap sign-in can read. On a new device, "Sign in with OpenStreetMap" reads it and goes to the right home server. Writing preferences needs the `write_prefs` permission, which the app doesn't ask for today ([open question](#open-questions)).
 
 ### Existing accounts
 
@@ -79,14 +79,20 @@ A server whose document says `access: sign-in` (a campus's private floor plans, 
 1. The app, or the server's own page, asks the person's home server for a pass to that server. On the web this is a redirect to the home server; native apps ask with their device token, so there is no browser step.
 2. The first time, the home server asks the person: "Let `campus.example.edu` know you're `sam@maps.example.org`?" After a yes, later passes for that server need no question.
 3. The home server signs a pass: an OpenID Connect ID token naming the address, the server it is for (`aud`), and an expiry of a few minutes.
-4. The other server checks the signature with the home server's public key, from the home server's published key set, and that the pass is for itself and not expired. Then it gives the person its own session cookie or token, as it decides.
+4. The other server checks the pass, then gives the person its own session cookie or token, as it decides. The checks:
+   - **The issuer belongs to the address.** The server looks up the address with WebFinger itself and accepts the pass only if its issuer (`iss`) is the issuer that lookup names. Without this, any home server could sign a pass for someone else's address.
+   - **The signature** matches a key in that issuer's published key set.
+   - **The pass is for this server** (`aud` is its own client id) and not expired.
+   - **The pass answers this sign-in.** On the web, the `state` and `nonce` the server sent with the redirect come back unchanged, so a pass can't be replayed into another sign-in.
+
+   Checking servers cache each issuer's key set for as long as its `Cache-Control` says, at most a day, and fetch it again when a pass names a key they don't have, so a home server can rotate its key without passes failing.
 
 What keeps this light:
 
 - **No registration between servers.** A server's client id is the address of its own server document, as in OAuth's [client ID metadata documents](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/), so a home server needs no list of servers it knows.
 - **The checking side needs no accounts.** Checking a pass is a signature check and two comparisons. It lives in `wayline-kit`, shared by every module, so a server that only checks passes doesn't switch on `accounts`.
 - **Who may come in** is a setting on the checking server: anyone with a valid pass, addresses on listed home servers (`*@staff.example.edu`), or listed addresses.
-- **Passes are short-lived** because they can't be revoked once issued. That keeps the rule in [the API](api.md#authentication) that the home server's own tokens are revocable at once: a person who signs out everywhere, or revokes a server, gets no new passes, and the other server's own session follows its own rules.
+- **Passes are short-lived** because they can't be revoked once issued. They are a different thing from the home server's own sessions and device tokens, which stay revocable at once as [the API](api.md#authentication) says. A person who signs out everywhere, or revokes a server, gets no new passes. The session the other server gave in exchange outlives the pass and ends by that server's own rules, so someone removed at their home server, or from the server's allowed list, can keep access there until that session expires. Servers that hold private data should keep those sessions short, such as a day, and ask for a new pass after that.
 - **Public servers need nothing.** Most servers (search, routing, transit, live data) never ask who anyone is.
 
 ## Saved places and lists
@@ -167,7 +173,7 @@ Signing in to a Wayline home server with an existing fediverse account works lik
 
 1. **Who holds the sync key by default.** Proposed: the home server, with private passkey sync as an opt-in. The alternatives are a sync PIN or a split key ([who holds the key](#who-holds-the-key)).
 2. **Names for OpenStreetMap-only accounts.** Proposed: ask for a username the first time the person opens the Account dialog after addresses arrive, suggested from their OpenStreetMap display name.
-3. **Remembering the address in OpenStreetMap.** Proposed: yes, which means asking OpenStreetMap for the `write_prefs` permission as well as today's `read_prefs`, `write_api` and `write_notes`.
+3. **Remembering the address in OpenStreetMap.** It saves typing the address once on a new device, but means asking every person for OpenStreetMap's `write_prefs` permission as well as today's `read_prefs`, `write_api` and `write_notes`. Proposed: leave it out by default, since typing the address once already works, and add it only if people ask.
 4. **Moving to another home server.** Not designed yet. A likely shape: export the account and lists, import them on the new server, and have the old server's WebFinger answer point to the new address for a while.
 5. **Who a sign-in-only server lets in by default.** Proposed: nobody until its operator lists home servers or addresses, so a private overlay is never open by mistake.
 6. **Reviews and edits made on a community server.** Edits already go from the person's own OpenStreetMap account. Reviews stay with Mangrove, signed by the person's own key. Whether a fediverse post of a review counts as the person's or the server's waits for the fediverse module.
