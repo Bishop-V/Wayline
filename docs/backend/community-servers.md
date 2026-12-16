@@ -1,6 +1,6 @@
 # Many community servers, found automatically
 
-How Wayline could work with a very large number of small servers run by other people (a university campus, a shopping centre, a hospital, a city), which the apps find and use on their own, with no one asking for a setting to be changed. It compares ways for apps to find those servers and decide how far to trust them, and sets out the plan. **Status: decided in December 2026 that Wayline becomes a federated system, built as part of the Rust port ([the plan](#the-plan)). A discovery standard that any app could use is a [future plan](#future-plans-a-discovery-standard-for-any-app), not part of the port.** It builds on [Decentralising Wayline](decentralising.md), options 3 and 6.
+How Wayline could work with a very large number of small servers run by other people (a university campus, a shopping centre, a hospital, a city), which the apps find and use on their own, with no one asking for a setting to be changed. It compares ways for apps to find those servers and decide how far to trust them, and sets out the plan. **Status: decided in December 2026 that Wayline becomes a federated system, built as part of the Rust port ([the plan](#the-plan)). A discovery standard that any app could use is a [future plan](#future-plans-a-discovery-standard-for-any-app), not part of the port.** It builds on [Decentralising Wayline](decentralising.md), options 3 and 6. The detailed build plan, including how others deploy a server, is [Building the federated system](federation.md).
 
 ## Contents
 
