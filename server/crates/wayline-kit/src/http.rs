@@ -39,7 +39,8 @@ pub const USER_AGENT: &str = concat!(
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UpstreamSettings {
-    /// How long one call may take, waiting for a free slot included, in milliseconds.
+    /// How long one call may take, waiting for a free slot included, in milliseconds. A call
+    /// that runs out of time while still waiting for a slot doesn't count towards the breaker.
     pub timeout_ms: u64,
     /// Calls to this service that may be open at once. Further calls wait for a slot.
     pub max_concurrent: u32,
@@ -113,7 +114,7 @@ impl HttpClient {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .referer(false)
-            .redirect(reqwest::redirect::Policy::limited(3))
+            .redirect(same_host_redirects())
             .connect_timeout(Duration::from_secs(5))
             .pool_idle_timeout(Duration::from_secs(60))
             .build()
@@ -126,6 +127,33 @@ impl HttpClient {
         *slot = Some(client.clone());
         Ok(client)
     }
+}
+
+/// Follows up to three redirects, and only on the host the call was sent to, so a header a
+/// module sets for one service (an API key, say) never goes to another.
+fn same_host_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let first = attempt.previous().first().map(|url| {
+            (
+                url.scheme().to_owned(),
+                url.host_str().map(str::to_owned),
+                url.port_or_known_default(),
+            )
+        });
+        let next = attempt.url();
+        let same = first.is_some_and(|(scheme, host, port)| {
+            scheme == next.scheme()
+                && host.as_deref() == next.host_str()
+                && port == next.port_or_known_default()
+        });
+        if attempt.previous().len() > 3 {
+            attempt.error("too many redirects")
+        } else if same {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
 }
 
 /// One outside service, as a module sees it. Cheap to clone; clones share the limits.
@@ -240,16 +268,25 @@ impl Upstream {
         *breaker = next;
     }
 
+    /// A trial call that ended without telling us anything about the service (it timed out
+    /// waiting for a free slot): the next call may try again straight away.
+    fn withdraw_trial(&self) {
+        let mut breaker = self
+            .inner
+            .breaker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *breaker == Breaker::Trial {
+            *breaker = Breaker::Open {
+                until: Instant::now(),
+            };
+        }
+    }
+
     async fn exchange(
         &self,
         builder: reqwest::RequestBuilder,
     ) -> Result<UpstreamResponse, UpstreamError> {
-        let _slot = self
-            .inner
-            .slots
-            .acquire()
-            .await
-            .map_err(|_| UpstreamError::Request)?;
         let mut response = builder.send().await.map_err(UpstreamError::from_reqwest)?;
         let status = response.status();
         let headers = std::mem::take(response.headers_mut());
@@ -291,6 +328,37 @@ enum Breaker {
 enum Admission {
     Normal,
     Trial,
+}
+
+/// A call the breaker let through. It must be settled; if the caller drops the call first (a
+/// visitor who disconnects, an outer timeout), a trial call counts as a failure, so the
+/// breaker opens again rather than staying in its trial forever.
+struct Admitted<'a> {
+    upstream: &'a Upstream,
+    admission: Admission,
+    settled: bool,
+}
+
+impl Admitted<'_> {
+    fn settle(mut self, failed: bool) {
+        self.settled = true;
+        self.upstream.settle(self.admission, failed);
+    }
+
+    fn withdraw(mut self) {
+        self.settled = true;
+        if self.admission == Admission::Trial {
+            self.upstream.withdraw_trial();
+        }
+    }
+}
+
+impl Drop for Admitted<'_> {
+    fn drop(&mut self) {
+        if !self.settled && self.admission == Admission::Trial {
+            self.upstream.settle(Admission::Trial, true);
+        }
+    }
 }
 
 /// A request being built for one upstream. Nothing is sent until [`UpstreamRequest::send`].
@@ -347,8 +415,12 @@ impl UpstreamRequest {
     pub async fn send(self) -> Result<UpstreamResponse, UpstreamError> {
         let upstream = self.upstream;
         let name = upstream.inner.name;
-        let admission = match upstream.admit() {
-            Ok(admission) => admission,
+        let admitted = match upstream.admit() {
+            Ok(admission) => Admitted {
+                upstream: &upstream,
+                admission,
+                settled: false,
+            },
             Err(error) => {
                 upstream
                     .inner
@@ -357,10 +429,25 @@ impl UpstreamRequest {
                 return Err(error);
             }
         };
-        let timeout = Duration::from_millis(upstream.inner.settings.timeout_ms);
-        let result = tokio::time::timeout(timeout, upstream.exchange(self.builder))
-            .await
-            .unwrap_or(Err(UpstreamError::Timeout));
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_millis(upstream.inner.settings.timeout_ms);
+        // Waiting for a slot says nothing about the service, only that this server is busy
+        // with it, so running out of time here doesn't count towards the breaker.
+        let Ok(slot) = tokio::time::timeout_at(deadline, upstream.inner.slots.acquire()).await
+        else {
+            admitted.withdraw();
+            upstream
+                .inner
+                .metrics
+                .record_upstream(name, UpstreamOutcome::Timeout);
+            return Err(UpstreamError::Timeout);
+        };
+        let result = match slot {
+            Ok(_slot) => tokio::time::timeout_at(deadline, upstream.exchange(self.builder))
+                .await
+                .unwrap_or(Err(UpstreamError::Timeout)),
+            Err(_) => Err(UpstreamError::Request),
+        };
         let failed = match &result {
             Ok(response) => {
                 response.status.is_server_error()
@@ -368,7 +455,7 @@ impl UpstreamRequest {
             }
             Err(error) => error.counts_as_failure(),
         };
-        upstream.settle(admission, failed);
+        admitted.settle(failed);
         let outcome = match &result {
             Ok(_) if failed => UpstreamOutcome::Failure,
             Ok(_) => UpstreamOutcome::Ok,
@@ -523,6 +610,7 @@ mod tests {
         Router,
         extract::State,
         http::{HeaderMap, StatusCode},
+        response::Redirect,
         routing::get,
     };
     use tokio::net::TcpListener;
@@ -537,6 +625,7 @@ mod tests {
         most_open: Arc<AtomicUsize>,
         status: Arc<Mutex<u16>>,
         headers: Arc<Mutex<Vec<HeaderMap>>>,
+        away: Arc<Mutex<String>>,
     }
 
     async fn ok(State(fake): State<Fake>, headers: HeaderMap) -> (StatusCode, &'static str) {
@@ -560,6 +649,19 @@ mod tests {
         "done"
     }
 
+    async fn same_host() -> Redirect {
+        Redirect::temporary("/ok")
+    }
+
+    async fn other_host(State(fake): State<Fake>) -> Redirect {
+        let away = fake
+            .away
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        Redirect::temporary(&away)
+    }
+
     async fn big() -> String {
         "x".repeat(4096)
     }
@@ -573,9 +675,14 @@ mod tests {
             .route("/ok", get(ok))
             .route("/slow", get(slow))
             .route("/big", get(big))
+            .route("/same-host", get(same_host))
+            .route("/other-host", get(other_host))
             .with_state(fake.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let address = listener.local_addr().expect("address");
+        // The same server under another name, so following it would still be counted.
+        *fake.away.lock().unwrap_or_else(PoisonError::into_inner) =
+            format!("http://localhost:{}/ok", address.port());
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -587,6 +694,7 @@ mod tests {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .referer(false)
+            .redirect(super::same_host_redirects())
             .no_proxy()
             .build()
             .expect("client");
@@ -742,6 +850,84 @@ mod tests {
         assert!(upstream.get(&url).send().await.is_ok());
         assert!(upstream.get(&url).send().await.is_ok());
         assert_eq!(fake.calls.load(Ordering::SeqCst), 6);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_trial_call_opens_the_breaker_again_instead_of_sticking() {
+        let (base, fake) = fake_upstream().await;
+        let (upstream, _metrics) = upstream(UpstreamSettings {
+            breaker_failures: 1,
+            breaker_cooldown_secs: 1,
+            ..UpstreamSettings::default()
+        });
+        *fake.status.lock().unwrap_or_else(PoisonError::into_inner) = 503;
+        assert!(upstream.get(&format!("{base}/ok")).send().await.is_ok());
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+
+        // The trial call is dropped half way, as when a visitor disconnects.
+        let trial = upstream.get(&format!("{base}/slow")).send();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), trial)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            upstream
+                .get(&format!("{base}/ok"))
+                .send()
+                .await
+                .expect_err("open again"),
+            UpstreamError::BreakerOpen
+        );
+
+        // After the next cool-down a trial goes through and closes it.
+        *fake.status.lock().unwrap_or_else(PoisonError::into_inner) = 200;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert!(upstream.get(&format!("{base}/ok")).send().await.is_ok());
+        assert!(upstream.get(&format!("{base}/ok")).send().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn waiting_too_long_for_a_slot_does_not_open_the_breaker() {
+        let (base, fake) = fake_upstream().await;
+        let (upstream, metrics) = upstream(UpstreamSettings {
+            timeout_ms: 100,
+            max_concurrent: 1,
+            breaker_failures: 1,
+            ..UpstreamSettings::default()
+        });
+        let held = upstream.inner.slots.acquire().await.expect("slot");
+        let error = upstream
+            .get(&format!("{base}/ok"))
+            .send()
+            .await
+            .expect_err("no free slot");
+        assert_eq!(error, UpstreamError::Timeout);
+        assert!(metrics.render().contains("outcome=\"timeout\"} 1"));
+        drop(held);
+        assert!(upstream.get(&format!("{base}/ok")).send().await.is_ok());
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn follows_redirects_only_on_the_same_host() {
+        let (base, fake) = fake_upstream().await;
+        let (upstream, _metrics) = upstream(UpstreamSettings::default());
+        let same = upstream
+            .get(&format!("{base}/same-host"))
+            .send()
+            .await
+            .expect("answer");
+        assert_eq!(same.status(), StatusCode::OK);
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
+
+        let other = upstream
+            .get(&format!("{base}/other-host"))
+            .send()
+            .await
+            .expect("answer");
+        assert_eq!(other.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 1, "not followed");
     }
 
     #[tokio::test]
