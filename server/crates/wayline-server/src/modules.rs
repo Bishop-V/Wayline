@@ -6,8 +6,10 @@ use std::{
 };
 
 use axum::Router;
+use std::collections::BTreeMap;
 use wayline_kit::{BackgroundTask, Module, Readiness, Settings, Shared};
-use wayline_model::{Coverage, ModuleOffer, NotReady};
+
+use wayline_model::{Coverage, NotReady};
 
 type ReadyCheck = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Readiness> + Send>> + Send + Sync>;
 
@@ -79,13 +81,12 @@ impl Modules {
         Ok(())
     }
 
-    /// What each module offers, for the server document.
-    pub fn offers(&self) -> Vec<ModuleOffer> {
+    /// The area of each module that states one, by name, for the server document.
+    pub fn coverage(&self) -> BTreeMap<String, Coverage> {
         self.entries
             .iter()
-            .map(|entry| ModuleOffer {
-                name: entry.name.to_owned(),
-                coverage: Coverage::from_rings(&entry.coverage),
+            .filter_map(|entry| {
+                Coverage::from_rings(&entry.coverage).map(|area| (entry.name.to_owned(), area))
             })
             .collect()
     }

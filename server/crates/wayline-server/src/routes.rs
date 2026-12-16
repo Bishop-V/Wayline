@@ -108,7 +108,8 @@ pub(crate) fn server_document(app: &App) -> ServerDocument {
         floors: identity
             .floors
             .map(|[lowest, highest]| FloorRange { lowest, highest }),
-        modules: app.modules().offers(),
+        modules: app.modules().names(),
+        module_coverage: app.modules().coverage(),
         api: vec![crate::API_VERSION.to_owned()],
         data_date: None,
         access: match &identity.sign_in_url {

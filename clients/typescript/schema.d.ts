@@ -164,12 +164,6 @@ export interface components {
             /** @description The server's version. */
             server_version: string;
         };
-        /** @description One module a server runs. */
-        ModuleOffer: {
-            coverage?: components["schemas"]["Coverage"] | null;
-            /** @description The module's name, as in `/meta`: `search`, `routing`. */
-            name: string;
-        };
         /** @description One module that isn't ready. */
         NotReady: {
             /** @description The module's name. */
@@ -247,10 +241,17 @@ export interface components {
             /** @description Whether the server answers everything for its area or adds to another server's map. */
             kind: components["schemas"]["ServerKind"];
             /**
-             * @description Each module switched on, with its own coverage where it covers less than the server.
-             *     Apps pick a server per module, so search can go to one server and routing to another.
+             * @description The area of each module that covers less than the server, by module name. A module not
+             *     listed covers the server's whole `coverage`. Absent when no module has its own area.
              */
-            modules: components["schemas"]["ModuleOffer"][];
+            module_coverage?: {
+                [key: string]: components["schemas"]["Coverage"];
+            };
+            /**
+             * @description The modules switched on, by name, as in `/meta`: `search`, `routing`. Apps pick a server
+             *     per module, so search can go to one server and routing to another.
+             */
+            modules: string[];
             /** @description The server's name, shown to people as the source of answers. */
             name: string;
             /** @description Who runs the server. */

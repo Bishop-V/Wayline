@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -27,9 +29,13 @@ pub struct ServerDocument {
     /// For an overlay inside a building, the floors it covers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floors: Option<FloorRange>,
-    /// Each module switched on, with its own coverage where it covers less than the server.
-    /// Apps pick a server per module, so search can go to one server and routing to another.
-    pub modules: Vec<ModuleOffer>,
+    /// The modules switched on, by name, as in `/meta`: `search`, `routing`. Apps pick a server
+    /// per module, so search can go to one server and routing to another.
+    pub modules: Vec<String>,
+    /// The area of each module that covers less than the server, by module name. A module not
+    /// listed covers the server's whole `coverage`. Absent when no module has its own area.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub module_coverage: BTreeMap<String, Coverage>,
     /// The API versions this server answers, such as `v1`.
     pub api: Vec<String>,
     /// When the data being served was built, as a date like `2026-12-16`.
@@ -45,17 +51,6 @@ pub struct ServerDocument {
     /// A signature over the document by `key`, once servers sign their documents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
-}
-
-/// One module a server runs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct ModuleOffer {
-    /// The module's name, as in `/meta`: `search`, `routing`.
-    pub name: String,
-    /// The area this module has data for, when it is smaller than the server's coverage.
-    /// Absent means the server's coverage.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub coverage: Option<Coverage>,
 }
 
 impl Coverage {
