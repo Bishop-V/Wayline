@@ -112,6 +112,30 @@ struct Kept {
     answer: Arc<OnceCell<Answer>>,
 }
 
+/// Removes a cache entry whose search was dropped before its answer came, so entries that
+/// eviction skips (it never removes a search still under way) can't pile up.
+struct Unfinished<'a> {
+    answers: &'a Mutex<HashMap<String, Kept>>,
+    key: &'a str,
+    cell: &'a Arc<OnceCell<Answer>>,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if self.cell.initialized() {
+            return;
+        }
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        // Two holders means only the cache and this search: nobody else is waiting on it.
+        if let Some(kept) = answers.get(self.key)
+            && Arc::ptr_eq(&kept.answer, self.cell)
+            && Arc::strong_count(self.cell) <= 2
+        {
+            answers.remove(self.key);
+        }
+    }
+}
+
 /// How [`Photon`] behaves, from the module's settings.
 #[derive(Debug, Clone)]
 pub(crate) struct PhotonSettings {
@@ -176,10 +200,18 @@ impl Photon {
                 }
             }
         };
+        // If this search is dropped before an answer comes (the visitor left, or a timeout),
+        // and nobody else is waiting on it, the unfinished entry goes too.
+        let guard = Unfinished {
+            answers: &self.answers,
+            key: &key,
+            cell: &cell,
+        };
         let answer = cell
             .get_or_init(|| async { self.ask(query).await })
             .await
             .clone();
+        drop(guard);
         let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(kept) = answers.get_mut(&key)
             && Arc::ptr_eq(&kept.answer, &cell)
@@ -390,6 +422,62 @@ fn result(feature: Feature) -> Option<SearchResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn waiting_photon() -> Photon {
+        let upstream = wayline_kit::Shared::new()
+            .upstream("photon", &wayline_kit::UpstreamSettings::default())
+            .expect("an upstream");
+        let photon = Photon::new(
+            upstream,
+            PhotonSettings {
+                url: "http://127.0.0.1:9/".to_owned(),
+                spacing: Duration::from_secs(60),
+                max_waiting: 10,
+                keep_for: Duration::from_secs(60),
+                capacity: 10,
+            },
+        );
+        // Every search waits a minute for its turn, so none reaches the geocoder.
+        *photon
+            .next_turn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Instant::now() + Duration::from_secs(60);
+        photon
+    }
+
+    fn kept(photon: &Photon) -> usize {
+        photon
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    #[tokio::test]
+    async fn a_search_dropped_while_waiting_leaves_nothing_behind() {
+        let photon = Arc::new(waiting_photon());
+        let query = vec![("q", "riverton".to_owned())];
+        let search = {
+            let (photon, query) = (Arc::clone(&photon), query.clone());
+            tokio::spawn(async move { photon.search(&query).await })
+        };
+        tokio::task::yield_now().await;
+        assert_eq!(kept(&photon), 1, "a search under way is kept");
+
+        // A second visitor asks the same; the first leaves; the second still waits on it.
+        let second = {
+            let (photon, query) = (Arc::clone(&photon), query.clone());
+            tokio::spawn(async move { photon.search(&query).await })
+        };
+        tokio::task::yield_now().await;
+        search.abort();
+        let _ = search.await;
+        assert_eq!(kept(&photon), 1, "kept while someone still waits on it");
+
+        second.abort();
+        let _ = second.await;
+        assert_eq!(kept(&photon), 0, "gone once nobody waits on it");
+    }
 
     fn params(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         pairs
