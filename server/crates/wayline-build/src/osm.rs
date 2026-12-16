@@ -78,7 +78,18 @@ struct PendingRelation {
 }
 
 /// Calls `visit` with every object that has a `name` or `name:en` tag and a shape.
-pub fn read_named(path: &Path, mut visit: impl FnMut(Feature)) -> anyhow::Result<ReadCounts> {
+pub fn read_named(path: &Path, visit: impl FnMut(Feature)) -> anyhow::Result<ReadCounts> {
+    read_matching(path, |_| true, visit)
+}
+
+/// Like [`read_named`], but only for named objects whose tags pass `keep`. Objects left out
+/// cost no memory, so a stage that needs a few kinds of object reads only those.
+pub fn read_matching(
+    path: &Path,
+    keep: impl Fn(&BTreeMap<String, String>) -> bool,
+    mut visit: impl FnMut(Feature),
+) -> anyhow::Result<ReadCounts> {
+    let kept = |tags: Option<BTreeMap<String, String>>| tags.filter(|tags| keep(tags));
     let mut counts = ReadCounts::default();
     let mut ways: Vec<(Pending, Vec<i64>)> = Vec::new();
     let mut relations: Vec<PendingRelation> = Vec::new();
@@ -86,7 +97,7 @@ pub fn read_named(path: &Path, mut visit: impl FnMut(Feature)) -> anyhow::Result
     reader(path)?
         .for_each(|element| match element {
             Element::Node(node) => {
-                if let Some(tags) = named(node.tags()) {
+                if let Some(tags) = kept(named(node.tags())) {
                     counts.nodes += 1;
                     visit(Feature {
                         kind: ObjectKind::Node,
@@ -98,7 +109,7 @@ pub fn read_named(path: &Path, mut visit: impl FnMut(Feature)) -> anyhow::Result
                 }
             }
             Element::DenseNode(node) => {
-                if let Some(tags) = named(node.tags()) {
+                if let Some(tags) = kept(named(node.tags())) {
                     counts.nodes += 1;
                     visit(Feature {
                         kind: ObjectKind::Node,
@@ -115,7 +126,7 @@ pub fn read_named(path: &Path, mut visit: impl FnMut(Feature)) -> anyhow::Result
                 if !closed {
                     return;
                 }
-                if let Some(tags) = named(way.tags()) {
+                if let Some(tags) = kept(named(way.tags())) {
                     if tags.get("area").map(String::as_str) == Some("no") {
                         return;
                     }
@@ -130,7 +141,7 @@ pub fn read_named(path: &Path, mut visit: impl FnMut(Feature)) -> anyhow::Result
                 }
             }
             Element::Relation(relation) => {
-                let Some(tags) = named(relation.tags()) else {
+                let Some(tags) = kept(named(relation.tags())) else {
                     return;
                 };
                 if !matches!(

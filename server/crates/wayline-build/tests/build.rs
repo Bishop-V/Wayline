@@ -7,9 +7,10 @@ use std::{collections::BTreeMap, fs, path::Path};
 use sqlx::{Connection as _, Row as _, sqlite::SqliteConnection};
 use support::{node, relation, way};
 use wayline_build::{
+    area::Area,
     place::Place,
     stage::{Context, Outcome, run_all},
-    stages::{self, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PLACES_FILE},
+    stages::{self, AREAS_FILE, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PLACES_FILE},
 };
 
 fn test_extract(path: &Path) {
@@ -106,6 +107,60 @@ fn test_extract(path: &Path) {
             &[("name", "Avenida de Mayo"), ("highway", "primary")],
         ),
     ]);
+    // Administrative areas: a country drawn as a closed way and a county inside it drawn as a
+    // relation, both around Nairobi, and a city around the Berlin café.
+    objects.extend([
+        node(50, 33.0, -5.0, &[]),
+        node(51, 42.0, -5.0, &[]),
+        node(52, 42.0, 5.0, &[]),
+        node(53, 33.0, 5.0, &[]),
+        way(
+            205,
+            &[50, 51, 52, 53, 50],
+            &[
+                ("name", "Example Country"),
+                ("boundary", "administrative"),
+                ("admin_level", "2"),
+                ("wikidata", "Q1"),
+            ],
+        ),
+        node(54, 36.7, -1.4, &[]),
+        node(55, 36.9, -1.4, &[]),
+        node(56, 36.9, -1.2, &[]),
+        node(57, 36.7, -1.2, &[]),
+        way(206, &[54, 55, 56, 57, 54], &[]),
+        relation(
+            400,
+            &[(206, "outer")],
+            &[
+                ("type", "boundary"),
+                ("name", "Example County"),
+                ("boundary", "administrative"),
+                ("admin_level", "4"),
+            ],
+        ),
+        node(60, 13.3, 52.4, &[]),
+        node(61, 13.5, 52.4, &[]),
+        node(62, 13.5, 52.6, &[]),
+        node(63, 13.3, 52.6, &[]),
+        way(207, &[60, 61, 62, 63, 60], &[]),
+        relation(
+            401,
+            &[(207, "outer")],
+            &[
+                ("type", "boundary"),
+                ("name", "Berlin"),
+                ("boundary", "administrative"),
+                ("admin_level", "4"),
+            ],
+        ),
+        // A boundary with no level isn't an administrative area.
+        way(
+            208,
+            &[60, 61, 62, 60],
+            &[("name", "Unlevelled"), ("boundary", "administrative")],
+        ),
+    ]);
     support::write(path, &objects);
 }
 
@@ -137,8 +192,35 @@ async fn an_extract_becomes_places_and_a_place_store() {
     .expect("the build");
     assert_eq!(
         ran,
-        vec![("places", Outcome::Ran), ("place-store", Outcome::Ran)]
+        vec![
+            ("places", Outcome::Ran),
+            ("admin-areas", Outcome::Ran),
+            ("place-store", Outcome::Ran)
+        ]
     );
+
+    let areas: Vec<Area> = fs::read_to_string(context.work.join(AREAS_FILE))
+        .expect("areas file")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("an area"))
+        .collect();
+    let listed: Vec<(&str, u8)> = areas
+        .iter()
+        .map(|area| (area.id.as_str(), area.level))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("osm:way:205", 2),
+            ("osm:relation:400", 4),
+            ("osm:relation:401", 4)
+        ],
+        "largest first, and only boundaries with a level"
+    );
+    assert_eq!(areas[0].wikidata.as_deref(), Some("Q1"));
+    assert_eq!(areas[1].bounds, [36.7, -1.4, 36.9, -1.2]);
+    let [lon, lat] = areas[1].point;
+    assert!((lon - 36.8).abs() < 0.001 && (lat + 1.3).abs() < 0.001);
 
     let places = read_places(&context.work);
     let ids: Vec<&str> = places.keys().map(String::as_str).collect();
@@ -199,6 +281,39 @@ async fn an_extract_becomes_places_and_a_place_store() {
         .await
         .expect("a count");
     assert_eq!(count, 4);
+
+    // Each place knows the areas it is in, smallest first.
+    for (place, expected) in [
+        ("osm:relation:300", r#"["osm:relation:400","osm:way:205"]"#),
+        ("osm:node:1", r#"["osm:relation:401"]"#),
+        ("osm:way:100", "[]"),
+    ] {
+        let found: String = sqlx::query_scalar("SELECT areas FROM places WHERE id = ?")
+            .bind(place)
+            .fetch_one(&mut store)
+            .await
+            .expect("a place's areas");
+        assert_eq!(found, expected, "{place}");
+    }
+    let parents: String =
+        sqlx::query_scalar("SELECT parents FROM areas WHERE id = 'osm:relation:400'")
+            .fetch_one(&mut store)
+            .await
+            .expect("the county's parents");
+    assert_eq!(parents, r#"["osm:way:205"]"#);
+
+    // Reverse lookup: the bounds index narrows the areas down, then the outline decides.
+    let near_nairobi: Vec<String> = sqlx::query_scalar(
+        "SELECT areas.id FROM areas_by_bounds JOIN areas ON areas.rowid = areas_by_bounds.area
+         WHERE west <= ?1 AND east >= ?1 AND south <= ?2 AND north >= ?2
+         ORDER BY areas.level DESC",
+    )
+    .bind(36.82)
+    .bind(-1.28)
+    .fetch_all(&mut store)
+    .await
+    .expect("areas near Nairobi");
+    assert_eq!(near_nairobi, ["osm:relation:400", "osm:way:205"]);
 }
 
 #[test]
@@ -217,6 +332,7 @@ fn stages_rerun_only_when_their_inputs_change() {
         again,
         vec![
             ("places", Outcome::Skipped),
+            ("admin-areas", Outcome::Skipped),
             ("place-store", Outcome::Skipped)
         ]
     );
@@ -226,7 +342,11 @@ fn stages_rerun_only_when_their_inputs_change() {
     let after = run_all(&stages::all(), &context, false).expect("the third build");
     assert_eq!(
         after,
-        vec![("places", Outcome::Skipped), ("place-store", Outcome::Ran)]
+        vec![
+            ("places", Outcome::Skipped),
+            ("admin-areas", Outcome::Skipped),
+            ("place-store", Outcome::Ran)
+        ]
     );
 
     // A new extract reruns everything after it.
@@ -242,7 +362,11 @@ fn stages_rerun_only_when_their_inputs_change() {
     let changed = run_all(&stages::all(), &context, false).expect("the fourth build");
     assert_eq!(
         changed,
-        vec![("places", Outcome::Ran), ("place-store", Outcome::Ran)]
+        vec![
+            ("places", Outcome::Ran),
+            ("admin-areas", Outcome::Ran),
+            ("place-store", Outcome::Ran)
+        ]
     );
     assert_eq!(read_places(&context.work).len(), 1);
 
@@ -251,7 +375,11 @@ fn stages_rerun_only_when_their_inputs_change() {
     let spoiled = run_all(&stages::all(), &context, false).expect("the fifth build");
     assert_eq!(
         spoiled,
-        vec![("places", Outcome::Ran), ("place-store", Outcome::Ran)]
+        vec![
+            ("places", Outcome::Ran),
+            ("admin-areas", Outcome::Ran),
+            ("place-store", Outcome::Ran)
+        ]
     );
 }
 

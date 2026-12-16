@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     geometry::{Polygon, Shape, polygon_contains},
+    lookup::bounds,
     osm::read_named,
     place::Place,
     stage::{Context, Stage, write_atomically},
@@ -86,7 +87,10 @@ fn mark_campus_buildings(places: &mut [Place], campuses: &[Polygon]) {
     if campuses.is_empty() {
         return;
     }
-    let boxes: Vec<[f64; 4]> = campuses.iter().map(bounds).collect();
+    let boxes: Vec<[f64; 4]> = campuses
+        .iter()
+        .map(|campus| bounds(std::slice::from_ref(campus)))
+        .collect();
     for place in places
         .iter_mut()
         .filter(|place| ["building", "parking"].contains(&place.kind.as_str()))
@@ -103,17 +107,4 @@ fn mark_campus_buildings(places: &mut [Place], campuses: &[Polygon]) {
                     && polygon_contains(polygon, place.point)
             });
     }
-}
-
-fn bounds(polygon: &Polygon) -> [f64; 4] {
-    let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-    for &[lon, lat] in polygon.first().into_iter().flatten() {
-        bounds = [
-            bounds[0].min(lon),
-            bounds[1].min(lat),
-            bounds[2].max(lon),
-            bounds[3].max(lat),
-        ];
-    }
-    bounds
 }

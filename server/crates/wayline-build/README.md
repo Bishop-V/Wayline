@@ -2,14 +2,15 @@
 
 Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a program of its own that never runs inside the server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
-This first part has two stages:
+It has three stages so far:
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
 | `places` | The extract | `places.jsonl`: every named place, one JSON object a line |
-| `place-store` | `places.jsonl` | `places.sqlite`: the read-only place store |
+| `admin-areas` | The extract | `areas.jsonl`: every administrative area with its outline, largest first |
+| `place-store` | `places.jsonl`, `areas.jsonl` | `places.sqlite`: the read-only place store, with the areas each place is in |
 
-Admin areas, addresses, the search index and the release folder come next.
+Addresses, the search index and the release folder come next.
 
 ## Running it
 
@@ -26,7 +27,7 @@ A stage reruns only when its inputs (by SHA-256, read again only when a file's s
 
 ## Size
 
-The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
+The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation. The `place-store` stage keeps every administrative outline in memory. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
 
 On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
 
@@ -43,9 +44,15 @@ The `places` stage keeps the same objects and fields as the web app's place cata
 
 Two differences from the Node script: it reads the whole extract rather than one configured region, and a locality counts as a place when it has a Wikidata item, without needing the basemap's list of places.
 
+## Administrative areas
+
+The `admin-areas` stage keeps closed ways and boundary or multipolygon relations tagged `boundary=administrative` with a numeric `admin_level` and a name. Each area has its names, level, Wikidata item, a label point, its bounds and its whole outline. What a level means differs between countries (a level 4 is a state in one country and a region in another), so the level is kept as OpenStreetMap has it and never turned into a word like "state" in code.
+
 ## The place store
 
-One `places` table with the fields above, `aliases` and `tags` as JSON, and indexes by kind, position and Wikidata item. SQLite's `user_version` holds the schema version, `PLACE_STORE_SCHEMA_VERSION`, so a reader can refuse a store it doesn't understand. The file is written once and only read after that.
+One `places` table with the fields above, `aliases` and `tags` as JSON, and indexes by kind, position and Wikidata item. Each place's `areas` lists the ids of the administrative areas it is in, smallest first, so a place page can say "in Mitte, Berlin, Germany" without a lookup.
+
+An `areas` table holds every area with its outline as JSON and its `parents`, the larger areas around its label point. `areas_by_bounds`, an R-tree of their bounds, makes reverse lookup two steps: the R-tree finds the few areas whose bounds hold a point, then their outlines decide. While building, `lookup.rs` tests millions of places against outlines with hundreds of thousands of points by laying a grid over each outline and settling the cells no border passes through once. SQLite's `user_version` holds the schema version, `PLACE_STORE_SCHEMA_VERSION`, so a reader can refuse a store it doesn't understand. The file is written once and only read after that.
 
 ## Where things are
 
@@ -54,6 +61,8 @@ One `places` table with the fields above, `aliases` and `tags` as JSON, and inde
 - `stages/`: one file per stage, and `stages::all()`, the order they run in
 - `osm.rs`: reads named objects and assembles their outlines
 - `place.rs`: the place record and its rules
+- `area.rs`: the administrative area record
+- `lookup.rs`: fast point-in-area tests for large outlines
 - `geometry.rs`: areas, point-in-polygon and polylabel
 
 ## Depends on

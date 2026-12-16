@@ -1,6 +1,7 @@
 //! The `place-store` stage: the read-only SQLite place store the server answers from.
 
 use std::{
+    collections::HashMap,
     fs::File,
     io::{BufRead as _, BufReader},
     path::{Path, PathBuf},
@@ -12,8 +13,11 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqliteSynchronous},
 };
 
-use super::places::PLACES_FILE;
+use super::{admin_areas::AREAS_FILE, places::PLACES_FILE};
 use crate::{
+    area::Area,
+    geometry::Point,
+    lookup::{AreaIndex, bounds_contain},
     place::Place,
     stage::{Context, Stage, write_atomically},
 };
@@ -22,10 +26,10 @@ use crate::{
 pub const PLACE_STORE_FILE: &str = "places.sqlite";
 
 /// Stored as SQLite's `user_version`, so a reader can refuse a store it doesn't understand.
-pub const PLACE_STORE_SCHEMA_VERSION: i64 = 1;
+pub const PLACE_STORE_SCHEMA_VERSION: i64 = 2;
 
 /// Sets `user_version` to [`PLACE_STORE_SCHEMA_VERSION`]; a test checks the two agree.
-const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 1";
+const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 2";
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE places (
@@ -45,11 +49,24 @@ const SCHEMA: &[&str] = &[
         last_edited TEXT,
         wikidata TEXT,
         aliases TEXT NOT NULL,
-        tags TEXT NOT NULL
+        tags TEXT NOT NULL,
+        areas TEXT NOT NULL
     )",
     "CREATE INDEX places_by_kind ON places(kind)",
     "CREATE INDEX places_by_position ON places(lat, lon)",
     "CREATE INDEX places_by_wikidata ON places(wikidata) WHERE wikidata IS NOT NULL",
+    "CREATE TABLE areas (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        level INTEGER NOT NULL,
+        lon REAL NOT NULL,
+        lat REAL NOT NULL,
+        wikidata TEXT,
+        aliases TEXT NOT NULL,
+        parents TEXT NOT NULL,
+        polygons TEXT NOT NULL
+    )",
+    "CREATE VIRTUAL TABLE areas_by_bounds USING rtree(area, west, east, south, north)",
 ];
 
 /// Reads `places.jsonl` and writes `places.sqlite`.
@@ -62,11 +79,14 @@ impl Stage for PlaceStore {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        vec![context.work_file(PLACES_FILE)]
+        vec![
+            context.work_file(PLACES_FILE),
+            context.work_file(AREAS_FILE),
+        ]
     }
 
     fn outputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -74,16 +94,17 @@ impl Stage for PlaceStore {
     }
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
-        let source = context.work_file(PLACES_FILE);
+        let places = context.work_file(PLACES_FILE);
+        let areas = Areas::read(&context.work_file(AREAS_FILE))?;
         write_atomically(&context.work_file(PLACE_STORE_FILE), |path| {
             tokio::runtime::Builder::new_current_thread()
                 .build()?
-                .block_on(write_store(&source, path))
+                .block_on(write_store(&places, &areas, path))
         })
     }
 }
 
-async fn write_store(source: &Path, path: &Path) -> anyhow::Result<()> {
+async fn write_store(source: &Path, areas: &Areas, path: &Path) -> anyhow::Result<()> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -96,6 +117,40 @@ async fn write_store(source: &Path, path: &Path) -> anyhow::Result<()> {
     }
 
     let mut transaction = connection.begin().await?;
+    for (row, area) in areas.areas.iter().enumerate() {
+        let parents: Vec<&str> = areas
+            .containing(area.point)
+            .filter(|parent| parent.level < area.level)
+            .map(|parent| parent.id.as_str())
+            .collect();
+        sqlx::query(
+            "INSERT INTO areas (rowid, id, name, level, lon, lat, wikidata, aliases, parents,
+                polygons)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(i64::try_from(row)? + 1)
+        .bind(&area.id)
+        .bind(&area.name)
+        .bind(area.level)
+        .bind(area.point[0])
+        .bind(area.point[1])
+        .bind(&area.wikidata)
+        .bind(serde_json::to_string(&area.aliases)?)
+        .bind(serde_json::to_string(&parents)?)
+        .bind(serde_json::to_string(&area.polygons)?)
+        .execute(&mut *transaction)
+        .await?;
+        let [west, south, east, north] = area.bounds;
+        sqlx::query("INSERT INTO areas_by_bounds VALUES (?, ?, ?, ?, ?)")
+            .bind(i64::try_from(row)? + 1)
+            .bind(west)
+            .bind(east)
+            .bind(south)
+            .bind(north)
+            .execute(&mut *transaction)
+            .await?;
+    }
+
     let mut count = 0_u64;
     for line in BufReader::new(File::open(source)?).lines() {
         let line = line?;
@@ -107,8 +162,8 @@ async fn write_store(source: &Path, path: &Path) -> anyhow::Result<()> {
         sqlx::query(
             "INSERT INTO places (id, name, kind, lon, lat, area_m2, address, street,
                 house_number, religion, is_shop, campus, check_date, last_edited, wikidata,
-                aliases, tags)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                aliases, tags, areas)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&place.id)
         .bind(&place.name)
@@ -127,6 +182,12 @@ async fn write_store(source: &Path, path: &Path) -> anyhow::Result<()> {
         .bind(&place.wikidata)
         .bind(serde_json::to_string(&place.aliases)?)
         .bind(serde_json::to_string(&place.tags)?)
+        .bind(serde_json::to_string(
+            &areas
+                .containing(place.point)
+                .map(|area| area.id.as_str())
+                .collect::<Vec<_>>(),
+        )?)
         .execute(&mut *transaction)
         .await?;
         count += 1;
@@ -139,6 +200,78 @@ async fn write_store(source: &Path, path: &Path) -> anyhow::Result<()> {
     sqlx::query("ANALYZE").execute(&mut connection).await?;
     sqlx::query("VACUUM").execute(&mut connection).await?;
     connection.close().await?;
-    tracing::info!(places = count, "place store written");
+    tracing::info!(
+        places = count,
+        areas = areas.areas.len(),
+        "place store written"
+    );
     Ok(())
+}
+
+/// Grid cells of one degree, for finding which areas could hold a point.
+fn coarse_cell([lon, lat]: Point) -> (i32, i32) {
+    (lon.floor() as i32, lat.floor() as i32)
+}
+
+/// Every administrative area, indexed for point lookups.
+struct Areas {
+    /// Largest first, as `areas.jsonl` lists them.
+    areas: Vec<Area>,
+    indexes: Vec<AreaIndex>,
+    cells: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl Areas {
+    fn read(path: &Path) -> anyhow::Result<Self> {
+        let mut areas = Vec::new();
+        for (number, line) in BufReader::new(File::open(path)?).lines().enumerate() {
+            let line = line?;
+            if line.is_empty() {
+                continue;
+            }
+            areas.push(
+                serde_json::from_str::<Area>(&line)
+                    .with_context(|| format!("{AREAS_FILE}, line {}", number + 1))?,
+            );
+        }
+        let indexes: Vec<AreaIndex> = areas
+            .iter()
+            .map(|area| AreaIndex::new(&area.polygons))
+            .collect();
+        let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        for (number, area) in areas.iter().enumerate() {
+            let [west, south, east, north] = area.bounds;
+            let (first_column, first_row) = coarse_cell([west, south]);
+            let (last_column, last_row) = coarse_cell([east, north]);
+            for column in first_column..=last_column {
+                for row in first_row..=last_row {
+                    cells.entry((column, row)).or_default().push(number);
+                }
+            }
+        }
+        Ok(Self {
+            areas,
+            indexes,
+            cells,
+        })
+    }
+
+    /// The areas that hold the point, smallest level first: a city, then its county, state
+    /// and country.
+    fn containing(&self, point: Point) -> impl Iterator<Item = &Area> {
+        let mut found: Vec<usize> = self
+            .cells
+            .get(&coarse_cell(point))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&number| {
+                bounds_contain(self.areas[number].bounds, point)
+                    && self.indexes[number].contains(point)
+            })
+            .collect();
+        // The file lists the largest areas first, so going backwards gives the smallest first.
+        found.reverse();
+        found.into_iter().map(|number| &self.areas[number])
+    }
 }

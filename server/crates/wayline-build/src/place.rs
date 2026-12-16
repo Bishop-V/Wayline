@@ -123,7 +123,7 @@ impl Place {
                 .map(String::as_str)
                 .filter(|value| !value.is_empty())
         };
-        let name = tag("name:en").or_else(|| tag("name"))?.to_owned();
+        let name = display_name(tags)?;
         let kind = kind(tags)?;
 
         let [lon, lat] = label_point(&feature.shape)?;
@@ -166,27 +166,9 @@ impl Place {
         .join(", ");
         let has_street = !street_line.is_empty();
 
-        let mut aliases: Vec<String> = Vec::new();
-        let candidates = std::iter::once(tag("name")).chain(
-            OTHER_NAME_KEYS
-                .iter()
-                .flat_map(|key| [tag(&format!("{key}:en")), tag(key)]),
-        );
-        for value in candidates.flatten() {
-            for alias in value.split(';').map(str::trim) {
-                if !alias.is_empty() && alias != name && !aliases.iter().any(|seen| seen == alias) {
-                    aliases.push(alias.to_owned());
-                }
-            }
-        }
+        let aliases = aliases(tags, &name);
 
-        let wikidata = tag("wikidata")
-            .filter(|value| {
-                value.len() > 1
-                    && value.starts_with('Q')
-                    && value[1..].bytes().all(|byte| byte.is_ascii_digit())
-            })
-            .map(str::to_owned);
+        let wikidata = wikidata(tags);
 
         Some(Self {
             id: format!("osm:{}:{}", feature.kind.as_str(), feature.id),
@@ -331,6 +313,47 @@ fn day_of(milliseconds: i64) -> Option<String> {
 
 fn round6(value: f64) -> f64 {
     (value * 1_000_000.0).round() / 1_000_000.0
+}
+
+/// The English name where there is one, otherwise the name.
+pub(crate) fn display_name(tags: &BTreeMap<String, String>) -> Option<String> {
+    let tag = |key: &str| tags.get(key).filter(|value| !value.is_empty());
+    tag("name:en").or_else(|| tag("name")).cloned()
+}
+
+/// Every other name an object goes by: its own-language name when the display name is the
+/// English one, then short, alternative, local, official, old and other names.
+pub(crate) fn aliases(tags: &BTreeMap<String, String>, name: &str) -> Vec<String> {
+    let tag = |key: &str| {
+        tags.get(key)
+            .map(String::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    let mut aliases: Vec<String> = Vec::new();
+    let candidates = std::iter::once(tag("name")).chain(
+        OTHER_NAME_KEYS
+            .iter()
+            .flat_map(|key| [tag(&format!("{key}:en")), tag(key)]),
+    );
+    for value in candidates.flatten() {
+        for alias in value.split(';').map(str::trim) {
+            if !alias.is_empty() && alias != name && !aliases.iter().any(|seen| seen == alias) {
+                aliases.push(alias.to_owned());
+            }
+        }
+    }
+    aliases
+}
+
+/// The object's Wikidata item, when the tag holds a well-formed one.
+pub(crate) fn wikidata(tags: &BTreeMap<String, String>) -> Option<String> {
+    tags.get("wikidata")
+        .filter(|value| {
+            value.len() > 1
+                && value.starts_with('Q')
+                && value[1..].bytes().all(|byte| byte.is_ascii_digit())
+        })
+        .cloned()
 }
 
 #[cfg(test)]
