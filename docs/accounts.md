@@ -44,3 +44,9 @@ It listens on `127.0.0.1:8099` and needs **Node.js 22.13 or newer**. The [Caddyf
 No new OpenStreetMap registration is needed: the service uses the app already registered for editing, with the same redirect address.
 
 Node prints a one-line `ExperimentalWarning` about SQLite when the service starts. It's expected.
+
+## In the Rust server
+
+The Rust server has an `accounts` module ([wayline-accounts](../server/crates/wayline-accounts/README.md)) that does the same work on the same file: it opens an existing `.data/accounts.db` as it is, existing passwords and sign-ins keep working, and it answers `/api/account/*` with the same answers, so the web app can't tell the two apart. The limits are the same, counted by a keyed hash of the visitor's address that is kept only in memory.
+
+It can't finish an OpenStreetMap sign-in yet: until the server has its shared outbound connection, **Sign in with OpenStreetMap** falls back to the browser, which signs in for editing but makes no Wayline account. So keep the Node service on the live site for now. Moving over, with the steps for [moving a server](migration.md), comes with OpenStreetMap sign-in in the module.
