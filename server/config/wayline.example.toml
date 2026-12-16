@@ -65,3 +65,14 @@ follows_wayline_privacy_rules = false
 # [modules.search]
 # enabled = true
 # coverage = [[[-1.5, 50.2], [-1.2, 50.2], [-1.2, 50.5], [-1.5, 50.5], [-1.5, 50.2]]]
+#
+# Accounts: usernames and passwords, OpenStreetMap sign-in, and web sessions. Reads the Node
+# accounts service's file as it is. See crates/wayline-accounts/README.md.
+# [modules.accounts]
+# enabled = true
+# database = ".data/accounts.db"
+# osm_website = "https://www.openstreetmap.org"
+# osm_api = "https://api.openstreetmap.org"
+# # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
+# osm_client_id = ""
+# secure_cookies = true

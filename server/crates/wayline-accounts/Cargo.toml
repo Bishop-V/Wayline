@@ -1,0 +1,31 @@
+[package]
+name = "wayline-accounts"
+description = "Wayline accounts: usernames and passwords, OpenStreetMap sign-in, and web sessions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+scrypt.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+wayline-kit.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

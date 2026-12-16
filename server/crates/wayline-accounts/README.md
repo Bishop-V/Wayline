@@ -1,0 +1,61 @@
+# wayline-accounts
+
+Wayline accounts: a username and password, an OpenStreetMap sign-in, or both on one account, with web sessions kept in an HttpOnly cookie. Layer 2: depends on `wayline-kit` only. What people see is in [accounts](../../../docs/accounts.md).
+
+This first part moves the Node accounts service ([scripts/accounts.mjs](../../../scripts/accounts.mjs)) as it is. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. Two things come next: finishing OpenStreetMap sign-ins on the server, once the server has its shared outbound HTTP client, and the v1 account endpoints in [api.md](../../../docs/backend/api.md).
+
+## Endpoints
+
+None in the v1 API yet. The server mounts `Accounts::legacy_routes` at the web app's old paths, through `wayline-server/src/legacy.rs`:
+
+| Path | What it does |
+| --- | --- |
+| `GET /api/account/me` | The signed-in account, or `null` |
+| `POST /api/account/register` | A new account with a username and password |
+| `POST /api/account/sign-in`, `POST /api/account/sign-out` | Sign in with a username and password, or sign out |
+| `POST /api/account/osm` | Finishes an OpenStreetMap sign-in, or links OpenStreetMap to the signed-in account when the body says `"link": true` |
+| `POST /api/account/osm/unlink` | Unlinks OpenStreetMap from an account that has a password |
+| `POST /api/account/credentials` | Gives an OpenStreetMap-only account a username and password |
+| `POST /api/account/password` | A new password; signs out the account's other browsers |
+| `POST /api/account/delete` | Deletes the account |
+
+Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, which the web app looks for. Refusals carry `{"error": "words to show"}`, not a problem body. Every `POST` must be sent as `application/json` and not from another site.
+
+## Where things are
+
+- `lib.rs`: the `Accounts` module
+- `config.rs`: the `[modules.accounts]` section
+- `service.rs`: what each request does, with the Node service's rules and words
+- `web.rs`: the `/api/account/*` routes, cookie and JSON-only rule
+- `store.rs`: the `AccountStore` trait and `SqliteStore`
+- `password.rs`: scrypt hashes in the Node service's format
+- `attempts.rs`: sign-in and sign-up limits
+- `osm.rs`: the `OsmServer` trait that finishes OpenStreetMap sign-ins, and `BrowserOnly`, which leaves them to the browser
+- `time.rs`: times as JavaScript writes them
+
+## Storage
+
+`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
+
+## Depends on
+
+`wayline-kit`, axum, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, serde_json and tokio.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `database` | `.data/accounts.db` | The SQLite file. The Node service's file works as it is. In the container, point it at a mounted folder. |
+| `osm_website` | `https://www.openstreetmap.org` | Where OpenStreetMap sign-ins happen |
+| `osm_api` | `https://api.openstreetmap.org` | The OpenStreetMap API that says who signed in. Sign-ins on any other OpenStreetMap server are left to the browser. |
+| `osm_client_id` | empty | This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser. |
+| `secure_cookies` | `true` | Sends the cookie only over HTTPS. Browsers keep such cookies on `http://localhost` too, so turn it off only for plain HTTP elsewhere. |
+
+## Tests
+
+`cargo test -p wayline-accounts`. `tests/web.rs` holds the Node service's own tests, run through `/api/account/*`, and opens a file the Node service made (`tests/fixtures`, described in its README).
+
+## Common changes
+
+- A new way to store accounts: implement `AccountStore`, and pass it to `Service::new`.
+- A change to what a request does: change it in `service.rs`, keep the words the web app shows, and add a case to `tests/web.rs`.

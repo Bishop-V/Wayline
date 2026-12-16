@@ -1,0 +1,756 @@
+//! What each account request does, apart from HTTP: the same rules and words as the Node
+//! accounts service, so the web app can't tell the two apart.
+
+use std::{
+    borrow::Cow,
+    net::IpAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    },
+    time::Duration,
+};
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
+
+use crate::{
+    Config,
+    attempts::Attempts,
+    osm::{CodeExchange, OsmFailure, OsmServer, OsmUser},
+    password::{self, MAXIMUM_PASSWORD, MINIMUM_PASSWORD, browser_length},
+    store::{
+        AccountId, AccountStore, LinkOutcome, OsmLink, StoreError, StoredAccount, StoredSession,
+    },
+    time::{iso, now_ms},
+};
+
+const DAY_MS: i64 = 86_400_000;
+/// How long a session lasts without use.
+pub(crate) const SESSION_DAYS: i64 = 60;
+const SWEEP_MS: i64 = 60 * 60_000;
+
+/// An account as the web app sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountView {
+    /// The account's id.
+    pub id: AccountId,
+    /// Null for an account that only signs in with OpenStreetMap.
+    pub username: Option<String>,
+    /// Whether the account has a password.
+    pub has_password: bool,
+    /// The linked OpenStreetMap account.
+    pub osm: Option<OsmView>,
+    /// When the account was made, in UTC ISO 8601.
+    pub created_at: String,
+}
+
+/// A linked OpenStreetMap account as the web app sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OsmView {
+    /// The OpenStreetMap user id.
+    pub id: i64,
+    /// The OpenStreetMap display name.
+    pub name: String,
+}
+
+impl From<StoredAccount> for AccountView {
+    fn from(account: StoredAccount) -> Self {
+        Self {
+            id: account.id,
+            username: account.username,
+            has_password: account.password.is_some(),
+            osm: account.osm.map(|link| OsmView {
+                id: link.id,
+                name: link.name,
+            }),
+            created_at: iso(account.created_at),
+        }
+    }
+}
+
+/// A request the accounts service turned down, with the words the web app shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The HTTP status.
+    pub status: u16,
+    /// What to tell the person.
+    pub message: Cow<'static, str>,
+    /// The browser should finish an OpenStreetMap sign-in itself.
+    pub fallback: bool,
+}
+
+impl Refusal {
+    fn new(status: u16, message: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            fallback: false,
+        }
+    }
+
+    fn sign_in_first() -> Self {
+        Self::new(401, "Sign in first.")
+    }
+
+    fn wrong_password() -> Self {
+        Self::new(403, "That password is not right.")
+    }
+
+    fn too_many_attempts() -> Self {
+        Self::new(429, "Too many attempts. Wait a few minutes and try again.")
+    }
+
+    fn username_taken() -> Self {
+        Self::new(409, "That username is taken.")
+    }
+
+    pub(crate) fn went_wrong(status: u16) -> Self {
+        Self::new(status, "Something went wrong. Try again.")
+    }
+}
+
+impl From<StoreError> for Refusal {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::UsernameTaken => Self::username_taken(),
+            StoreError::Failed(error) => {
+                // The error comes from the database driver and holds no request values, but
+                // only its kind is logged all the same.
+                tracing::error!(
+                    target: "wayline::accounts",
+                    kind = %error_kind(&error),
+                    "the account store failed"
+                );
+                Self::went_wrong(500)
+            }
+        }
+    }
+}
+
+fn error_kind(error: &anyhow::Error) -> &'static str {
+    match error.downcast_ref::<sqlx::Error>() {
+        Some(sqlx::Error::Database(_)) => "database",
+        Some(sqlx::Error::Io(_)) => "io",
+        Some(sqlx::Error::PoolTimedOut) => "pool timed out",
+        Some(_) => "driver",
+        None => "other",
+    }
+}
+
+/// A signed-in browser.
+#[derive(Debug, Clone)]
+pub(crate) struct Session {
+    /// The SHA-256 of the cookie, as stored.
+    pub(crate) hash: String,
+    /// The cookie itself, to send again when the session is extended.
+    pub(crate) token: String,
+    pub(crate) account_id: AccountId,
+    pub(crate) expires_at: i64,
+}
+
+/// What a request does to the browser's session cookie.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CookieChange {
+    /// Leave it.
+    Keep,
+    /// Set it to this token for the full session length.
+    Set(String),
+    /// Remove it.
+    Clear,
+}
+
+/// A request's answer: the JSON body and what happens to the cookie.
+#[derive(Debug)]
+pub(crate) struct Answer {
+    pub(crate) body: Value,
+    pub(crate) cookie: CookieChange,
+}
+
+impl Answer {
+    fn of(body: Value) -> Self {
+        Self {
+            body,
+            cookie: CookieChange::Keep,
+        }
+    }
+
+    fn with_cookie(mut self, cookie: CookieChange) -> Self {
+        self.cookie = cookie;
+        self
+    }
+}
+
+/// A string field of a JSON body the way the Node service read it (`String(body.x ?? '')`):
+/// missing and null read as empty, numbers and true or false as their text.
+fn text(body: &Map<String, Value>, key: &str) -> String {
+    match body.get(key) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        Some(Value::Bool(flag)) => flag.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn check_username(value: &str) -> Result<String, Refusal> {
+    let username = value.trim();
+    let bytes = username.as_bytes();
+    let fits = (3..=32).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    if fits {
+        Ok(username.to_owned())
+    } else {
+        Err(Refusal::new(
+            400,
+            "Usernames are 3 to 32 letters, numbers, dots, dashes or underscores, starting with a letter or number.",
+        ))
+    }
+}
+
+fn check_password(value: String) -> Result<String, Refusal> {
+    let length = browser_length(&value);
+    if length < MINIMUM_PASSWORD {
+        return Err(Refusal::new(
+            400,
+            format!("Passwords need at least {MINIMUM_PASSWORD} characters."),
+        ));
+    }
+    if length > MAXIMUM_PASSWORD {
+        return Err(Refusal::new(
+            400,
+            format!("Passwords can be at most {MAXIMUM_PASSWORD} characters."),
+        ));
+    }
+    Ok(value)
+}
+
+/// The SHA-256 of a session cookie in hex, the only form a session is stored in.
+pub(crate) fn session_hash(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn new_token() -> Result<String, Refusal> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| Refusal::went_wrong(500))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Refusal> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| Refusal::went_wrong(500))
+}
+
+/// The redirect address of an OpenStreetMap sign-in, if it is this site's sign-in page.
+fn sign_in_page(value: &str) -> Option<String> {
+    let uri: axum::http::Uri = value.parse().ok()?;
+    let scheme = uri.scheme_str()?;
+    let fits = matches!(scheme, "http" | "https")
+        && uri.authority().is_some()
+        && uri.path().ends_with("/osm-login.html");
+    fits.then(|| value.to_owned())
+}
+
+/// The accounts service: the store, the OpenStreetMap server and the attempt limits.
+#[derive(Debug)]
+pub struct Service<S, O> {
+    store: S,
+    osm: O,
+    config: Config,
+    /// Failed sign-ins per visitor address.
+    sign_ins: Attempts,
+    /// Failed sign-ins per username, so one account can't be guessed at from many addresses.
+    usernames: Attempts,
+    /// New accounts per visitor address.
+    creations: Attempts,
+    /// Unknown usernames are checked against this, so they take as long as a wrong password.
+    decoy: Arc<str>,
+    last_sweep: AtomicI64,
+}
+
+impl<S: AccountStore, O: OsmServer> Service<S, O> {
+    /// A service over `store`, finishing OpenStreetMap sign-ins with `osm`.
+    pub async fn new(store: S, osm: O, config: Config) -> anyhow::Result<Self> {
+        let decoy =
+            tokio::task::spawn_blocking(|| password::hash("wayline-decoy-password")).await??;
+        let now = now_ms();
+        store
+            .expire_sessions(now)
+            .await
+            .map_err(|error| match error {
+                StoreError::Failed(error) => error,
+                StoreError::UsernameTaken => anyhow::anyhow!("unexpected unique violation"),
+            })?;
+        Ok(Self {
+            store,
+            osm,
+            config,
+            sign_ins: Attempts::new(30, Duration::from_secs(15 * 60)),
+            usernames: Attempts::new(10, Duration::from_secs(15 * 60)),
+            creations: Attempts::new(20, Duration::from_secs(60 * 60)),
+            decoy: decoy.into(),
+            last_sweep: AtomicI64::new(now),
+        })
+    }
+
+    /// The store, for readiness checks.
+    pub(crate) fn store(&self) -> &S {
+        &self.store
+    }
+
+    /// Whether cookies are sent only over HTTPS.
+    pub(crate) fn secure_cookies(&self) -> bool {
+        self.config.secure_cookies
+    }
+
+    /// Removes ended sessions about once an hour.
+    pub(crate) async fn sweep(&self) -> Result<(), Refusal> {
+        let now = now_ms();
+        let last = self.last_sweep.load(Ordering::Relaxed);
+        if now - last > SWEEP_MS
+            && self
+                .last_sweep
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            self.store.expire_sessions(now).await?;
+        }
+        Ok(())
+    }
+
+    /// The live session for a cookie value, if any.
+    pub(crate) async fn session(&self, token: Option<&str>) -> Result<Option<Session>, Refusal> {
+        let Some(token) = token else {
+            return Ok(None);
+        };
+        let well_formed = token.len() == 43
+            && token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
+        if !well_formed {
+            return Ok(None);
+        }
+        let hash = session_hash(token);
+        let Some(stored) = self.store.session(&hash).await? else {
+            return Ok(None);
+        };
+        if stored.expires_at < now_ms() {
+            return Ok(None);
+        }
+        Ok(Some(Session {
+            hash,
+            token: token.to_owned(),
+            account_id: stored.account_id,
+            expires_at: stored.expires_at,
+        }))
+    }
+
+    /// Slides a session in use forward, a day at a time.
+    pub(crate) async fn extend(&self, session: &Session) -> Result<CookieChange, Refusal> {
+        let now = now_ms();
+        if session.expires_at - now < (SESSION_DAYS - 1) * DAY_MS {
+            self.store
+                .extend_session(&session.hash, now + SESSION_DAYS * DAY_MS)
+                .await?;
+            return Ok(CookieChange::Set(session.token.clone()));
+        }
+        Ok(CookieChange::Keep)
+    }
+
+    async fn describe(&self, id: AccountId) -> Result<Option<AccountView>, Refusal> {
+        Ok(self.store.account(id).await?.map(AccountView::from))
+    }
+
+    async fn start_session(&self, account_id: AccountId) -> Result<CookieChange, Refusal> {
+        let token = new_token()?;
+        let now = now_ms();
+        self.store
+            .start_session(
+                &session_hash(&token),
+                StoredSession {
+                    account_id,
+                    expires_at: now + SESSION_DAYS * DAY_MS,
+                },
+                now,
+            )
+            .await?;
+        Ok(CookieChange::Set(token))
+    }
+
+    async fn end_session(&self, session: Option<&Session>) -> Result<(), Refusal> {
+        if let Some(session) = session {
+            self.store.end_session(&session.hash).await?;
+        }
+        Ok(())
+    }
+
+    async fn check_account_password(&self, id: AccountId, password: String) -> Result<(), Refusal> {
+        let Some(stored) = self
+            .store
+            .account(id)
+            .await?
+            .and_then(|account| account.password)
+        else {
+            return Ok(());
+        };
+        if blocking(move || password::verify(&password, &stored)).await? {
+            Ok(())
+        } else {
+            Err(Refusal::wrong_password())
+        }
+    }
+
+    fn require(session: Option<&Session>) -> Result<&Session, Refusal> {
+        session.ok_or_else(Refusal::sign_in_first)
+    }
+
+    /// `GET me`: who is signed in.
+    pub(crate) async fn me(&self, session: Option<&Session>) -> Result<Answer, Refusal> {
+        let account = match session {
+            Some(session) => self.describe(session.account_id).await?,
+            None => None,
+        };
+        Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `POST register`: a new account with a username and password.
+    pub(crate) async fn register(
+        &self,
+        session: Option<&Session>,
+        visitor: IpAddr,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        if session.is_some() {
+            return Err(Refusal::new(409, "You are already signed in."));
+        }
+        if self.creations.blocked(&visitor) {
+            return Err(Refusal::new(
+                429,
+                "Too many new accounts from here. Try again later.",
+            ));
+        }
+        let username = check_username(&text(body, "username"))?;
+        let password = check_password(text(body, "password"))?;
+        let hash = blocking(move || password::hash(&password))
+            .await?
+            .map_err(|_| Refusal::went_wrong(500))?;
+        let id = self.store.create(&username, &hash, now_ms()).await?;
+        self.creations.count(&visitor);
+        let cookie = self.start_session(id).await?;
+        let account = self.describe(id).await?;
+        Ok(Answer::of(json!({ "account": account })).with_cookie(cookie))
+    }
+
+    /// `POST sign-in`: a username and password.
+    pub(crate) async fn sign_in(
+        &self,
+        session: Option<&Session>,
+        visitor: IpAddr,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let username = text(body, "username").trim().to_lowercase();
+        if self.sign_ins.blocked(&visitor) || self.usernames.blocked(username.as_str()) {
+            return Err(Refusal::new(
+                429,
+                "Too many sign-in attempts. Wait a few minutes and try again.",
+            ));
+        }
+        let account = if username.is_empty() {
+            None
+        } else {
+            self.store.by_username(&username).await?
+        };
+        let stored = account
+            .as_ref()
+            .and_then(|account| account.password.clone())
+            .unwrap_or_else(|| self.decoy.to_string());
+        let password = text(body, "password");
+        let matches = blocking(move || password::verify(&password, &stored)).await?;
+        let Some(account) = account.filter(|account| matches && account.password.is_some()) else {
+            self.sign_ins.count(&visitor);
+            self.usernames.count(username.as_str());
+            return Err(Refusal::new(
+                401,
+                "That username and password don\u{2019}t match.",
+            ));
+        };
+        self.usernames.clear(username.as_str());
+        self.end_session(session).await?;
+        let cookie = self.start_session(account.id).await?;
+        let account = self.describe(account.id).await?;
+        Ok(Answer::of(json!({ "account": account })).with_cookie(cookie))
+    }
+
+    /// `POST sign-out`.
+    pub(crate) async fn sign_out(&self, session: Option<&Session>) -> Result<Answer, Refusal> {
+        self.end_session(session).await?;
+        Ok(Answer::of(json!({ "account": null })).with_cookie(CookieChange::Clear))
+    }
+
+    /// Finishes an OpenStreetMap sign-in that the browser started, and reads who it belongs to.
+    async fn osm_identity(&self, body: &Map<String, Value>) -> Result<(String, OsmUser), Refusal> {
+        let code = text(body, "code");
+        let verifier = text(body, "verifier");
+        let redirect = sign_in_page(&text(body, "redirectUri"));
+        let Some(redirect_uri) = redirect.filter(|_| !code.is_empty() && !verifier.is_empty())
+        else {
+            return Err(Refusal::new(
+                400,
+                "This sign-in could not be completed. Start again from Wayline.",
+            ));
+        };
+        let exchange = CodeExchange {
+            code,
+            verifier,
+            redirect_uri,
+            client_id: self.config.osm_client_id.clone(),
+        };
+        let token = self
+            .osm
+            .exchange(&exchange)
+            .await
+            .map_err(|failure| match failure {
+                OsmFailure::Refused => Refusal::new(
+                    502,
+                    "OpenStreetMap could not complete the sign-in. Start again from Wayline.",
+                ),
+                OsmFailure::NoToken => {
+                    Refusal::new(502, "OpenStreetMap could not complete the sign-in.")
+                }
+                OsmFailure::NoDetails => {
+                    Refusal::new(502, "Your OpenStreetMap account details are unavailable.")
+                }
+                OsmFailure::Unreachable => Refusal::went_wrong(502),
+            })?;
+        let user = self
+            .osm
+            .user(&token)
+            .await
+            .map_err(|failure| match failure {
+                OsmFailure::Unreachable => Refusal::went_wrong(502),
+                _ => Refusal::new(502, "Your OpenStreetMap account details are unavailable."),
+            })?;
+        Ok((token, user))
+    }
+
+    /// Links an OpenStreetMap account to the signed-in account. A refusal here is reported in
+    /// the answer as `linkError`, not as an error status.
+    async fn link(&self, id: AccountId, user: &OsmUser) -> Result<Option<String>, Refusal> {
+        let link = OsmLink {
+            id: user.id,
+            name: user.name.clone(),
+        };
+        Ok(match self.store.link_osm(id, &link, now_ms()).await? {
+            LinkOutcome::Linked => None,
+            LinkOutcome::NoAccount => Some(String::from("Sign in first.")),
+            LinkOutcome::LinkedElsewhere(name) => Some(format!(
+                "This account is already linked to {name} on OpenStreetMap. Unlink it first."
+            )),
+            LinkOutcome::TakenByFullAccount => Some(String::from(
+                "That OpenStreetMap account is already linked to another Wayline account.",
+            )),
+        })
+    }
+
+    /// `POST osm`: signs in with OpenStreetMap, or links it to the signed-in account when the
+    /// browser asks to.
+    pub(crate) async fn osm(
+        &self,
+        session: Option<&Session>,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let server = text(body, "server");
+        if server.trim_end_matches('/') != self.config.osm_api()
+            || self.config.osm_client_id.is_empty()
+            || !self.osm.available()
+        {
+            // The browser is on another OpenStreetMap server (the test server), or this server
+            // can't finish sign-ins: the browser finishes the sign-in itself.
+            return Err(Refusal {
+                fallback: true,
+                ..Refusal::new(400, "Wayline accounts use the main OpenStreetMap server.")
+            });
+        }
+        let (token, user) = self.osm_identity(body).await?;
+        let mut cookie = CookieChange::Keep;
+        let mut link_error = None;
+        let account_id = match session {
+            Some(session) => {
+                if body.get("link") == Some(&Value::Bool(true)) {
+                    link_error = self.link(session.account_id, &user).await?;
+                }
+                Some(session.account_id)
+            }
+            None => {
+                let id = match self.store.by_osm(user.id).await? {
+                    Some(owner) => owner.id,
+                    None => {
+                        let link = OsmLink {
+                            id: user.id,
+                            name: user.name.clone(),
+                        };
+                        self.store.create_with_osm(&link, now_ms()).await?
+                    }
+                };
+                cookie = self.start_session(id).await?;
+                Some(id)
+            }
+        };
+        self.store
+            .rename_osm(&OsmLink {
+                id: user.id,
+                name: user.name.clone(),
+            })
+            .await?;
+        let account = match account_id {
+            Some(id) => self.describe(id).await?,
+            None => None,
+        };
+        let mut answer = json!({
+            "token": token,
+            "user": { "id": user.id, "name": user.name },
+            "account": account,
+        });
+        if let (Some(error), Some(object)) = (link_error, answer.as_object_mut()) {
+            object.insert(String::from("linkError"), Value::String(error));
+        }
+        Ok(Answer::of(answer).with_cookie(cookie))
+    }
+
+    /// `POST osm/unlink`.
+    pub(crate) async fn unlink(&self, session: Option<&Session>) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let account = self.store.account(session.account_id).await?;
+        if account.and_then(|account| account.password).is_none() {
+            return Err(Refusal::new(
+                400,
+                "Add a username and password first, so you can still sign in.",
+            ));
+        }
+        self.store.unlink_osm(session.account_id).await?;
+        let account = self.describe(session.account_id).await?;
+        Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `POST credentials`: turns an OpenStreetMap-only account into a full Wayline account.
+    pub(crate) async fn credentials(
+        &self,
+        session: Option<&Session>,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let account = self.store.account(session.account_id).await?;
+        if account.and_then(|account| account.username).is_some() {
+            return Err(Refusal::new(409, "This account already has a username."));
+        }
+        let username = check_username(&text(body, "username"))?;
+        let password = check_password(text(body, "password"))?;
+        let hash = blocking(move || password::hash(&password))
+            .await?
+            .map_err(|_| Refusal::went_wrong(500))?;
+        self.store
+            .set_credentials(session.account_id, &username, &hash)
+            .await?;
+        let account = self.describe(session.account_id).await?;
+        Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `POST password`: a new password, which signs out the account's other browsers.
+    pub(crate) async fn password(
+        &self,
+        session: Option<&Session>,
+        visitor: IpAddr,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let account = self.store.account(session.account_id).await?;
+        if account.and_then(|account| account.password).is_none() {
+            return Err(Refusal::new(400, "Add a username and password first."));
+        }
+        if self.sign_ins.blocked(&visitor) {
+            return Err(Refusal::too_many_attempts());
+        }
+        let password = check_password(text(body, "password"))?;
+        if let Err(refusal) = self
+            .check_account_password(session.account_id, text(body, "current"))
+            .await
+        {
+            self.sign_ins.count(&visitor);
+            return Err(refusal);
+        }
+        let hash = blocking(move || password::hash(&password))
+            .await?
+            .map_err(|_| Refusal::went_wrong(500))?;
+        self.store.set_password(session.account_id, &hash).await?;
+        self.store
+            .end_other_sessions(session.account_id, &session.hash)
+            .await?;
+        let account = self.describe(session.account_id).await?;
+        Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `POST delete`: deletes the account, its link and its sessions.
+    pub(crate) async fn delete(
+        &self,
+        session: Option<&Session>,
+        visitor: IpAddr,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        if self.sign_ins.blocked(&visitor) {
+            return Err(Refusal::too_many_attempts());
+        }
+        if let Err(refusal) = self
+            .check_account_password(session.account_id, text(body, "password"))
+            .await
+        {
+            self.sign_ins.count(&visitor);
+            return Err(refusal);
+        }
+        self.store.delete(session.account_id).await?;
+        Ok(Answer::of(json!({ "account": null })).with_cookie(CookieChange::Clear))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_username, session_hash, sign_in_page};
+
+    #[test]
+    fn usernames_follow_the_web_rules() {
+        assert_eq!(check_username(" Carmen ").ok().as_deref(), Some("Carmen"));
+        assert!(check_username("x").is_err());
+        assert!(check_username(".dots").is_err());
+        assert!(check_username("ok.name_with-bits").is_ok());
+        assert!(check_username(&"a".repeat(33)).is_err());
+        assert!(check_username("café").is_err());
+    }
+
+    #[test]
+    fn only_the_sign_in_page_is_a_redirect() {
+        assert!(sign_in_page("https://maps.example/wayline/osm-login.html").is_some());
+        assert!(sign_in_page("http://localhost:5173/osm-login.html").is_some());
+        assert!(sign_in_page("https://evil.example/steal").is_none());
+        assert!(sign_in_page("javascript:alert(1)//osm-login.html").is_none());
+        assert!(sign_in_page("/osm-login.html").is_none());
+    }
+
+    #[test]
+    fn sessions_are_stored_as_sha256() {
+        assert_eq!(
+            session_hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}

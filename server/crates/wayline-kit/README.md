@@ -15,6 +15,7 @@ None.
 - `rate_limit.rs`: per-visitor limits over one-minute windows, keyed by a keyed hash that is replaced daily
 - `metrics.rs`: request counts and durations by route template and status class, as Prometheus text
 - `private.rs`: `Private<T>`, which prints `[private]` in logs, so search text, coordinates and IDs never reach them
+- `visitor.rs`: `Visitor`, the address a request came from, which the server puts in every request for modules with limits of their own
 
 ## Depends on
 
