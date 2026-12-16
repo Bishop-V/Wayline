@@ -21,7 +21,8 @@ The build plan for federation: many Wayline servers, run by Wayline's operator a
 - **Apps ask per module.** Search can go to a campus server while routing goes to the region server. Every answer carries a `source`, so the app labels it and merges answers from several servers.
 - **Running a server is a few commands:** `wayline init` writes the settings, `wayline doctor` checks the setup, and `wayline serve` runs it. It ships as a container image and a single static binary for Linux, beside the NixOS module.
 - **Built in steps.** The API types now; the `wayline` command and deploy files next; signing keys with signed releases; discovery in the shared core in phase 5; the registry and `wayline register` in phase 7.
-- **Left open on purpose:** anything that depends on how accounts work across servers, and a discovery standard other apps could share. Both are written so the present design doesn't block them.
+- **Accounts across servers** are proposed in [accounts across servers](accounts-across-servers.md): a Wayline address such as `sam@maps.example.org`, accounts only on home servers, and short-lived signed passes for other servers.
+- **Left open on purpose:** a discovery standard other apps could share. It is written so the present design doesn't block it.
 
 ## One program, modules chosen per server
 
@@ -127,7 +128,7 @@ Published binaries and images (a release on GitHub and an image in a registry) n
 
 ## How it extends later
 
-- **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. Whether accounts work across servers waits for the accounts design ([open questions](community-servers.md#open-questions-that-depend-on-accounts)). Endpoints that need a sign-in use the origin list in `server.cors.allowed_origins`, separate from public reads.
+- **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. How accounts work across servers is proposed in [accounts across servers](accounts-across-servers.md). Endpoints that need a sign-in use the origin list in `server.cors.allowed_origins`, separate from public reads.
 - **Delegated registries.** Use the same documents; only the way apps fetch the list changes, behind the discovery interface in `wayline-core`.
 - **A shared standard for any app** ([future plans](community-servers.md#future-plans-a-discovery-standard-for-any-app)). The server document is its own type, separate from the rest of `/meta`, and its module names are plain strings. A neutral entry could point at it, and Wayline's module names could become service names such as `wayline:transit`, without changing clients.
 - **New modules** add a name to `modules` and, where needed, their own area in `module_coverage`. Adding fields to the document is additive, and CI refuses breaking changes inside v1.
