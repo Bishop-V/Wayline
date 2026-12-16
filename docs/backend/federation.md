@@ -123,7 +123,7 @@ The operator guide, [server/RUNNING.md](../../server/RUNNING.md), walks through 
 | 8 | Signed registry, self-registration checker, add-by-link, block list, `wayline register` | Phase 7 |
 | 9 | Delegated regional registries | After the port |
 
-Published binaries and images (a release on GitHub and an image in a registry) need someone to decide to publish them; until then operators build from the repository with one command.
+Releases publish the program for x86-64 and ARM Linux and a container image, from a version tag, as [releases](releases.md) describes. Operators can still build from the repository with one command.
 
 ## How it extends later
 
@@ -142,7 +142,7 @@ Small choices made while building, so they can be revisited:
 - **Coverage in settings** is a list of rings or, with `init --coverage-bbox`, a box. A GeoJSON file setting comes when someone needs large, detailed areas.
 - **No built-in HTTPS.** Caddy in front is simpler and already how Wayline runs.
 - **The development id** is `wayline.test`, under a domain reserved for testing, so a forgotten setting can never claim a real domain. `wayline doctor` warns about it.
-- **No install script piped to a shell.** Installing is a container build, a binary build or a NixOS option, each of which can be checked. Published images and binaries come once releases start.
+- **No install script piped to a shell.** Installing is a released image, a released download with its checksum, a build from the source or a NixOS option, each of which can be checked.
 
 ## Review of the plan
 
@@ -159,7 +159,7 @@ A review of this plan against three questions: is it reasonable, does it extend 
 | A server that moves to a new domain would change its id and every feature id | The id is a name, not an address: a server keeps its id when it moves, and the document's URL is what changes. The registry records the address separately |
 | Any-origin CORS could later expose signed-in endpoints | Public reads send no credentials; sign-in endpoints use the separate origin list. A test checks that `Access-Control-Allow-Credentials` is never sent on public reads |
 | The plan for signing keys was vague | Keys come with signed data releases and share their code, through `wayline key`; until then `key` and `signature` are left out of the document |
-| Publishing binaries and images is a public act | The workflow builds and tests them in CI but doesn't publish; publishing waits for a decision |
+| Publishing binaries and images is a public act | The release workflow publishes only when someone pushes a version tag; on pull requests it builds and tests the same files without publishing ([releases](releases.md)) |
 | Accounts across servers aren't known | Left open, with the room it needs (`access`, per-server tokens, a separate origin list) |
 
 Nothing found makes the plan unreasonable for one operator today or blocks the registry, delegation or a shared standard later.

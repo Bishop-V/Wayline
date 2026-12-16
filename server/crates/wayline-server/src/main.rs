@@ -13,7 +13,7 @@ use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Settings, Shared};
 use wayline_server::{App, build_modules, logging, metrics_router, router};
 
-use crate::cli::{doctor, init, say, show};
+use crate::cli::{doctor, init, say, show, update};
 
 /// Sets up, checks and runs a Wayline server.
 #[derive(Debug, Parser)]
@@ -47,7 +47,15 @@ enum Command {
     /// Prints the API's OpenAPI description.
     Spec,
     /// Prints the program's version and the API version it serves.
-    Version,
+    Version(VersionArgs),
+}
+
+#[derive(Debug, clap::Args)]
+struct VersionArgs {
+    /// Also ask GitHub whether a newer release is out. Sends one request and nothing about this
+    /// server.
+    #[arg(long)]
+    check: bool,
 }
 
 /// The file in the current folder that is used when no settings file is named.
@@ -80,12 +88,16 @@ async fn main() -> ExitCode {
             show(&wayline_server::openapi_json());
             return ExitCode::SUCCESS;
         }
-        Command::Version => {
+        Command::Version(version) => {
             show(&format!(
                 "wayline {}\nAPI {}\n",
                 env!("CARGO_PKG_VERSION"),
                 wayline_server::API_VERSION
             ));
+            if version.check {
+                let found = update::check(update::releases_url().as_deref()).await;
+                show(&format!("{}\n", found.message()));
+            }
             return ExitCode::SUCCESS;
         }
         _ => {}

@@ -1,0 +1,14 @@
+# Builds the server from this repository instead of using a released image. Add it after
+# compose.yaml in every command:
+#
+#   docker compose -f compose.yaml -f compose.source.yaml build
+#   docker compose -f compose.yaml -f compose.source.yaml up -d
+#
+# To update, pull the repository and run both commands again.
+
+services:
+  wayline:
+    build:
+      context: ..
+    image: wayline:local
+    pull_policy: build

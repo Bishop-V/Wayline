@@ -178,29 +178,84 @@ pub trait AccountStore: Send + Sync + 'static {
     fn expire_sessions(&self, now: i64) -> impl Future<Output = StoreResult<()>> + Send;
 }
 
-/// The tables, as the Node accounts service made them. `CREATE … IF NOT EXISTS` leaves an
-/// existing file alone.
-const SCHEMA: [&str; 4] = [
-    "CREATE TABLE IF NOT EXISTS accounts (
+/// One step in the accounts database's history: the statements that bring a file from the
+/// previous version to `version`, and the statement that records it.
+struct Migration {
+    version: i64,
+    statements: &'static [&'static str],
+    /// `PRAGMA user_version = <version>`. SQLite can't bind a pragma's value, so each step
+    /// spells its own; a test checks it matches `version`.
+    record: &'static str,
+}
+
+/// Every step, oldest first. Add a new step at the end for each change, and never edit one
+/// that has been released: servers that already ran it won't run it again. Steps only add where
+/// they can (new tables, new columns), so the previous release can still read the file.
+const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    // The tables as the Node accounts service made them. `IF NOT EXISTS` leaves a file it made
+    // alone; that file has no schema version yet, so it starts here too.
+    statements: &[
+        "CREATE TABLE IF NOT EXISTS accounts (
         id INTEGER PRIMARY KEY,
         username TEXT UNIQUE COLLATE NOCASE,
         password TEXT,
         created_at INTEGER NOT NULL
     )",
-    "CREATE TABLE IF NOT EXISTS osm_links (
+        "CREATE TABLE IF NOT EXISTS osm_links (
         account_id INTEGER NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
         osm_id INTEGER NOT NULL UNIQUE,
         osm_name TEXT NOT NULL,
         linked_at INTEGER NOT NULL
     )",
-    "CREATE TABLE IF NOT EXISTS sessions (
+        "CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY,
         account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
     )",
-    "CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions(account_id)",
-];
+        "CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions(account_id)",
+    ],
+    record: "PRAGMA user_version = 1",
+}];
+
+/// The schema version this program writes: the last step's.
+const SCHEMA_VERSION: i64 = 1;
+
+/// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
+/// from the start, so two servers starting at once take turns. Refuses a file made by a newer
+/// program rather than writing to tables it doesn't know.
+async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
+    let mut connection = pool.acquire().await?;
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *connection)
+        .await?;
+    let result = apply_missing(&mut connection).await;
+    let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+    sqlx::query(end).execute(&mut *connection).await?;
+    result
+}
+
+async fn apply_missing(connection: &mut sqlx::SqliteConnection) -> anyhow::Result<()> {
+    let found: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *connection)
+        .await?;
+    if found > SCHEMA_VERSION {
+        anyhow::bail!(
+            "the accounts database has schema version {found}, made by a newer wayline; this one reads up to {SCHEMA_VERSION}"
+        );
+    }
+    for migration in MIGRATIONS.iter().filter(|step| step.version > found) {
+        for statement in migration.statements {
+            sqlx::query(*statement).execute(&mut *connection).await?;
+        }
+        sqlx::query(migration.record)
+            .execute(&mut *connection)
+            .await?;
+        tracing::info!(version = migration.version, "updated the accounts database");
+    }
+    Ok(())
+}
 
 /// One account with its OpenStreetMap link, chosen by `$clause`. A macro, so
 /// every query stays a fixed string that sqlx accepts without auditing.
@@ -254,9 +309,7 @@ impl SqliteStore {
     }
 
     async fn with_pool(pool: SqlitePool) -> anyhow::Result<Self> {
-        for statement in SCHEMA {
-            sqlx::query(statement).execute(&pool).await?;
-        }
+        migrate(&pool).await?;
         Ok(Self { pool })
     }
 
@@ -505,5 +558,124 @@ impl AccountStore for SqliteStore {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    /// A database file of its own for one test, removed when dropped.
+    struct TempFile(PathBuf);
+
+    impl TempFile {
+        fn new(name: &str) -> Self {
+            let unique = format!(
+                "wayline-accounts-{name}-{}-{}.db",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.as_nanos())
+            );
+            Self(std::env::temp_dir().join(unique))
+        }
+    }
+
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            for suffix in ["", "-wal", "-shm"] {
+                let mut path = self.0.clone().into_os_string();
+                path.push(suffix);
+                let _ = std::fs::remove_file(PathBuf::from(path));
+            }
+        }
+    }
+
+    async fn schema_version(store: &SqliteStore) -> i64 {
+        sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&store.pool)
+            .await
+            .expect("the schema version")
+    }
+
+    async fn raw(path: &Path) -> SqlitePool {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true);
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .expect("a raw connection")
+    }
+
+    #[test]
+    fn steps_are_numbered_in_order_and_record_their_number() {
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            assert_eq!(migration.version, i64::try_from(index).unwrap_or(-1) + 1);
+            assert_eq!(
+                migration.record,
+                format!("PRAGMA user_version = {}", migration.version)
+            );
+        }
+        assert_eq!(
+            MIGRATIONS.last().map(|migration| migration.version),
+            Some(SCHEMA_VERSION)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_database_gets_the_latest_schema() {
+        let store = SqliteStore::in_memory().await.expect("a store");
+        assert_eq!(schema_version(&store).await, SCHEMA_VERSION);
+    }
+
+    #[tokio::test]
+    async fn a_file_from_the_node_service_is_brought_up_to_date_and_kept() {
+        let file = TempFile::new("node");
+        let pool = raw(&file.0).await;
+        for statement in MIGRATIONS[0].statements {
+            sqlx::query(*statement)
+                .execute(&pool)
+                .await
+                .expect("the old tables");
+        }
+        sqlx::query("INSERT INTO accounts (username, password, created_at) VALUES ('ada', 'x', 1)")
+            .execute(&pool)
+            .await
+            .expect("an account");
+        pool.close().await;
+
+        let store = SqliteStore::open(&file.0).await.expect("opens");
+        assert_eq!(schema_version(&store).await, SCHEMA_VERSION);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts")
+            .fetch_one(&store.pool)
+            .await
+            .expect("a count");
+        assert_eq!(count, 1);
+        store.pool.close().await;
+
+        // Opening it again changes nothing.
+        let again = SqliteStore::open(&file.0).await.expect("opens again");
+        assert_eq!(schema_version(&again).await, SCHEMA_VERSION);
+        again.pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_file_from_a_newer_program_is_refused() {
+        let file = TempFile::new("newer");
+        let pool = raw(&file.0).await;
+        sqlx::query("PRAGMA user_version = 999")
+            .execute(&pool)
+            .await
+            .expect("a newer version");
+        pool.close().await;
+
+        let error = SqliteStore::open(&file.0)
+            .await
+            .expect_err("a newer file is refused");
+        assert!(error.to_string().contains("newer wayline"), "{error}");
     }
 }
