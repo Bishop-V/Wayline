@@ -62,7 +62,17 @@ impl Modules {
             return Ok(());
         }
         let coverage = section.coverage;
-        let module = Arc::new(M::build(section.config, shared).await?);
+        // A module answers for its own area when its section states one, else the server's.
+        let module = if coverage.is_empty() {
+            M::build(section.config, shared).await?
+        } else {
+            M::build(
+                section.config,
+                &shared.clone().with_coverage(coverage.clone()),
+            )
+            .await?
+        };
+        let module = Arc::new(module);
         let routes = module.routes();
         self.tasks
             .get_mut()
@@ -141,14 +151,21 @@ pub async fn build_modules(
         check_only,
         ..Modules::default()
     };
-    // Every answer a module gives names this server as its source.
+    // Every answer a module gives names this server as its source, and a module answers for
+    // the server's area unless its own section states a smaller one.
     let identity = &settings.server.identity;
-    let shared = &shared.clone().with_source(Source {
-        server: identity.id.clone(),
-        name: identity.name.clone(),
-    });
+    let shared = &shared
+        .clone()
+        .with_source(Source {
+            server: identity.id.clone(),
+            name: identity.name.clone(),
+        })
+        .with_coverage(identity.coverage.clone());
     modules
         .add::<wayline_context::Context>(settings, shared)
+        .await?;
+    modules
+        .add::<wayline_routing::Routing>(settings, shared)
         .await?;
     settings.refuse_unknown_modules()?;
     Ok(modules)

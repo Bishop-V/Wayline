@@ -107,6 +107,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
     let mut doc = Doc::openapi();
     doc.merge(wayline_context::openapi());
+    doc.merge(wayline_routing::openapi());
     doc.info.version = API_VERSION.to_owned();
     doc
 }

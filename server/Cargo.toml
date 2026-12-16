@@ -15,6 +15,7 @@ publish = false
 wayline-model = { path = "crates/wayline-model" }
 wayline-kit = { path = "crates/wayline-kit" }
 wayline-context = { path = "crates/wayline-context" }
+wayline-routing = { path = "crates/wayline-routing" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.
 anyhow = "1"

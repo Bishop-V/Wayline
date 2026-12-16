@@ -1772,6 +1772,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "wayline-routing"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "utoipa",
+ "wayline-kit",
+ "wayline-model",
+]
+
+[[package]]
 name = "wayline-server"
 version = "0.1.0"
 dependencies = [
@@ -1790,6 +1805,7 @@ dependencies = [
  "wayline-context",
  "wayline-kit",
  "wayline-model",
+ "wayline-routing",
 ]
 
 [[package]]
