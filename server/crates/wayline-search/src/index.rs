@@ -38,7 +38,8 @@ const TOKENIZER: &str = "wayline";
 /// Words longer than this are dropped, so a stray long string can't bloat the index.
 const LONGEST_WORD: usize = 40;
 
-/// Words at least this long match with one letter wrong, added, missing or swapped.
+/// Words at least this long match with one letter wrong, added, missing or swapped, unless
+/// they are all digits: a postcode or house number one digit off is another place.
 const FUZZY_FROM: usize = 5;
 
 /// Memory for the writer's buffers. Larger means fewer, bigger segments while building.
@@ -406,7 +407,7 @@ impl SearchIndex {
                         )),
                     ));
                 }
-                if word.chars().count() >= FUZZY_FROM {
+                if word.chars().count() >= FUZZY_FROM && !word.chars().all(|c| c.is_ascii_digit()) {
                     any.push((
                         Occur::Should,
                         Box::new(BoostQuery::new(

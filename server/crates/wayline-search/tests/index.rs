@@ -165,6 +165,8 @@ fn typing_and_typos_still_find_things() {
         ids(&search(&index, "yoyoig park", false, None)),
         ["osm:way:100"]
     );
+    // Numbers are exact: a postcode one digit off is somewhere else.
+    assert!(search(&index, "gartenweg 10116", false, None).is_empty());
     // Nothing to search for.
     assert!(search(&index, " -- ", true, None).is_empty());
 }
