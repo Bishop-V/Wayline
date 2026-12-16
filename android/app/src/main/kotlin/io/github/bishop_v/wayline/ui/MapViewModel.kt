@@ -8,11 +8,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
+import io.github.bishop_v.wayline.core.Bounds
 import io.github.bishop_v.wayline.core.Departure
 import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.NativeStyle
+import io.github.bishop_v.wayline.core.OfflineArea
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.PmTilesEstimate
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
 import io.github.bishop_v.wayline.core.Service
@@ -25,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 /** The start of a trip: where you are, or a place you chose. */
 sealed interface Origin {
@@ -56,6 +60,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val region = app.region
     private val api = app.api
     private val osmApi = app.osmApi
+    private val offlineManager = app.offlineManager
 
     var query by mutableStateOf("")
         private set
@@ -79,6 +84,30 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
 
+    var offlineAreas by mutableStateOf(offlineManager.listAreas())
+        private set
+    var allowMobileData by mutableStateOf(offlineManager.allowMobileData)
+        private set
+    var offlineScreenOpen by mutableStateOf(false)
+        private set
+    var offlineSuggestedName by mutableStateOf("")
+        private set
+    var offlineEstimate by mutableStateOf<PmTilesEstimate?>(null)
+        private set
+    var offlineEstimating by mutableStateOf(false)
+        private set
+    var offlineDownloading by mutableStateOf(false)
+        private set
+    var offlineProgress by mutableStateOf<Pair<Long, Long>?>(null)
+        private set
+    var offlineError by mutableStateOf<String?>(null)
+        private set
+    var isOnline by mutableStateOf(offlineManager.isOnline())
+        private set
+    var activeOfflineAreaId by mutableStateOf<String?>(null)
+        private set
+    private var offlineTargetBounds: Bounds? = null
+
     private var extrasPlaceId by mutableStateOf<String?>(null)
     private var detailsLoadingState by mutableStateOf(false)
     private var departuresState by mutableStateOf<List<Departure>>(emptyList())
@@ -99,6 +128,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var addressJob: Job? = null
     private var detailsJob: Job? = null
     private var departuresJob: Job? = null
+    private var offlineEstimateJob: Job? = null
+    private var offlineDownloadJob: Job? = null
 
     /** Set by the map: where the camera is, so search prefers nearby places. */
     var cameraCenter: () -> LonLat = { region.center }
@@ -116,20 +147,148 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            archiveUrl = api.mapArchiveUrl(region.config.archive)
+            offlineManager.online.collect { onlineNow ->
+                isOnline = onlineNow
+                if (onlineNow && archiveUrl == null) {
+                    archiveUrl = runCatching { api.mapArchiveUrl(region.config.archive) }.getOrNull()
+                }
+            }
         }
     }
 
-    private val styles = mutableMapOf<Pair<Boolean, String>, String>()
+    private val styles = mutableMapOf<String, String>()
 
-    /** The map style with the server's address filled in, or null while the map archive is being found. */
+    /**
+     * Online style when connected, or local file:// PMTiles/fonts/sprites style for a downloaded area
+     * when offline (airplane mode).
+     */
     fun style(dark: Boolean): String? {
-        val archive = archiveUrl ?: return null
-        return styles.getOrPut(dark to archive) {
+        val online = isOnline && archiveUrl != null
+        if (online) {
+            val archive = archiveUrl!!
+            return styles.getOrPut("online:$dark:$archive") {
+                val file = if (dark) "styles/dark.json" else "styles/light.json"
+                val json = app.assets.open(file).bufferedReader().use { it.readText() }
+                NativeStyle.resolve(json, BuildConfig.WAYLINE_SERVER, archive)
+            }
+        }
+        val focusPoint = selected?.point ?: cameraCenter()
+        val area = offlineAreas.firstOrNull { it.id == activeOfflineAreaId && focusPoint in it.bounds }
+            ?: offlineAreas.firstOrNull { focusPoint in it.bounds }
+            ?: offlineAreas.firstOrNull { it.id == activeOfflineAreaId }
+            ?: offlineAreas.firstOrNull()
+            ?: return null
+        val archiveFile = offlineManager.archiveFile(area)
+        if (!archiveFile.exists()) return null
+        return styles.getOrPut("offline:$dark:${area.id}") {
             val file = if (dark) "styles/dark.json" else "styles/light.json"
             val json = app.assets.open(file).bufferedReader().use { it.readText() }
-            NativeStyle.resolve(json, BuildConfig.WAYLINE_SERVER, archive)
+            NativeStyle.resolveOffline(
+                json,
+                localArchivePath = archiveFile.absolutePath,
+                localAssetsRootPath = offlineManager.assetsRootDir.absolutePath,
+            )
         }
+    }
+
+    fun isOnUnmeteredWifi(): Boolean = offlineManager.isUnmeteredWifi()
+
+    fun openOfflineAreas(visibleBounds: Bounds?) {
+        val target = visibleBounds ?: region.mapBounds
+        offlineTargetBounds = target
+        offlineScreenOpen = true
+        offlineError = null
+        offlineAreas = offlineManager.listAreas()
+        offlineSuggestedName = selected?.name?.takeIf { selected?.isDroppedPin == false }
+            ?: if (region.onMap(target.center)) {
+                region.config.area ?: region.name
+            } else {
+                String.format(Locale.US, "%.2f, %.2f", target.center.lat, target.center.lon)
+            }
+        refreshOfflineEstimate(target)
+    }
+
+    fun closeOfflineAreas() {
+        offlineEstimateJob?.cancel()
+        offlineScreenOpen = false
+        offlineError = null
+    }
+
+    private fun refreshOfflineEstimate(bounds: Bounds) {
+        offlineEstimateJob?.cancel()
+        offlineEstimate = null
+        if (!offlineManager.isOnline()) {
+            offlineEstimating = false
+            return
+        }
+        offlineEstimating = true
+        offlineError = null
+        offlineEstimateJob = viewModelScope.launch {
+            try {
+                val url = archiveUrl ?: api.mapArchiveUrl(region.config.archive).also { archiveUrl = it }
+                offlineEstimate = offlineManager.estimateArea(url, bounds)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                offlineError = error.message
+            } finally {
+                offlineEstimating = false
+            }
+        }
+    }
+
+    fun updateAllowMobileData(enabled: Boolean) {
+        offlineManager.allowMobileData = enabled
+        allowMobileData = enabled
+        if (offlineError?.contains("Wi-Fi", ignoreCase = true) == true) offlineError = null
+    }
+
+    fun startOfflineDownload(areaName: String) {
+        val bounds = offlineTargetBounds ?: return
+        offlineDownloadJob?.cancel()
+        offlineDownloading = true
+        offlineProgress = 0L to 1L
+        offlineError = null
+        offlineDownloadJob = viewModelScope.launch {
+            try {
+                val url = archiveUrl ?: api.mapArchiveUrl(region.config.archive).also { archiveUrl = it }
+                val area = offlineManager.downloadArea(url, areaName, bounds) { done, total ->
+                    offlineProgress = done to total
+                }
+                offlineAreas = offlineManager.listAreas()
+                activeOfflineAreaId = area.id
+                message = "Downloaded ${area.name} for offline use."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                offlineError = error.message
+            } finally {
+                offlineDownloading = false
+                offlineProgress = null
+            }
+        }
+    }
+
+    fun cancelOfflineDownload() {
+        offlineDownloadJob?.cancel()
+        offlineDownloading = false
+        offlineProgress = null
+    }
+
+    fun renameOfflineArea(id: String, newName: String) {
+        offlineAreas = offlineManager.renameArea(id, newName)
+    }
+
+    fun deleteOfflineArea(id: String) {
+        offlineAreas = offlineManager.deleteArea(id)
+        styles.keys.removeAll { it.endsWith(":$id") }
+        if (activeOfflineAreaId == id) activeOfflineAreaId = offlineAreas.firstOrNull()?.id
+    }
+
+    fun openOfflineAreaOnMap(area: OfflineArea, jump: (Bounds) -> Unit) {
+        activeOfflineAreaId = area.id
+        offlineScreenOpen = false
+        jump(area.bounds)
     }
 
     fun openSearch(target: SearchTarget = SearchTarget.PLACE) {
@@ -174,10 +333,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             searching = true
             try {
-                results = api.geocode(category.title, currentLocation() ?: cameraCenter())
-                if (results.isEmpty()) searchError = "No places match \"${category.title}\"."
-            } catch (error: WaylineException) {
-                searchError = error.message
+                executeSearch(category.title)
             } finally {
                 searching = false
             }
@@ -200,13 +356,45 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             delay(250)
             searching = true
             try {
-                results = api.geocode(text.trim(), currentLocation() ?: cameraCenter())
-                if (results.isEmpty()) searchError = "No places match \"${text.trim()}\"."
-            } catch (error: WaylineException) {
-                searchError = error.message
+                executeSearch(text.trim())
             } finally {
                 searching = false
             }
+        }
+    }
+
+    private suspend fun executeSearch(q: String) {
+        val origin = currentLocation() ?: cameraCenter()
+        if (!offlineManager.isOnline()) {
+            val hits = offlineManager.searchOffline(q, near = origin)
+            results = hits
+            if (hits.isEmpty()) {
+                searchError = if (offlineAreas.isEmpty()) {
+                    "You're offline. Download an offline area to search without a connection."
+                } else {
+                    "No offline places match \"$q\"."
+                }
+            }
+            return
+        }
+        try {
+            val remote = api.geocode(q, origin)
+            if (remote.isNotEmpty()) {
+                results = remote
+            } else {
+                val localHits = if (offlineAreas.isNotEmpty()) offlineManager.searchOffline(q, near = origin) else emptyList()
+                results = localHits
+                if (localHits.isEmpty()) searchError = "No places match \"$q\"."
+            }
+        } catch (error: WaylineException) {
+            if (offlineAreas.isNotEmpty()) {
+                val localHits = offlineManager.searchOffline(q, near = origin)
+                if (localHits.isNotEmpty()) {
+                    results = localHits
+                    return
+                }
+            }
+            searchError = error.message
         }
     }
 
@@ -251,12 +439,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A long press drops a pin, then names it with the nearest street address. */
     fun dropPin(point: LonLat) {
-        if (!region.onMap(point)) {
+        if (!region.onMap(point) && offlineManager.areaCovering(point) == null) {
             message = "Wayline's map covers ${region.config.area ?: region.name} for now."
             return
         }
         val pin = Place.droppedPin(point)
         selectMapPlace(pin)
+        if (!offlineManager.isOnline()) return
         addressJob?.cancel()
         addressJob = viewModelScope.launch {
             val address = runCatching { api.nearbyAddress(point) }.getOrNull() ?: return@launch
@@ -287,8 +476,16 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         departuresJob?.cancel()
         val requestId = place.id
         extrasPlaceId = requestId
-        detailsLoadingState = !place.isDroppedPin
         departuresState = emptyList()
+
+        if (!offlineManager.isOnline()) {
+            detailsLoadingState = false
+            departuresLoadingState = false
+            departuresErrorState = if (place.isTransitStop) "Departures need an internet connection." else null
+            return
+        }
+
+        detailsLoadingState = !place.isDroppedPin
         departuresErrorState = null
         departuresLoadingState = place.isTransitStop
 
@@ -341,6 +538,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val origin = if (currentLocation() != null) Origin.MyLocation else null
         val mode = if (region.coverageAt(place.point, Service.TRANSIT) != null) TravelMode.TRANSIT else TravelMode.CAR
         val start = Directions(origin ?: Origin.MyLocation, place, mode)
+        if (!offlineManager.isOnline()) {
+            directions = start.copy(error = "Directions need an internet connection.")
+            return
+        }
         if (origin == null) {
             directions = start.copy(error = "Choose a starting point, or turn on location.")
             return
@@ -377,6 +578,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun planTrip(next: Directions) {
         routeJob?.cancel()
+        if (!offlineManager.isOnline()) {
+            directions = next.copy(
+                journeys = emptyList(),
+                loading = false,
+                error = "Directions need an internet connection.",
+            )
+            return
+        }
         val from = when (val origin = next.origin) {
             Origin.MyLocation -> currentLocation()
             is Origin.Chosen -> origin.place.point
@@ -402,7 +611,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: WaylineException) {
-                directions = directions?.copy(loading = false, error = error.message)
+                val msg = if (!offlineManager.isOnline()) "Directions need an internet connection." else error.message
+                directions = directions?.copy(loading = false, error = msg)
             }
         }
     }

@@ -2,7 +2,7 @@
 
 A native Android app for Wayline, written in Kotlin with Jetpack Compose and [MapLibre Native](https://maplibre.org/projects/native/). It talks to the same Wayline server as the web app and draws the same map.
 
-This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts) and transit departures, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
+This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), downloads map areas for offline browsing and place search (Wi-Fi only by default, with a mobile-data switch), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts) and transit departures, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
 
 ## What it shares with the web app
 
@@ -29,8 +29,8 @@ The app uses the public demo server by default. To point it at your own server:
 
 ## Layout
 
-- `core/`: plain Kotlin for the server API, trip models, map style and region rules. Its tests run without Android.
-- `app/`: the Android app. `ui/WaylineMap.kt` wraps MapLibre, `ui/MapViewModel.kt` holds the screen's state, and `ui/WaylineScreen.kt` lays out the search bar, sheets and buttons.
+- `core/`: plain Kotlin for the server API, trip models, map style, PMTiles/MVT offline extraction and region rules. Its tests run without Android.
+- `app/`: the Android app. `ui/WaylineMap.kt` wraps MapLibre, `offline/OfflineManager.kt` and `ui/OfflineAreasScreen.kt` manage downloaded map areas, `ui/MapViewModel.kt` holds the screen's state, and `ui/WaylineScreen.kt` lays out the search bar, sheets and buttons.
 
 ## F-Droid
 
@@ -38,4 +38,4 @@ The app has no Google Play Services or other proprietary libraries. Location com
 
 ## Not yet
 
-Offline map downloads, turn-by-turn guidance (Ferrostar), photos and editing.
+Turn-by-turn guidance (Ferrostar), photos and editing.

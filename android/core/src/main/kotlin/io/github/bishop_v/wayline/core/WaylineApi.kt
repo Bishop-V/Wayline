@@ -168,6 +168,11 @@ class WaylineApi(
         return base.resolve(listed ?: "maps/$fallbackArchive").toString()
     }
 
+    /** Relative paths inside offline-assets.json if present (e.g., fonts and sprites), else empty. */
+    suspend fun offlineAssetPaths(): List<String> = runCatching {
+        get<OfflineAssets>("offline-assets.json", emptyMap(), "Offline assets unavailable.").files
+    }.getOrDefault(emptyList())
+
     /** Upcoming transit departures at a stop or within 100 m of its coordinates. */
     suspend fun departures(place: Place, mode: String? = null): List<Departure> {
         val error = "Transit departures are unavailable right now."
