@@ -106,7 +106,7 @@ HTTPS comes from Caddy in front, as on Wayline's own hosts, because it gets cert
 4. Point Caddy at the server (the compose file does this already).
 5. Once the domain points at the server, the `curl` command `wayline doctor` prints shows what apps see.
 
-The operator guide, `server/RUNNING.md`, walks through exactly this.
+The operator guide, [server/RUNNING.md](../../server/RUNNING.md), walks through exactly this.
 
 ## Build order
 

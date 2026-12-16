@@ -10,6 +10,6 @@ mod server;
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use problem::{PROBLEM_TYPE_BASE, Problem, ProblemKind};
 pub use server::{
-    Access, Coverage, CoverageType, FloorRange, Privacy, ServerDocument, ServerKind, Source,
-    is_server_id,
+    Access, Coverage, CoverageType, FloorRange, ModuleOffer, Privacy, ServerDocument, ServerKind,
+    Source, is_server_id,
 };

@@ -18,5 +18,5 @@ pub use problem::{ApiProblem, PROBLEM_CONTENT_TYPE};
 pub use rate_limit::{Decision, RateLimiter};
 pub use settings::{
     CorsSettings, IdentitySettings, ModuleSection, RateLimitSettings, ServerSettings, Settings,
-    SettingsError, Validate,
+    SettingsError, Validate, check_rings,
 };

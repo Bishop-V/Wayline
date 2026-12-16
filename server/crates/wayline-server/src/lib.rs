@@ -25,6 +25,9 @@ pub use modules::{Modules, build_modules};
 /// Every API path starts with this.
 pub const API_BASE: &str = "/api/wayline/v1";
 
+/// The API version this server serves, as listed in `/meta` and the OpenAPI description.
+pub const API_VERSION: &str = "v1";
+
 /// The API's routes with the whole middleware stack.
 ///
 /// Middleware, from the outside in: request id, logs and metrics (route template only),
@@ -103,7 +106,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     struct Doc;
 
     let mut doc = Doc::openapi();
-    doc.info.version = "v1".to_owned();
+    doc.info.version = API_VERSION.to_owned();
     doc
 }
 

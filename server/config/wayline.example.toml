@@ -1,7 +1,9 @@
-# Settings for wayline-server, with every value at its default.
+# Settings for a Wayline server, with every value at its default.
 #
-# Start the server with `wayline-server --config wayline.toml`, and check a file without
-# starting with `wayline-server --config wayline.toml --check-config`. Unknown keys and
+# `wayline init` writes a short file to start from. Start the server with
+# `wayline serve --config wayline.toml`, check a file without starting with
+# `wayline check --config wayline.toml`, and see what to fix before going public with
+# `wayline doctor`. Without --config, ./wayline.toml is used if it exists. Unknown keys and
 # invalid values stop the server with a message naming the setting.
 
 [server]
@@ -45,7 +47,7 @@ contact = ""
 # such as a campus's indoor floors, and leaves the base map and routing to a region server.
 kind = "region"
 # The area this server has data for: polygons of [longitude, latitude] points, each closed
-# (ending where it starts), with no holes. Empty means not stated.
+# (ending where it starts), with no holes. Empty means not stated; an overlay must set it.
 coverage = []
 # For an overlay inside a building, the lowest and highest floor, like [-1, 4].
 # floors = [-1, 4]
@@ -57,7 +59,9 @@ coverage = []
 follows_wayline_privacy_rules = false
 
 # One section per module, by name. A module with no section, or with `enabled = false`, is
-# switched off. Each module's crate README lists its settings.
+# switched off. Each module's crate README lists its settings. Any module may also set
+# `coverage`, in the same form as above, when it answers for a smaller area than the server.
 #
 # [modules.search]
 # enabled = true
+# coverage = [[[-1.5, 50.2], [-1.2, 50.2], [-1.2, 50.5], [-1.5, 50.5], [-1.5, 50.2]]]

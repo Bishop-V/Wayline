@@ -164,6 +164,12 @@ export interface components {
             /** @description The server's version. */
             server_version: string;
         };
+        /** @description One module a server runs. */
+        ModuleOffer: {
+            coverage?: components["schemas"]["Coverage"] | null;
+            /** @description The module's name, as in `/meta`: `search`, `routing`. */
+            name: string;
+        };
         /** @description One module that isn't ready. */
         NotReady: {
             /** @description The module's name. */
@@ -240,8 +246,11 @@ export interface components {
             key?: string | null;
             /** @description Whether the server answers everything for its area or adds to another server's map. */
             kind: components["schemas"]["ServerKind"];
-            /** @description The modules switched on, by name, as in `/meta`. */
-            modules: string[];
+            /**
+             * @description Each module switched on, with its own coverage where it covers less than the server.
+             *     Apps pick a server per module, so search can go to one server and routing to another.
+             */
+            modules: components["schemas"]["ModuleOffer"][];
             /** @description The server's name, shown to people as the source of answers. */
             name: string;
             /** @description Who runs the server. */

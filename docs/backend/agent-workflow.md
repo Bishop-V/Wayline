@@ -89,7 +89,7 @@ All server commands go through `cargo xtask`, so there is nothing else to instal
 | `cargo xtask search-quality` | Run the search quality cases and print scores |
 | `cargo xtask compare <feature>` | Compare a new endpoint with the old path it replaces |
 | `cargo xtask bench` | Run benchmarks and compare with `main` |
-| `cargo run -p wayline-server -- --config server/config/dev.toml` | Run the server locally on the fixture data |
+| `cargo run -p wayline-server -- serve --config server/config/dev.toml` | Run the server locally on the fixture data |
 
 The web and Android checks in [AGENTS.md](../../AGENTS.md#verification-before-merging) stay as they are.
 

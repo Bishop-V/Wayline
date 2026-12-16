@@ -17,7 +17,8 @@ Every error answer is a problem body from the catalogue in `wayline-model`, with
 
 ## Where things are
 
-- `main.rs`: arguments, logging, listening on the API and metrics addresses, background tasks, stopping cleanly on Ctrl-C or SIGTERM
+- `main.rs`: the `wayline` command and its arguments, then for `serve`: logging, listening on the API and metrics addresses, background tasks, stopping cleanly on Ctrl-C or SIGTERM
+- `cli/`: `wayline init`, which writes a settings file, and `wayline doctor`, which says what to fix before going public
 - `lib.rs`: the routes and the middleware stack, in order, and `openapi()`, which lists every path in the OpenAPI description
 - `middleware.rs`: request id, logs and metrics, problem bodies, timeout, rate limit, CORS
 - `modules.rs`: `build_modules`, where each module crate is added with one line
@@ -31,7 +32,7 @@ Every error answer is a problem body from the catalogue in `wayline-model`, with
 
 ## Settings
 
-`--config PATH` reads a TOML settings file; without it, every setting is at its default. `--check-config` checks the file and stops. `--print-openapi` prints the OpenAPI description and stops. All settings, with their defaults and meanings, are in [`server/config/wayline.example.toml`](../../config/wayline.example.toml), and a test keeps that file in step with the code. `WAYLINE_LOG` sets the log level (default `info`).
+The crate builds one program, `wayline`. `--config PATH` (or `WAYLINE_CONFIG`) names a TOML settings file; without it, `./wayline.toml` is used if it exists, and otherwise every setting is at its default. `wayline serve` (the default) starts the server, `wayline check` checks the settings and stops, `wayline doctor` also asks the running server which server it is and lists what to fix before going public, `wayline init` writes a short settings file, and `wayline spec` prints the OpenAPI description. [`server/RUNNING.md`](../../RUNNING.md) is the guide for people running a server. All settings, with their defaults and meanings, are in [`server/config/wayline.example.toml`](../../config/wayline.example.toml), and a test keeps that file in step with the code. `WAYLINE_LOG` sets the log level (default `info`).
 
 ## Tests
 

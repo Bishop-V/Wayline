@@ -1,0 +1,25 @@
+# The Wayline server as a small container image: one static `wayline` program on Alpine.
+#
+# Build from this folder: docker build -t wayline .
+# Run it with deploy/compose.yaml, which puts Caddy in front for HTTPS; RUNNING.md has the steps.
+
+FROM rust:1.97.0-alpine AS build
+RUN apk add --no-cache musl-dev
+# Use the image's own toolchain, which matches rust-toolchain.toml, without adding the
+# formatter and linter that file asks for.
+ENV RUSTUP_TOOLCHAIN=1.97.0
+WORKDIR /src
+COPY . .
+RUN cargo build --release --locked -p wayline-server --bin wayline \
+    && cp target/release/wayline /wayline
+
+FROM alpine:3
+RUN adduser -D -H -u 10001 wayline
+COPY --from=build /wayline /usr/local/bin/wayline
+USER wayline
+# `wayline` reads ./wayline.toml when it exists, so mount a folder holding it here.
+WORKDIR /etc/wayline
+EXPOSE 8100
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8100/healthz || exit 1
+ENTRYPOINT ["wayline"]
+CMD ["serve"]

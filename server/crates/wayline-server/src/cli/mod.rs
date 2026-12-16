@@ -1,0 +1,20 @@
+//! The parts of the `wayline` command other than serving: writing a settings file and
+//! checking a server before it goes public.
+
+pub(crate) mod doctor;
+pub(crate) mod init;
+
+/// Writes a message for the person at the terminal, before logging starts.
+#[allow(
+    clippy::print_stderr,
+    reason = "the command's messages to the person running it"
+)]
+pub(crate) fn say(message: &str) {
+    eprintln!("wayline: {message}");
+}
+
+/// Writes a command's answer, as is.
+#[allow(clippy::print_stdout, reason = "the command's answer")]
+pub(crate) fn show(text: &str) {
+    print!("{text}");
+}

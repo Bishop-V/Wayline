@@ -307,6 +307,30 @@
           }
         }
       },
+      "ModuleOffer": {
+        "type": "object",
+        "description": "One module a server runs.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "coverage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Coverage",
+                "description": "The area this module has data for, when it is smaller than the server's coverage.\nAbsent means the server's coverage."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The module's name, as in `/meta`: `search`, `routing`."
+          }
+        }
+      },
       "NotReady": {
         "type": "object",
         "description": "One module that isn't ready.",
@@ -482,9 +506,9 @@
           "modules": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ModuleOffer"
             },
-            "description": "The modules switched on, by name, as in `/meta`."
+            "description": "Each module switched on, with its own coverage where it covers less than the server.\nApps pick a server per module, so search can go to one server and routing to another."
           },
           "name": {
             "type": "string",

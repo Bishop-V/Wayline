@@ -7,12 +7,13 @@ use std::{
 
 use axum::Router;
 use wayline_kit::{BackgroundTask, Module, Readiness, Settings, Shared};
-use wayline_model::NotReady;
+use wayline_model::{Coverage, ModuleOffer, NotReady};
 
 type ReadyCheck = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Readiness> + Send>> + Send + Sync>;
 
 struct Entry {
     name: &'static str,
+    coverage: Vec<Vec<[f64; 2]>>,
     routes: Router,
     ready: ReadyCheck,
 }
@@ -23,6 +24,8 @@ pub struct Modules {
     entries: Vec<Entry>,
     tasks: Mutex<Vec<BackgroundTask>>,
     check_only: bool,
+    /// When only checking settings, the modules whose sections were read and checked.
+    checked: Vec<&'static str>,
 }
 
 impl fmt::Debug for Modules {
@@ -42,7 +45,8 @@ impl Modules {
     }
 
     /// Reads `M`'s settings section and, if it is switched on, builds `M`. When only checking
-    /// settings (`--check-config`), the section is read and checked but nothing is built.
+    /// settings (`wayline check` and `wayline doctor`), the section is read and checked but
+    /// nothing is built.
     pub async fn add<M: Module>(
         &mut self,
         settings: &mut Settings,
@@ -52,8 +56,10 @@ impl Modules {
             return Ok(());
         };
         if self.check_only {
+            self.checked.push(M::NAME);
             return Ok(());
         }
+        let coverage = section.coverage;
         let module = Arc::new(M::build(section.config, shared).await?);
         let routes = module.routes();
         self.tasks
@@ -66,17 +72,32 @@ impl Modules {
         });
         self.entries.push(Entry {
             name: M::NAME,
+            coverage,
             routes,
             ready,
         });
         Ok(())
     }
 
-    /// The names of the modules switched on, in the order they were added.
+    /// What each module offers, for the server document.
+    pub fn offers(&self) -> Vec<ModuleOffer> {
+        self.entries
+            .iter()
+            .map(|entry| ModuleOffer {
+                name: entry.name.to_owned(),
+                coverage: Coverage::from_rings(&entry.coverage),
+            })
+            .collect()
+    }
+
+    /// The names of the modules switched on, in the order they were added. When only checking
+    /// settings, these are the modules that would be switched on.
     pub fn names(&self) -> Vec<String> {
         self.entries
             .iter()
-            .map(|entry| entry.name.to_owned())
+            .map(|entry| entry.name)
+            .chain(self.checked.iter().copied())
+            .map(str::to_owned)
             .collect()
     }
 

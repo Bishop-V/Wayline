@@ -52,6 +52,20 @@ jobs:
         with:
           manifest-path: server/Cargo.toml
 
+  container:
+    name: Server container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the image
+        run: docker build -t wayline:ci server
+      - name: Check the program runs and writes valid settings
+        run: |
+          docker run --rm wayline:ci version
+          mkdir -p settings && chmod 777 settings
+          docker run --rm -v "$PWD/settings:/etc/wayline" wayline:ci init --yes --id maps.example.org --coverage-bbox=0,0,1,1
+          docker run --rm -v "$PWD/settings:/etc/wayline" wayline:ci check
+
   api-changes:
     name: API breaking changes
     if: github.event_name == 'pull_request'

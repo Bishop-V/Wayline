@@ -1,0 +1,90 @@
+# Running a Wayline server
+
+This guide is for anyone who wants to run their own Wayline server: for a city, a region, or a small place like a campus. Wayline apps can use many servers at once, so a server only needs data for its own area. [docs/backend/federation.md](../docs/backend/federation.md) explains how the servers fit together.
+
+Everything is one program, `wayline`. It writes its settings file, checks it, says what to fix before going public, and serves.
+
+| Command | What it does |
+| --- | --- |
+| `wayline init` | Writes a short `wayline.toml`, asking for anything not given as an option |
+| `wayline check` | Checks the settings file and stops |
+| `wayline doctor` | Checks the settings and the running server, and lists what to fix before going public |
+| `wayline serve` | Starts the server. This is what `wayline` does with no command |
+| `wayline spec` | Prints the API's OpenAPI description |
+| `wayline version` | Prints the program's version and the API version it serves |
+
+Every command takes `--config PATH` (or `WAYLINE_CONFIG`). Without it, `./wayline.toml` is used if it exists, and otherwise every setting is at its default. All settings, with their meanings, are in [config/wayline.example.toml](config/wayline.example.toml).
+
+## Before you start
+
+- A machine that stays on, with ports 80 and 443 reachable from the internet.
+- A domain name pointing at it, like `maps.example.org`. That domain is also the server's id, so choose one you plan to keep.
+- The area your server covers, as a box of west, south, east and north in degrees.
+
+## With containers
+
+This needs Docker with Compose, or Podman with `podman compose`. [deploy/compose.yaml](deploy/compose.yaml) runs the server with Caddy in front, and Caddy gets and renews the HTTPS certificate by itself.
+
+```sh
+git clone https://github.com/Bishop-V/Wayline.git
+cd Wayline/server/deploy
+mkdir -p settings
+docker compose build
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
+WAYLINE_DOMAIN=maps.example.org docker compose up -d
+docker compose exec wayline wayline doctor
+```
+
+`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, and writes `settings/wayline.toml`. Put `WAYLINE_DOMAIN=maps.example.org` in a `.env` file beside `compose.yaml` so later commands don't need it.
+
+To update, pull the repository and run `docker compose build && docker compose up -d`.
+
+## Without containers
+
+Build the program once on any machine with [Rust](https://rustup.rs). The result is a single file with no other dependencies.
+
+```sh
+git clone https://github.com/Bishop-V/Wayline.git
+cd Wayline/server
+cargo build --release --locked --bin wayline
+sudo install target/release/wayline /usr/local/bin/wayline
+```
+
+For a file that runs on any Linux machine of the same processor type, build with `rustup target add x86_64-unknown-linux-musl` and `--target x86_64-unknown-linux-musl` (use `aarch64` for ARM).
+
+Then write the settings, check them, and run the server under systemd with [deploy/wayline.service](deploy/wayline.service):
+
+```sh
+sudo mkdir -p /etc/wayline
+sudo wayline init --output /etc/wayline/wayline.toml
+sudo cp deploy/wayline.service /etc/systemd/system/
+sudo systemctl enable --now wayline
+wayline doctor --config /etc/wayline/wayline.toml
+```
+
+Put Caddy in front for HTTPS. [deploy/Caddyfile](deploy/Caddyfile) is all it needs, with `WAYLINE_DOMAIN` set or the domain written in its place. On NixOS, a `services.wayline` module will do all of this in one place; until then, the steps above work there too.
+
+## Before going public
+
+`wayline doctor` lists each problem and warning. Fix every problem, and every warning you can:
+
+- **The id** must be your domain. The default, `wayline.test`, is for testing only.
+- **Who runs it and how to reach them**, so people know whose server answered.
+- **The area**, so apps only ask your server about places it knows. An overlay must set it.
+- **A privacy policy**, linked in `privacy_policy_url`.
+- **Metrics** stay on a private address. They are never passed on by Caddy.
+
+Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
+
+## Kinds of server
+
+- **region** answers everything for its area: the map, search, places and routing, as its modules allow.
+- **overlay** adds to the map inside a small area, like a campus's indoor floors, and leaves the base map and street routing to a region server. An overlay must state its area.
+
+Modules are switched on in the settings file, one `[modules.<name>]` section each. A module can also state its own `coverage` when it answers for less than the whole server, such as transit for one city inside a larger region.
+
+## Logs and health
+
+- `WAYLINE_LOG` sets the log level (default `info`). Logs are one JSON object per line and never hold a visitor's address or a searched place.
+- `GET /healthz` answers while the server runs, and `GET /readyz` says whether every module is ready.
+- Metrics for Prometheus are at `GET /metrics` on the metrics address (default `127.0.0.1:8101`).
