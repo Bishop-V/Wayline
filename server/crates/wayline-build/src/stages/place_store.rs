@@ -94,13 +94,14 @@ impl Stage for PlaceStore {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
         vec![
             context.work_file(PLACES_FILE),
             context.work_file(AREAS_FILE),
+            context.work_file(ADDRESSES_FILE),
         ]
     }
 

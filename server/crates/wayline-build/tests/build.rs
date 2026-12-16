@@ -10,7 +10,7 @@ use wayline_build::{
     address::Address,
     area::Area,
     place::Place,
-    stage::{Context, Outcome, run_all},
+    stage::{Context, Outcome, Stage as _, run_all},
     stages::{
         self, ADDRESSES_FILE, AREAS_FILE, PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PLACES_FILE,
     },
@@ -447,6 +447,15 @@ fn stages_rerun_only_when_their_inputs_change() {
         ]
     );
     assert_eq!(read_places(&context.work).len(), 1);
+
+    // A stage reruns when any file it reads changes, so each stage lists every file it reads.
+    let store_inputs = stages::PlaceStore.inputs(&context);
+    for file in [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE] {
+        assert!(
+            store_inputs.contains(&context.work.join(file)),
+            "the place store reads {file}"
+        );
+    }
 
     // A stage record that can't be read means every stage runs again.
     fs::write(context.work.join("stages.json"), "not json").expect("spoiling the record");
