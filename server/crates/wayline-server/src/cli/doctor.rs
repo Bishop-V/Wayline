@@ -153,6 +153,15 @@ pub(crate) fn review(settings: &Settings) -> Vec<Finding> {
             "server.identity.privacy_policy_url is not set",
         ));
     }
+    if server.behind_proxy && !server.listen.ip().is_loopback() {
+        findings.push(Finding::new(
+            Level::Warning,
+            format!(
+                "server.listen is {}, but server.behind_proxy is on; behind a proxy on this machine, keep it at a loopback address such as 127.0.0.1:8100, so the API is only reached through the proxy and visitors' addresses are read from it",
+                server.listen
+            ),
+        ));
+    }
     let metrics = server.metrics_listen.ip();
     if metrics.is_unspecified() {
         findings.push(Finding::new(
@@ -270,10 +279,9 @@ async fn fetch(address: SocketAddr) -> Result<(u16, String), FetchError> {
 
 /// The status and body of an HTTP/1.1 response, undoing chunked transfer encoding.
 pub(crate) fn parse_response(bytes: &[u8]) -> Result<(u16, String), String> {
-    let text = String::from_utf8_lossy(bytes);
-    let (head, body) = text
-        .split_once("\r\n\r\n")
-        .ok_or("the response has no end of headers")?;
+    let end = find(bytes, b"\r\n\r\n").ok_or("the response has no end of headers")?;
+    let head = String::from_utf8_lossy(&bytes[..end]);
+    let body = &bytes[end + 4..];
     let mut lines = head.split("\r\n");
     let status = lines
         .next()
@@ -289,25 +297,36 @@ pub(crate) fn parse_response(bytes: &[u8]) -> Result<(u16, String), String> {
     let body = if chunked {
         unchunk(body)?
     } else {
-        body.to_owned()
+        body.to_vec()
     };
+    let body = String::from_utf8(body).map_err(|_| "the body is not UTF-8")?;
     Ok((status, body))
 }
 
-fn unchunk(mut rest: &str) -> Result<String, String> {
-    let mut body = String::new();
+/// Where `needle` first starts in `haystack`.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// Joins the chunks of a chunked body. Sizes count bytes, so this works on bytes.
+fn unchunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
     loop {
-        let (size, after) = rest.split_once("\r\n").ok_or("a chunk has no size")?;
-        let size = usize::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16)
+        let line_end = find(rest, b"\r\n").ok_or("a chunk has no size")?;
+        let size_line = String::from_utf8_lossy(&rest[..line_end]);
+        let size = usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16)
             .map_err(|_| "a chunk size is not a number")?;
+        let after = &rest[line_end + 2..];
         if size == 0 {
             return Ok(body);
         }
         let chunk = after.get(..size).ok_or("a chunk is cut short")?;
-        body.push_str(chunk);
+        body.extend_from_slice(chunk);
         rest = after
             .get(size..)
-            .and_then(|tail| tail.strip_prefix("\r\n"))
+            .and_then(|tail| tail.strip_prefix(b"\r\n"))
             .ok_or("a chunk is cut short")?;
     }
 }
@@ -411,6 +430,39 @@ privacy_policy_url = "https://maps.example.org/privacy"
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n{\"a\r\n4\r\n\":1}\r\n0\r\n\r\n";
         assert_eq!(parse_response(chunked), Ok((200, "{\"a\":1}".to_owned())));
         assert!(parse_response(b"nonsense").is_err());
+    }
+
+    #[test]
+    fn chunk_sizes_count_bytes() {
+        // "é" is two bytes, so a chunk size of 4 covers "{é}" without the closing quote.
+        let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"é\r\n2\r\n\"}\r\n0\r\n\r\n";
+        assert_eq!(
+            parse_response(chunked.as_bytes()),
+            Ok((200, "{\"é\"}".to_owned()))
+        );
+        // A size larger than everything that follows: the chunk is cut short.
+        let cut = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{\"é\"}\r\n0\r\n\r\n";
+        assert!(
+            parse_response(cut.as_bytes())
+                .is_err_and(|error| error.contains("a chunk is cut short"))
+        );
+    }
+
+    #[test]
+    fn listening_on_every_address_behind_a_proxy_needs_a_look() {
+        let open = review(&settings("[server]\nlisten = \"0.0.0.0:8100\"\n"));
+        assert!(
+            open.iter().any(|finding| finding.level == Level::Warning
+                && finding.message.contains("server.listen"))
+        );
+        let direct = review(&settings(
+            "[server]\nlisten = \"0.0.0.0:8100\"\nbehind_proxy = false\n",
+        ));
+        assert!(
+            !direct
+                .iter()
+                .any(|finding| finding.message.contains("server.listen"))
+        );
     }
 
     async fn start(settings: Settings) -> SocketAddr {
