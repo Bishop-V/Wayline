@@ -440,8 +440,12 @@ privacy_policy_url = "https://maps.example.org/privacy"
             parse_response(chunked.as_bytes()),
             Ok((200, "{\"é\"}".to_owned()))
         );
-        let cut = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n{\"é\"}\r\n0\r\n\r\n";
-        assert!(parse_response(cut.as_bytes()).is_err());
+        // A size larger than everything that follows: the chunk is cut short.
+        let cut = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{\"é\"}\r\n0\r\n\r\n";
+        assert!(
+            parse_response(cut.as_bytes())
+                .is_err_and(|error| error.contains("a chunk is cut short"))
+        );
     }
 
     #[test]
