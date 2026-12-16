@@ -17,6 +17,7 @@
     "accounts": "node scripts/accounts.mjs",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.ts scripts/*.test.mjs",
+    "api:types": "openapi-typescript server/openapi.json -o clients/typescript/schema.d.ts",
     "android:style": "node scripts/native-style.mjs"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "@openstreetmap/id-tagging-schema": "7.4.0",
     "@types/leaflet": "1.9.23",
     "happy-dom": "21.0.4",
+    "openapi-typescript": "7.13.0",
     "pbf": "4.0.1",
     "polylabel": "2.1.0",
     "typescript": "5.9.3",

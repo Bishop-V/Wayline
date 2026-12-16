@@ -232,15 +232,13 @@ pub(crate) async fn rate_limit(
 
 /// Which other web origins may call the API from a browser. With none set, browsers only allow
 /// the site that serves the API.
-pub(crate) fn cors(server: &ServerSettings) -> CorsLayer {
-    let origins: Vec<HeaderValue> = server
-        .cors
-        .allowed_origins
-        .iter()
-        .filter_map(|origin| HeaderValue::from_str(origin).ok())
-        .collect();
+///
+/// Public reads answer any origin with no credentials, so web apps on other sites, and
+/// community servers running this same program, work without extra setup. Endpoints that need
+/// a sign-in will use `server.cors.allowed_origins` with credentials when accounts arrive.
+pub(crate) fn cors(_server: &ServerSettings) -> CorsLayer {
     CorsLayer::new()
-        .allow_origin(AllowOrigin::list(origins))
+        .allow_origin(AllowOrigin::any())
         .allow_methods([Method::GET, Method::POST])
         .allow_headers([CONTENT_TYPE])
         .expose_headers([X_REQUEST_ID, RATE_LIMIT, RATE_LIMIT_POLICY, RETRY_AFTER])

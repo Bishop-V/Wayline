@@ -1,0 +1,548 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Wayline API",
+    "description": "The API every Wayline client uses. Errors are RFC 9457 problems; see docs/backend/api.md.",
+    "license": {
+      "name": "GPL-3.0-or-later",
+      "identifier": "GPL-3.0-or-later"
+    },
+    "version": "v1"
+  },
+  "paths": {
+    "/.well-known/wayline-server": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "The server document on its own, where apps and registries look for it on a domain.",
+        "operationId": "well_known_server",
+        "responses": {
+          "200": {
+            "description": "What the server says about itself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerDocument"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/meta": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "What this server is and offers.",
+        "operationId": "meta",
+        "responses": {
+          "200": {
+            "description": "What this server is and offers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meta"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/openapi.json": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "This API's OpenAPI description, the same as `server/openapi.json` in the repository.",
+        "operationId": "openapi_json",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI description of this API",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness: answers as soon as the process can serve requests.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "The process can serve requests",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness: 200 when every module can answer, 503 with the reasons when one can't.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Every module is ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyReport"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A module isn't ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Access": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Anyone, with no sign-in.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "public"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Only people who sign in to this server.",
+            "required": [
+              "sign_in_url",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sign-in"
+                ]
+              },
+              "sign_in_url": {
+                "type": "string",
+                "description": "Where people sign in."
+              }
+            }
+          }
+        ],
+        "description": "Who may use a server."
+      },
+      "Coverage": {
+        "type": "object",
+        "description": "A GeoJSON `MultiPolygon` with longitude and latitude in degrees, simplified.",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "properties": {
+          "coordinates": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  }
+                }
+              }
+            },
+            "description": "Polygons, each a list of rings, each a closed list of `[longitude, latitude]` points."
+          },
+          "type": {
+            "$ref": "#/components/schemas/CoverageType",
+            "description": "Always `MultiPolygon`."
+          }
+        }
+      },
+      "CoverageType": {
+        "type": "string",
+        "description": "The GeoJSON geometry type of [`Coverage`].",
+        "enum": [
+          "MultiPolygon"
+        ]
+      },
+      "FloorRange": {
+        "type": "object",
+        "description": "The floors an overlay covers, as OpenStreetMap `level` numbers.",
+        "required": [
+          "lowest",
+          "highest"
+        ],
+        "properties": {
+          "highest": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The highest floor."
+          },
+          "lowest": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The lowest floor, such as `-1` for a basement."
+          }
+        }
+      },
+      "Limits": {
+        "type": "object",
+        "description": "Limits a client should stay within.",
+        "required": [
+          "requests_per_minute",
+          "body_limit_bytes",
+          "request_timeout_ms"
+        ],
+        "properties": {
+          "body_limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest request body accepted, in bytes.",
+            "minimum": 0
+          },
+          "request_timeout_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the server works on one request before giving up, in milliseconds.",
+            "minimum": 0
+          },
+          "requests_per_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Requests a visitor may make in a minute.",
+            "minimum": 0
+          }
+        }
+      },
+      "Meta": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/meta`: what this server is and what it offers, so a\nclient can adapt to a host that has some modules switched off.",
+        "required": [
+          "server_version",
+          "api_versions",
+          "modules",
+          "limits",
+          "server"
+        ],
+        "properties": {
+          "api_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The API versions this server answers, such as `v1`."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "Limits that apply to every visitor."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The modules switched on, by name, such as `search`."
+          },
+          "release": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The data release being served, if any is loaded."
+          },
+          "server": {
+            "$ref": "#/components/schemas/ServerDocument",
+            "description": "What the server says about itself, the same document as `/.well-known/wayline-server`."
+          },
+          "server_version": {
+            "type": "string",
+            "description": "The server's version."
+          }
+        }
+      },
+      "NotReady": {
+        "type": "object",
+        "description": "One module that isn't ready.",
+        "required": [
+          "module",
+          "reason"
+        ],
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "The module's name."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, in words. Never holds personal data."
+          }
+        }
+      },
+      "Privacy": {
+        "type": "object",
+        "description": "A server's privacy promise.",
+        "required": [
+          "follows_wayline_rules"
+        ],
+        "properties": {
+          "follows_wayline_rules": {
+            "type": "boolean",
+            "description": "True when the operator says the server follows Wayline's privacy rules: no visitor\naddresses or searches in logs, no cookies or ids on public answers. It can't be checked\nfrom outside, so apps show it as the operator's word."
+          },
+          "policy_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A link to the operator's privacy policy, if there is one."
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "An error answer in the RFC 9457 \"problem details\" shape.\n\nEvery error the API returns has this body, sent as `application/problem+json`.\n`kind` (`type` in JSON) is the stable, machine-readable part: clients branch on it, never on\n`title` or `detail`, which are for people and may change.",
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong with this request, in words. Never holds personal data."
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request id, so a report of a bug can be matched to the server's logs."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The HTTP status code, repeated in the body.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "A short, fixed summary of this kind of error."
+          },
+          "type": {
+            "type": "string",
+            "description": "The problem type: `/api/wayline/v1/problems/<slug>`."
+          }
+        }
+      },
+      "ReadyReport": {
+        "type": "object",
+        "description": "The answer to `GET /readyz`.",
+        "required": [
+          "ready",
+          "not_ready"
+        ],
+        "properties": {
+          "not_ready": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotReady"
+            },
+            "description": "The modules that aren't ready, with the reason each gave."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "True when every switched-on module is ready."
+          }
+        }
+      },
+      "ServerDocument": {
+        "type": "object",
+        "description": "What a server says about itself, so apps and registries can find it, show who runs it and\ndecide how far to trust it.\n\nServed at `/.well-known/wayline-server` and as `server` in `GET /api/wayline/v1/meta`.\nIt changes rarely, so apps and registries cache it. Health and load stay in `/readyz` and\nthe response headers.",
+        "required": [
+          "id",
+          "name",
+          "operator",
+          "contact",
+          "kind",
+          "modules",
+          "api",
+          "access",
+          "privacy"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/Access",
+            "description": "Whether anyone may use the server or a sign-in is needed."
+          },
+          "api": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The API versions this server answers, such as `v1`."
+          },
+          "contact": {
+            "type": "string",
+            "description": "How to reach the operator: an email address or a web page."
+          },
+          "coverage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Coverage",
+                "description": "The area the server has data for. Absent when it hasn't said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the data being served was built, as a date like `2026-12-16`."
+          },
+          "floors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FloorRange",
+                "description": "For an overlay inside a building, the floors it covers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "A stable name for the server: a domain name with at least one dot, such as\n`maps.example.org`. It is the first part of this server's own ids\n(`{server-id}:{local-id}`), so it never clashes with `osm` or `feed`."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's public key, once servers sign their documents."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ServerKind",
+            "description": "Whether the server answers everything for its area or adds to another server's map."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The modules switched on, by name, as in `/meta`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The server's name, shown to people as the source of answers."
+          },
+          "operator": {
+            "type": "string",
+            "description": "Who runs the server."
+          },
+          "privacy": {
+            "$ref": "#/components/schemas/Privacy",
+            "description": "The server's privacy promise."
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A signature over the document by `key`, once servers sign their documents."
+          }
+        }
+      },
+      "ServerKind": {
+        "type": "string",
+        "description": "The two kinds of server.",
+        "enum": [
+          "region",
+          "overlay"
+        ]
+      },
+      "Source": {
+        "type": "object",
+        "description": "Which server an answer came from, so apps can label and merge answers from many servers.",
+        "required": [
+          "server",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The server's name, for people."
+          },
+          "server": {
+            "type": "string",
+            "description": "The server's id, as in its [`ServerDocument`]."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Liveness and readiness"
+    },
+    {
+      "name": "meta",
+      "description": "What a server is and offers"
+    }
+  ]
+}

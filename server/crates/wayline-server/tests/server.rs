@@ -183,36 +183,74 @@ async fn api_requests_are_rate_limited_with_headers() {
 }
 
 #[tokio::test]
-async fn cors_allows_only_listed_origins() {
-    let (router, _) =
-        server("[server.cors]\nallowed_origins = [\"https://maps.example.org\"]\n").await;
-    let allowed = send(
+async fn public_reads_answer_any_origin_without_credentials() {
+    let (router, _) = server("").await;
+    let response = send(
         &router,
         Request::get("/api/wayline/v1/meta")
-            .header(header::ORIGIN, "https://maps.example.org")
+            .header(header::ORIGIN, "https://campus.example.edu")
             .body(Body::empty())
             .expect("a valid request"),
     )
     .await;
     assert_eq!(
-        allowed
+        response
             .headers()
             .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .expect("an allowed origin"),
-        "https://maps.example.org"
+        "*"
     );
-    let other = send(
-        &router,
-        Request::get("/api/wayline/v1/meta")
-            .header(header::ORIGIN, "https://elsewhere.example.net")
-            .body(Body::empty())
-            .expect("a valid request"),
+    assert!(
+        !response
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+    );
+}
+
+#[tokio::test]
+async fn the_server_document_is_served_in_both_places() {
+    let (router, _) = server(
+        "[server.identity]\nid = \"campus.example.edu\"\nname = \"Example campus\"\n\
+         operator = \"Example University\"\ncontact = \"maps@example.edu\"\nkind = \"overlay\"\n\
+         coverage = [[[-1.0, 50.0], [-0.9, 50.0], [-0.9, 50.1], [-1.0, 50.0]]]\nfloors = [-1, 4]\n",
     )
     .await;
+    let document = json(get_path(&router, "/.well-known/wayline-server").await).await;
+    assert_eq!(document["id"], "campus.example.edu");
+    assert_eq!(document["kind"], "overlay");
+    assert_eq!(document["access"], serde_json::json!({"kind": "public"}));
+    assert_eq!(document["coverage"]["type"], "MultiPolygon");
+    assert_eq!(
+        document["coverage"]["coordinates"][0][0][1],
+        serde_json::json!([-0.9, 50.0])
+    );
+    assert_eq!(
+        document["floors"],
+        serde_json::json!({"lowest": -1, "highest": 4})
+    );
+    assert!(document.get("key").is_none());
+
+    let meta = json(get_path(&router, "/api/wayline/v1/meta").await).await;
+    assert_eq!(meta["server"], document);
+}
+
+#[tokio::test]
+async fn the_openapi_description_is_served() {
+    let (router, _) = server("").await;
+    let response = get_path(&router, "/api/wayline/v1/openapi.json").await;
+    assert_eq!(content_type(&response), "application/json");
+    let spec = json(response).await;
+    assert!(spec["paths"]["/api/wayline/v1/meta"]["get"].is_object());
+    assert!(spec["components"]["schemas"]["ServerDocument"].is_object());
+}
+
+#[test]
+fn the_stored_openapi_file_is_current() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../openapi.json");
+    let stored = std::fs::read_to_string(path).unwrap_or_default();
     assert!(
-        !other
-            .headers()
-            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        stored == wayline_server::openapi_json(),
+        "server/openapi.json is out of date: run `cargo xtask spec` and commit the result"
     );
 }
 

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// Where problem types live under the API. A problem's `type` is this plus its slug.
 pub const PROBLEM_TYPE_BASE: &str = "/api/wayline/v1/problems/";
@@ -130,7 +131,7 @@ impl ProblemKind {
 /// Every error the API returns has this body, sent as `application/problem+json`.
 /// `kind` (`type` in JSON) is the stable, machine-readable part: clients branch on it, never on
 /// `title` or `detail`, which are for people and may change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Problem {
     /// The problem type: `/api/wayline/v1/problems/<slug>`.
     #[serde(rename = "type")]

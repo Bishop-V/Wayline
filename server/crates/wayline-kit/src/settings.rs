@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, fmt, net::SocketAddr, path::Path};
 
 use serde::{Deserialize, de::DeserializeOwned};
+use wayline_model::{ServerKind, is_server_id};
 
 /// A settings section that can check itself once it is read.
 pub trait Validate {
@@ -25,7 +26,7 @@ pub struct Settings {
 }
 
 /// The `[server]` section.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerSettings {
     /// Where the API listens. Keep it on a local or private address behind Caddy.
@@ -43,6 +44,8 @@ pub struct ServerSettings {
     pub rate_limit: RateLimitSettings,
     /// Which other web origins may call the API from a browser.
     pub cors: CorsSettings,
+    /// What the server says about itself to apps and registries.
+    pub identity: IdentitySettings,
 }
 
 impl Default for ServerSettings {
@@ -55,6 +58,7 @@ impl Default for ServerSettings {
             behind_proxy: true,
             rate_limit: RateLimitSettings::default(),
             cors: CorsSettings::default(),
+            identity: IdentitySettings::default(),
         }
     }
 }
@@ -76,11 +80,110 @@ impl Default for RateLimitSettings {
 }
 
 /// The `[server.cors]` section.
+///
+/// Public reads answer any origin, with no cookies or credentials, so a web app on any site
+/// can use this server. This list is for endpoints that need a sign-in, which arrive with
+/// accounts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CorsSettings {
-    /// Origins such as `https://maps.example.org`. Empty means only the site serving the API.
+    /// Origins such as `https://maps.example.org` allowed to call endpoints that need a
+    /// sign-in. Empty means only the site serving the API.
     pub allowed_origins: Vec<String>,
+}
+
+/// The `[server.identity]` section: the server document's own fields. The rest of the
+/// document (modules, API versions, data date) comes from the running server.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IdentitySettings {
+    /// A domain name with at least one dot, such as `maps.example.org`. The default, under
+    /// the reserved `.test` domain, is for development only.
+    pub id: String,
+    /// The server's name, shown to people as the source of answers.
+    pub name: String,
+    /// Who runs the server.
+    pub operator: String,
+    /// An email address or web page for reaching the operator.
+    pub contact: String,
+    /// `region` or `overlay`.
+    pub kind: ServerKind,
+    /// The area the server has data for: polygons, each a closed list of
+    /// `[longitude, latitude]` points with no holes. Empty means not stated.
+    pub coverage: Vec<Vec<[f64; 2]>>,
+    /// For an overlay inside a building, the lowest and highest floor, like `[-1, 4]`.
+    pub floors: Option<[i32; 2]>,
+    /// Where people sign in, for a server that only signed-in people may use. Absent means
+    /// anyone may use it.
+    pub sign_in_url: Option<String>,
+    /// A link to the operator's privacy policy.
+    pub privacy_policy_url: Option<String>,
+    /// True when the operator promises to follow Wayline's privacy rules.
+    pub follows_wayline_privacy_rules: bool,
+}
+
+impl Default for IdentitySettings {
+    fn default() -> Self {
+        Self {
+            id: "wayline.test".to_owned(),
+            name: "Wayline".to_owned(),
+            operator: String::new(),
+            contact: String::new(),
+            kind: ServerKind::Region,
+            coverage: Vec::new(),
+            floors: None,
+            sign_in_url: None,
+            privacy_policy_url: None,
+            follows_wayline_privacy_rules: false,
+        }
+    }
+}
+
+impl Validate for IdentitySettings {
+    fn validate(&self) -> Result<(), String> {
+        if !is_server_id(&self.id) {
+            return Err(format!(
+                "server.identity.id: {} must be a lower-case domain name with a dot, like maps.example.org",
+                self.id
+            ));
+        }
+        if self.name.trim().is_empty() {
+            return Err("server.identity.name must not be empty".into());
+        }
+        for (index, ring) in self.coverage.iter().enumerate() {
+            let closed = ring.first() == ring.last();
+            if ring.len() < 4 || !closed {
+                return Err(format!(
+                    "server.identity.coverage[{index}] must be a closed ring of at least 4 points, ending where it starts"
+                ));
+            }
+            let in_range = ring
+                .iter()
+                .all(|[lon, lat]| (-180.0..=180.0).contains(lon) && (-90.0..=90.0).contains(lat));
+            if !in_range {
+                return Err(format!(
+                    "server.identity.coverage[{index}] has a point outside longitude -180 to 180 or latitude -90 to 90"
+                ));
+            }
+        }
+        if let Some([lowest, highest]) = self.floors
+            && lowest > highest
+        {
+            return Err("server.identity.floors must be [lowest, highest]".into());
+        }
+        for (key, url) in [
+            ("sign_in_url", &self.sign_in_url),
+            ("privacy_policy_url", &self.privacy_policy_url),
+        ] {
+            if url
+                .as_deref()
+                .is_some_and(|url| !url.starts_with("https://"))
+            {
+                return Err(format!("server.identity.{key} must start with https://"));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Validate for ServerSettings {
@@ -94,6 +197,7 @@ impl Validate for ServerSettings {
         if self.rate_limit.requests_per_minute == 0 {
             return Err("server.rate_limit.requests_per_minute must be more than 0".into());
         }
+        self.identity.validate()?;
         if self.listen == self.metrics_listen {
             return Err("server.metrics_listen must differ from server.listen".into());
         }
@@ -247,6 +351,27 @@ mod tests {
         assert!(
             Settings::from_toml("[server.cors]\nallowed_origins = [\"https://a.org\"]\n").is_ok()
         );
+    }
+
+    #[test]
+    fn checks_the_server_identity() {
+        assert!(Settings::from_toml("[server.identity]\nid = \"maps.example.org\"\n").is_ok());
+        for bad in [
+            "id = \"osm\"",
+            "id = \"Maps.example.org\"",
+            "name = \" \"",
+            "coverage = [[[0.0, 0.0], [1.0, 0.0], [0.0, 0.0]]]",
+            "coverage = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]",
+            "coverage = [[[0.0, 0.0], [200.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]",
+            "floors = [3, 1]",
+            "sign_in_url = \"http://example.org\"",
+        ] {
+            let text = format!("[server.identity]\n{bad}\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
     }
 
     #[test]

@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::ServerDocument;
 
 /// The answer to `GET /api/wayline/v1/meta`: what this server is and what it offers, so a
 /// client can adapt to a host that has some modules switched off.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Meta {
     /// The server's version.
     pub server_version: String,
@@ -14,10 +17,12 @@ pub struct Meta {
     pub release: Option<String>,
     /// Limits that apply to every visitor.
     pub limits: Limits,
+    /// What the server says about itself, the same document as `/.well-known/wayline-server`.
+    pub server: ServerDocument,
 }
 
 /// Limits a client should stay within.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Limits {
     /// Requests a visitor may make in a minute.
     pub requests_per_minute: u32,
@@ -28,7 +33,7 @@ pub struct Limits {
 }
 
 /// The answer to `GET /readyz`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ReadyReport {
     /// True when every switched-on module is ready.
     pub ready: bool,
@@ -37,7 +42,7 @@ pub struct ReadyReport {
 }
 
 /// One module that isn't ready.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct NotReady {
     /// The module's name.
     pub module: String,

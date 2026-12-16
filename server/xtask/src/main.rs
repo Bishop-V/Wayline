@@ -3,6 +3,7 @@
 //! Commands:
 //! - `check`: everything CI runs on the server: formatting, lints, tests and crate boundaries.
 //! - `boundaries`: only the crate boundary check.
+//! - `spec`: rewrites `server/openapi.json` from the server's route and type annotations.
 //!
 //! The other commands in docs/backend/agent-workflow.md arrive with the steps that need them.
 
@@ -24,8 +25,9 @@ fn main() -> ExitCode {
     let result = match command.as_deref() {
         Some("check") => check(),
         Some("boundaries") => boundaries::check(&workspace_root()),
+        Some("spec") => spec(),
         _ => {
-            eprintln!("usage: cargo xtask <check|boundaries>");
+            eprintln!("usage: cargo xtask <check|boundaries|spec>");
             return ExitCode::from(2);
         }
     };
@@ -36,6 +38,35 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Writes the server's OpenAPI description to `server/openapi.json`.
+fn spec() -> Result<(), String> {
+    let root = workspace_root();
+    let output = Command::new(env!("CARGO"))
+        .current_dir(&root)
+        .args([
+            "run",
+            "--quiet",
+            "--locked",
+            "-p",
+            "wayline-server",
+            "--",
+            "--print-openapi",
+        ])
+        .output()
+        .map_err(|error| format!("can't run cargo: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "wayline-server --print-openapi failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let path = root.join("openapi.json");
+    std::fs::write(&path, &output.stdout)
+        .map_err(|error| format!("can't write {}: {error}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
 }
 
 /// Runs every check CI runs, stopping at the first that fails.
