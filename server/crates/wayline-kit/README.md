@@ -16,6 +16,7 @@ None.
 - `http.rs`: the shared outbound HTTP client: `Upstream`, one per outside service, with its own timeout, concurrency limit, circuit breaker and body size limit from `UpstreamSettings`
 - `metrics.rs`: request counts and durations by route template and status class, and outbound calls by upstream and outcome, as Prometheus text
 - `private.rs`: `Private<T>`, which prints `[private]` in logs, so search text, coordinates and IDs never reach them
+- `visitor.rs`: `Visitor`, the address a request came from, which the server puts in every request for modules with limits of their own
 
 ## Depends on
 
