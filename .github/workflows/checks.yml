@@ -24,6 +24,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Check the API types match the server's OpenAPI description
+        run: |
+          npm run api:types
+          git diff --exit-code -- clients/typescript || {
+            echo "::error::clients/typescript is out of date: run npm run api:types and commit the result"
+            exit 1
+          }
       - run: npm run check
       - run: npm test
 
@@ -44,6 +51,30 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: server/Cargo.toml
+
+  api-changes:
+    name: API breaking changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the target branch
+        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+      - name: Find the target branch's API description
+        id: base
+        run: |
+          if git cat-file -e "origin/${{ github.base_ref }}:server/openapi.json" 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The target branch has no server/openapi.json yet, so there is nothing to compare."
+          fi
+      - name: Refuse breaking changes inside v1
+        if: steps.base.outputs.exists == 'true'
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: 'origin/${{ github.base_ref }}:server/openapi.json'
+          revision: 'HEAD:server/openapi.json'
+          fail-on: ERR
 
   android:
     name: Android app

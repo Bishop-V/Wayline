@@ -17,6 +17,8 @@ cargo xtask check
 
 It runs formatting, lints (warnings fail), tests and the crate boundary check, which is everything CI runs on the server.
 
+After changing an API type or route, also run `cargo xtask spec` here and `npm run api:types` in the repository root, and commit `server/openapi.json` and `clients/typescript/`. CI fails when either is out of date, and refuses breaking changes to the API inside v1.
+
 ## Rules
 
 - **Layers.** A crate depends only on crates in lower layers ([table](../docs/backend/design.md#crates-and-their-boundaries)). Modules never depend on each other; what one needs from another is a trait in `wayline-kit`. A new crate gets its layer in `xtask/src/boundaries.rs` and in that table.

@@ -33,6 +33,7 @@ pub const API_BASE: &str = "/api/wayline/v1";
 pub fn router(app: Arc<App>) -> Router {
     let mut api = Router::new()
         .route("/meta", get(routes::meta))
+        .route("/openapi.json", get(routes::openapi_json))
         .with_state(Arc::clone(&app));
     for module_routes in app.modules().routes() {
         api = api.merge(module_routes);
@@ -62,10 +63,57 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/healthz", get(routes::healthz))
         .route("/readyz", get(routes::readyz))
+        .route(
+            "/.well-known/wayline-server",
+            get(routes::well_known_server),
+        )
         .fallback(routes::not_found)
         .with_state(app)
         .nest(API_BASE, api)
         .layer(stack)
+}
+
+/// The API's OpenAPI description, built from the route and type annotations.
+///
+/// `server/openapi.json` holds the same document; `cargo xtask spec` rewrites it, and a test
+/// fails when the two differ. Module routes add their paths here as modules arrive.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    use utoipa::OpenApi as _;
+
+    #[derive(utoipa::OpenApi)]
+    #[openapi(
+        info(
+            title = "Wayline API",
+            description = "The API every Wayline client uses. Errors are RFC 9457 problems; see docs/backend/api.md.",
+            license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
+        ),
+        paths(
+            routes::healthz,
+            routes::readyz,
+            routes::well_known_server,
+            routes::meta,
+            routes::openapi_json,
+        ),
+        components(schemas(wayline_model::Problem, wayline_model::Source)),
+        tags(
+            (name = "health", description = "Liveness and readiness"),
+            (name = "meta", description = "What a server is and offers"),
+        ),
+    )]
+    struct Doc;
+
+    let mut doc = Doc::openapi();
+    doc.info.version = "v1".to_owned();
+    doc
+}
+
+/// [`openapi`] as pretty JSON with a final newline, exactly as stored in `server/openapi.json`.
+pub fn openapi_json() -> String {
+    let mut json = openapi()
+        .to_pretty_json()
+        .unwrap_or_else(|error| format!("{{\"error\": \"{error}\"}}"));
+    json.push('\n');
+    json
 }
 
 /// The metrics listener's routes: only `GET /metrics`. Serve this on a private address.

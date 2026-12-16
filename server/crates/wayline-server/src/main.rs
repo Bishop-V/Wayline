@@ -1,7 +1,8 @@
-//! `wayline-server [--config PATH] [--check-config]`
+//! `wayline-server [--config PATH] [--check-config] [--print-openapi]`
 //!
 //! Starts the server with the settings in `PATH` (every setting has a default, so the file
 //! may be short or absent). `--check-config` reads and checks the settings, then stops.
+//! `--print-openapi` prints the API's OpenAPI description and stops; `cargo xtask spec` uses it.
 
 use std::{future::IntoFuture, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
@@ -9,12 +10,13 @@ use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Settings, Shared};
 use wayline_server::{App, build_modules, logging, metrics_router, router};
 
-const USAGE: &str = "usage: wayline-server [--config PATH] [--check-config]";
+const USAGE: &str = "usage: wayline-server [--config PATH] [--check-config] [--print-openapi]";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Args {
     config: Option<PathBuf>,
     check_only: bool,
+    print_openapi: bool,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -25,6 +27,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 parsed.config = Some(args.next().ok_or("--config needs a path")?.into());
             }
             "--check-config" => parsed.check_only = true,
+            "--print-openapi" => parsed.print_openapi = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -39,6 +42,11 @@ fn say(message: &str) {
     eprintln!("wayline-server: {message}");
 }
 
+#[allow(clippy::print_stdout, reason = "the answer to --print-openapi")]
+fn print_openapi() {
+    print!("{}", wayline_server::openapi_json());
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = match parse_args(std::env::args().skip(1)) {
@@ -48,6 +56,10 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if args.print_openapi {
+        print_openapi();
+        return ExitCode::SUCCESS;
+    }
     let loaded = match &args.config {
         Some(path) => Settings::from_path(path),
         None => Ok(Settings::default()),
@@ -198,6 +210,11 @@ mod tests {
             .expect("valid arguments");
         assert_eq!(parsed.config.as_deref(), Some("wayline.toml".as_ref()));
         assert!(parsed.check_only);
+        assert!(
+            parse_args(args(&["--print-openapi"]))
+                .expect("valid")
+                .print_openapi
+        );
     }
 
     #[test]

@@ -11,10 +11,11 @@ None. Modules serve these types.
 - `lib.rs`: the public list of types
 - `problem.rs`: `Problem`, the RFC 9457 error body every error answer uses, and `ProblemKind`, the catalogue of error types
 - `meta.rs`: `Meta`, the answer to `/meta`, and `ReadyReport`, the answer to `/readyz`
+- `server.rs`: `ServerDocument`, what a server says about itself to apps and registries, `Source`, which server an answer came from, and `is_server_id`, the rule for server ids
 
 ## Depends on
 
-Only serde.
+serde, and utoipa for the OpenAPI schemas. Every public type derives `ToSchema`.
 
 ## Settings
 
@@ -26,4 +27,5 @@ None.
 
 ## Common changes
 
-- [Add an endpoint](../../../docs/backend/extending.md#add-an-endpoint) adds its request and response types here.
+- [Add an endpoint](../../../docs/backend/extending.md#add-an-endpoint) adds its request and response types here, deriving `ToSchema`.
+- After changing a type, run `cargo xtask spec` and `npm run api:types` from the repository root, and commit both results.

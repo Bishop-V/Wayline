@@ -22,9 +22,39 @@ behind_proxy = true
 requests_per_minute = 600
 
 [server.cors]
-# Other web origins allowed to call the API from a browser, like "https://maps.example.org".
-# Empty means only the site serving the API.
+# Public reads answer any web origin, with no cookies or credentials, so web apps on other
+# sites can use this server. This list is for endpoints that need a sign-in, which arrive
+# with accounts: origins like "https://maps.example.org". Empty means only the site serving
+# the API.
 allowed_origins = []
+
+[server.identity]
+# What this server says about itself at /.well-known/wayline-server and in /meta, so apps and
+# registries can find it and show who runs it. Set these on every public server.
+#
+# A lower-case domain name with at least one dot, normally the server's own domain. It starts
+# the ids of this server's own features ("maps.example.org:room-101"). The default, under the
+# reserved .test domain, is for development only.
+id = "wayline.test"
+# Shown to people as the source of answers.
+name = "Wayline"
+# Who runs the server, and an email address or web page to reach them.
+operator = ""
+contact = ""
+# "region" answers everything for its area. "overlay" adds to the map inside a small area,
+# such as a campus's indoor floors, and leaves the base map and routing to a region server.
+kind = "region"
+# The area this server has data for: polygons of [longitude, latitude] points, each closed
+# (ending where it starts), with no holes. Empty means not stated.
+coverage = []
+# For an overlay inside a building, the lowest and highest floor, like [-1, 4].
+# floors = [-1, 4]
+# For a server only signed-in people may use, where they sign in. Leave out for a public server.
+# sign_in_url = "https://maps.example.org/sign-in"
+# A link to the operator's privacy policy.
+# privacy_policy_url = "https://maps.example.org/privacy"
+# True when the operator promises to follow Wayline's privacy rules (docs/backend/api.md).
+follows_wayline_privacy_rules = false
 
 # One section per module, by name. A module with no section, or with `enabled = false`, is
 # switched off. Each module's crate README lists its settings.

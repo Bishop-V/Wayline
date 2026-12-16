@@ -26,6 +26,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["catch-panic", "compression-br", "compression-gzip", "cors", "limit", "request-id", "util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+utoipa = "6"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
