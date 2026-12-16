@@ -1,0 +1,40 @@
+//! The `{{name}}` module of the Wayline server. See `README.md` for what it serves.
+
+mod config;
+mod routes;
+mod service;
+
+use std::sync::Arc;
+
+use axum::Router;
+use wayline_kit::{Module, Readiness, Shared};
+
+pub use config::Config;
+
+/// The `{{name}}` module, built once from its settings section.
+#[derive(Debug)]
+pub struct {{Type}} {
+    _config: Config,
+}
+
+impl Module for {{Type}} {
+    const NAME: &'static str = "{{name}}";
+    type Config = Config;
+
+    async fn build(config: Self::Config, _shared: &Shared) -> anyhow::Result<Self> {
+        Ok(Self { _config: config })
+    }
+
+    fn routes(self: &Arc<Self>) -> Router {
+        routes::router(Arc::clone(self))
+    }
+
+    async fn ready(&self) -> Readiness {
+        Readiness::Ready
+    }
+}
+
+/// This module's part of the API description. The server merges it into its own.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    routes::openapi()
+}

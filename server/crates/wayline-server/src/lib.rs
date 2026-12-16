@@ -79,7 +79,7 @@ pub fn router(app: Arc<App>) -> Router {
 /// The API's OpenAPI description, built from the route and type annotations.
 ///
 /// `server/openapi.json` holds the same document; `cargo xtask spec` rewrites it, and a test
-/// fails when the two differ. Module routes add their paths here as modules arrive.
+/// fails when the two differ. Each module's own description is merged in here.
 pub fn openapi() -> utoipa::openapi::OpenApi {
     use utoipa::OpenApi as _;
 
@@ -107,6 +107,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
     let mut doc = Doc::openapi();
     doc.merge(wayline_context::openapi());
+    // cargo xtask new-module adds each module's description above this line.
     doc.info.version = API_VERSION.to_owned();
     doc
 }

@@ -150,6 +150,7 @@ pub async fn build_modules(
     modules
         .add::<wayline_context::Context>(settings, shared)
         .await?;
+    // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)
 }
