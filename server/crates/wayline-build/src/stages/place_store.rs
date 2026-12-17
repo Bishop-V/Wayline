@@ -1,7 +1,6 @@
 //! The `place-store` stage: the read-only SQLite place store the server answers from.
 
 use std::{
-    collections::HashMap,
     fs::File,
     io::{BufRead as _, BufReader},
     path::{Path, PathBuf},
@@ -13,12 +12,11 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqliteSynchronous},
 };
 
-use super::{addresses::ADDRESSES_FILE, admin_areas::AREAS_FILE, places::PLACES_FILE};
+use super::{
+    addresses::ADDRESSES_FILE, admin_areas::AREAS_FILE, area_set::Areas, places::PLACES_FILE,
+};
 use crate::{
     address::Address,
-    area::Area,
-    geometry::Point,
-    lookup::{AreaIndex, bounds_contain},
     place::Place,
     stage::{Context, Stage, write_atomically},
 };
@@ -139,7 +137,7 @@ async fn write_store(
     }
 
     let mut transaction = connection.begin().await?;
-    for (row, area) in areas.areas.iter().enumerate() {
+    for (row, area) in areas.all().iter().enumerate() {
         let parents: Vec<&str> = areas
             .containing(area.point)
             .filter(|parent| parent.level < area.level)
@@ -257,76 +255,8 @@ async fn write_store(
     connection.close().await?;
     tracing::info!(
         places = count,
-        areas = areas.areas.len(),
+        areas = areas.all().len(),
         "place store written"
     );
     Ok(())
-}
-
-/// Grid cells of one degree, for finding which areas could hold a point.
-fn coarse_cell([lon, lat]: Point) -> (i32, i32) {
-    (lon.floor() as i32, lat.floor() as i32)
-}
-
-/// Every administrative area, indexed for point lookups.
-struct Areas {
-    /// Largest first, as `areas.jsonl` lists them.
-    areas: Vec<Area>,
-    indexes: Vec<AreaIndex>,
-    cells: HashMap<(i32, i32), Vec<usize>>,
-}
-
-impl Areas {
-    fn read(path: &Path) -> anyhow::Result<Self> {
-        let mut areas = Vec::new();
-        for (number, line) in BufReader::new(File::open(path)?).lines().enumerate() {
-            let line = line?;
-            if line.is_empty() {
-                continue;
-            }
-            areas.push(
-                serde_json::from_str::<Area>(&line)
-                    .with_context(|| format!("{AREAS_FILE}, line {}", number + 1))?,
-            );
-        }
-        let indexes: Vec<AreaIndex> = areas
-            .iter()
-            .map(|area| AreaIndex::new(&area.polygons))
-            .collect();
-        let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-        for (number, area) in areas.iter().enumerate() {
-            let [west, south, east, north] = area.bounds;
-            let (first_column, first_row) = coarse_cell([west, south]);
-            let (last_column, last_row) = coarse_cell([east, north]);
-            for column in first_column..=last_column {
-                for row in first_row..=last_row {
-                    cells.entry((column, row)).or_default().push(number);
-                }
-            }
-        }
-        Ok(Self {
-            areas,
-            indexes,
-            cells,
-        })
-    }
-
-    /// The areas that hold the point, smallest level first: a city, then its county, state
-    /// and country.
-    fn containing(&self, point: Point) -> impl Iterator<Item = &Area> {
-        let mut found: Vec<usize> = self
-            .cells
-            .get(&coarse_cell(point))
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|&number| {
-                bounds_contain(self.areas[number].bounds, point)
-                    && self.indexes[number].contains(point)
-            })
-            .collect();
-        // The file lists the largest areas first, so going backwards gives the smallest first.
-        found.reverse();
-        found.into_iter().map(|number| &self.areas[number])
-    }
 }

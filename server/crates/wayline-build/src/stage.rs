@@ -220,3 +220,39 @@ pub fn write_atomically(
     }
     Ok(())
 }
+
+/// Writes a folder under a temporary name, then swaps it into place, so a stopped build never
+/// leaves a half-written folder under the finished name. The old folder, if any, is removed
+/// only once the new one is in place.
+pub fn replace_folder(
+    path: &Path,
+    write: impl FnOnce(&Path) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let with_suffix = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let part = with_suffix(".part");
+    let old = with_suffix(".old");
+    for leftover in [&part, &old] {
+        if leftover.exists() {
+            fs::remove_dir_all(leftover)
+                .with_context(|| format!("removing {}", leftover.display()))?;
+        }
+    }
+    write(&part)?;
+    if path.exists() {
+        fs::rename(path, &old).with_context(|| format!("moving {} aside", path.display()))?;
+    }
+    fs::rename(&part, path).with_context(|| format!("moving {} into place", path.display()))?;
+    if let Some(folder) = path.parent()
+        && let Ok(folder) = fs::File::open(folder)
+    {
+        let _ = folder.sync_all();
+    }
+    if old.exists() {
+        fs::remove_dir_all(&old).with_context(|| format!("removing {}", old.display()))?;
+    }
+    Ok(())
+}
