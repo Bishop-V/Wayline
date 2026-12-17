@@ -27,6 +27,8 @@ rustPlatform.buildRustPackage {
       ../server/xtask
       ../server/config
       ../server/openapi.json
+      # The release tooling's tests read the changelog.
+      ../server/CHANGELOG.md
     ];
   };
 

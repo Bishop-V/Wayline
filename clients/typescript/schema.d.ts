@@ -43,6 +43,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/areas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One area
+         * @description A country, region, city or neighbourhood from this server's map data, with the larger areas
+         *     it is in and its outline. Outlines of large areas can be big, so ask with `outline=false`
+         *     when only the name and position are needed.
+         */
+        get: operations["area"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/isochrones": {
         parameters: {
             query?: never;
@@ -113,6 +135,28 @@ export interface paths {
         };
         /** This API's OpenAPI description, the same as `server/openapi.json` in the repository. */
         get: operations["openapi_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/places/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One place
+         * @description A place from this server's map data: its names, kind, address, the areas it is in, how to
+         *     reach it, opening hours, wheelchair access, when it was last checked, and every map tag. Ids
+         *     are the ones `/search` gives for results found in this server's index.
+         */
+        get: operations["place"];
         put?: never;
         post?: never;
         delete?: never;
@@ -361,7 +405,64 @@ export interface components {
              */
             us_aqi?: number | null;
         };
-        /** @description A GeoJSON `MultiPolygon` with longitude and latitude in degrees, simplified. */
+        /** @description The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood. */
+        AreaDetails: {
+            /** @description Whose data this is, to credit beside it. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The area's id, such as `osm:relation:62422`. */
+            id: string;
+            /**
+             * Format: double
+             * @description Latitude of its label point, in degrees.
+             */
+            lat: number;
+            /**
+             * Format: int64
+             * @description Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas.
+             */
+            level: number;
+            /**
+             * Format: double
+             * @description Longitude of its label point, in degrees.
+             */
+            lon: number;
+            /** @description Its name. */
+            name: string;
+            /** @description Every other name it goes by. */
+            other_names: string[];
+            outline?: components["schemas"]["Coverage"] | null;
+            /** @description The larger areas it is in, smallest first. */
+            parents: components["schemas"]["AreaName"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Its Wikidata item, such as `Q64`, for photos and quick facts. */
+            wikidata?: string | null;
+        };
+        /** @description An area a place or another area is in, named so a client can show it without asking again. */
+        AreaName: {
+            /** @description The area's id, such as `osm:relation:62422`, for `GET /areas/{id}`. */
+            id: string;
+            /**
+             * Format: int64
+             * @description Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas.
+             */
+            level: number;
+            /** @description Its name. */
+            name: string;
+        };
+        /** @description How to reach a place, as its map data gives it. */
+        Contact: {
+            /** @description Its email address. */
+            email?: string | null;
+            /** @description Its phone numbers, as written in the map data. */
+            phones?: string[];
+            /** @description Its web site. */
+            website?: string | null;
+        };
+        /**
+         * @description A GeoJSON `MultiPolygon` with longitude and latitude in degrees: the area a server or module
+         *     answers for, or an area's outline.
+         */
         Coverage: {
             /** @description Polygons, each a list of rings, each a closed list of `[longitude, latitude]` points. */
             coordinates: number[][][][];
@@ -489,6 +590,61 @@ export interface components {
             module: string;
             /** @description Why, in words. Never holds personal data. */
             reason: string;
+        };
+        /** @description The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data. */
+        PlaceDetails: {
+            /** @description Its address on one line, when the map data has one. */
+            address?: string | null;
+            /**
+             * @description The areas it is in, smallest first: a neighbourhood or city, then its region and
+             *     country.
+             */
+            areas: components["schemas"]["AreaName"][];
+            /** @description Whose data this is, to credit beside it. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The newest date someone confirmed the place in person, such as `2026-05-02`. */
+            check_date?: string | null;
+            /** @description How to reach it. */
+            contact: components["schemas"]["Contact"];
+            /** @description The food it serves, such as `pizza` or `vietnamese`. */
+            cuisine?: string[];
+            /** @description The place's id, such as `osm:node:123`. */
+            id: string;
+            /** @description What it is, as an OpenStreetMap value such as `cafe`, `park` or `university`. */
+            kind: string;
+            /** @description The day the place was last edited in the map data. */
+            last_edited?: string | null;
+            /**
+             * Format: double
+             * @description Latitude of its label point, in degrees.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Longitude of its label point, in degrees.
+             */
+            lon: number;
+            /** @description The name to show: the English name where there is one, otherwise the local name. */
+            name: string;
+            /**
+             * @description Its opening hours in the OpenStreetMap `opening_hours` format, read in the place's own
+             *     time zone.
+             */
+            opening_hours?: string | null;
+            /** @description Every other name it goes by, such as a short name or its name in the local language. */
+            other_names: string[];
+            /** @description The religion, for a place of worship. */
+            religion?: string | null;
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Every OpenStreetMap tag, for details this answer doesn't name yet. */
+            tags: {
+                [key: string]: string;
+            };
+            /** @description Whether a wheelchair user can get in: `yes`, `limited` or `no`, as the map data says. */
+            wheelchair?: string | null;
+            /** @description Its Wikidata item, such as `Q64`, for photos and a summary. */
+            wikidata?: string | null;
         };
         /** @description A server's privacy promise. */
         Privacy: {
@@ -933,6 +1089,50 @@ export interface operations {
             };
         };
     };
+    area: {
+        parameters: {
+            query?: {
+                /** @description Whether to include the outline; `true` when missing */
+                outline?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The area's id, such as `osm:relation:62422` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The area */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaDetails"];
+                };
+            };
+            /** @description `outline` is neither `true` nor `false` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description This server's data has no area with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     isochrones: {
         parameters: {
             query?: never;
@@ -1072,6 +1272,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    place: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceDetails"];
+                };
+            };
+            /** @description This server's data has no place with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

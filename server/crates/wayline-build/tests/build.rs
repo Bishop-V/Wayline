@@ -393,6 +393,44 @@ async fn an_extract_becomes_places_and_a_place_store() {
     .expect("areas near Nairobi");
     assert_eq!(near_nairobi, ["osm:relation:400", "osm:way:205"]);
 
+    // The server's reader answers from what the build wrote.
+    let reader = wayline_places::PlaceStore::open(&context.work.join(PLACE_STORE_FILE))
+        .await
+        .expect("the server opens the store");
+    let cafe = reader
+        .place("osm:node:1")
+        .await
+        .expect("a read")
+        .expect("the café");
+    assert_eq!(cafe.name, "Café Morgen");
+    assert_eq!(cafe.other_names, ["Morgen"]);
+    assert_eq!(
+        cafe.areas
+            .iter()
+            .map(|area| area.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Berlin"]
+    );
+    let county = reader
+        .area("osm:relation:400", true)
+        .await
+        .expect("a read")
+        .expect("the county");
+    assert_eq!(county.name, "Example County");
+    assert_eq!(
+        county
+            .parents
+            .iter()
+            .map(|area| area.id.as_str())
+            .collect::<Vec<_>>(),
+        ["osm:way:205"]
+    );
+    assert!(
+        county
+            .outline
+            .is_some_and(|outline| !outline.coordinates.is_empty())
+    );
+
     // The search index finds places, areas and addresses, each with the areas it's in.
     let index = SearchIndex::open(&context.work.join(SEARCH_INDEX_FOLDER)).expect("the index");
     let search = |text: &str| {

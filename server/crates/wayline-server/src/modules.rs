@@ -195,6 +195,9 @@ pub async fn build_modules(
     {
         modules.add_legacy(crate::legacy::search(&search));
     }
+    modules
+        .add::<wayline_places::Places>(settings, shared)
+        .await?;
     // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)

@@ -854,6 +854,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     setVehicles(data) { vehicles.clearLayers().addData(data); },
     setResultPins: poi.setResults,
     pinAnchor: poi.pinAnchor,
+    setSavedPins: poi.setSaved,
     setSearchArea(area) {
       searchArea.clearLayers();
       if (area) searchArea.addData(area);

@@ -621,6 +621,39 @@ curl -s -X POST "https://<your site>/wayline/api/wayline/v1/routes" \
   -d '{"mode":"walk","stops":[[<lon>,<lat>],[<lon>,<lat>]]}'
 ```
 
+## The Wayline server from releases
+
+The Wayline server (`wayline serve`) now has numbered releases ([releases](backend/releases.md)). On a NixOS host it runs from the repository's flake, pinned to a release tag, so updating the server is changing the tag and rebuilding. These steps put it on Wayline's own NixOS host; the web app, Valhalla, MOTIS and the Node accounts service stay as they are.
+
+1. **Free the name.** The NixOS module runs the server as `wayline.service`. If the web app (vite preview on `127.0.0.1:4173`) already runs under that name, rename its unit to `wayline-web` where it is defined, rebuild, and from then on restart `wayline-web` after building the site. Caddy reaches the web app by its address, so nothing else changes.
+2. **Add the flake input**, pinned to the release, in the host's `flake.nix`, and add the module and overlay to the host's modules as [server/RUNNING.md](../server/RUNNING.md#on-nixos) shows:
+
+   ```nix
+   inputs.wayline.url = "github:Bishop-V/Wayline/v0.1.0";
+   ```
+
+3. **Turn the server on** in the host's configuration. Leave `caddy.virtualHost` unset: the site's own Caddy and the preview server already pass `/api/wayline/` and `/.well-known/wayline-server` to `127.0.0.1:8100`, the server's default address.
+
+   ```nix
+   services.wayline = {
+     enable = true;
+     settings.server.identity = {
+       id = "<the site's domain>";
+       name = "<a name for the server>";
+       operator = "<who runs it>";
+       contact = "<how to reach them>";
+     };
+     roles = [ "context" "routing" ];   # weather and sign-in, and street routes through Valhalla on 127.0.0.1:8002
+   };
+   ```
+
+   Leave out `[modules.accounts]` while the Node accounts service answers `/api/account/*` ([Accounts in the Rust server](#accounts-in-the-rust-server)).
+4. **Build and switch:** `nix flake update wayline`, then `nixos-rebuild switch`. A wrong setting stops the build with the message `wayline check` gives. The program builds from source on the host the first time, which takes a few minutes.
+
+**Check:** `systemctl status wayline` is running, `wayline version` prints the release, and `curl -s http://127.0.0.1:8100/api/wayline/v1/meta` answers JSON with that `server_version`. The checks in [Weather, air quality and Wikimedia sign-in from the Wayline server](#weather-air-quality-and-wikimedia-sign-in-from-the-wayline-server) and [Street routes from the Wayline server](#street-routes-from-the-wayline-server) then pass on the public site.
+
+**Updating** to a later release: read its section in [server/CHANGELOG.md](../server/CHANGELOG.md) and do any **Upgrade steps**, change the tag in `inputs.wayline.url`, then run `nix flake update wayline` and `nixos-rebuild switch`. `wayline version --check` says whether a newer release is out. `nixos-rebuild switch --rollback` goes back.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
@@ -634,3 +667,4 @@ These steps were written from the repository, not run on the server:
 - Valhalla's disk, memory and time for North America (estimates), and the Docker image size.
 - Whether the server's OpenStreetMap extract (from BBBike by default) carries timestamps for "last edited".
 - Live calls to Transitous, Valhalla, OpenStreetMap and Wikimedia from the new code. None of these services was reachable from the machine the code was written on.
+- How the web app's unit and the host's flake are laid out on Wayline's own host, for [The Wayline server from releases](#the-wayline-server-from-releases).

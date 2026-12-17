@@ -160,6 +160,12 @@ Zoom numbers here are Google's. MapLibre's zoom is one lower for the same scale,
 | Recents shows each place with its category icon, the same icons the map uses. | 2026-12-12 | **Partly.** In the side bar and the Recents panel, a place with a category shows that category's map glyph in white on a tile of its pin colour; towns, areas and uncategorised places get a plain icon on a white tile (PR #64, [recents.ts](../../src/recents.ts)). A place with a photo still shows the photo instead. |
 | A place's photo leads wherever the place is shown with a picture: at the top of its place page, in the card that opens over its pin, and in Recents. Ash reported The Columbia in New Westminster showing a photo under Photos but not in those places. | 2026-12-14 | **Matches** (PR #76). Outside the imported photo index (any city outside the region), the place's own Commons photos, found through its Wikidata item with its main image first, now fill the cover, the pin card, Recents and the cards on a town's page. A place page waits up to 1.2 s for them; a photo that arrives later still becomes the cover and the Recents picture ([commons-live.ts](../../src/commons-live.ts)). Places with no Wikidata item and no indexed photo still have none. |
 
+## Saved lists
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| On the web, Save on a place page opens a small menu of your lists rather than saving straight away. Ash's screenshot shows Want to go, Favorites, Travel plans, Starred places and Saved places, each with its icon and the word Private under its name, a tick beside each list the place is on, and a New list row at the bottom. | 2026-12-14 | **Matches** ([saved-lists-ui.ts](../../src/saved-lists-ui.ts)). Save opens a picker of every list with its icon, name, "Private" and how many places it holds, a tick box for each, and a New list box. Wayline's starter lists are Favourites, Want to go, Trips and Saved places. |
+
 ## Keyboard
 
 | Seen in Google Maps | Seen | Wayline today |
