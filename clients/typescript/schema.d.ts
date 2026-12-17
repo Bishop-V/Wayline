@@ -189,6 +189,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/places/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A place's reviews
+         * @description Reviews of a place from [Mangrove](https://mangrove.reviews/), the open review service,
+         *     newest first, with its ratings summed up as stars. Mangrove reviews points on the map, so
+         *     the reviews kept are those that name the place's OpenStreetMap object, or that have its name
+         *     within 50 metres of it. Only reviews under CC BY 4.0, CC BY-SA 4.0 or CC BY-SA 3.0 are
+         *     kept, and generated ones are left out. `write_url` opens Mangrove's page to write one.
+         */
+        get: operations["reviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/reverse": {
         parameters: {
             query?: never;
@@ -722,6 +746,41 @@ export interface components {
             /** @description The server that answered. */
             source: components["schemas"]["Source"];
         };
+        /** @description One review of a place, from Mangrove's open reviews. */
+        PlaceReview: {
+            /** @description When it was written, as an RFC 3339 time in UTC. */
+            issued?: string | null;
+            /** @description Its licence, as an SPDX id such as `CC-BY-4.0`. */
+            license: string;
+            /** @description The name the reviewer gave. */
+            nickname?: string | null;
+            /** @description What the reviewer wrote. */
+            opinion?: string | null;
+            /**
+             * Format: int32
+             * @description The rating from 0 to 100, when it has one. Stars are `rating / 20`.
+             */
+            rating?: number | null;
+            /** @description The review's signature, which identifies it on Mangrove. */
+            signature: string;
+            /** @description The review on Mangrove's site. */
+            url: string;
+        };
+        /** @description The answer to `GET /api/wayline/v1/places/{id}/reviews`. */
+        PlaceReviews: {
+            /** @description Where the reviews came from. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The place's id. */
+            id: string;
+            /** @description Its reviews, newest first. */
+            reviews: components["schemas"]["PlaceReview"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Its ratings, summed up. */
+            summary: components["schemas"]["RatingSummary"];
+            /** @description Where to write a review of it on Mangrove's site. */
+            write_url: string;
+        };
         /** @description A server's privacy promise. */
         Privacy: {
             /**
@@ -766,6 +825,21 @@ export interface components {
             name: string;
             /** @description The provider's web page. */
             url: string;
+        };
+        /** @description The ratings of a place, summed up. */
+        RatingSummary: {
+            /**
+             * Format: double
+             * @description The average in stars, from 0 to 5 to one decimal place. Missing with no ratings.
+             */
+            average?: number | null;
+            /**
+             * Format: int32
+             * @description Reviews with a rating.
+             */
+            count: number;
+            /** @description The count for each number of stars, 5 first. */
+            stars: components["schemas"]["StarCount"][];
         };
         /** @description The answer to `GET /readyz`. */
         ReadyReport: {
@@ -1030,6 +1104,24 @@ export interface components {
             name: string;
             /** @description The server's id, as in its [`ServerDocument`]. */
             server: string;
+        };
+        /** @description How many reviews gave one number of stars. */
+        StarCount: {
+            /**
+             * Format: int32
+             * @description Reviews that gave it.
+             */
+            count: number;
+            /**
+             * Format: double
+             * @description Their share of the rated reviews, from 0 to 1.
+             */
+            share: number;
+            /**
+             * Format: int32
+             * @description From 1 to 5.
+             */
+            stars: number;
         };
         /**
          * @description How a street route is travelled.
@@ -1427,6 +1519,47 @@ export interface operations {
                 };
             };
             /** @description Wikimedia couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place's reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceReviews"];
+                };
+            };
+            /** @description This server's data has no place with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Mangrove couldn't be reached */
             503: {
                 headers: {
                     [name: string]: unknown;

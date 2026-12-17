@@ -6,6 +6,7 @@
 mod config;
 mod hours;
 mod photos;
+mod reviews;
 mod routes;
 mod store;
 
@@ -23,6 +24,7 @@ pub struct Places {
     source: Source,
     store: PlaceStore,
     photos: photos::Photos,
+    reviews: reviews::Reviews,
 }
 
 impl std::fmt::Debug for Places {
@@ -44,12 +46,18 @@ impl Module for Places {
             shared.upstream("commons", &config.http)?,
             config.wikidata_url,
             config.commons_url,
-            config.photo_cache_entries,
+            config.cache_entries,
+        );
+        let reviews = reviews::Reviews::new(
+            shared.upstream("mangrove", &config.http)?,
+            config.mangrove_url,
+            config.cache_entries,
         );
         Ok(Self {
             source: shared.source().clone(),
             store,
             photos,
+            reviews,
         })
     }
 
@@ -58,7 +66,8 @@ impl Module for Places {
     }
 
     async fn ready(&self) -> Readiness {
-        // Photos depend on Wikimedia; when it is down, only the photo endpoint says so.
+        // Photos and reviews depend on Wikimedia and Mangrove; when one is down, only its endpoint
+        // says so.
         if self.store.ping().await {
             Readiness::Ready
         } else {

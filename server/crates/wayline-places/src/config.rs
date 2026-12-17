@@ -12,8 +12,10 @@ pub struct Config {
     pub wikidata_url: String,
     /// Wikimedia Commons' Action API address, or a mirror of it, for its photos.
     pub commons_url: String,
-    /// The most places whose photo lists are kept at once.
-    pub photo_cache_entries: usize,
+    /// Mangrove's reviews address, or a mirror of it.
+    pub mangrove_url: String,
+    /// The most places whose photo lists, and separately review lists, are kept at once.
+    pub cache_entries: usize,
     /// Limits for each outside service.
     pub http: UpstreamSettings,
 }
@@ -24,7 +26,8 @@ impl Default for Config {
             store: String::new(),
             wikidata_url: "https://www.wikidata.org/w/api.php".to_owned(),
             commons_url: "https://commons.wikimedia.org/w/api.php".to_owned(),
-            photo_cache_entries: 10_000,
+            mangrove_url: "https://api.mangrove.reviews/reviews".to_owned(),
+            cache_entries: 10_000,
             http: UpstreamSettings::default(),
         }
     }
@@ -44,13 +47,14 @@ impl Validate for Config {
         for (key, url) in [
             ("wikidata_url", &self.wikidata_url),
             ("commons_url", &self.commons_url),
+            ("mangrove_url", &self.mangrove_url),
         ] {
             if !(url.starts_with("https://") || url.starts_with("http://")) {
                 return Err(format!("`{key}` must be an http:// or https:// address"));
             }
         }
-        if !(16..=1_000_000).contains(&self.photo_cache_entries) {
-            return Err("`photo_cache_entries` must be between 16 and 1000000".to_owned());
+        if !(16..=1_000_000).contains(&self.cache_entries) {
+            return Err("`cache_entries` must be between 16 and 1000000".to_owned());
         }
         self.http.validate()
     }

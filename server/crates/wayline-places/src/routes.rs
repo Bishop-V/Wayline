@@ -13,7 +13,9 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use wayline_kit::ApiProblem;
-use wayline_model::{AreaDetails, PlaceDetails, PlacePhotos, Problem, ProblemKind, Provider};
+use wayline_model::{
+    AreaDetails, PlaceDetails, PlacePhotos, PlaceReviews, Problem, ProblemKind, Provider,
+};
 
 use crate::Places;
 
@@ -28,6 +30,7 @@ pub(crate) fn router(module: Arc<Places>) -> Router {
     Router::new()
         .route("/places/{id}", get(place))
         .route("/places/{id}/photos", get(photos))
+        .route("/places/{id}/reviews", get(reviews))
         .route("/areas/{id}", get(area))
         // cargo xtask new-endpoint adds routes above this line.
         .with_state(module)
@@ -42,6 +45,7 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
         paths(
             place,
             photos,
+            reviews,
             area,
             // cargo xtask new-endpoint adds paths above this line.
         ),
@@ -54,6 +58,10 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::OpenStatus,
             wayline_model::PlacePhotos,
             wayline_model::PlacePhoto,
+            wayline_model::PlaceReviews,
+            wayline_model::PlaceReview,
+            wayline_model::RatingSummary,
+            wayline_model::StarCount,
             wayline_model::Coverage,
             wayline_model::CoverageType,
             wayline_model::Provider,
@@ -236,6 +244,63 @@ pub(crate) async fn photos(
                 name: "Wikimedia Commons".to_owned(),
                 url: "https://commons.wikimedia.org".to_owned(),
                 licence: "each photo's own".to_owned(),
+            }],
+        }),
+    ))
+}
+
+/// How long a client may keep a place's reviews: a new review shows up within this.
+const REVIEWS_MAX_AGE: u32 = 900;
+
+/// A place's reviews
+///
+/// Reviews of a place from [Mangrove](https://mangrove.reviews/), the open review service,
+/// newest first, with its ratings summed up as stars. Mangrove reviews points on the map, so
+/// the reviews kept are those that name the place's OpenStreetMap object, or that have its name
+/// within 50 metres of it. Only reviews under CC BY 4.0, CC BY-SA 4.0 or CC BY-SA 3.0 are
+/// kept, and generated ones are left out. `write_url` opens Mangrove's page to write one.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/places/{id}/reviews",
+    tag = "places",
+    params(
+        ("id" = String, Path, description = "The place's id, such as `osm:node:123`"),
+    ),
+    responses(
+        (status = 200, description = "The place's reviews", body = PlaceReviews),
+        (status = 404, description = "This server's data has no place with that id", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Mangrove couldn't be reached", body = wayline_model::Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn reviews(
+    State(places): State<Arc<Places>>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiProblem> {
+    let place = places
+        .store
+        .place(&id)
+        .await
+        .map_err(|error| failed(&error))?
+        .ok_or_else(|| not_found("place"))?;
+    let subject = crate::reviews::Subject {
+        id: &place.id,
+        name: &place.name,
+        lat: place.lat,
+        lon: place.lon,
+    };
+    let reviews = places.reviews.of(&subject).await?;
+    Ok(cached(
+        REVIEWS_MAX_AGE,
+        Json(PlaceReviews {
+            source: places.source.clone(),
+            id: place.id.clone(),
+            summary: crate::reviews::summary(&reviews),
+            reviews: reviews.as_ref().clone(),
+            write_url: crate::reviews::write_url(&subject),
+            attribution: vec![Provider {
+                name: "Mangrove".to_owned(),
+                url: "https://mangrove.reviews".to_owned(),
+                licence: "each review's own".to_owned(),
             }],
         }),
     ))

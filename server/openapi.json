@@ -430,6 +430,59 @@
         }
       }
     },
+    "/api/wayline/v1/places/{id}/reviews": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "A place's reviews",
+        "description": "Reviews of a place from [Mangrove](https://mangrove.reviews/), the open review service,\nnewest first, with its ratings summed up as stars. Mangrove reviews points on the map, so\nthe reviews kept are those that name the place's OpenStreetMap object, or that have its name\nwithin 50 metres of it. Only reviews under CC BY 4.0, CC BY-SA 4.0 or CC BY-SA 3.0 are\nkept, and generated ones are left out. `write_url` opens Mangrove's page to write one.",
+        "operationId": "reviews",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The place's id, such as `osm:node:123`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place's reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceReviews"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no place with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Mangrove couldn't be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/reverse": {
       "get": {
         "tags": [
@@ -1719,6 +1772,103 @@
           }
         }
       },
+      "PlaceReview": {
+        "type": "object",
+        "description": "One review of a place, from Mangrove's open reviews.",
+        "required": [
+          "signature",
+          "license",
+          "url"
+        ],
+        "properties": {
+          "issued": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was written, as an RFC 3339 time in UTC."
+          },
+          "license": {
+            "type": "string",
+            "description": "Its licence, as an SPDX id such as `CC-BY-4.0`."
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the reviewer gave."
+          },
+          "opinion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the reviewer wrote."
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The rating from 0 to 100, when it has one. Stars are `rating / 20`.",
+            "minimum": 0
+          },
+          "signature": {
+            "type": "string",
+            "description": "The review's signature, which identifies it on Mangrove."
+          },
+          "url": {
+            "type": "string",
+            "description": "The review on Mangrove's site."
+          }
+        }
+      },
+      "PlaceReviews": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/places/{id}/reviews`.",
+        "required": [
+          "source",
+          "id",
+          "summary",
+          "reviews",
+          "write_url",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Where the reviews came from."
+          },
+          "id": {
+            "type": "string",
+            "description": "The place's id."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceReview"
+            },
+            "description": "Its reviews, newest first."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RatingSummary",
+            "description": "Its ratings, summed up."
+          },
+          "write_url": {
+            "type": "string",
+            "description": "Where to write a review of it on Mangrove's site."
+          }
+        }
+      },
       "Privacy": {
         "type": "object",
         "description": "A server's privacy promise.",
@@ -1798,6 +1948,37 @@
           "url": {
             "type": "string",
             "description": "The provider's web page."
+          }
+        }
+      },
+      "RatingSummary": {
+        "type": "object",
+        "description": "The ratings of a place, summed up.",
+        "required": [
+          "count",
+          "stars"
+        ],
+        "properties": {
+          "average": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The average in stars, from 0 to 5 to one decimal place. Missing with no ratings."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reviews with a rating.",
+            "minimum": 0
+          },
+          "stars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StarCount"
+            },
+            "description": "The count for each number of stars, 5 first."
           }
         }
       },
@@ -2398,6 +2579,34 @@
           "server": {
             "type": "string",
             "description": "The server's id, as in its [`ServerDocument`]."
+          }
+        }
+      },
+      "StarCount": {
+        "type": "object",
+        "description": "How many reviews gave one number of stars.",
+        "required": [
+          "stars",
+          "count",
+          "share"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reviews that gave it.",
+            "minimum": 0
+          },
+          "share": {
+            "type": "number",
+            "format": "double",
+            "description": "Their share of the rated reviews, from 0 to 1."
+          },
+          "stars": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From 1 to 5.",
+            "minimum": 0
           }
         }
       },

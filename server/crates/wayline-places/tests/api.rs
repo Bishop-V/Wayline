@@ -1,5 +1,6 @@
-//! `/places/{id}`, `/places/{id}/photos` and `/areas/{id}` over a small place store written
-//! here, with places and areas from more than one country, and a stand-in for Wikimedia.
+//! `/places/{id}`, its photos and reviews, and `/areas/{id}` over a small place store written
+//! here, with places and areas from more than one country, and stand-ins for Wikimedia and
+//! Mangrove.
 
 use std::{
     net::SocketAddr,
@@ -170,6 +171,7 @@ async fn app_with_wikimedia(store: &Path, wikimedia: SocketAddr) -> Router {
         store: store.display().to_string(),
         wikidata_url: format!("http://{wikimedia}/wikidata"),
         commons_url: format!("http://{wikimedia}/commons"),
+        mangrove_url: format!("http://{wikimedia}/mangrove"),
         ..Config::default()
     };
     let module = Places::build(config, &Shared::new())
@@ -422,11 +424,41 @@ async fn commons(
     Json(json!({"query": {"pages": pages}}))
 }
 
+async fn mangrove(
+    State(asked): State<Asked>,
+    headers: HeaderMap,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    note(&asked, &headers);
+    let bbox: Vec<f64> = query["bbox"]
+        .split(',')
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    // The box is west, south, east, north, and holds the café.
+    assert!(bbox[0] < -9.16 && bbox[2] > -9.16 && bbox[1] < 38.71 && bbox[3] > 38.71);
+    Json(json!({"reviews": [
+        {"signature": "old", "payload": {
+            "sub": "geo:38.7101,-9.1601?q=Caf%C3%A9%20Estrela&u=30",
+            "rating": 60, "iat": 1_700_000_000, "metadata": {"nickname": "Rui"},
+        }},
+        {"signature": "new", "payload": {
+            "sub": "geo:38.7102,-9.1602?q=Somewhere%20else",
+            "rating": 100, "opinion": "Best pastries", "iat": 1_760_000_000,
+            "metadata": {"osm_id": "node/10", "license": "CC-BY-SA-4.0"},
+        }},
+        {"signature": "neighbour", "payload": {
+            "sub": "geo:38.7102,-9.1602?q=Bakery",
+            "rating": 20, "iat": 1_760_000_000, "metadata": {},
+        }},
+    ]}))
+}
+
 async fn fake_wikimedia() -> (SocketAddr, Asked) {
     let asked = Asked::default();
     let app = Router::new()
         .route("/wikidata", route_get(wikidata))
         .route("/commons", route_get(commons))
+        .route("/mangrove", route_get(mangrove))
         .with_state(asked.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -503,4 +535,62 @@ async fn photos_say_so_when_wikimedia_cannot_be_reached() {
     let (status, cache, problem) = get(&app, "/places/osm:node:10/photos").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
     assert_ne!(cache.as_deref(), Some("public, max-age=3600"));
+}
+
+#[tokio::test]
+async fn reviews_are_those_about_the_place_newest_first_with_a_summary() {
+    let (mangrove, asked) = fake_wikimedia().await;
+    let app = app_with_wikimedia(
+        &write_store("reviews", STORE_SCHEMA_VERSION).await,
+        mangrove,
+    )
+    .await;
+    let (status, cache, answer) = get(&app, "/places/osm:node:10/reviews").await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(cache.as_deref(), Some("public, max-age=900"));
+    let signatures: Vec<&str> = answer["reviews"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|review| review["signature"].as_str())
+        .collect();
+    assert_eq!(
+        signatures,
+        ["new", "old"],
+        "the bakery's review isn't the café's"
+    );
+    assert_eq!(answer["reviews"][0]["license"], "CC-BY-SA-4.0");
+    assert_eq!(answer["reviews"][1]["nickname"], "Rui");
+    assert_eq!(answer["summary"]["average"], 4.0);
+    assert_eq!(answer["summary"]["count"], 2);
+    assert_eq!(
+        answer["summary"]["stars"][0],
+        json!({"stars": 5, "count": 1, "share": 0.5})
+    );
+    assert!(
+        answer["write_url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("https://mangrove.reviews/search?sub=geo%3A"))
+    );
+    assert_eq!(answer["attribution"][0]["name"], "Mangrove");
+    assert_eq!(
+        get(&app, "/places/osm:node:10/reviews").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        asked.count.load(Ordering::SeqCst),
+        1,
+        "kept for the second visitor"
+    );
+    assert_eq!(
+        asked.leaked.load(Ordering::SeqCst),
+        0,
+        "nothing of the visitor's"
+    );
+
+    let down = crate::app(&write_store("reviews-down", STORE_SCHEMA_VERSION).await).await;
+    assert_eq!(
+        get(&down, "/places/osm:node:10/reviews").await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
 }

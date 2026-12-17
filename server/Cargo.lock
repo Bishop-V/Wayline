@@ -3469,6 +3469,7 @@ dependencies = [
  "toml",
  "tower",
  "tracing",
+ "url",
  "utoipa",
  "wayline-kit",
  "wayline-model",

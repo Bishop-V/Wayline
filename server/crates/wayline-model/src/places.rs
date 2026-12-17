@@ -180,3 +180,66 @@ pub struct PlacePhotos {
     /// Where the list came from.
     pub attribution: Vec<Provider>,
 }
+
+/// One review of a place, from Mangrove's open reviews.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PlaceReview {
+    /// The review's signature, which identifies it on Mangrove.
+    pub signature: String,
+    /// The rating from 0 to 100, when it has one. Stars are `rating / 20`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    /// What the reviewer wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinion: Option<String>,
+    /// The name the reviewer gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    /// When it was written, as an RFC 3339 time in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued: Option<String>,
+    /// Its licence, as an SPDX id such as `CC-BY-4.0`.
+    pub license: String,
+    /// The review on Mangrove's site.
+    pub url: String,
+}
+
+/// How many reviews gave one number of stars.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct StarCount {
+    /// From 1 to 5.
+    pub stars: u8,
+    /// Reviews that gave it.
+    pub count: u32,
+    /// Their share of the rated reviews, from 0 to 1.
+    pub share: f64,
+}
+
+/// The ratings of a place, summed up.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct RatingSummary {
+    /// The average in stars, from 0 to 5 to one decimal place. Missing with no ratings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub average: Option<f64>,
+    /// Reviews with a rating.
+    pub count: u32,
+    /// The count for each number of stars, 5 first.
+    pub stars: Vec<StarCount>,
+}
+
+/// The answer to `GET /api/wayline/v1/places/{id}/reviews`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct PlaceReviews {
+    /// The server that answered.
+    pub source: Source,
+    /// The place's id.
+    pub id: String,
+    /// Its ratings, summed up.
+    pub summary: RatingSummary,
+    /// Its reviews, newest first.
+    pub reviews: Vec<PlaceReview>,
+    /// Where to write a review of it on Mangrove's site.
+    pub write_url: String,
+    /// Where the reviews came from.
+    pub attribution: Vec<Provider>,
+}
