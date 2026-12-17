@@ -30,7 +30,7 @@ function frame(overrides: Partial<PinFrame> = {}): PinFrame {
       { id: 'b', place: park, x: 50, y: 50, label: { side: 'center', text: "Prince's Island Park" } },
       { id: 'c', place: parking, x: 90, y: 90, label: { side: '', text: 'Lot 4' } },
     ],
-    width: 400, height: 300, rem: 16, panning: false, resultKeys: new Set(), dotKeys: new Set(), emphasize: false, ...overrides,
+    width: 400, height: 300, rem: 16, panning: false, resultKeys: new Set(), dotKeys: new Set(), emphasize: false, savedMarks: new Map(), ...overrides,
   };
 }
 
@@ -158,4 +158,17 @@ test('a single search result, or the selected one, keeps Wayline\'s own pin', ()
   const chosen = pins.pinFeatures(frame({ resultKeys: new Set(['a', 'c']), selectedKey: 'a' }), 'light', () => 1).features;
   assert.match(chosen[0].properties.icon, /:selected:cafe:/);
   assert.match(chosen[2].properties.icon, /:result-pin:parking:/);
+});
+
+test('a place on a list shown on the map takes the list\'s pin, unless it is selected', () => {
+  const mark = { key: 'heart:#c2185b', glyph: { character: '❤' }, color: '#c2185b', list: 'Favourites' };
+  const marks = new Map([['a', mark], ['b', mark], ['c', mark]]);
+  const { features } = pins.pinFeatures(frame({ savedMarks: marks, selectedKey: 'b' }), 'light', () => 1);
+  const [cafePin, parkPin, parkingPin] = features.map(({ properties }) => properties);
+  assert.match(cafePin.icon, /:saved:heart:#c2185b$/);
+  assert.equal(cafePin.ink, pins.pinInk('#c2185b', 'light'));
+  // The selected place keeps the red pin.
+  assert.match(parkPin.icon, /:selected:park:/);
+  // A saved car park is drawn as a list pin, not as the round parking badge.
+  assert.match(parkingPin.icon, /:saved:/);
 });

@@ -801,6 +801,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       map.setStyle(mapStyle(value), { diff: false });
     },
     setResultPins: poi.setResults,
+    setSavedPins: poi.setSaved,
     highlightPlace: poi.highlightPlace,
     pinAnchor: poi.pinAnchor,
     setSearchArea(next) {
