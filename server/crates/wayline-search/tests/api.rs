@@ -25,6 +25,9 @@ const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
      "properties":{"osm_type":"R","osm_id":5,"osm_key":"place","osm_value":"city","type":"city",
                    "name":"Faraway","state":"Coastal","country":"Elsewhere"}}]}"#;
 
+/// The geocoder's answer when it finds nothing.
+const NOTHING: &str = r#"{"type":"FeatureCollection","features":[]}"#;
+
 type Asked = Arc<Mutex<Vec<String>>>;
 
 async fn fake_geocoder() -> (SocketAddr, Asked) {
@@ -34,11 +37,17 @@ async fn fake_geocoder() -> (SocketAddr, Asked) {
             "/api/",
             get(
                 |State(asked): State<Asked>, RawQuery(query): RawQuery| async move {
+                    let query = query.unwrap_or_default();
+                    let answer = if query.starts_with("q=nowhere") {
+                        NOTHING
+                    } else {
+                        WORLDWIDE
+                    };
                     asked
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .push(query.unwrap_or_default());
-                    ([(header::CONTENT_TYPE, "application/json")], WORLDWIDE).into_response()
+                        .push(query);
+                    ([(header::CONTENT_TYPE, "application/json")], answer).into_response()
                 },
             ),
         )
@@ -177,6 +186,11 @@ async fn search_reads_the_index_and_asks_worldwide_only_when_it_has_nothing() {
     // The geocoder gets the words and a rounded position, nothing more.
     let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert_eq!(asked, ["q=faraway&lang=en&lat=43.7&lon=-70.3&limit=10"]);
+    // Finding nothing anywhere is kept only briefly, since the map data may catch up.
+    let (status, cache, answer) = get_json(&app, "/search?q=nowhere").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=60"));
+    assert!(ids(&answer).is_empty());
 }
 
 #[tokio::test]

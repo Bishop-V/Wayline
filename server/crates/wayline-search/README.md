@@ -14,7 +14,7 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 | `GET /search/suggest?q=&lat=&lon=&limit=` | The same while typing: the last word may be cut short once it has two letters. 5 by default, at most 10. Reads the index alone, since a shared geocoder allowing one call a second can't keep up with key presses |
 | `GET /reverse?lat=&lon=` | The nearest address within 60 m and the nearest place within 40 m, with the areas they're in. Reads the index alone, so a visitor's exact position never leaves the server. `covered` is false when there is no index |
 
-Results have an `id` (`osm:node:1`), a `type` (`place`, `area` or `address`), a `name`, a `kind` for places (an OpenStreetMap value such as `cafe`), `lat` and `lon`, and `areas` (smallest first). Answers from the index may be cached for 5 minutes, answers from the fallback for an hour. Bad parameters are `invalid-request` problems; a fallback that is busy or down, when the index had nothing, is `upstream-unavailable` with `Retry-After`.
+Results have an `id` (`osm:node:1`), a `type` (`place`, `area` or `address`), a `name`, a `kind` for places (an OpenStreetMap value such as `cafe`), `lat` and `lon`, and `areas` (smallest first). Answers from the index may be cached for 5 minutes, answers from the fallback for an hour, or a minute when it found nothing. Only a name search the index can't answer leaves the server, as its words and a position rounded to a tenth of a degree. Bad parameters are `invalid-request` problems; a fallback that is busy or down, when the index had nothing, is `upstream-unavailable` with `Retry-After`.
 
 ## Settings
 

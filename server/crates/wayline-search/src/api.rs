@@ -39,6 +39,8 @@ const INDEX_MAX_AGE: u32 = 300;
 const CATEGORIES_MAX_AGE: u32 = 86_400;
 /// The same for answers from the worldwide geocoder, which the server keeps for hours itself.
 const WORLDWIDE_MAX_AGE: u32 = 3_600;
+/// How long an answer that found nothing anywhere may be kept, in seconds.
+const NOTHING_FOUND_MAX_AGE: u32 = 60;
 
 pub(crate) fn openstreetmap() -> Provider {
     Provider {
@@ -269,7 +271,11 @@ pub(crate) async fn search(
         };
         results = photon::results(&body);
         attribution.push(photon_provider());
-        max_age = WORLDWIDE_MAX_AGE;
+        max_age = if results.is_empty() {
+            NOTHING_FOUND_MAX_AGE
+        } else {
+            WORLDWIDE_MAX_AGE
+        };
     }
     let answer = SearchResults {
         source: search.source.clone(),
