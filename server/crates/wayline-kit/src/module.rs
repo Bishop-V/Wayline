@@ -87,6 +87,7 @@ pub struct Shared {
     http: HttpClient,
     metrics: Arc<Metrics>,
     source: Source,
+    coverage: Vec<Vec<[f64; 2]>>,
 }
 
 impl Default for Shared {
@@ -110,6 +111,7 @@ impl Shared {
                 server: "wayline.test".to_owned(),
                 name: "Wayline".to_owned(),
             },
+            coverage: Vec::new(),
         }
     }
 
@@ -125,6 +127,20 @@ impl Shared {
     /// sets it, the development identity `wayline.test`.
     pub fn source(&self) -> &Source {
         &self.source
+    }
+
+    /// The same services, for a module that answers only inside `coverage`: closed
+    /// `[longitude, latitude]` rings from its own settings section, or else the server's.
+    #[must_use]
+    pub fn with_coverage(mut self, coverage: Vec<Vec<[f64; 2]>>) -> Self {
+        self.coverage = coverage;
+        self
+    }
+
+    /// The area this module answers for, as closed outer rings. Empty means no stated limit.
+    /// Check a position with [`crate::covers`].
+    pub fn coverage(&self) -> &[Vec<[f64; 2]>] {
+        &self.coverage
     }
 
     /// The metrics modules and their upstreams record into.
