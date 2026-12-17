@@ -11,6 +11,7 @@ mod api;
 mod categories;
 mod index;
 mod photon;
+mod read_only;
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 

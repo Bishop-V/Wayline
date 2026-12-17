@@ -34,11 +34,16 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../server/Cargo.lock;
 
+  # The server, and the data builder that writes its search index and place store.
   cargoBuildFlags = [
     "--package"
     "wayline-server"
     "--bin"
     "wayline"
+    "--package"
+    "wayline-build"
+    "--bin"
+    "wayline-build"
   ];
   cargoTestFlags = [ "--workspace" ];
   # Accounts keep their data in SQLite; the build links nixpkgs' library.
