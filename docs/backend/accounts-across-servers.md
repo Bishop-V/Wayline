@@ -23,13 +23,13 @@ How a person's account works when there are many Wayline servers: who they are, 
 - **Only home servers hold accounts.** People sign in there with a password, OpenStreetMap or, later, a fediverse account. **Decided.**
 - **Other servers never hold accounts.** A server that needs a sign-in checks a short-lived signed pass from the person's home server. Public servers need nothing. **Decided** in outline; the pass format is **Proposed**.
 - **Saved places belong to the person's list, not to the servers the places came from.** The list lives on the device, with a private synced copy on the home server. Other servers never see it. With the default key, the home server's operator could read it; private sync closes that. **Decided.**
-- **Private by default.** Saved places, lists and history are never public unless the person shares them. **Decided.**
+- **Private from other servers and the public by default.** Saved places, lists and history are never public and never reach other servers unless the person shares them. With the default key, the home server's operator can read them; private sync keeps them from the operator too. **Decided.**
 - **The home server holds the key for synced lists by default**, so a new device just works after sign-in. People can turn on private sync, where only their devices can read the list. **Decided.**
 - **Servers stay light.** A home server is today's accounts module plus a few small endpoints. A server that only checks passes needs no database for it. **Decided.**
 
 ## The Wayline address
 
-**Decided.** An address has two parts: a username, then `@`, then the domain of the home server. The username follows today's rules (lower case when compared, unique on that server). The domain is the server's id from its [server document](federation.md#what-a-server-tells-others), which is normally its own domain.
+**Decided.** An address has two parts: a username, then `@`, then the domain of the home server. The username follows today's rules: 3 to 32 plain letters (a to z), numbers, dots, dashes or underscores, starting with a letter or number, compared in lower case and unique on that server. Every one of those characters is allowed as-is in a WebFinger `acct:` address, so today's usernames need no change. The domain is the server's id from its [server document](federation.md#what-a-server-tells-others), which is normally its own domain.
 
 ### Finding the home server
 
@@ -44,7 +44,7 @@ The answer is a small JSON document that names the account and links to:
 - the home server's [server document](federation.md#what-a-server-tells-others) at `/.well-known/wayline-server`, and
 - the sign-in issuer, with OpenID Connect's standard link type (`http://openid.net/specs/connect/1.0/issuer`), so the sign-in steps below can be found without anything Wayline-specific.
 
-WebFinger answers only for accounts that exist and gives nothing else about them: no display name, no OpenStreetMap link, no saved places. That lets anyone check whether a username exists on a server, as with email and Mastodon. This is accepted, because the address is meant to be shared, and the answer is rate limited per visitor like sign-in attempts so nobody can list a server's accounts quickly. A server can turn the WebFinger answer off for accounts that don't want to be found; sign-in then needs the full address typed in, which it does anyway.
+WebFinger answers only for accounts that exist and gives nothing else about them: no display name, no OpenStreetMap link, no saved places. That lets anyone check whether a username exists on a server, as with email and Mastodon. This is accepted, because the address is meant to be shared, and the answer is rate limited per visitor like sign-in attempts so nobody can list a server's accounts quickly. Each account can turn its WebFinger answer off in the Account dialog, and an operator can turn WebFinger off for the whole server; sign-in then needs the full address typed in, which it does anyway.
 
 ### What the person types
 
@@ -89,15 +89,16 @@ A server whose document says `access: sign-in` (a campus's private floor plans, 
 
 What keeps this light:
 
-- **No registration between servers.** A server's client id is the address of its own server document, as in OAuth's [client ID metadata documents](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/), so a home server needs no list of servers it knows.
+- **No registration between servers.** A server's client id is the address of its own server document, as in OAuth's [client ID metadata documents](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/), so a home server needs no list of servers it knows. That document lists the server's redirect addresses, and the home server sends a pass only to a redirect address that matches one of them exactly, so nobody else can catch it.
+- **Safe fetching.** Home servers fetch client documents, and checking servers fetch WebFinger answers and key sets, through the shared outbound client with the same guards: HTTPS only, no private or local network addresses, and limits on size and time.
 - **The checking side needs no accounts.** Checking a pass is a signature check and two comparisons. It lives in `wayline-kit`, shared by every module, so a server that only checks passes doesn't switch on `accounts`.
 - **Who may come in** is a setting on the checking server: anyone with a valid pass, addresses on listed home servers (`*@staff.example.edu`), or listed addresses.
-- **Passes are short-lived** because they can't be revoked once issued. They are a different thing from the home server's own sessions and device tokens, which stay revocable at once as [the API](api.md#authentication) says. A person who signs out everywhere, or revokes a server, gets no new passes. The session the other server gave in exchange outlives the pass and ends by that server's own rules, so someone removed at their home server, or from the server's allowed list, can keep access there until that session expires. Servers that hold private data should keep those sessions short, such as a day, and ask for a new pass after that.
+- **Passes are short-lived** because they can't be revoked once issued. They are a different thing from the home server's own sessions and device tokens, which stay revocable at once as [the API](api.md#authentication) says. A person who signs out everywhere, or revokes a server, gets no new passes. The session the other server gave in exchange outlives the pass and ends by that server's own rules, so someone removed at their home server, or from the server's allowed list, can keep access there until that session expires. So servers with `access: sign-in` keep those sessions to a day at most and then ask for a new pass (**Proposed** as a rule `wayline check` enforces).
 - **Public servers need nothing.** Most servers (search, routing, transit, live data) never ask who anyone is.
 
 ## Saved places and lists
 
-**Decided:** saved places belong to the person's list, the list lives on the device with a private synced copy on the home server, and it is private by default.
+**Decided:** saved places belong to the person's list, the list lives on the device with a private synced copy on the home server, and it is private from other servers and the public by default.
 
 ### What an entry holds
 
