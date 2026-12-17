@@ -30,6 +30,7 @@ wayline-context.workspace = true
 wayline-routing.workspace = true
 wayline-search.workspace = true
 wayline-kit.workspace = true
+wayline-places.workspace = true
 wayline-model.workspace = true
 
 [lints]

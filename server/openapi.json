@@ -95,6 +95,68 @@
         }
       }
     },
+    "/api/wayline/v1/areas/{id}": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "One area",
+        "description": "A country, region, city or neighbourhood from this server's map data, with the larger areas\nit is in and its outline. Outlines of large areas can be big, so ask with `outline=false`\nwhen only the name and position are needed.",
+        "operationId": "area",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The area's id, such as `osm:relation:62422`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outline",
+            "in": "query",
+            "description": "Whether to include the outline; `true` when missing",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`outline` is neither `true` nor `false`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no area with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/isochrones": {
       "post": {
         "tags": [
@@ -248,6 +310,49 @@
             "description": "The OpenAPI description of this API",
             "content": {
               "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/places/{id}": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "One place",
+        "description": "A place from this server's map data: its names, kind, address, the areas it is in, how to\nreach it, opening hours, wheelchair access, when it was last checked, and every map tag. Ids\nare the ones `/search` gives for results found in this server's index.",
+        "operationId": "place",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The place's id, such as `osm:node:123`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no place with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
             }
           }
         }
@@ -843,9 +948,143 @@
           }
         }
       },
+      "AreaDetails": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood.",
+        "required": [
+          "source",
+          "id",
+          "name",
+          "other_names",
+          "level",
+          "lat",
+          "lon",
+          "parents",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Whose data this is, to credit beside it."
+          },
+          "id": {
+            "type": "string",
+            "description": "The area's id, such as `osm:relation:62422`."
+          },
+          "lat": {
+            "type": "number",
+            "format": "double",
+            "description": "Latitude of its label point, in degrees."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas."
+          },
+          "lon": {
+            "type": "number",
+            "format": "double",
+            "description": "Longitude of its label point, in degrees."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "other_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other name it goes by."
+          },
+          "outline": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Coverage",
+                "description": "Its outline, left out when the request asks for `outline=false`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaName"
+            },
+            "description": "The larger areas it is in, smallest first."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          },
+          "wikidata": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its Wikidata item, such as `Q64`, for photos and quick facts."
+          }
+        }
+      },
+      "AreaName": {
+        "type": "object",
+        "description": "An area a place or another area is in, named so a client can show it without asking again.",
+        "required": [
+          "id",
+          "name",
+          "level"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The area's id, such as `osm:relation:62422`, for `GET /areas/{id}`."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          }
+        }
+      },
+      "Contact": {
+        "type": "object",
+        "description": "How to reach a place, as its map data gives it.",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its email address."
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its phone numbers, as written in the map data."
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its web site."
+          }
+        }
+      },
       "Coverage": {
         "type": "object",
-        "description": "A GeoJSON `MultiPolygon` with longitude and latitude in degrees, simplified.",
+        "description": "A GeoJSON `MultiPolygon` with longitude and latitude in degrees: the area a server or module\nanswers for, or an area's outline.",
         "required": [
           "type",
           "coordinates"
@@ -1137,6 +1376,142 @@
           "reason": {
             "type": "string",
             "description": "Why, in words. Never holds personal data."
+          }
+        }
+      },
+      "PlaceDetails": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data.",
+        "required": [
+          "source",
+          "id",
+          "name",
+          "other_names",
+          "kind",
+          "lat",
+          "lon",
+          "areas",
+          "contact",
+          "tags",
+          "attribution"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its address on one line, when the map data has one."
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaName"
+            },
+            "description": "The areas it is in, smallest first: a neighbourhood or city, then its region and\ncountry."
+          },
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Whose data this is, to credit beside it."
+          },
+          "check_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest date someone confirmed the place in person, such as `2026-05-02`."
+          },
+          "contact": {
+            "$ref": "#/components/schemas/Contact",
+            "description": "How to reach it."
+          },
+          "cuisine": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The food it serves, such as `pizza` or `vietnamese`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The place's id, such as `osm:node:123`."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is, as an OpenStreetMap value such as `cafe`, `park` or `university`."
+          },
+          "last_edited": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The day the place was last edited in the map data."
+          },
+          "lat": {
+            "type": "number",
+            "format": "double",
+            "description": "Latitude of its label point, in degrees."
+          },
+          "lon": {
+            "type": "number",
+            "format": "double",
+            "description": "Longitude of its label point, in degrees."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name to show: the English name where there is one, otherwise the local name."
+          },
+          "opening_hours": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its opening hours in the OpenStreetMap `opening_hours` format, read in the place's own\ntime zone."
+          },
+          "other_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other name it goes by, such as a short name or its name in the local language."
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The religion, for a place of worship."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          },
+          "tags": {
+            "type": "object",
+            "description": "Every OpenStreetMap tag, for details this answer doesn't name yet.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "wheelchair": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whether a wheelchair user can get in: `yes`, `limited` or `no`, as the map data says."
+          },
+          "wikidata": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its Wikidata item, such as `Q64`, for photos and a summary."
           }
         }
       },
@@ -1935,6 +2310,10 @@
     {
       "name": "search",
       "description": "Search by name and what is at a point"
+    },
+    {
+      "name": "places",
+      "description": "Place and area pages"
     }
   ]
 }

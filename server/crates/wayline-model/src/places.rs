@@ -1,0 +1,113 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::{Coverage, Provider, Source};
+
+/// An area a place or another area is in, named so a client can show it without asking again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AreaName {
+    /// The area's id, such as `osm:relation:62422`, for `GET /areas/{id}`.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas.
+    pub level: i64,
+}
+
+/// How to reach a place, as its map data gives it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Contact {
+    /// Its web site.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+    /// Its phone numbers, as written in the map data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phones: Vec<String>,
+    /// Its email address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+/// The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct PlaceDetails {
+    /// The server that answered.
+    pub source: Source,
+    /// The place's id, such as `osm:node:123`.
+    pub id: String,
+    /// The name to show: the English name where there is one, otherwise the local name.
+    pub name: String,
+    /// Every other name it goes by, such as a short name or its name in the local language.
+    pub other_names: Vec<String>,
+    /// What it is, as an OpenStreetMap value such as `cafe`, `park` or `university`.
+    pub kind: String,
+    /// Latitude of its label point, in degrees.
+    pub lat: f64,
+    /// Longitude of its label point, in degrees.
+    pub lon: f64,
+    /// Its address on one line, when the map data has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The areas it is in, smallest first: a neighbourhood or city, then its region and
+    /// country.
+    pub areas: Vec<AreaName>,
+    /// How to reach it.
+    pub contact: Contact,
+    /// Its opening hours in the OpenStreetMap `opening_hours` format, read in the place's own
+    /// time zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_hours: Option<String>,
+    /// Whether a wheelchair user can get in: `yes`, `limited` or `no`, as the map data says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheelchair: Option<String>,
+    /// The food it serves, such as `pizza` or `vietnamese`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuisine: Vec<String>,
+    /// The religion, for a place of worship.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub religion: Option<String>,
+    /// The newest date someone confirmed the place in person, such as `2026-05-02`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_date: Option<String>,
+    /// The day the place was last edited in the map data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_edited: Option<String>,
+    /// Its Wikidata item, such as `Q64`, for photos and a summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wikidata: Option<String>,
+    /// Every OpenStreetMap tag, for details this answer doesn't name yet.
+    pub tags: BTreeMap<String, String>,
+    /// Whose data this is, to credit beside it.
+    pub attribution: Vec<Provider>,
+}
+
+/// The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct AreaDetails {
+    /// The server that answered.
+    pub source: Source,
+    /// The area's id, such as `osm:relation:62422`.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Every other name it goes by.
+    pub other_names: Vec<String>,
+    /// Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas.
+    pub level: i64,
+    /// Latitude of its label point, in degrees.
+    pub lat: f64,
+    /// Longitude of its label point, in degrees.
+    pub lon: f64,
+    /// Its Wikidata item, such as `Q64`, for photos and quick facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wikidata: Option<String>,
+    /// The larger areas it is in, smallest first.
+    pub parents: Vec<AreaName>,
+    /// Its outline, left out when the request asks for `outline=false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Coverage>,
+    /// Whose data this is, to credit beside it.
+    pub attribution: Vec<Provider>,
+}
