@@ -95,6 +95,68 @@
         }
       }
     },
+    "/api/wayline/v1/isochrones": {
+      "post": {
+        "tags": [
+          "routing"
+        ],
+        "summary": "Travel time areas",
+        "description": "The area reachable from a place within each travel time, by car, bicycle or on foot, as\nGeoJSON polygons.",
+        "operationId": "isochrones",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IsochroneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One polygon for each travel time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Isochrones"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A request outside the limits",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A place outside this server's area (`outside-coverage`), or no road near it (`no-route`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The routing engine didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/meta": {
       "get": {
         "tags": [
@@ -186,6 +248,130 @@
             "description": "The OpenAPI description of this API",
             "content": {
               "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/routes": {
+      "post": {
+        "tags": [
+          "routing"
+        ],
+        "summary": "Plan street routes",
+        "description": "Routes for driving, cycling or walking from the start through any stops to the destination,\nas Wayline's own route model: summary figures, legs, steps and lines. Every stop must be\ninside the area this server routes in.",
+        "operationId": "routes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The best route, then any alternatives",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Routes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A request outside the limits",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The routing engine didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/routes/navigation": {
+      "post": {
+        "tags": [
+          "routing"
+        ],
+        "summary": "Plan routes for turn-by-turn guidance",
+        "description": "The same request as `POST /routes`, answered in the OSRM shape with banner and voice\ninstructions, which turn-by-turn guidance (Ferrostar) reads on the web, Android and iOS.",
+        "operationId": "navigation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OSRM routes with guidance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationRoutes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A request outside the limits",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A place outside this server's area (`outside-coverage`), or no route between the places (`no-route`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The routing engine didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
             }
           }
         }
@@ -452,6 +638,14 @@
           "MultiPolygon"
         ]
       },
+      "DistanceUnits": {
+        "type": "string",
+        "description": "How distances are written in spoken and banner instructions.",
+        "enum": [
+          "metric",
+          "imperial"
+        ]
+      },
       "FloorRange": {
         "type": "object",
         "description": "The floors an overlay covers, as OpenStreetMap `level` numbers.",
@@ -469,6 +663,73 @@
             "type": "integer",
             "format": "int32",
             "description": "The lowest floor, such as `-1` for a basement."
+          }
+        }
+      },
+      "IsochroneRequest": {
+        "type": "object",
+        "description": "The body of `POST /api/wayline/v1/isochrones`.",
+        "required": [
+          "mode",
+          "center",
+          "minutes"
+        ],
+        "properties": {
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "The place to start from, `[longitude, latitude]`."
+          },
+          "minutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Travel times to draw an area for, in minutes: 1 to 4 of them, each from 1 to 120."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/StreetMode",
+            "description": "How the area is travelled."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Isochrones": {
+        "type": "object",
+        "description": "The answer to `POST /api/wayline/v1/isochrones`: a GeoJSON `FeatureCollection` with one\npolygon feature for each travel time, largest first, each with a `contour` property holding\nits minutes.",
+        "required": [
+          "type",
+          "source",
+          "providers",
+          "features"
+        ],
+        "properties": {
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "GeoJSON features, one for each travel time."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Who made the areas, and the map data they follow."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          },
+          "type": {
+            "type": "string",
+            "description": "Always `FeatureCollection`."
           }
         }
       },
@@ -544,6 +805,47 @@
           "server_version": {
             "type": "string",
             "description": "The server's version."
+          }
+        }
+      },
+      "NavigationRoutes": {
+        "type": "object",
+        "description": "The answer to `POST /api/wayline/v1/routes/navigation`: routes in the OSRM shape, with the\nbanner and voice instructions that turn-by-turn guidance (Ferrostar) reads.",
+        "required": [
+          "code",
+          "source",
+          "providers",
+          "routes"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Always `Ok`, as OSRM answers when it found routes."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Who made the routes, and the map data they follow."
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "OSRM route objects, with legs, steps, `bannerInstructions` and `voiceInstructions`, and\nlines as encoded polylines with precision 6."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          },
+          "waypoints": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "OSRM waypoint objects: where each stop met the road."
           }
         }
       },
@@ -665,6 +967,246 @@
           "ready": {
             "type": "boolean",
             "description": "True when every switched-on module is ready."
+          }
+        }
+      },
+      "Route": {
+        "type": "object",
+        "description": "One way to travel between all the stops.",
+        "required": [
+          "distance_m",
+          "duration_s",
+          "shape",
+          "legs"
+        ],
+        "properties": {
+          "distance_m": {
+            "type": "number",
+            "format": "double",
+            "description": "The whole length, in metres."
+          },
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "The expected travel time, in seconds."
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteLeg"
+            },
+            "description": "One leg between each stop and the next."
+          },
+          "shape": {
+            "type": "string",
+            "description": "The whole route's line, as an encoded polyline with precision 6."
+          }
+        }
+      },
+      "RouteAvoid": {
+        "type": "string",
+        "description": "Something a driving route keeps away from where it can.",
+        "enum": [
+          "tolls",
+          "highways",
+          "ferries"
+        ]
+      },
+      "RouteLeg": {
+        "type": "object",
+        "description": "The part of a route between one stop and the next.",
+        "required": [
+          "distance_m",
+          "duration_s",
+          "shape",
+          "steps"
+        ],
+        "properties": {
+          "distance_m": {
+            "type": "number",
+            "format": "double",
+            "description": "The leg's length, in metres."
+          },
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "The leg's expected travel time, in seconds."
+          },
+          "shape": {
+            "type": "string",
+            "description": "The leg's line, as an encoded polyline with precision 6."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteStep"
+            },
+            "description": "The turns along the leg, from leaving the stop to arriving at the next."
+          },
+          "summary": {
+            "type": "string",
+            "description": "The main roads the leg follows, for telling routes apart: `A2, IC19`. Empty when the\nengine gave none."
+          }
+        }
+      },
+      "RoutePreference": {
+        "type": "string",
+        "description": "What a route favours over the default, which is the quickest reasonable route.",
+        "enum": [
+          "fastest",
+          "shortest",
+          "fewer-hills",
+          "accessible"
+        ]
+      },
+      "RouteRequest": {
+        "type": "object",
+        "description": "The body of `POST /api/wayline/v1/routes` and `POST /api/wayline/v1/routes/navigation`.",
+        "required": [
+          "mode",
+          "stops"
+        ],
+        "properties": {
+          "alternatives": {
+            "type": "boolean",
+            "description": "Up to two other routes as well, when there are exactly two stops."
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteAvoid"
+            },
+            "description": "What a driving route keeps away from. Ignored for cycling and walking."
+          },
+          "heading": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The direction of travel at the start, in degrees clockwise from north, so a new route\nkeeps going the way the person is already heading."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language of instructions, as a BCP 47 tag such as `en-US` or `pt-PT`. The server's\ndefault when missing."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/StreetMode",
+            "description": "How the route is travelled."
+          },
+          "preference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoutePreference",
+                "description": "What the route favours. The default is `fastest`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": "The start, any stops in order, and the destination, each `[longitude, latitude]`. From\n2 to 20 positions, with no two in a row the same."
+          },
+          "units": {
+            "$ref": "#/components/schemas/DistanceUnits",
+            "description": "How distances are written in instructions."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RouteStep": {
+        "type": "object",
+        "description": "One manoeuvre and the stretch of road after it.",
+        "required": [
+          "maneuver",
+          "location",
+          "distance_m",
+          "duration_s"
+        ],
+        "properties": {
+          "distance_m": {
+            "type": "number",
+            "format": "double",
+            "description": "The length of the stretch after the manoeuvre, in metres."
+          },
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "The expected time for that stretch, in seconds."
+          },
+          "instruction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The written instruction, in the request's language."
+          },
+          "location": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Where the manoeuvre is, `[longitude, latitude]`."
+          },
+          "maneuver": {
+            "type": "string",
+            "description": "The kind of manoeuvre, as in OSRM: `depart`, `turn`, `continue`, `new name`, `merge`,\n`on ramp`, `off ramp`, `fork`, `roundabout`, `rotary`, `exit roundabout`, `arrive` and so\non."
+          },
+          "modifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which way, as in OSRM: `left`, `slight right`, `sharp left`, `straight`, `uturn`."
+          },
+          "street": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The street's name, or its number when it has no name."
+          }
+        }
+      },
+      "Routes": {
+        "type": "object",
+        "description": "The answer to `POST /api/wayline/v1/routes`: Wayline's own route model, the same whatever\nengine made the routes.",
+        "required": [
+          "source",
+          "providers",
+          "routes"
+        ],
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Who made the routes, and the map data they follow, credited as their licence asks."
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            },
+            "description": "The best route first, then any alternatives."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
           }
         }
       },
@@ -806,6 +1348,15 @@
           }
         }
       },
+      "StreetMode": {
+        "type": "string",
+        "description": "How a street route is travelled.",
+        "enum": [
+          "drive",
+          "bike",
+          "walk"
+        ]
+      },
       "Weather": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/weather`: the forecast for the next hour near a place.\n\nThe position is rounded to a grid of 0.05 degrees (about 5 km) before the provider is asked,\nand the answer is for that grid point, so nearby places share one answer.",
@@ -902,6 +1453,10 @@
     {
       "name": "context",
       "description": "Weather, air quality and the Wikimedia sign-in"
+    },
+    {
+      "name": "routing",
+      "description": "Street routes, turn-by-turn guidance and travel time areas"
     }
   ]
 }

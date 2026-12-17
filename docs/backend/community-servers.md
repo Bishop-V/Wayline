@@ -197,7 +197,7 @@ Not in the port: delegation, DNS, gossip and peer to peer.
 
 ## Open questions that depend on accounts
 
-How accounts will work is not decided yet, and these wait for that decision rather than being settled here:
+[Accounts across servers](accounts-across-servers.md) proposes answers to these. The questions as they were first asked:
 
 - Whether one account works on every server, each server keeps its own accounts, or a person signs in to other servers with an account from a server they already use.
 - How someone signs in to a private overlay, such as floor plans only a campus's staff may see, and where that server's token is kept on the device.

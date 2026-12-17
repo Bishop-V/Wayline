@@ -1,0 +1,361 @@
+{
+ "code": "Ok",
+ "routes": [
+  {
+   "distance": 1590.3,
+   "duration": 165.8,
+   "weight": 165.8,
+   "weight_name": "auto",
+   "geometry": "uqrzhAranmP|wIceGniJ_rG~Ww|A",
+   "legs": [
+    {
+     "distance": 1590.3,
+     "duration": 165.8,
+     "weight": 165.8,
+     "summary": "Avenida da Liberdade, Rua do Ouro",
+     "steps": [
+      {
+       "geometry": "uqrzhAranmP|wIceGniJ_rG",
+       "maneuver": {
+        "type": "depart",
+        "location": [
+         -9.149994,
+         38.725419
+        ],
+        "bearing_before": 0,
+        "bearing_after": 150,
+        "instruction": "Drive southeast on Avenida da Liberdade."
+       },
+       "name": "Avenida da Liberdade",
+       "mode": "driving",
+       "driving_side": "right",
+       "distance": 1450.2,
+       "duration": 140.5,
+       "weight": 140.5,
+       "intersections": [
+        {
+         "location": [
+          -9.149994,
+          38.725419
+         ],
+         "bearings": [
+          150
+         ],
+         "entry": [
+          true
+         ],
+         "out": 0
+        }
+       ],
+       "voiceInstructions": [
+        {
+         "distanceAlongGeometry": 1450.2,
+         "announcement": "Drive southeast on Avenida da Liberdade.",
+         "ssmlAnnouncement": "<speak>Drive southeast on Avenida da Liberdade.</speak>"
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "distanceAlongGeometry": 1450.2,
+         "primary": {
+          "type": "depart",
+          "modifier": "straight",
+          "text": "Avenida da Liberdade",
+          "components": [
+           {
+            "type": "text",
+            "text": "Avenida da Liberdade"
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "geometry": "gn|yhAnh}lP~Ww|A",
+       "maneuver": {
+        "type": "turn",
+        "location": [
+         -9.1414,
+         38.7141
+        ],
+        "bearing_before": 0,
+        "bearing_after": 150,
+        "instruction": "Turn left onto Rua do Ouro.",
+        "modifier": "left"
+       },
+       "name": "Rua do Ouro",
+       "mode": "driving",
+       "driving_side": "right",
+       "distance": 140.1,
+       "duration": 25.3,
+       "weight": 25.3,
+       "intersections": [
+        {
+         "location": [
+          -9.1414,
+          38.7141
+         ],
+         "bearings": [
+          150
+         ],
+         "entry": [
+          true
+         ],
+         "out": 0
+        }
+       ],
+       "voiceInstructions": [
+        {
+         "distanceAlongGeometry": 140.1,
+         "announcement": "Turn left onto Rua do Ouro.",
+         "ssmlAnnouncement": "<speak>Turn left onto Rua do Ouro.</speak>"
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "distanceAlongGeometry": 140.1,
+         "primary": {
+          "type": "turn",
+          "modifier": "left",
+          "text": "Rua do Ouro",
+          "components": [
+           {
+            "type": "text",
+            "text": "Rua do Ouro"
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "geometry": "gu{yhAvjzlP??",
+       "maneuver": {
+        "type": "arrive",
+        "location": [
+         -9.1399,
+         38.7137
+        ],
+        "bearing_before": 0,
+        "bearing_after": 150,
+        "instruction": "Your destination is on the right."
+       },
+       "name": "",
+       "mode": "driving",
+       "driving_side": "right",
+       "distance": 0,
+       "duration": 0,
+       "weight": 0,
+       "intersections": [
+        {
+         "location": [
+          -9.1399,
+          38.7137
+         ],
+         "bearings": [
+          150
+         ],
+         "entry": [
+          true
+         ],
+         "out": 0
+        }
+       ],
+       "voiceInstructions": [],
+       "bannerInstructions": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "distance": 1750.1,
+   "duration": 195.3,
+   "weight": 195.3,
+   "weight_name": "auto",
+   "geometry": "uqrzhAranmPdsGsxFfnLo~G~Ww|A",
+   "legs": [
+    {
+     "distance": 1750.1,
+     "duration": 195.3,
+     "weight": 195.3,
+     "summary": "N6",
+     "steps": [
+      {
+       "geometry": "uqrzhAranmPdsGsxFfnLo~G",
+       "maneuver": {
+        "type": "depart",
+        "location": [
+         -9.149994,
+         38.725419
+        ],
+        "bearing_before": 0,
+        "bearing_after": 150,
+        "instruction": "Drive south on Rua de Santa Marta."
+       },
+       "name": "",
+       "mode": "driving",
+       "driving_side": "right",
+       "distance": 1610.0,
+       "duration": 170.0,
+       "weight": 170.0,
+       "intersections": [
+        {
+         "location": [
+          -9.149994,
+          38.725419
+         ],
+         "bearings": [
+          150
+         ],
+         "entry": [
+          true
+         ],
+         "out": 0
+        }
+       ],
+       "ref": "N6",
+       "voiceInstructions": [
+        {
+         "distanceAlongGeometry": 1610.0,
+         "announcement": "Drive south on Rua de Santa Marta.",
+         "ssmlAnnouncement": "<speak>Drive south on Rua de Santa Marta.</speak>"
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "distanceAlongGeometry": 1610.0,
+         "primary": {
+          "type": "depart",
+          "modifier": "straight",
+          "text": "Drive south on Rua de Santa Marta.",
+          "components": [
+           {
+            "type": "text",
+            "text": "Drive south on Rua de Santa Marta."
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "geometry": "gn|yhAnh}lP~Ww|A",
+       "maneuver": {
+        "type": "turn",
+        "location": [
+         -9.1414,
+         38.7141
+        ],
+        "bearing_before": 0,
+        "bearing_after": 150,
+        "instruction": "Bear left.",
+        "modifier": "slight left"
+       },
+       "name": "Rua do Ouro",
+       "mode": "driving",
+       "driving_side": "right",
+       "distance": 140.1,
+       "duration": 25.3,
+       "weight": 25.3,
+       "intersections": [
+        {
+         "location": [
+          -9.1414,
+          38.7141
+         ],
+         "bearings": [
+          150
+         ],
+         "entry": [
+          true
+         ],
+         "out": 0
+        }
+       ],
+       "voiceInstructions": [
+        {
+         "distanceAlongGeometry": 140.1,
+         "announcement": "Bear left.",
+         "ssmlAnnouncement": "<speak>Bear left.</speak>"
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "distanceAlongGeometry": 140.1,
+         "primary": {
+          "type": "turn",
+          "modifier": "slight left",
+          "text": "Rua do Ouro",
+          "components": [
+           {
+            "type": "text",
+            "text": "Rua do Ouro"
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "geometry": "gu{yhAvjzlP??",
+       "maneuver": {
+        "type": "arrive",
+        "location": [
+         -9.1399,
+         38.7137
+        ],
+        "bearing_before": 0,
+        "bearing_after": 150,
+        "instruction": "Your destination is on the right."
+       },
+       "name": "",
+       "mode": "driving",
+       "driving_side": "right",
+       "distance": 0,
+       "duration": 0,
+       "weight": 0,
+       "intersections": [
+        {
+         "location": [
+          -9.1399,
+          38.7137
+         ],
+         "bearings": [
+          150
+         ],
+         "entry": [
+          true
+         ],
+         "out": 0
+        }
+       ],
+       "voiceInstructions": [],
+       "bannerInstructions": []
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "waypoints": [
+  {
+   "name": "Avenida da Liberdade",
+   "location": [
+    -9.149994,
+    38.725419
+   ],
+   "distance": 3.1
+  },
+  {
+   "name": "Rua do Ouro",
+   "location": [
+    -9.1399,
+    38.7137
+   ],
+   "distance": 2.4
+  }
+ ],
+ "id": "wayline"
+}
