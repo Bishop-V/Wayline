@@ -11,6 +11,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
+| Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -295,6 +296,29 @@ Then zoom to a signalled junction in the region and in another city the extract 
 
 With `--details-extract`, the details cover the whole extract. Without it, they cover the region's extract only. The cells stay out of the offline pack.
 
+## Main roads when zoomed out
+
+Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. The map draws them below zoom 9 from `public/maps/main-roads.pmtiles`, built from an OpenStreetMap extract with Osmium. Without the file, the map works as before, with those gaps.
+
+1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`).
+2. Build the archive from the widest extract the server has. With the North America basemap, use the North America extract; if it is already in `.data` from the traffic lights, give its path instead of the URL:
+
+   ```sh
+   npm run data:prepare -- --main-roads --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   ```
+
+   It prints how many ways of each class it joined and how many tiles it wrote. It keeps every main road in memory while it joins them: a test with 300,000 roads and 6 million points took about 6 seconds and 0.5 GB. North America has more, so expect a few minutes and a few gigabytes (not measured yet); check the peak the first time. The file is tens of megabytes. Regional offline packs include it. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
+3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build` for the North America map, then restart the site. The build adds the archive only if the file exists, so rebuild after every new archive.
+
+**Check:**
+
+```sh
+ls -lh public/maps/main-roads.pmtiles
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.pmtiles   # 200
+```
+
+Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
+
 ## Making Wayline work in any city
 
 Shared code no longer assumes Calgary. The editor, place pages, opening hours, street routing and search work wherever the basemap reaches, and everything that belongs to one city now lives in `config/region.json`.
@@ -480,6 +504,20 @@ By default it asks the public [Photon](https://photon.komoot.io/) server, which 
 A site served by Caddy alone, without the preview server, uses the `/api/geocode` block in [config/Caddyfile](../config/Caddyfile) instead; restart Caddy after pulling (its admin API is off, so `caddy reload` won't reach it). Caddy can't cache or space requests, so that block expects a self-hosted [Photon](https://github.com/komoot/photon) at `127.0.0.1:2322` and must not be pointed at the public server. Without one, searches beyond the region find nothing there, and everything else works as before.
 
 **Check:** with the map on the region, search `Vancouver`, `Halifax` or `Denver` (or any city outside the region). The city shows in the suggestions with its province or state, and opening it moves the map there. Search a well-known station in that city: its page opens with an address and Directions. Search a street there by name with the city after it. A credit line for Photon shows under the suggestions.
+
+### Search beyond the region from the Rust server
+
+The Rust server's `search` module answers `/api/geocode` the same way, with the same spacing, cache, rounding and limits, so the preview server's geocoder can stop. It stays off until a `[modules.search]` section is added to `wayline.toml`. Its settings replace the two environment variables: `photon_url` (empty turns it off) and `photon_spacing_ms` (unset means 1000 for the public server and 0 for any other). The example settings file lists them all.
+
+When moving over, add the section and restart `wayline`. Then send `/api/geocode` to the Rust server: in [config/Caddyfile](../config/Caddyfile), replace the `/api/geocode` block with the one below; where the preview server serves the site, add it to Caddy's site block ahead of the route to the preview server. Unlike the old block, this one may use Photon's public server, since the Rust server spaces and caches its calls.
+
+```caddyfile
+handle /api/geocode {
+	reverse_proxy 127.0.0.1:8100
+}
+```
+
+Use the address `wayline` listens on (`listen` in `wayline.toml`). **Check:** `curl -s 'http://127.0.0.1:8100/api/geocode?q=Vancouver' | head -c 200` shows Photon's answer, and the search check above still passes on the site.
 
 ## Good to know practical details
 

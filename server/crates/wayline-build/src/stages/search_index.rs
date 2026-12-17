@@ -1,0 +1,239 @@
+//! The `search-index` stage: the tantivy index the server's search reads, with every place,
+//! administrative area and address, each knowing the names of the areas it's in.
+
+use std::{
+    collections::HashSet,
+    fs::File,
+    io::{BufRead as _, BufReader},
+    path::{Path, PathBuf},
+};
+
+use anyhow::Context as _;
+use wayline_search::{Entry, IndexWriter, Record};
+
+use super::{
+    addresses::ADDRESSES_FILE, admin_areas::AREAS_FILE, area_set::Areas, places::PLACES_FILE,
+};
+use crate::{
+    address::Address,
+    area::Area,
+    place::Place,
+    stage::{Context, Stage, replace_folder},
+};
+
+/// The folder this stage writes in the work folder.
+pub const SEARCH_INDEX_FOLDER: &str = "search";
+
+/// Builds the search index.
+#[derive(Debug, Clone, Copy)]
+pub struct SearchIndex;
+
+impl Stage for SearchIndex {
+    fn name(&self) -> &'static str {
+        "search-index"
+    }
+
+    fn version(&self) -> u32 {
+        // The index's own schema version changes what's written too.
+        1_000 + wayline_search::INDEX_SCHEMA_VERSION
+    }
+
+    fn inputs(&self, context: &Context) -> Vec<PathBuf> {
+        [PLACES_FILE, AREAS_FILE, ADDRESSES_FILE]
+            .into_iter()
+            .map(|file| context.work_file(file))
+            .collect()
+    }
+
+    fn outputs(&self, context: &Context) -> Vec<PathBuf> {
+        vec![context.work_file(SEARCH_INDEX_FOLDER)]
+    }
+
+    fn run(&self, context: &Context) -> anyhow::Result<()> {
+        let areas = Areas::read(&context.work_file(AREAS_FILE))?;
+        replace_folder(&context.work_file(SEARCH_INDEX_FOLDER), |folder| {
+            write_index(
+                folder,
+                &areas,
+                &context.work_file(PLACES_FILE),
+                &context.work_file(ADDRESSES_FILE),
+            )
+        })
+    }
+}
+
+fn write_index(
+    folder: &Path,
+    areas: &Areas,
+    places: &Path,
+    addresses: &Path,
+) -> anyhow::Result<()> {
+    let mut writer = IndexWriter::create(folder)?;
+    let area_names = |point| -> Vec<String> {
+        areas
+            .containing(point)
+            .map(|area: &Area| area.name.clone())
+            .collect()
+    };
+
+    // An area and the place node for the same town are one thing to the person searching.
+    // The area is kept, since it has an outline to show.
+    let area_wikidata: HashSet<&str> = areas
+        .all()
+        .iter()
+        .filter_map(|area| area.wikidata.as_deref())
+        .collect();
+
+    for area in areas.all() {
+        writer.add(&Entry {
+            id: area.id.clone(),
+            record: Record::Area,
+            name: area.name.clone(),
+            other_names: area.aliases.clone(),
+            // What a level means differs between countries, so no level becomes a word
+            // like "state" here; the level only sets the ranking.
+            kind: Some("administrative".to_owned()),
+            point: area.point,
+            areas: areas
+                .containing(area.point)
+                .filter(|parent| parent.level < area.level)
+                .map(|parent| parent.name.clone())
+                .collect(),
+            other_words: Vec::new(),
+            importance: area_importance(area),
+        })?;
+    }
+
+    let mut skipped = 0_u64;
+    for_each_line(places, PLACES_FILE, |place: Place| {
+        if place
+            .wikidata
+            .as_deref()
+            .is_some_and(|id| area_wikidata.contains(id))
+        {
+            skipped += 1;
+            return Ok(());
+        }
+        let mut other_words = Vec::new();
+        if let Some(street) = &place.street {
+            other_words.push(street.clone());
+        }
+        writer.add(&Entry {
+            id: place.id.clone(),
+            record: Record::Place,
+            importance: place_importance(&place),
+            name: place.name,
+            other_names: place.aliases,
+            kind: Some(place.kind),
+            point: place.point,
+            areas: area_names(place.point),
+            other_words,
+        })
+    })?;
+
+    for_each_line(addresses, ADDRESSES_FILE, |address: Address| {
+        let street = if address.street.is_empty() {
+            address.place.clone().unwrap_or_default()
+        } else {
+            address.street.clone()
+        };
+        let mut name = format!("{} {street}", address.house_number);
+        if let Some(unit) = &address.unit {
+            name = format!("{unit}, {name}");
+        }
+        let mut other_words: Vec<String> = Vec::new();
+        other_words.extend(address.postcode.clone());
+        other_words.extend(address.city.clone());
+        if !address.street.is_empty() {
+            other_words.extend(address.place.clone());
+        }
+        writer.add(&Entry {
+            id: address.id.clone(),
+            record: Record::Address,
+            name: name.trim().to_owned(),
+            other_names: Vec::new(),
+            kind: None,
+            point: address.point,
+            areas: area_names(address.point),
+            other_words,
+            importance: 0.0,
+        })
+    })?;
+
+    let count = writer.finish()?;
+    tracing::info!(
+        entries = count,
+        places_left_to_their_areas = skipped,
+        "search index written"
+    );
+    Ok(())
+}
+
+/// Reads a JSON-lines file one record at a time.
+fn for_each_line<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    name: &str,
+    mut visit: impl FnMut(T) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    for (number, line) in BufReader::new(File::open(path)?).lines().enumerate() {
+        let line = line?;
+        if line.is_empty() {
+            continue;
+        }
+        visit(
+            serde_json::from_str(&line).with_context(|| format!("{name}, line {}", number + 1))?,
+        )?;
+    }
+    Ok(())
+}
+
+/// Countries first, then states, then cities. Every area outranks an ordinary place of the
+/// same name, since someone typing a city's name almost always means the city.
+fn area_importance(area: &Area) -> f64 {
+    let level = f64::from(area.level.min(12));
+    let by_level = 0.4 + 0.5 * (12.0 - level) / 12.0;
+    let known = if area.wikidata.is_some() { 0.1 } else { 0.0 };
+    (by_level + known).min(1.0)
+}
+
+/// Towns and big parks rank above a corner shop, and anything with a Wikidata item above
+/// what has none.
+fn place_importance(place: &Place) -> f64 {
+    let by_kind = match place.kind.as_str() {
+        "country" => 0.9,
+        "state" | "province" | "region" => 0.7,
+        "city" => 0.6,
+        "town" | "county" | "island" => 0.45,
+        "village" | "borough" | "suburb" => 0.3,
+        "quarter" | "neighbourhood" | "hamlet" | "islet" | "locality" => 0.2,
+        _ => 0.1,
+    };
+    // Up to 0.2 more for size: a square kilometre adds about 0.1.
+    let by_size = place.area_m2.map_or(0.0, |m2| {
+        (((m2.max(1) as f64).log10() - 4.0) / 4.0 * 0.2).clamp(0.0, 0.2)
+    });
+    let known = if place.wikidata.is_some() { 0.1 } else { 0.0 };
+    (by_kind + by_size + known).min(1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bigger_areas_matter_more() {
+        let area = |level: u8, wikidata: Option<&str>| Area {
+            id: String::new(),
+            name: String::new(),
+            aliases: Vec::new(),
+            level,
+            wikidata: wikidata.map(str::to_owned),
+            point: [0.0, 0.0],
+            bounds: [0.0, 0.0, 0.0, 0.0],
+            polygons: Vec::new(),
+        };
+        assert!(area_importance(&area(2, None)) > area_importance(&area(4, None)));
+        assert!(area_importance(&area(8, Some("Q1"))) > area_importance(&area(8, None)));
+        assert!(area_importance(&area(2, Some("Q1"))) <= 1.0);
+    }
+}

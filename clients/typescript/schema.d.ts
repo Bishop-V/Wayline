@@ -122,6 +122,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is at a point
+         * @description The nearest address within 60 metres, the nearest place within 40 metres, and the areas
+         *     they are in, from this server's own data. `covered` is false when this server has no
+         *     search data, so an empty answer says nothing about the point.
+         */
+        get: operations["reverse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/routes": {
         parameters: {
             query?: never;
@@ -159,6 +181,74 @@ export interface paths {
          *     instructions, which turn-by-turn guidance (Ferrostar) reads on the web, Android and iOS.
          */
         post: operations["navigation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search by name or kind of place
+         * @description Places, areas and addresses whose names match every word of `q`, best first. With `lat`
+         *     and `lon`, nearer results rank higher. When `q` names a kind of place ("coffee", "gas
+         *     stations near me") or `category` is given, the results are places of that kind, nearest
+         *     and most important first, and `q` with a `category` narrows them by name. Results come
+         *     from this server's own data; when a search by name finds nothing there, the server asks a
+         *     worldwide geocoder, and those results say `worldwide` in `found_in`. Neither the query nor
+         *     the position is written to the logs.
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/search/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The category chips
+         * @description The categories the apps show as chips under the search box, in order, so every app shows
+         *     the same ones. Pass a category's `id` to `/search` as `category`.
+         */
+        get: operations["search_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/search/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggestions while typing
+         * @description Like `/search`, but the last word may be cut short ("berl" finds Berlin), and only this
+         *     server's own data is read, so it stays fast enough to ask on every key press.
+         */
+        get: operations["suggest"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -302,6 +392,11 @@ export interface components {
              */
             lowest: number;
         };
+        /**
+         * @description Where a search result was found.
+         * @enum {string}
+         */
+        FoundIn: "index" | "worldwide";
         /** @description The body of `POST /api/wayline/v1/isochrones`. */
         IsochroneRequest: {
             /** @description The place to start from, `[longitude, latitude]`. */
@@ -381,6 +476,14 @@ export interface components {
             /** @description OSRM waypoint objects: where each stop met the road. */
             waypoints?: Record<string, never>[];
         };
+        /** @description A result near a point, with how far it is. */
+        Nearby: components["schemas"]["SearchResult"] & {
+            /**
+             * Format: double
+             * @description How far it is from the point, in metres.
+             */
+            distance_m: number;
+        };
         /** @description One module that isn't ready. */
         NotReady: {
             /** @description The module's name. */
@@ -439,6 +542,30 @@ export interface components {
             not_ready: components["schemas"]["NotReady"][];
             /** @description True when every switched-on module is ready. */
             ready: boolean;
+        };
+        /**
+         * @description What a search result stands for.
+         * @enum {string}
+         */
+        ResultType: "place" | "area" | "address";
+        /** @description The answer to `GET /api/wayline/v1/reverse`: what is at a point. */
+        Reverse: {
+            address?: components["schemas"]["Nearby"] | null;
+            /**
+             * @description The areas the nearest address or place is in, smallest first. Empty when nothing is
+             *     close enough or the point is outside this server's data.
+             */
+            areas: string[];
+            /** @description Whose data the answer comes from, to credit beside it. */
+            attribution: components["schemas"]["Provider"][];
+            /**
+             * @description False when this server has no search data to answer from, so an empty answer says
+             *     nothing about the point.
+             */
+            covered: boolean;
+            place?: components["schemas"]["Nearby"] | null;
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
         };
         /** @description One way to travel between all the stops. */
         Route: {
@@ -553,6 +680,61 @@ export interface components {
             providers: components["schemas"]["Provider"][];
             /** @description The best route first, then any alternatives. */
             routes: components["schemas"]["Route"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+        };
+        /** @description The answer to `GET /api/wayline/v1/search/categories`. */
+        SearchCategories: {
+            /** @description The categories, in the order to show them. */
+            categories: components["schemas"]["SearchCategory"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+        };
+        /** @description One category the apps show as a chip under the search box. */
+        SearchCategory: {
+            /** @description The chip's icon, by its name in the Lucide icon set: `utensils`, `coffee`. */
+            icon: string;
+            /** @description The id to pass to `/search` as `category`: `food`, `coffee`. */
+            id: string;
+            /** @description The kinds of place it covers, as OpenStreetMap values: `restaurant`, `fast_food`. */
+            kinds: string[];
+            /** @description The chip's words, in English. */
+            title: string;
+        };
+        /** @description One search result. */
+        SearchResult: {
+            /** @description The areas it's in, smallest first, for a second line such as `Berlin, Germany`. */
+            areas: string[];
+            /** @description Where it was found. */
+            found_in: components["schemas"]["FoundIn"];
+            /** @description The result's id, such as `osm:node:123`. */
+            id: string;
+            /**
+             * @description The kind of place, as an OpenStreetMap value such as `cafe` or `park`. Missing for
+             *     addresses, and for areas from this server's index.
+             */
+            kind?: string | null;
+            /**
+             * Format: double
+             * @description Latitude in degrees.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Longitude in degrees.
+             */
+            lon: number;
+            /** @description The name to show. */
+            name: string;
+            /** @description What it stands for. */
+            type: components["schemas"]["ResultType"];
+        };
+        /** @description The answer to `GET /api/wayline/v1/search` and `GET /api/wayline/v1/search/suggest`. */
+        SearchResults: {
+            /** @description Whose data the results come from, to credit beside them. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The results, best first. */
+            results: components["schemas"]["SearchResult"][];
             /** @description The server that answered. */
             source: components["schemas"]["Source"];
         };
@@ -904,6 +1086,40 @@ export interface operations {
             };
         };
     };
+    reverse: {
+        parameters: {
+            query: {
+                /** @description Latitude in degrees, -90 to 90 */
+                lat: number;
+                /** @description Longitude in degrees, -180 to 180 */
+                lon: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is at the point */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reverse"];
+                };
+            };
+            /** @description A missing or invalid position */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     routes: {
         parameters: {
             query?: never;
@@ -997,6 +1213,113 @@ export interface operations {
             };
             /** @description The routing engine didn't answer */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: {
+                /** @description What to look for, 1 to 200 characters. Needed unless `category` is given */
+                q?: string;
+                /** @description A category id from `/search/categories`: only places of its kinds */
+                category?: string;
+                /** @description Latitude to prefer results near, with `lon` */
+                lat?: number;
+                /** @description Longitude to prefer results near, with `lat` */
+                lon?: number;
+                /** @description Most results, 1 to 20; 10 when missing */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The results, best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description A missing query, an unknown category or an invalid parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description This server had nothing and the worldwide geocoder couldn't be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    search_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The categories, in the order to show them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchCategories"];
+                };
+            };
+        };
+    };
+    suggest: {
+        parameters: {
+            query: {
+                /** @description What has been typed so far, 1 to 200 characters */
+                q: string;
+                /** @description Latitude to prefer results near, with `lon` */
+                lat?: number;
+                /** @description Longitude to prefer results near, with `lat` */
+                lon?: number;
+                /** @description Most suggestions, 1 to 10; 5 when missing */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions, best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description A missing query or an invalid parameter */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

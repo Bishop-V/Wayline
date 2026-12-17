@@ -1,6 +1,6 @@
 [package]
 name = "wayline-build"
-description = "Builds Wayline's data releases from OpenStreetMap extracts: places, the place store and, later, the search index."
+description = "Builds Wayline's data releases from OpenStreetMap extracts: places, administrative areas, addresses, the search index and the place store."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,6 +23,7 @@ sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+wayline-search.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

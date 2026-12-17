@@ -2,15 +2,17 @@
 
 Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a program of its own that never runs inside the server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
-It has three stages so far:
+It has five stages so far:
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
 | `places` | The extract | `places.jsonl`: every named place, one JSON object a line |
 | `admin-areas` | The extract | `areas.jsonl`: every administrative area with its outline, largest first |
-| `place-store` | `places.jsonl`, `areas.jsonl` | `places.sqlite`: the read-only place store, with the areas each place is in |
+| `addresses` | The extract | `addresses.jsonl`: every house number with its street or place, one JSON object a line |
+| `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `search/`: the search index, with every place, area and address and the names of the areas each is in |
+| `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 
-Addresses, the search index and the release folder come next.
+The release folder comes next, then street interpolation (`addr:interpolation` lines) for streets where only some houses are numbered.
 
 ## Running it
 
@@ -23,11 +25,11 @@ cargo run --release -p wayline-build -- --extract north-america-latest.osm.pbf -
 - `--stage places` runs only the named stages. Repeat it to name more than one.
 - `--force` reruns stages that are up to date.
 
-A stage reruns only when its inputs (by SHA-256, read again only when a file's size or change time differs) or its version changed, or one of its outputs is missing. So running the build again after a failure picks up where it stopped, and a stage writes each file under a `.part` name until it's finished. `stages.json` in the work folder records the last successful run of each stage.
+A stage reruns only when its inputs (by SHA-256, read again only when a file's size or change time differs) or its version changed, or one of its outputs is missing. So running the build again after a failure picks up where it stopped, and a stage writes each file or folder under a `.part` name until it's finished. `stages.json` in the work folder records the last successful run of each stage.
 
 ## Size
 
-The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation. The `place-store` stage keeps every administrative outline in memory. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
+The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation, and of every addressed building for the `addresses` stage. The `search-index` and `place-store` stages keep every administrative outline in memory. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
 
 On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
 
@@ -48,9 +50,25 @@ Two differences from the Node script: it reads the whole extract rather than one
 
 The `admin-areas` stage keeps closed ways and boundary or multipolygon relations tagged `boundary=administrative` with a numeric `admin_level` and a name. Each area has its names, level, Wikidata item, a label point, its bounds and its whole outline. What a level means differs between countries (a level 4 is a state in one country and a region in another), so the level is kept as OpenStreetMap has it and never turned into a word like "state" in code.
 
+## Addresses
+
+The `addresses` stage keeps every node, closed way or relation with `addr:housenumber` and either `addr:street` or, where houses are numbered by a hamlet or block instead of a street, `addr:place`. Most of these have no name, which is why this stage reads the extract on its own. Each address has its number, street or place, unit, postcode, the city it gives, and a point: the node, or the label point of the building. Addresses on nodes are written as they are read. Addresses on buildings wait in memory, with the positions of their corners, until all the ways have been read, since an extract lists positions before the ways that use them; memory grows with the number of addressed buildings. Addresses on ways that aren't closed, such as a numbered stretch of fence, are skipped.
+
+## The search index
+
+The `search-index` stage writes the index that [wayline-search](../wayline-search/README.md) defines and reads. Each place, area and address carries the names of the areas it's in, found with the same outline test as the place store. An area and a place with the same Wikidata item, such as a city's boundary and its town node, are one thing to someone searching, so only the area is kept; the log counts the places left out. Importance, which raises a result above others that match as well:
+
+- **Areas:** from 0.4 to 0.9 by level, the largest highest, and 0.1 more with a Wikidata item.
+- **Places:** 0.1 for most, up to 0.9 for a country node, 0.6 for a city and less for towns and villages; up to 0.2 more for size, about 0.1 for a square kilometre; and 0.1 more with a Wikidata item.
+- **Addresses:** none.
+
+The folder is written as `search.part` and swapped into place when finished.
+
 ## The place store
 
 One `places` table with the fields above, `aliases` and `tags` as JSON, and indexes by kind, position and Wikidata item. Each place's `areas` lists the ids of the administrative areas it is in, smallest first, so a place page can say "in Mitte, Berlin, Germany" without a lookup.
+
+An `addresses` table holds every address with the areas it is in, indexed by position and by street, for reverse lookup and address search.
 
 An `areas` table holds every area with its outline as JSON and its `parents`, the larger areas around its label point. `areas_by_bounds`, an R-tree of their bounds, makes reverse lookup two steps: the R-tree finds the few areas whose bounds hold a point, then their outlines decide. While building, `lookup.rs` tests millions of places against outlines with hundreds of thousands of points by laying a grid over each outline and settling the cells no border passes through once. SQLite's `user_version` holds the schema version, `PLACE_STORE_SCHEMA_VERSION`, so a reader can refuse a store it doesn't understand. The file is written once and only read after that.
 
@@ -58,16 +76,17 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 
 - `main.rs`: the command
 - `stage.rs`: the `Stage` trait and the runner that skips stages that are up to date
-- `stages/`: one file per stage, and `stages::all()`, the order they run in
+- `stages/`: one file per stage, and `stages::all()`, the order they run in. `area_set.rs` reads the areas back for the stages that need to know which areas a point is in
 - `osm.rs`: reads named objects and assembles their outlines
 - `place.rs`: the place record and its rules
 - `area.rs`: the administrative area record
+- `address.rs`: the address record
 - `lookup.rs`: fast point-in-area tests for large outlines
 - `geometry.rs`: areas, point-in-polygon and polylabel
 
 ## Depends on
 
-osmpbf, sqlx (SQLite), sha2, serde_json, clap and tokio. Nothing from the rest of the workspace yet; the text rules shared with the apps will come from `wayline-core`.
+osmpbf, sqlx (SQLite), sha2, serde_json, clap and tokio, and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
 
 ## Tests
 
