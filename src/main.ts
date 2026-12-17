@@ -1240,7 +1240,14 @@ function addWebsiteRow(list: HTMLElement, website: URL) {
   list.append(row);
 }
 
-function renderHoursStatus(label: HTMLElement, open: boolean, transition: string) {
+type HoursStatus = NonNullable<ReturnType<typeof placeHours>>;
+
+function renderHoursStatus(label: HTMLElement, { open, temporarilyClosed, transition }: HoursStatus) {
+  // A place closed for now says so in place of its hours, as on Google Maps.
+  if (temporarilyClosed) {
+    label.replaceChildren(element('span', 'hours-closed', 'Temporarily closed'));
+    return;
+  }
   label.replaceChildren(element('span', open ? 'hours-open' : 'hours-closed', open ? 'Open' : 'Closed'));
   if (transition) label.append(' · ' + transition);
 }
@@ -1256,7 +1263,7 @@ function openingHoursLabel(value: string, point: Point, now = new Date()) {
   const label = element('span');
   label.dataset.openingStatus = value;
   label.dataset.hoursZone = zone;
-  renderHoursStatus(label, status.open, status.transition);
+  renderHoursStatus(label, status);
   return label;
 }
 
@@ -1269,22 +1276,26 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   hours.replaceChildren();
   if (current) {
     const label = element('span');
-    renderHoursStatus(label, current.open, current.transition);
+    renderHoursStatus(label, current);
     summary.append(label);
-    const schedule = element('dl', 'detail-schedule');
-    for (const day of current.schedule) {
-      const row = element('div', day.current ? 'current-day' : '');
-      row.append(element('dt', '', day.day), element('dd', '', day.hours));
-      schedule.append(row);
+    hours.append(summary);
+    // A place closed for now with no hours to come shows only that it's closed.
+    if (current.schedule.length) {
+      const schedule = element('dl', 'detail-schedule');
+      for (const day of current.schedule) {
+        const row = element('div', day.current ? 'current-day' : '');
+        row.append(element('dt', '', day.day), element('dd', '', day.hours));
+        schedule.append(row);
+      }
+      hours.append(schedule);
     }
-    hours.append(summary, schedule);
   } else {
     summary.append(element('span', '', 'Opening hours'));
     const schedule = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
     hours.append(summary, element('p', '', schedule));
   }
-  summary.append(icon('chevron-down'));
   const suggest = hoursSuggestions.get(hours);
+  if (!current || current.schedule.length || suggest) summary.append(icon('chevron-down'));
   if (suggest) {
     const link = element('button', 'hours-suggest', 'Suggest new hours');
     link.type = 'button';
@@ -1292,6 +1303,9 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
     hours.append(link);
   }
 }
+
+const isTemporarilyClosed = (place: Pick<Place, 'openingHours' | 'point'>) => Boolean(place.openingHours
+  && placeHours(place.openingHours, new Date(), clock24h, zoneFromData(hoursZone(place.point)))?.temporarilyClosed);
 
 function addHoursRow(list: HTMLElement, value: string, place: Place) {
   if (value.trim() === '24/7') {
@@ -1305,7 +1319,8 @@ function addHoursRow(list: HTMLElement, value: string, place: Place) {
     hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
   }
   renderHoursSchedule(hours, value);
-  addDetailRow(list, 'clock', hours);
+  const closed = isTemporarilyClosed(place);
+  addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours).classList.toggle('detail-closed-row', closed);
 }
 
 function* phoneNumbers(value: string) {
@@ -1639,6 +1654,8 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   const transit = place.stopIds?.length || (categories.transit.kinds as readonly string[]).includes(place.kind) ? stationDepartures(place, routeTime, beginSearchLoading) : undefined;
   if (transit) heading.append(transit.stopCodes);
   heading.append(kind);
+  // Closed for now is said under the kind of place too, where it's seen before the details.
+  if (isTemporarilyClosed(place)) heading.append(element('p', 'hours-closed detail-closed', 'Temporarily closed'));
   if (locality) renderLocalityWeather(heading, place, time);
   const overviewPanel = element('div');
   const reviewsPanel = element('div');
@@ -4079,7 +4096,7 @@ clockSwitch.addEventListener('change', () => {
   const now = new Date();
   for (const label of document.querySelectorAll<HTMLElement>('[data-opening-status]')) {
     const status = placeHours(label.dataset.openingStatus!, now, clock24h, zoneFromData(label.dataset.hoursZone));
-    if (status) renderHoursStatus(label, status.open, status.transition);
+    if (status) renderHoursStatus(label, status);
   }
 });
 byId('locate').addEventListener('click', async () => {

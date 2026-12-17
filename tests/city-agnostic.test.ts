@@ -150,6 +150,45 @@ test('the week is listed from today, with Google-style times and closed days', (
   assert.equal(week.transition, 'Closes 4 p.m.');
 });
 
+test('places closed for now say so in place of their hours', () => {
+  const zone = 'America/Vancouver';
+  // A Thursday afternoon in Vancouver.
+  const now = new Date('2026-12-17T22:00:00Z');
+  for (const value of ['off', 'closed', ' Closed ']) {
+    const status = hours.placeHours(value, now, false, zone);
+    assert.equal(status?.temporarilyClosed, true, value);
+    assert.equal(status?.open, false);
+    assert.deepEqual(status?.schedule, []);
+    // Closed for now holds in any clock, so it's said without the place's time zone too.
+    assert.equal(hours.placeHours(value, now, false, null)?.temporarilyClosed, true);
+  }
+  const renovation = 'Mo-Fr 08:00-18:00; 2026 Dec 01-2027 Jan 15 off';
+  const closed = hours.placeHours(renovation, now, false, zone);
+  assert.equal(closed?.temporarilyClosed, true);
+  assert.equal(closed?.transition, '');
+  assert.equal(closed?.schedule[0].hours, '8 a.m.–6 p.m.');
+  for (const value of ['Mo-Fr 08:00-18:00; 2026 Dec 15-Jan 15 off', 'Mo-Fr 08:00-18:00; 2026 Dec off',
+    'Mo-Fr 08:00-18:00; 2026 Dec 10-20: closed', 'Mo-Fr 08:00-18:00; 2026 Nov-2027 Feb off']) {
+    assert.equal(hours.placeHours(value, now, false, zone)?.temporarilyClosed, true, value);
+  }
+  assert.equal(hours.openingStatusAt(now, zone)(renovation), false);
+  // Once the closure is over, or before it starts, the weekly hours are used as before.
+  const reopened = hours.placeHours('Mo-Fr 08:00-18:00; 2026 Jan 05-2026 Feb 01 off', now, false, zone);
+  assert.equal(reopened?.temporarilyClosed, false);
+  assert.equal(reopened?.open, true);
+  assert.equal(hours.openingStatusAt(now, zone)('Mo-Fr 08:00-18:00; 2027 Mar 01-31 off'), true);
+  // A single closed day is closed today, not closed for now.
+  const holiday = hours.placeHours('Mo-Fr 08:00-18:00; 2026 Dec 17 off', now, false, zone);
+  assert.equal(holiday?.temporarilyClosed, false);
+  assert.equal(holiday?.open, false);
+  assert.equal(holiday?.transition, 'Opens 8 a.m. tomorrow');
+  assert.equal(holiday?.schedule[0].hours, 'Closed');
+  // Special hours for today aren't read yet, so the raw value is shown instead.
+  assert.equal(hours.placeHours('Mo-Fr 08:00-18:00; 2026 Dec 17 10:00-14:00', now, false, zone), undefined);
+  // Ordinary hours are unchanged.
+  assert.equal(hours.placeHours('Mo-Fr 08:00-18:00', now, false, zone)?.temporarilyClosed, false);
+});
+
 test('a city outside the region isn\'t labelled with the region\'s province', () => {
   const city = (point: [number, number], name: string) => ({ id: 'places:' + tileNode(1), name, point, kind: 'city' });
   assert.equal(presentation.localitySubtitle(city(vancouver, 'Vancouver')), '');
