@@ -6,6 +6,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-17
+
 The first release of the Rust server.
 
 ### Added
@@ -17,6 +19,7 @@ The first release of the Rust server.
 - The `accounts` module: Wayline accounts and OpenStreetMap sign-in, reading the same database file as the older Node accounts service ([#135](https://github.com/Bishop-V/Wayline/pull/135)).
 - The `routing` module: street routes and travel time areas through Valhalla ([#138](https://github.com/Bishop-V/Wayline/pull/138)).
 - The `search` module: `/search`, `/search/suggest` and `/reverse` from the server's own index, with categories and searching by kind of place, falling back to Photon outside it ([#141](https://github.com/Bishop-V/Wayline/pull/141), [#142](https://github.com/Bishop-V/Wayline/pull/142), [#143](https://github.com/Bishop-V/Wayline/pull/143)).
+- The `places` module: place and area pages at `GET /places/{id}` and `GET /areas/{id}`, read from the place store the data build writes ([#150](https://github.com/Bishop-V/Wayline/pull/150)).
 - `wayline-build`, which builds the place store, administrative areas, addresses and the search index from OpenStreetMap ([#137](https://github.com/Bishop-V/Wayline/pull/137), [#140](https://github.com/Bishop-V/Wayline/pull/140), [#141](https://github.com/Bishop-V/Wayline/pull/141), [#147](https://github.com/Bishop-V/Wayline/pull/147)).
 - Ways to run it: a container image with a compose file that puts Caddy in front, a systemd unit for a plain Linux server, and a Nix package with a NixOS module ([#130](https://github.com/Bishop-V/Wayline/pull/130), [#134](https://github.com/Bishop-V/Wayline/pull/134)).
 - Releases: a container image for x86-64 and ARM at `ghcr.io/bishop-v/wayline`, static Linux downloads with checksums, and this changelog.
