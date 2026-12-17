@@ -119,3 +119,52 @@ test('zooming out while tiles are still loading immediately re-lays out pins so 
   }
 });
 
+
+test('crowded results show as red pins where they fit and small dots elsewhere, and dots become pins on zooming in', async () => {
+  // A column of results 40 pixels apart at street zoom: too close for every one to have a pin.
+  const results = Array.from({ length: 5 }, (_, index) => ({
+    id: `nodes:${20 + index}`, name: `Diner ${index + 1}`, point: [10, 50 - index * 0.0001] as [number, number], kind: 'restaurant',
+  }));
+  let zoom = 15;
+  const project = ([, lat]: [number, number]) => ({ x: 400, y: 100 + (50 - lat) * (zoom >= 17 ? 1_000_000 : 400_000) });
+  let resolveFrame: ((frame: PinFrame) => void) | undefined;
+  const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
+  const placement = renderer.poiPlacement(() => ({
+    zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
+    project, labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+  }), (frame) => {
+    resolveFrame?.(frame);
+    resolveFrame = undefined;
+  });
+  const crowded = nextFrame();
+  placement.setResults(results);
+  const street = await crowded;
+  const keys = results.map(({ id }) => id);
+  // The best result always gets a pin, and every result shows as either a pin or a dot.
+  assert.ok(!street.dotKeys.has(keys[0]));
+  assert.ok(street.dotKeys.size > 0, 'results without room for a pin show as dots');
+  assert.deepEqual(new Set(street.pins.map(({ id }) => id)), new Set(keys));
+  // A dot carries no name, and sits lower so it lands on the place rather than where a pin's head would be.
+  const dot = street.pins.find(({ id }) => street.dotKeys.has(id))!;
+  assert.equal(dot.label.side, '');
+  assert.ok(dot.y > project(dot.place.point).y);
+
+  zoom = 17;
+  const closer = nextFrame();
+  placement.scheduleLayout();
+  const zoomedIn = await closer;
+  assert.equal(zoomedIn.dotKeys.size, 0, 'with room, every result is a pin');
+  assert.equal(zoomedIn.pins.length, results.length);
+});
+
+test('a single result never becomes a dot', async () => {
+  const lone = { id: 'nodes:30', name: 'Lone Diner', point: [10, 50] as [number, number], kind: 'restaurant' };
+  const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(() => ({
+    zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
+    project: () => ({ x: 400, y: 300 }), labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+  }), resolve).setResults([lone]));
+  assert.equal(frame.dotKeys.size, 0);
+  assert.equal(frame.pins.length, 1);
+});

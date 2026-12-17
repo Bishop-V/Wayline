@@ -11,7 +11,9 @@ Everything is one program, `wayline`. It writes its settings file, checks it, sa
 | `wayline doctor` | Checks the settings and the running server, and lists what to fix before going public |
 | `wayline serve` | Starts the server. This is what `wayline` does with no command |
 | `wayline spec` | Prints the API's OpenAPI description |
-| `wayline version` | Prints the program's version and the API version it serves |
+| `wayline version` | Prints the program's version and the API version it serves. With `--check`, also says whether a newer release is out |
+
+Releases are numbered like `0.2.0`, and [CHANGELOG.md](CHANGELOG.md) says what each one changed and what to do when updating to it. [docs/backend/releases.md](../docs/backend/releases.md) explains the numbers and how releases are made.
 
 Every command takes `--config PATH` (or `WAYLINE_CONFIG`). Without it, `./wayline.toml` is used if it exists, and otherwise every setting is at its default. All settings, with their meanings, are in [config/wayline.example.toml](config/wayline.example.toml).
 
@@ -23,43 +25,49 @@ Every command takes `--config PATH` (or `WAYLINE_CONFIG`). Without it, `./waylin
 
 ## With containers
 
-This needs Docker with Compose, or Podman with `podman compose`. [deploy/compose.yaml](deploy/compose.yaml) runs the server with Caddy in front, and Caddy gets and renews the HTTPS certificate by itself.
+This needs Docker with Compose, or Podman with `podman compose`. [deploy/compose.yaml](deploy/compose.yaml) runs the released image, `ghcr.io/bishop-v/wayline`, with Caddy in front, and Caddy gets and renews the HTTPS certificate by itself.
 
 ```sh
-git clone https://github.com/Bishop-V/Wayline.git
-cd Wayline/server/deploy
-mkdir -p settings
-docker compose build
+mkdir -p wayline/settings && cd wayline
+curl -fsSLO https://raw.githubusercontent.com/Bishop-V/Wayline/main/server/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/Bishop-V/Wayline/main/server/deploy/Caddyfile
+printf 'WAYLINE_DOMAIN=maps.example.org\nWAYLINE_VERSION=0.1.0\n' > .env
 docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
-WAYLINE_DOMAIN=maps.example.org docker compose up -d
+docker compose up -d
 docker compose exec wayline wayline doctor
 ```
 
-`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, and writes `settings/wayline.toml`. Put `WAYLINE_DOMAIN=maps.example.org` in a `.env` file beside `compose.yaml` so later commands don't need it.
+`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, and writes `settings/wayline.toml`. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
 
 Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
 
-To update, pull the repository and run `docker compose build && docker compose up -d`.
+To build the image from the source instead, clone the repository and add [deploy/compose.source.yaml](deploy/compose.source.yaml): `docker compose -f compose.yaml -f compose.source.yaml up -d --build` from `server/deploy`.
 
 ## Without containers
 
-Build the program once on any machine with [Rust](https://rustup.rs). The result is a single file with no other dependencies.
+Each release has a single-file program for x86-64 and ARM Linux, with no other dependencies, and a `SHA256SUMS` file to check it against. Pick the release from the [releases page](https://github.com/Bishop-V/Wayline/releases) and your processor type (`uname -m` says `x86_64` or `aarch64`):
 
 ```sh
-git clone https://github.com/Bishop-V/Wayline.git
-cd Wayline/server
-cargo build --release --locked --bin wayline
-sudo install target/release/wayline /usr/local/bin/wayline
+version=0.1.0 arch=$(uname -m)
+base=https://github.com/Bishop-V/Wayline/releases/download/v$version
+curl -fsSLO "$base/wayline-$version-$arch-linux.tar.gz"
+curl -fsSLO "$base/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf "wayline-$version-$arch-linux.tar.gz"
+cd "wayline-$version-$arch-linux"
+sudo install wayline /usr/local/bin/wayline
 ```
 
-For a file that runs on any Linux machine of the same processor type, build with `rustup target add x86_64-unknown-linux-musl` and `--target x86_64-unknown-linux-musl` (use `aarch64` for ARM).
+The folder also holds the example settings, the systemd unit, the changelog and this guide. `gh attestation verify wayline-$version-$arch-linux.tar.gz --repo Bishop-V/Wayline` shows that GitHub built the file from this repository.
+
+To build the program from the source instead, use [Rust](https://rustup.rs): `cargo build --release --locked --bin wayline` in a clone's `server` folder, then install `target/release/wayline`. For a file that runs on any Linux machine of the same processor type, build with `rustup target add x86_64-unknown-linux-musl` and `--target x86_64-unknown-linux-musl` (use `aarch64` for ARM).
 
 Then write the settings, check them, and run the server under systemd with [deploy/wayline.service](deploy/wayline.service):
 
 ```sh
 sudo mkdir -p /etc/wayline
 sudo wayline init --output /etc/wayline/wayline.toml
-sudo cp deploy/wayline.service /etc/systemd/system/
+sudo cp wayline.service /etc/systemd/system/
 sudo systemctl enable --now wayline
 wayline doctor --config /etc/wayline/wayline.toml
 ```
@@ -72,7 +80,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 
 ```nix
 {
-  inputs.wayline.url = "github:Bishop-V/Wayline";
+  inputs.wayline.url = "github:Bishop-V/Wayline/v0.1.0";
 
   outputs = { nixpkgs, wayline, ... }: {
     nixosConfigurations.maps = nixpkgs.lib.nixosSystem {
@@ -86,6 +94,8 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
   };
 }
 ```
+
+The `/v0.1.0` at the end pins the server to that release. Leave it off to follow the newest work on the main branch instead.
 
 Then in `configuration.nix`:
 
@@ -109,6 +119,18 @@ services.wayline = {
 After `nixos-rebuild switch`, `wayline doctor --config /etc/wayline/wayline.toml` lists what to fix before going public.
 
 To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
+
+## Updating
+
+Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under **Upgrade steps** has to be done when updating to it; otherwise the steps are:
+
+- **Containers:** change `WAYLINE_VERSION` in `.env`, then `docker compose pull && docker compose up -d`. To go back, set the old version and run the same commands.
+- **Without containers:** download and check the new release as above, `sudo install wayline /usr/local/bin/wayline`, then `sudo systemctl restart wayline`. Keep the old file to go back.
+- **NixOS:** change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `nixos-rebuild switch`. `nixos-rebuild switch --rollback` goes back.
+
+The server updates its own database files when it starts, and refuses to start with a file made by a newer release, so going back after a release that changed a database needs a copy of the file from before. The changelog says when that is the case.
+
+`wayline version --check` and `wayline doctor` say when a newer release is out. The server never checks by itself.
 
 ## Before going public
 

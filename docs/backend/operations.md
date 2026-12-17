@@ -16,10 +16,10 @@
 - **One binary, one NixOS module.** The repository is a Nix flake. `nix/package.nix` builds the `wayline` program (and `wayline-build` once it exists). `nix/module.nix` provides `services.wayline`, which writes the configuration from Nix and checks it at build time, runs the server as a locked-down systemd service (dynamic user, read-only system, no new privileges, private temp, an optional memory limit), and can add the Caddy site. `nix/test.nix` starts it in a NixOS virtual machine. How to use it is in [RUNNING.md](../../server/RUNNING.md#on-nixos). Valhalla and MOTIS keep their own services.
 - **Behind Caddy.** Caddy serves the web app, PMTiles and pack files, and forwards `/api/wayline/` to the server. During the port it also keeps today's paths ([port plan](port-plan.md#how-the-web-app-keeps-working-during-the-move)).
 - **Data releases** live in `/srv/data/wayline/releases/<id>/` with a `current` link. Moving the link and sending the server `SIGHUP` (or waiting for it to notice) swaps releases with no restart.
-- **Upgrades** are a new build and a restart. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
+- **Upgrades** are a new release and a restart: on NixOS a new tag in the flake input and `nixos-rebuild switch` ([releases](releases.md#updating-a-server)). The server updates its own database files when it starts. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
 - **Builds as a separate job.** `wayline-build` runs as its own systemd job at low CPU and I/O priority, on the live host today, and writes a new release folder while the old one serves. When Wayline has a build machine, the same job runs there and copies finished releases over. CI builds only the small test area.
 - **Several hosts.** The same binary runs on each host with its own roles and areas switched on, behind front doors that forward each path over a private WireGuard network. Accounts stay on one primary with continuous backups ([many small servers](many-servers.md)).
-- **Docker images** come second, for hosts without Nix.
+- **Docker images and downloads** come from each release, for hosts without Nix.
 - **[Moving a server](../migration.md)** gets the steps for each phase as it lands.
 
 ## Observability without personal data
@@ -118,6 +118,6 @@ A server workflow runs when `server/`, `clients/`, `nix/` or `docs/backend/` cha
 
 ## Releases
 
-- The server follows semantic versioning, separate from the API version and the data release.
-- Each release notes its API additions, new settings, migration steps and budget results.
+- The server follows semantic versioning, separate from the API version and the data release. [Releases](releases.md) has the numbering, the changelog, the release workflow and how operators update.
+- Each release notes its API additions, new settings, upgrade steps and budget results in `server/CHANGELOG.md`.
 - Data releases are versioned by date and source, and each server release says which release schema versions it reads.

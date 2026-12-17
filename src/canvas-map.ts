@@ -13,7 +13,7 @@ import { areaLabelHoverColor, campusKinds, mainRoadsMaxZoom, mainRoadsSource, ma
 import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
 import type { ArrivalGuidance } from './arrival';
-import { browseMaxZoom, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import { drawRestroom, mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, parkingEdgeStops, restroomSize, trafficSignalSize } from './map-details';
@@ -819,6 +819,17 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     zoomIn() { map.zoomIn(); },
     zoomOut() { map.zoomOut(); },
     reset() { map.setView(center, defaultZoom); },
+    keepInView(point) {
+      const size = map.getSize();
+      const padding = mapPadding();
+      const { x, y } = map.latLngToContainerPoint(latLng(point));
+      // Room for the pin standing above the place, and a little to spare at the sides.
+      if (x >= padding.left + inViewMargin && x <= size.x - padding.right - inViewMargin &&
+        y >= padding.top + poiMarkerHeight + inViewMargin && y <= size.y - padding.bottom - inViewMargin) return;
+      const zoom = map.getZoom();
+      const target = map.unproject(map.project(latLng(point), zoom).subtract(L.point(mapOffset())), zoom);
+      map.panTo(target, navigationAnimation(mapPanDurationMs));
+    },
     jumpTo(targetCenter, targetZoom) { map.setView(latLng(targetCenter), targetZoom + leafletZoomOffset, { animate: false }); },
     whenReady(callback) { map.whenReady(callback); },
     onMoveEnd(callback) { map.on('moveend', callback); },
@@ -842,6 +853,8 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     },
     setVehicles(data) { vehicles.clearLayers().addData(data); },
     setResultPins: poi.setResults,
+    pinAnchor: poi.pinAnchor,
+    setSavedPins: poi.setSaved,
     setSearchArea(area) {
       searchArea.clearLayers();
       if (area) searchArea.addData(area);

@@ -30,7 +30,7 @@ function frame(overrides: Partial<PinFrame> = {}): PinFrame {
       { id: 'b', place: park, x: 50, y: 50, label: { side: 'center', text: "Prince's Island Park" } },
       { id: 'c', place: parking, x: 90, y: 90, label: { side: '', text: 'Lot 4' } },
     ],
-    width: 400, height: 300, rem: 16, panning: false, resultKeys: new Set(), emphasize: false, ...overrides,
+    width: 400, height: 300, rem: 16, panning: false, resultKeys: new Set(), dotKeys: new Set(), emphasize: false, savedMarks: new Map(), ...overrides,
   };
 }
 
@@ -124,18 +124,31 @@ test('the place page and the map pin share one icon for each kind of place', asy
   assert.notEqual(icon('toilets'), icon('somewhere_unknown'));
 });
 
-test('several search results each show Google\'s red marker, centred on the place', () => {
+test('several search results show as red pins with their own icons, standing on the place', () => {
   const several = frame({ resultKeys: new Set(['a', 'c']) });
   const [cafePin, parkTitle, parkingPin] = pins.pinFeatures(several, 'light', () => 1).features.map(({ properties }) => properties);
-  // Every result gets the same marker, whatever kind of place it is.
-  assert.equal(cafePin.icon, parkingPin.icon);
-  assert.match(cafePin.icon, /:result$/);
-  // The drawing and its name move down together, so the disc sits on the place itself.
-  assert.ok(cafePin.iconOffset[1] > 0);
-  assert.ok(cafePin.offset[1] > pins.pinFeatures(frame(), 'light', () => 1).features[0].properties.offset[1]);
+  // Each result keeps its category's icon on a red pin, whatever colour its kind usually is.
+  assert.match(cafePin.icon, /:result-pin:cafe:/);
+  assert.match(parkingPin.icon, /:result-pin:parking:/);
+  assert.deepEqual(cafePin.iconOffset, [0, 0]);
+  // Their names are red too, like the selected place's.
+  assert.equal(cafePin.ink, '#c5221f');
   // A place that isn't a result keeps its own pin or name.
   assert.deepEqual(parkTitle.iconOffset, [0, 0]);
   assert.equal(parkTitle.icon, '');
+});
+
+test('a result with no room for a pin shows as a small red dot centred on the place', () => {
+  const crowded = frame({ resultKeys: new Set(['a', 'c']), dotKeys: new Set(['c']) });
+  crowded.pins[2].label = { side: '', text: 'Lot 4' };
+  const [cafePin, , parkingDot] = pins.pinFeatures(crowded, 'light', () => 1).features.map(({ properties }) => properties);
+  assert.match(cafePin.icon, /:result-pin:cafe:/);
+  // Every dot is the same, whatever kind of place it is, and it carries no name.
+  assert.match(parkingDot.icon, /:result$/);
+  assert.equal(parkingDot.name, '');
+  // The drawing moves down, so the dot sits on the place itself rather than where a pin's head would be.
+  assert.ok(parkingDot.iconOffset[1] > 0);
+  assert.equal(parkingDot.top, true);
 });
 
 test('a single search result, or the selected one, keeps Wayline\'s own pin', () => {
@@ -144,5 +157,18 @@ test('a single search result, or the selected one, keeps Wayline\'s own pin', ()
   assert.deepEqual(single.iconOffset, [0, 0]);
   const chosen = pins.pinFeatures(frame({ resultKeys: new Set(['a', 'c']), selectedKey: 'a' }), 'light', () => 1).features;
   assert.match(chosen[0].properties.icon, /:selected:cafe:/);
-  assert.match(chosen[2].properties.icon, /:result$/);
+  assert.match(chosen[2].properties.icon, /:result-pin:parking:/);
+});
+
+test('a place on a list shown on the map takes the list\'s pin, unless it is selected', () => {
+  const mark = { key: 'heart:#c2185b', glyph: { character: '❤' }, color: '#c2185b', list: 'Favourites' };
+  const marks = new Map([['a', mark], ['b', mark], ['c', mark]]);
+  const { features } = pins.pinFeatures(frame({ savedMarks: marks, selectedKey: 'b' }), 'light', () => 1);
+  const [cafePin, parkPin, parkingPin] = features.map(({ properties }) => properties);
+  assert.match(cafePin.icon, /:saved:heart:#c2185b$/);
+  assert.equal(cafePin.ink, pins.pinInk('#c2185b', 'light'));
+  // The selected place keeps the red pin.
+  assert.match(parkPin.icon, /:selected:park:/);
+  // A saved car park is drawn as a list pin, not as the round parking badge.
+  assert.match(parkingPin.icon, /:saved:/);
 });

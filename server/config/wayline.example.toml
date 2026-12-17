@@ -127,3 +127,9 @@ follows_wayline_privacy_rules = false
 # valhalla_url = "http://127.0.0.1:8002"
 # language = "en-US"             # for instructions when a request names none
 # coverage = [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
+
+# The places module: /places/{id} and /areas/{id} read the place store the data build writes
+# (places.sqlite in its work folder). The store is needed; the server won't start without it.
+# [modules.places]
+# enabled = true
+# store = "/var/lib/wayline/build/work/places.sqlite"

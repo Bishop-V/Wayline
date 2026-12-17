@@ -6,6 +6,8 @@
 //! - `spec`: rewrites `server/openapi.json` from the server's route and type annotations.
 //! - `new-module <name>`: creates a module crate from the template and registers it.
 //! - `new-endpoint <module> <method> <path>`: adds a handler, its route and a test stub.
+//! - `release <version>`: sets the version and dates the changelog for a release.
+//! - `release-notes <version>`: checks a tag's version and prints its changelog section.
 //!
 //! The other commands in docs/backend/agent-workflow.md arrive with the steps that need them.
 
@@ -17,6 +19,7 @@
 
 mod boundaries;
 mod generate;
+mod release;
 
 use std::{
     path::{Path, PathBuf},
@@ -34,9 +37,11 @@ fn main() -> ExitCode {
         Some("spec") => spec(),
         Some("new-module") => generate::new_module(&workspace_root(), rest),
         Some("new-endpoint") => generate::new_endpoint(&workspace_root(), rest),
+        Some("release") => release::prepare(&workspace_root(), rest),
+        Some("release-notes") => release::notes(&workspace_root(), rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>>"
+                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>|release <version>|release-notes <version>>"
             );
             return ExitCode::from(2);
         }

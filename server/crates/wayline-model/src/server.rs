@@ -74,7 +74,8 @@ pub enum ServerKind {
     Overlay,
 }
 
-/// A GeoJSON `MultiPolygon` with longitude and latitude in degrees, simplified.
+/// A GeoJSON `MultiPolygon` with longitude and latitude in degrees: the area a server or module
+/// answers for, or an area's outline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Coverage {
     /// Always `MultiPolygon`.
