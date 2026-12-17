@@ -22,9 +22,9 @@ How a person's account works when there are many Wayline servers: who they are, 
 - **A person is a Wayline address**, like `sam@maps.example.org`: a name and the domain of their home server, the same shape as an email, Matrix or Mastodon address. **Decided.**
 - **Only home servers hold accounts.** People sign in there with a password, OpenStreetMap or, later, a fediverse account. **Decided.**
 - **Other servers never hold accounts.** A server that needs a sign-in checks a short-lived signed pass from the person's home server. Public servers need nothing. **Decided** in outline; the pass format is **Proposed**.
-- **Saved places belong to the person's list, not to the servers the places came from.** The list lives on the device, with a private synced copy on the home server. Other servers never see it. With the proposed default key, the home server's operator could read it; private sync below closes that. **Decided.**
+- **Saved places belong to the person's list, not to the servers the places came from.** The list lives on the device, with a private synced copy on the home server. Other servers never see it. With the default key, the home server's operator could read it; private sync closes that. **Decided.**
 - **Private by default.** Saved places, lists and history are never public unless the person shares them. **Decided.**
-- **Who holds the key for synced lists is open.** The proposal: the home server holds it by default so a new device just works, and people can turn on private sync, where only their devices can read the list. **Proposed**, with the alternatives under [open questions](#open-questions).
+- **The home server holds the key for synced lists by default**, so a new device just works after sign-in. People can turn on private sync, where only their devices can read the list. **Decided.**
 - **Servers stay light.** A home server is today's accounts module plus a few small endpoints. A server that only checks passes needs no database for it. **Decided.**
 
 ## The Wayline address
@@ -50,7 +50,7 @@ WebFinger answers only for accounts that exist and gives nothing else about them
 
 - **Nothing, usually.** The app remembers the address after the first sign-in, so later sign-ins and other servers use it without asking.
 - **On a new device**, when nothing is remembered, the app asks one question: "What's your Wayline address?" Then it sends the person to their home server to sign in.
-- **With OpenStreetMap**, a new device could skip even that question, if [open question 3](#open-questions) is answered yes. After the first sign-in, the app keeps the home address in the person's OpenStreetMap user preferences (under a key such as `wayline:home`), which only that person's own OpenStreetMap sign-in can read. On a new device, "Sign in with OpenStreetMap" reads it and goes to the right home server. Writing preferences needs the `write_prefs` permission, which the app doesn't ask for today ([open question](#open-questions)).
+- **With OpenStreetMap**, a new device could skip even that question, if [open question 2](#open-questions) is answered yes. After the first sign-in, the app keeps the home address in the person's OpenStreetMap user preferences (under a key such as `wayline:home`), which only that person's own OpenStreetMap sign-in can read. On a new device, "Sign in with OpenStreetMap" reads it and goes to the right home server. Writing preferences needs the `write_prefs` permission, which the app doesn't ask for today ([open question](#open-questions)).
 
 ### Existing accounts
 
@@ -120,16 +120,16 @@ Opening a saved place asks its source server for fresh details. If that server c
 
 ### Who holds the key
 
-**Proposed, open for a choice.** The sync format is the same either way: changes are encrypted on the device before they leave it, as [decentralising](decentralising.md#7-people-keep-their-own-data-encrypted) recommends before sync is built. What differs is who holds the key.
+**Decided:** the home server holds the key by default, and private sync with a passkey is a setting people can turn on. The sync PIN and split key are kept below as the alternatives weighed. The sync format is the same either way: changes are encrypted on the device before they leave it, as [decentralising](decentralising.md#7-people-keep-their-own-data-encrypted) recommends before sync is built. What differs is who holds the key.
 
 | Option | How it works | Signing in on a new device | If something is lost |
 | --- | --- | --- | --- |
-| **Home server holds the key** (proposed default) | The home server keeps each account's key and hands it to the person's signed-in devices | Sign in, and the lists are there | Nothing extra to lose. The home server's operator could read the lists, as with most services today |
-| **Private sync with a passkey** (proposed opt-in) | The key comes from the person's passkey (WebAuthn's PRF extension), so the home server only ever stores encrypted changes | Sign in with the same passkey, which passkey managers already sync between devices | Lose every passkey and every signed-in device, and the lists are gone |
-| Sync PIN | The key is made from a PIN or phrase the person picks | Sign in, then type the PIN | A forgotten PIN loses the lists. A short PIN is easy to guess for anyone holding the encrypted copy, so it would need to be long |
-| Split key | Half the key on the home server, half on the device or in a recovery code | Sign in, then use another device or the recovery code | Lose both the devices and the code, and the lists are gone |
+| **Home server holds the key** (the default) | The home server keeps each account's key and hands it to the person's signed-in devices | Sign in, and the lists are there | Nothing extra to lose. The home server's operator could read the lists, as with most services today |
+| **Private sync with a passkey** (a setting people turn on) | The key comes from the person's passkey (WebAuthn's PRF extension), so the home server only ever stores encrypted changes | Sign in with the same passkey, which passkey managers already sync between devices | Lose every passkey and every signed-in device, and the lists are gone |
+| Sync PIN (not chosen) | The key is made from a PIN or phrase the person picks | Sign in, then type the PIN | A forgotten PIN loses the lists. A short PIN is easy to guess for anyone holding the encrypted copy, so it would need to be long |
+| Split key (not chosen) | Half the key on the home server, half on the device or in a recovery code | Sign in, then use another device or the recovery code | Lose both the devices and the code, and the lists are gone |
 
-Starting with the home server holding the key, with private sync as a switch, keeps the first sign-in as seamless as possible while leaving a fully private path. Because the format doesn't change, moving between options later is re-encrypting with a new key, not a migration.
+The home server holding the key, with private sync as a switch, keeps the first sign-in as seamless as possible while leaving a fully private path. Because the format doesn't change, moving between options later is re-encrypting with a new key, not a migration.
 
 ## The fediverse, later
 
@@ -152,7 +152,7 @@ Signing in to a Wayline home server with an existing fediverse account works lik
 | 1 | OpenStreetMap sign-in in the Rust module, the v1 account endpoints and device tokens; the Node service stops | Phases 1 and 6 |
 | 2 | Addresses: the WebFinger endpoint, the address shown in the Account dialog, and usernames for OpenStreetMap-only accounts | After step 1 |
 | 3 | Saved places and lists on the device, with the entry format above | Web app, any time |
-| 4 | Encrypted sync on the home server, with the key choice made | Phase 6 |
+| 4 | Encrypted sync on the home server, with the key held by the home server and private passkey sync as a setting | Phase 6 |
 | 5 | Passes for other servers: issuing on home servers, checking in `wayline-kit`, and the sign-in step for private overlays | With the first server that needs a sign-in |
 | 6 | Fediverse sign-in and the `activitypub` module | Later |
 
@@ -171,9 +171,8 @@ Signing in to a Wayline home server with an existing fediverse account works lik
 
 ## Open questions
 
-1. **Who holds the sync key by default.** Proposed: the home server, with private passkey sync as an opt-in. The alternatives are a sync PIN or a split key ([who holds the key](#who-holds-the-key)).
-2. **Names for OpenStreetMap-only accounts.** Proposed: ask for a username the first time the person opens the Account dialog after addresses arrive, suggested from their OpenStreetMap display name.
-3. **Remembering the address in OpenStreetMap.** It saves typing the address once on a new device, but means asking every person for OpenStreetMap's `write_prefs` permission as well as today's `read_prefs`, `write_api` and `write_notes`. Proposed: leave it out by default, since typing the address once already works, and add it only if people ask.
-4. **Moving to another home server.** Not designed yet. A likely shape: export the account and lists, import them on the new server, and have the old server's WebFinger answer point to the new address for a while.
-5. **Who a sign-in-only server lets in by default.** Proposed: nobody until its operator lists home servers or addresses, so a private overlay is never open by mistake.
-6. **Reviews and edits made on a community server.** Edits already go from the person's own OpenStreetMap account. Reviews stay with Mangrove, signed by the person's own key. Whether a fediverse post of a review counts as the person's or the server's waits for the fediverse module.
+1. **Names for OpenStreetMap-only accounts.** Proposed: ask for a username the first time the person opens the Account dialog after addresses arrive, suggested from their OpenStreetMap display name.
+2. **Remembering the address in OpenStreetMap.** It saves typing the address once on a new device, but means asking every person for OpenStreetMap's `write_prefs` permission as well as today's `read_prefs`, `write_api` and `write_notes`. Proposed: leave it out by default, since typing the address once already works, and add it only if people ask.
+3. **Moving to another home server.** Not designed yet. A likely shape: export the account and lists, import them on the new server, and have the old server's WebFinger answer point to the new address for a while.
+4. **Who a sign-in-only server lets in by default.** Proposed: nobody until its operator lists home servers or addresses, so a private overlay is never open by mistake.
+5. **Reviews and edits made on a community server.** Edits already go from the person's own OpenStreetMap account. Reviews stay with Mangrove, signed by the person's own key. Whether a fediverse post of a review counts as the person's or the server's waits for the fediverse module.
