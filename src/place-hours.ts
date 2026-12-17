@@ -168,8 +168,12 @@ export function placeHours(value: string, now = new Date(), clock24h = false, ti
 } | undefined {
   const current = currentHours(value, now, timeZone ?? undefined);
   if (!current) return;
-  const temporarilyClosed = current.closure === 'temporary';
   // Closed for now is true in any clock, so it's said even when the place's time zone isn't known.
+  // A dated closure then counts only when it covers today in every time zone on Earth, so a date
+  // near midnight in the device's clock isn't taken for the place's.
+  const temporarilyClosed = timeZone === null
+    ? ['Etc/GMT+12', 'Etc/GMT-14'].every((zone) => currentHours(value, now, zone)?.closure === 'temporary')
+    : current.closure === 'temporary';
   const week = current.weekly ? parseWeeklyHours(current.weekly) : undefined;
   if (temporarilyClosed && !week) return { open: false, temporarilyClosed, transition: '', schedule: [] };
   if (!week || (timeZone === null && !temporarilyClosed)) return;
@@ -178,7 +182,9 @@ export function placeHours(value: string, now = new Date(), clock24h = false, ti
   const periods: Period[] = [];
   for (let offset = -1; offset <= 7; offset++) {
     for (const { start, end } of week[(today + offset + 7) % 7]) {
-      periods.push({ start: start + offset * dayMinutes, end: end + offset * dayMinutes });
+      // A day that's closed also closes the end of last night's hours that runs into it.
+      const last = offset === -1 && current.closure === 'today' ? Math.min(end, dayMinutes) : end;
+      periods.push({ start: start + offset * dayMinutes, end: last + offset * dayMinutes });
     }
   }
   const next = mergePeriods(periods).find(({ end }) => minute < end);

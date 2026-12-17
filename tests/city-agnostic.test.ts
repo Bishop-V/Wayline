@@ -183,6 +183,13 @@ test('places closed for now say so in place of their hours', () => {
   assert.equal(holiday?.open, false);
   assert.equal(holiday?.transition, 'Opens 8 a.m. tomorrow');
   assert.equal(holiday?.schedule[0].hours, 'Closed');
+  // The closed day also ends last night's hours at midnight.
+  const lateHoliday = hours.placeHours('Mo-Su 18:00-02:00; 2026 Dec 17 off', new Date('2026-12-17T09:00:00Z'), false, zone);
+  assert.equal(lateHoliday?.open, false);
+  assert.equal(hours.openingStatusAt(new Date('2026-12-17T09:00:00Z'), zone)('Mo-Su 18:00-02:00; 2026 Dec 17 off'), false);
+  // Without the place's time zone, a dated closure counts only if it covers today everywhere.
+  assert.equal(hours.placeHours(renovation, now, false, null)?.temporarilyClosed, true);
+  assert.equal(hours.placeHours('Mo-Fr 08:00-18:00; 2026 Dec 01-17 off', now, false, null), undefined);
   // Special hours for today aren't read yet, so the raw value is shown instead.
   assert.equal(hours.placeHours('Mo-Fr 08:00-18:00; 2026 Dec 17 10:00-14:00', now, false, zone), undefined);
   // Ordinary hours are unchanged.
