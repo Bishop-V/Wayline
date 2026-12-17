@@ -15,8 +15,9 @@ use crate::{
 /// The file this stage writes in the work folder.
 pub const ADDRESSES_FILE: &str = "addresses.jsonl";
 
-/// Reads every object with a house number and writes `addresses.jsonl`. Addresses are written
-/// as they are read, so even a large region's addresses never sit in memory together.
+/// Reads every object with a house number and writes `addresses.jsonl`. Addresses on nodes are
+/// written as they are read. Addressed buildings wait in memory, with the positions of their
+/// corners, until the extract's ways have all been read, so memory grows with their number.
 #[derive(Debug, Clone, Copy)]
 pub struct Addresses;
 

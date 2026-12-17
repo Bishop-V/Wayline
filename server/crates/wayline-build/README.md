@@ -29,7 +29,7 @@ A stage reruns only when its inputs (by SHA-256, read again only when a file's s
 
 ## Size
 
-The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation. The `search-index` and `place-store` stages keep every administrative outline in memory. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
+The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation, and of every addressed building for the `addresses` stage. The `search-index` and `place-store` stages keep every administrative outline in memory. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
 
 On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
 
@@ -52,7 +52,7 @@ The `admin-areas` stage keeps closed ways and boundary or multipolygon relations
 
 ## Addresses
 
-The `addresses` stage keeps every node, closed way or relation with `addr:housenumber` and either `addr:street` or, where houses are numbered by a hamlet or block instead of a street, `addr:place`. Most of these have no name, which is why this stage reads the extract on its own. Each address has its number, street or place, unit, postcode, the city it gives, and a point: the node, or the label point of the building. Addresses are written as they are read, so a region's millions of houses never sit in memory together.
+The `addresses` stage keeps every node, closed way or relation with `addr:housenumber` and either `addr:street` or, where houses are numbered by a hamlet or block instead of a street, `addr:place`. Most of these have no name, which is why this stage reads the extract on its own. Each address has its number, street or place, unit, postcode, the city it gives, and a point: the node, or the label point of the building. Addresses on nodes are written as they are read. Addresses on buildings wait in memory, with the positions of their corners, until all the ways have been read, since an extract lists positions before the ways that use them; memory grows with the number of addressed buildings. Addresses on ways that aren't closed, such as a numbered stretch of fence, are skipped.
 
 ## The search index
 
