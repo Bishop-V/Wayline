@@ -143,9 +143,9 @@ The home server holding the key, with private sync as a switch, keeps the first 
 A Mangrove reviewer is a signing key: an ECDSA P-256 key pair, kept as a JSON Web Key. Every review is signed with it, and Mangrove groups reviews by its public key, so the same key means the same reviewer.
 
 - **Wayline makes the key** the first time the person writes a review while signed in, with WebCrypto on the device, the same way Mangrove's own library does.
-- **It is kept with the synced data** on the home server, encrypted like the saved places. With the default key, the home server's operator could read it, as with the lists. With private sync, only the person's devices can.
+- **It is kept with the synced data** on the home server, encrypted like the saved places. With the default key, the home server's operator could read it, and anyone holding the key can sign reviews as the person, so the operator could post reviews in their name. With private sync, only the person's devices can read it. The review settings say this, as they do for the public name.
 - **Each device signs on the device.** A new device gets the key with the rest of the synced data after sign-in, signs reviews itself and sends them straight to Mangrove, as the web app does today. The home server stores the key but never signs with it.
-- **Without an account**, the app keeps a key on the device, as Mangrove's other apps do. Signing in for the first time offers to keep that key for the account, so reviews already written stay with the person.
+- **Without an account**, the app keeps a key on the device, as Mangrove's other apps do. Signing in for the first time offers to keep that key for the account, so reviews already written stay with the person. If the account already has a review key, for example when a second device wrote reviews before signing in, the account's key stays the one that signs new reviews, and the device's key is kept with the account as an old key, so its reviews can still be edited or deleted.
 
 ### The reviewer name
 
@@ -217,3 +217,4 @@ Signing in to a Wayline home server with an existing fediverse account works lik
 3. **Moving to another home server.** Not designed yet. A likely shape: export the account and lists, import them on the new server, and have the old server's WebFinger answer point to the new address for a while.
 4. **Who a sign-in-only server lets in by default.** Proposed: nobody until its operator lists home servers or addresses, so a private overlay is never open by mistake.
 5. **Which app a review names.** Mangrove's library adds the web address of the page that wrote a review as its `client_id`, so each review would show which home server the person uses. Proposed: send one shared Wayline address as the `client_id` from every server, so reviews show they came from Wayline without naming the server.
+6. **Reviews posted to the fediverse.** When the `activitypub` module comes, whether a review shared to followers is posted as the person or as their home server is still to be decided.
