@@ -6097,7 +6097,7 @@
    "type": "line",
    "source": "basemap",
    "source-layer": "roads",
-   "minzoom": 12,
+   "minzoom": 9,
    "filter": [
     "all",
     [
@@ -22857,28 +22857,6 @@
     "locality"
    ],
    "layout": {
-    "icon-image": [
-     "step",
-     [
-      "zoom"
-     ],
-     [
-      "case",
-      [
-       "==",
-       [
-        "get",
-        "capital"
-       ],
-       "yes"
-      ],
-      "capital",
-      "townspot"
-     ],
-     8,
-     ""
-    ],
-    "icon-size": 0.7,
     "text-field": [
      "case",
      [
@@ -23929,49 +23907,10 @@
       0
      ]
     ],
-    "icon-padding": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     0,
-     0,
-     8,
-     4,
-     10,
-     8,
-     12,
-     6,
-     22,
-     2
-    ],
     "text-justify": "auto",
     "text-variable-anchor": [
-     "step",
-     [
-      "zoom"
-     ],
-     [
-      "literal",
-      [
-       "bottom",
-       "left",
-       "right",
-       "top"
-      ]
-     ],
-     8,
-     [
-      "literal",
-      [
-       "center"
-      ]
-     ]
-    ],
-    "text-radial-offset": 0.3
+     "center"
+    ]
    },
    "paint": {
     "text-color": "#262b31",

@@ -97,6 +97,26 @@ follows_wayline_privacy_rules = false
 # air_quality_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
 # wikimedia_token_url = "https://meta.wikimedia.org/w/rest.php/oauth2/access_token"
 # cache_entries = 10000          # grid points kept in each cache
+#
+# The search module: /search, /search/suggest and /reverse read the search index the data
+# build writes (the `search` folder in its work folder). With no index, or when the index finds
+# nothing, /search asks a Photon-compatible geocoder, which also answers the web app's old
+# /api/geocode path. Calls to Photon's public server are spaced a second apart, answers are
+# kept for six hours, positions are rounded to a tenth of a degree, and nothing of the
+# visitor's is passed on. Point photon_url at a self-hosted Photon's /api/ address to search it
+# instead, or set it to "" to turn the fallback off. These are its defaults.
+#
+# [modules.search]
+# enabled = true
+# index = ""                     # e.g. "/var/lib/wayline/build/work/search"; empty: no index
+# photon_url = "https://photon.komoot.io/api/"
+# photon_spacing_ms = 1000       # unset: 1000 for the public server, 0 for any other
+# photon_max_waiting = 4         # searches that may wait for their turn; more get 429
+# cache_entries = 500
+# cache_hours = 6
+#
+# [modules.search.http]
+# timeout_ms = 6500
 
 # The routing module: street routes, turn-by-turn guidance and travel time areas from your own
 # Valhalla server. Stops outside the module's area (its own `coverage` here, or else the

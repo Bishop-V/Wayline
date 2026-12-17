@@ -9,6 +9,7 @@ import {
   aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink, streetPhotoTiles, wildfireTiles,
 } from './map-layers';
 import type { MapLayerState } from './map-layers';
+import { mainRoadsSource } from './map-style';
 
 const prefix = 'wayline-layer-';
 const id = (name: string) => prefix + name;
@@ -35,7 +36,8 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
   let airRequest: AbortController | undefined;
 
   const layers = () => map.getStyle()?.layers ?? [];
-  const isBasemap = (layer: LayerSpecification) => 'source' in layer && (layer.source === 'basemap' || layer.source === 'map-details');
+  const isBasemap = (layer: LayerSpecification) => 'source' in layer
+    && (layer.source === 'basemap' || layer.source === 'map-details' || layer.source === mainRoadsSource);
   const basemapSymbols = () => layers().filter((layer) => layer.type === 'symbol' && isBasemap(layer));
   const basemapShapes = () => layers().filter((layer) => layer.type !== 'symbol' && layer.type !== 'background' && isBasemap(layer));
   /** The layer just above the basemap's shapes: anything drawn under it sits below Wayline's own drawings and every label. */
