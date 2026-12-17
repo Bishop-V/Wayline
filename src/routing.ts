@@ -10,14 +10,22 @@ import { planValhallaRoute, valhallaServes } from './valhalla';
  */
 export async function planRoute(places: readonly Place[], mode: Mode, timing: RouteTiming, signal: AbortSignal,
   options?: RouteOptions): Promise<Journey[]> {
+  let valhallaError: unknown;
   if (mode !== 'TRANSIT' && await valhallaServes(mode)) {
     signal.throwIfAborted();
     try {
       return await planValhallaRoute(places, mode, timing, signal, options);
     } catch (error) {
       if (signal.aborted) throw error;
+      valhallaError = error;
       console.warn('Valhalla could not plan this route; using MOTIS instead.', error);
     }
   }
-  return planMotisRoute(places, mode, timing, signal, options);
+  if (valhallaError === undefined) return planMotisRoute(places, mode, timing, signal, options);
+  // MOTIS may only know the region's own streets, so when it can't help either, Valhalla's reason
+  // (such as no road between the stops) is the one that explains the trip.
+  return planMotisRoute(places, mode, timing, signal, options).catch((error) => {
+    if (signal.aborted) throw error;
+    throw valhallaError;
+  });
 }
