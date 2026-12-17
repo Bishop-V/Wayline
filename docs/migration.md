@@ -307,7 +307,7 @@ Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and 
    npm run data:prepare -- --main-roads --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   It prints how many ways of each class it joined and how many tiles it wrote. For North America expect a few minutes and a few gigabytes of memory; the file is tens of megabytes. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
+   It prints how many ways of each class it joined and how many tiles it wrote. It keeps every main road in memory while it joins them: a test with 300,000 roads and 6 million points took about 6 seconds and 0.5 GB. North America has more, so expect a few minutes and a few gigabytes (not measured yet); check the peak the first time. The file is tens of megabytes. Regional offline packs include it. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
 3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build` for the North America map, then restart the site. The build adds the archive only if the file exists, so rebuild after every new archive.
 
 **Check:**

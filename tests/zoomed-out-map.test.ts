@@ -75,3 +75,8 @@ test('without the archive, the basemap draws every road as before, and main-road
   assert.equal(byId(style.layers, 'roads_highway')?.minzoom, undefined);
   assert.equal(byId(style.layers, 'roads_bridges_major')?.minzoom, without.overviewHighwayZoom);
 });
+
+test('the map reads the main roads archive up to the zoom the script writes', async () => {
+  const script = await import('../scripts/prepare-main-roads.mjs');
+  assert.equal(withArchive.mainRoadsMaxZoom, script.mainRoadsMaxZoom);
+});

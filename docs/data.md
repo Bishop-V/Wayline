@@ -20,7 +20,7 @@ Run `npm run data:prepare -- --details` to extract traffic lights, public restro
 
 ## Main roads when zoomed out
 
-The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. Run `npm run data:prepare -- --main-roads` (or `--details`, which builds them too) to cut motorways, trunk roads and primary roads from the OpenStreetMap extract with Osmium into `public/maps/main-roads.pmtiles`, a small archive for zooms 3 to 8. The build picks it up and both maps draw it below zoom 9. To cover more than the region, see [Main roads when zoomed out](migration.md#main-roads-when-zoomed-out).
+The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. Run `npm run data:prepare -- --main-roads` (or `--details`, which builds them too) to cut motorways, trunk roads and primary roads from the OpenStreetMap extract with Osmium into `public/maps/main-roads.pmtiles`, a small archive for zooms 3 to 8. The build picks it up and both maps draw it below zoom 9. A regional offline pack includes it. To cover more than the region, see [Main roads when zoomed out](migration.md#main-roads-when-zoomed-out).
 
 ## Search filters
 
