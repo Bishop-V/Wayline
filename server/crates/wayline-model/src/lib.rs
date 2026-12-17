@@ -13,7 +13,9 @@ mod server;
 
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
-pub use places::{AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails};
+pub use places::{
+    AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,
+};
 pub use problem::{PROBLEM_TYPE_BASE, Problem, ProblemKind};
 pub use routing::{
     DistanceUnits, IsochroneRequest, Isochrones, NavigationRoutes, Route, RouteAvoid, RouteLeg,

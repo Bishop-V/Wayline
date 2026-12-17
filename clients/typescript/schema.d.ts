@@ -165,6 +165,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/places/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A place's photos
+         * @description Freely licensed photos of a place from Wikimedia Commons, found through its Wikidata item
+         *     (its main image, its Commons category and files that depict it) and its own
+         *     `wikimedia_commons` tag: the main image first, at most 24. Each photo carries the credit and
+         *     licence to show beside it. The images themselves load from Wikimedia's image host. A place
+         *     with nothing to find photos by gets an empty list.
+         */
+        get: operations["photos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/reverse": {
         parameters: {
             query?: never;
@@ -665,6 +689,38 @@ export interface components {
             wheelchair?: string | null;
             /** @description Its Wikidata item, such as `Q64`, for photos and a summary. */
             wikidata?: string | null;
+        };
+        /** @description A photo of a place, hosted by Wikimedia Commons. Show `author` and `license` beside it. */
+        PlacePhoto: {
+            /** @description Who to credit, as plain text. Missing only for public-domain photos that name no one. */
+            author?: string | null;
+            /** @description The licence's short name, such as `CC BY-SA 4.0`, `CC0` or `Public domain`. */
+            license: string;
+            /** @description The licence's page on creativecommons.org, when it has one. */
+            license_url?: string | null;
+            /** @description The photo's page on Wikimedia Commons, which has the full image and its details. */
+            page: string;
+            /** @description When it was taken, as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, when Commons knows. */
+            taken?: string | null;
+            /**
+             * @description The image, about 960 pixels wide, on Wikimedia's own image host. Load it without a
+             *     referrer.
+             */
+            url: string;
+        };
+        /** @description The answer to `GET /api/wayline/v1/places/{id}/photos`. */
+        PlacePhotos: {
+            /** @description Where the list came from. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The place's id. */
+            id: string;
+            /**
+             * @description Its photos, its main image first. Empty when none were found, or when the place has no
+             *     Wikidata item or Commons link to find them by.
+             */
+            photos: components["schemas"]["PlacePhoto"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
         };
         /** @description A server's privacy promise. */
         Privacy: {
@@ -1331,6 +1387,47 @@ export interface operations {
             };
             /** @description This server's data has no place with that id */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place's photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacePhotos"];
+                };
+            };
+            /** @description This server's data has no place with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Wikimedia couldn't be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

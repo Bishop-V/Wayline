@@ -1,4 +1,5 @@
-//! A small in-memory cache with an expiry per entry and a cap on entries.
+//! A small in-memory cache with an expiry per entry and a cap on entries, for modules that
+//! keep answers from an outside service for a while.
 
 use std::{
     collections::HashMap,
@@ -7,13 +8,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) struct Cache<K, V> {
+pub struct Cache<K, V> {
     entries: Mutex<HashMap<K, (Instant, V)>>,
     capacity: usize,
 }
 
+impl<K, V> std::fmt::Debug for Cache<K, V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cache")
+            .field("capacity", &self.capacity)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
-    pub(crate) fn new(capacity: usize) -> Self {
+    /// An empty cache that holds at most `capacity` entries.
+    pub fn new(capacity: usize) -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
             capacity: capacity.max(1),
@@ -21,7 +31,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     }
 
     /// The value for `key` if it hasn't expired, with how long it stays fresh.
-    pub(crate) fn get(&self, key: &K) -> Option<(V, Duration)> {
+    pub fn get(&self, key: &K) -> Option<(V, Duration)> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let (expires, value) = entries.get(key)?;
         let left = expires.checked_duration_since(Instant::now())?;
@@ -30,7 +40,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
 
     /// Keeps `value` for `fresh_for`. When full, expired entries go first, then the entry that
     /// expires soonest.
-    pub(crate) fn insert(&self, key: K, value: V, fresh_for: Duration) {
+    pub fn insert(&self, key: K, value: V, fresh_for: Duration) {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if entries.len() >= self.capacity && !entries.contains_key(&key) {
             let now = Instant::now();

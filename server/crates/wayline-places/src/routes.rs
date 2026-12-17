@@ -13,7 +13,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use wayline_kit::ApiProblem;
-use wayline_model::{AreaDetails, PlaceDetails, Problem, ProblemKind, Provider};
+use wayline_model::{AreaDetails, PlaceDetails, PlacePhotos, Problem, ProblemKind, Provider};
 
 use crate::Places;
 
@@ -27,6 +27,7 @@ const OPEN_NOW_MAX_AGE: u32 = 60;
 pub(crate) fn router(module: Arc<Places>) -> Router {
     Router::new()
         .route("/places/{id}", get(place))
+        .route("/places/{id}/photos", get(photos))
         .route("/areas/{id}", get(area))
         // cargo xtask new-endpoint adds routes above this line.
         .with_state(module)
@@ -40,6 +41,7 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
     #[openapi(
         paths(
             place,
+            photos,
             area,
             // cargo xtask new-endpoint adds paths above this line.
         ),
@@ -50,6 +52,8 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::Contact,
             wayline_model::OpenState,
             wayline_model::OpenStatus,
+            wayline_model::PlacePhotos,
+            wayline_model::PlacePhoto,
             wayline_model::Coverage,
             wayline_model::CoverageType,
             wayline_model::Provider,
@@ -180,6 +184,59 @@ pub(crate) async fn place(
             wikidata: place.wikidata,
             tags: place.tags,
             attribution: vec![openstreetmap()],
+        }),
+    ))
+}
+
+/// How long a client may keep a place's photo list.
+const PHOTOS_MAX_AGE: u32 = 3_600;
+
+/// A place's photos
+///
+/// Freely licensed photos of a place from Wikimedia Commons, found through its Wikidata item
+/// (its main image, its Commons category and files that depict it) and its own
+/// `wikimedia_commons` tag: the main image first, at most 24. Each photo carries the credit and
+/// licence to show beside it. The images themselves load from Wikimedia's image host. A place
+/// with nothing to find photos by gets an empty list.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/places/{id}/photos",
+    tag = "places",
+    params(
+        ("id" = String, Path, description = "The place's id, such as `osm:node:123`"),
+    ),
+    responses(
+        (status = 200, description = "The place's photos", body = PlacePhotos),
+        (status = 404, description = "This server's data has no place with that id", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Wikimedia couldn't be reached", body = wayline_model::Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn photos(
+    State(places): State<Arc<Places>>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiProblem> {
+    let place = places
+        .store
+        .place(&id)
+        .await
+        .map_err(|error| failed(&error))?
+        .ok_or_else(|| not_found("place"))?;
+    let links = crate::photos::Links::of(
+        place.wikidata.as_deref(),
+        place.tags.get("wikimedia_commons").map(String::as_str),
+    );
+    let photos = places.photos.of(&place.id, &links).await?;
+    Ok(cached(
+        PHOTOS_MAX_AGE,
+        Json(PlacePhotos {
+            source: places.source.clone(),
+            id: place.id,
+            photos: photos.as_ref().clone(),
+            attribution: vec![Provider {
+                name: "Wikimedia Commons".to_owned(),
+                url: "https://commons.wikimedia.org".to_owned(),
+                licence: "each photo's own".to_owned(),
+            }],
         }),
     ))
 }

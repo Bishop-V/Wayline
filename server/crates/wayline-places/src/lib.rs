@@ -5,6 +5,7 @@
 
 mod config;
 mod hours;
+mod photos;
 mod routes;
 mod store;
 
@@ -18,10 +19,18 @@ pub use config::Config;
 pub use store::{PlaceStore, STORE_SCHEMA, STORE_SCHEMA_VERSION, StoredArea, StoredPlace};
 
 /// The `places` module, built once from its settings section.
-#[derive(Debug)]
 pub struct Places {
     source: Source,
     store: PlaceStore,
+    photos: photos::Photos,
+}
+
+impl std::fmt::Debug for Places {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Places")
+            .field("store", &self.store)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Module for Places {
@@ -30,9 +39,17 @@ impl Module for Places {
 
     async fn build(config: Self::Config, shared: &Shared) -> anyhow::Result<Self> {
         let store = PlaceStore::open(&PathBuf::from(&config.store)).await?;
+        let photos = photos::Photos::new(
+            shared.upstream("wikidata", &config.http)?,
+            shared.upstream("commons", &config.http)?,
+            config.wikidata_url,
+            config.commons_url,
+            config.photo_cache_entries,
+        );
         Ok(Self {
             source: shared.source().clone(),
             store,
+            photos,
         })
     }
 
@@ -41,6 +58,7 @@ impl Module for Places {
     }
 
     async fn ready(&self) -> Readiness {
+        // Photos depend on Wikimedia; when it is down, only the photo endpoint says so.
         if self.store.ping().await {
             Readiness::Ready
         } else {

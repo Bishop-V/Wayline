@@ -377,6 +377,59 @@
         }
       }
     },
+    "/api/wayline/v1/places/{id}/photos": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "A place's photos",
+        "description": "Freely licensed photos of a place from Wikimedia Commons, found through its Wikidata item\n(its main image, its Commons category and files that depict it) and its own\n`wikimedia_commons` tag: the main image first, at most 24. Each photo carries the credit and\nlicence to show beside it. The images themselves load from Wikimedia's image host. A place\nwith nothing to find photos by gets an empty list.",
+        "operationId": "photos",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The place's id, such as `osm:node:123`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place's photos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacePhotos"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no place with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Wikimedia couldn't be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/reverse": {
       "get": {
         "tags": [
@@ -1585,6 +1638,84 @@
               "null"
             ],
             "description": "Its Wikidata item, such as `Q64`, for photos and a summary."
+          }
+        }
+      },
+      "PlacePhoto": {
+        "type": "object",
+        "description": "A photo of a place, hosted by Wikimedia Commons. Show `author` and `license` beside it.",
+        "required": [
+          "url",
+          "page",
+          "license"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who to credit, as plain text. Missing only for public-domain photos that name no one."
+          },
+          "license": {
+            "type": "string",
+            "description": "The licence's short name, such as `CC BY-SA 4.0`, `CC0` or `Public domain`."
+          },
+          "license_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The licence's page on creativecommons.org, when it has one."
+          },
+          "page": {
+            "type": "string",
+            "description": "The photo's page on Wikimedia Commons, which has the full image and its details."
+          },
+          "taken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was taken, as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, when Commons knows."
+          },
+          "url": {
+            "type": "string",
+            "description": "The image, about 960 pixels wide, on Wikimedia's own image host. Load it without a\nreferrer."
+          }
+        }
+      },
+      "PlacePhotos": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/places/{id}/photos`.",
+        "required": [
+          "source",
+          "id",
+          "photos",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Where the list came from."
+          },
+          "id": {
+            "type": "string",
+            "description": "The place's id."
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacePhoto"
+            },
+            "description": "Its photos, its main image first. Empty when none were found, or when the place has no\nWikidata item or Commons link to find them by."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
           }
         }
       },

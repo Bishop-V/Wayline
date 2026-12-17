@@ -129,6 +129,11 @@ follows_wayline_privacy_rules = false
 
 # The places module: /places/{id} and /areas/{id} read the place store the data build writes
 # (places.sqlite in its work folder). The store is needed; the server won't start without it.
+# /places/{id}/photos asks Wikidata and Wikimedia Commons for a place's photos, keeps each
+# list for six hours and passes on nothing of the visitor's. The rest are its defaults.
 # [modules.places]
 # enabled = true
 # store = "/var/lib/wayline/build/work/places.sqlite"
+# wikidata_url = "https://www.wikidata.org/w/api.php"
+# commons_url = "https://commons.wikimedia.org/w/api.php"
+# photo_cache_entries = 10000    # places whose photo lists are kept

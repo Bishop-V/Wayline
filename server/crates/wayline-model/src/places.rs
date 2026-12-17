@@ -145,3 +145,38 @@ pub struct AreaDetails {
     /// Whose data this is, to credit beside it.
     pub attribution: Vec<Provider>,
 }
+
+/// A photo of a place, hosted by Wikimedia Commons. Show `author` and `license` beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PlacePhoto {
+    /// The image, about 960 pixels wide, on Wikimedia's own image host. Load it without a
+    /// referrer.
+    pub url: String,
+    /// The photo's page on Wikimedia Commons, which has the full image and its details.
+    pub page: String,
+    /// Who to credit, as plain text. Missing only for public-domain photos that name no one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// The licence's short name, such as `CC BY-SA 4.0`, `CC0` or `Public domain`.
+    pub license: String,
+    /// The licence's page on creativecommons.org, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<String>,
+    /// When it was taken, as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, when Commons knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<String>,
+}
+
+/// The answer to `GET /api/wayline/v1/places/{id}/photos`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PlacePhotos {
+    /// The server that answered.
+    pub source: Source,
+    /// The place's id.
+    pub id: String,
+    /// Its photos, its main image first. Empty when none were found, or when the place has no
+    /// Wikidata item or Commons link to find them by.
+    pub photos: Vec<PlacePhoto>,
+    /// Where the list came from.
+    pub attribution: Vec<Provider>,
+}
