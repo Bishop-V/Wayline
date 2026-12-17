@@ -9,7 +9,7 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 | Endpoint | What it does |
 | --- | --- |
 | `GET /search?q=&lat=&lon=&limit=` | Places, areas and addresses matching every word of `q`, best first, 10 by default and at most 20. With `lat` and `lon` (both or neither), nearer results rank higher. When the index finds nothing, or there is no index, the Photon fallback is asked and its results say `"found_in": "worldwide"` |
-| `GET /search?category=&q=` | Places of a category's kinds, nearest and most important first; `q` narrows them by name. A `q` that is an everyday word for a kind of place ("coffee", "gas stations near me") searches the same way. These read the index alone, since the fallback only finds names |
+| `GET /search?category=&q=` | Places of a category's kinds, nearest and most important first; `q` narrows them by name. A `q` that is an everyday word for a kind of place ("coffee", "gas stations near me") searches the same way, so a place named just "Park" or "The Pub" isn't found by that word, as in the web app. These read the index alone, since the fallback only finds names |
 | `GET /search/categories` | The category chips in the order the apps show them: `id`, `title`, `icon` (a Lucide icon name) and `kinds` |
 | `GET /search/suggest?q=&lat=&lon=&limit=` | The same while typing: the last word may be cut short once it has two letters. 5 by default, at most 10. Reads the index alone, since a shared geocoder allowing one call a second can't keep up with key presses |
 | `GET /reverse?lat=&lon=` | The nearest address within 60 m and the nearest place within 40 m, with the areas they're in. Reads the index alone, so a visitor's exact position never leaves the server. `covered` is false when there is no index |
