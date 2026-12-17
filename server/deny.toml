@@ -7,6 +7,16 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Notices that a crate is no longer maintained aren't security holes. Each one
+# listed here has no maintained replacement we can use yet, and is looked at
+# again when that changes.
+ignore = [
+    # chrono: opening-hours, the Rust reader of OpenStreetMap opening_hours,
+    # is built on it.
+    { id = "RUSTSEC-2026-0543", reason = "opening-hours needs chrono; no maintained alternative reads OpenStreetMap opening_hours" },
+    # chrono-tz: opening-hours takes the place's time zone as a chrono time zone.
+    { id = "RUSTSEC-2026-0555", reason = "opening-hours needs a chrono time zone for the place's own zone" },
+]
 
 [licenses]
 version = 2
@@ -32,8 +42,12 @@ confidence-threshold = 0.9
 # The bundled list of trusted root certificates (Mozilla's CA list, which is
 # data, not code) is published under a permissive data licence. Allowed for
 # that one crate only.
+# The time zone boundaries the place builder uses come from OpenStreetMap
+# (through timezone-boundary-builder), under the same Open Database Licence as
+# the map data itself. Allowed for that one data crate only.
 exceptions = [
     { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "tzf-dist", allow = ["ODbL-1.0"] },
 ]
 
 [licenses.private]
