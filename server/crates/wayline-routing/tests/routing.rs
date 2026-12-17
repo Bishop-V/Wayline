@@ -1,0 +1,334 @@
+//! The routing module's endpoints against a fake Valhalla on this machine that answers with
+//! Valhalla answers written from its documented formats in `fixtures/`, so no test needs a
+//! routing engine or the network.
+
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use axum::{
+    Router,
+    body::{Body, Bytes, to_bytes},
+    extract::State,
+    http::{HeaderMap, Request, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use wayline_kit::{Module, Readiness, Shared, USER_AGENT};
+use wayline_model::Source;
+use wayline_routing::{Config, Routing};
+
+const ROUTE: &str = include_str!("fixtures/route-lisbon.json");
+const ISOCHRONE: &str = include_str!("fixtures/isochrone-nairobi.json");
+const NO_PATH: &str = include_str!("fixtures/error-no-path.json");
+const NO_EDGES: &str = include_str!("fixtures/error-no-edges.json");
+
+/// What the fake Valhalla saw, and what it answers.
+#[derive(Default)]
+struct Fake {
+    paths: Vec<String>,
+    bodies: Vec<Value>,
+    headers: Vec<HeaderMap>,
+    /// An error answer for `/route`, in place of the route.
+    error: Option<&'static str>,
+}
+
+type Shared_ = Arc<Mutex<Fake>>;
+
+fn record(fake: &Shared_, path: &str, headers: HeaderMap, body: &Bytes) -> Option<&'static str> {
+    let mut fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    fake.paths.push(path.to_owned());
+    fake.bodies
+        .push(serde_json::from_slice(body).unwrap_or(Value::Null));
+    fake.headers.push(headers);
+    fake.error
+}
+
+async fn route(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
+    match record(&fake, "/route", headers, &body) {
+        Some(error) => (
+            StatusCode::BAD_REQUEST,
+            [(header::CONTENT_TYPE, "application/json")],
+            error,
+        )
+            .into_response(),
+        None => ([(header::CONTENT_TYPE, "application/json")], ROUTE).into_response(),
+    }
+}
+
+async fn isochrone(State(fake): State<Shared_>, headers: HeaderMap, body: Bytes) -> Response {
+    record(&fake, "/isochrone", headers, &body);
+    ([(header::CONTENT_TYPE, "application/json")], ISOCHRONE).into_response()
+}
+
+async fn fake_valhalla() -> (SocketAddr, Shared_) {
+    let fake = Shared_::default();
+    let app = Router::new()
+        .route("/route", post(route))
+        .route("/isochrone", post(isochrone))
+        .route("/status", get(|| async { r#"{"version":"3.5.1"}"# }))
+        .with_state(Arc::clone(&fake));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (address, fake)
+}
+
+/// Greater Lisbon, roughly: the area the test server routes in.
+fn lisbon() -> Vec<Vec<[f64; 2]>> {
+    vec![vec![
+        [-9.5, 38.6],
+        [-8.9, 38.6],
+        [-8.9, 38.9],
+        [-9.5, 38.9],
+        [-9.5, 38.6],
+    ]]
+}
+
+async fn module(url: String, coverage: Vec<Vec<[f64; 2]>>) -> (Router, Arc<Routing>) {
+    let config = Config {
+        valhalla_url: url,
+        ..Config::default()
+    };
+    let shared = Shared::new()
+        .with_source(Source {
+            server: "maps.example.org".to_owned(),
+            name: "Example Maps".to_owned(),
+        })
+        .with_coverage(coverage);
+    let routing = Arc::new(Routing::build(config, &shared).await.expect("module"));
+    (routing.routes(), routing)
+}
+
+async fn post_json(app: &Router, path: &str, body: &Value) -> (StatusCode, HeaderMap, Value) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, "visitor=secret")
+                .header("x-forwarded-for", "203.0.113.9")
+                .body(Body::from(body.to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+    let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, headers, value)
+}
+
+fn calls(fake: &Shared_) -> usize {
+    fake.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .paths
+        .len()
+}
+
+fn lisbon_trip() -> Value {
+    json!({
+        "mode": "drive",
+        "stops": [[-9.149994, 38.725419], [-9.1399, 38.7137]],
+        "alternatives": true,
+        "avoid": ["tolls"],
+    })
+}
+
+#[tokio::test]
+async fn routes_come_back_as_wayline_routes() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let (status, headers, body) = post_json(&app, "/routes", &lisbon_trip()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+
+    assert_eq!(body["source"]["server"], "maps.example.org");
+    assert_eq!(body["providers"][0]["name"], "Valhalla");
+    assert_eq!(body["providers"][1]["licence"], "ODbL-1.0");
+    let routes = body["routes"].as_array().expect("routes");
+    assert_eq!(routes.len(), 2, "the best route and one alternative");
+    let best = &routes[0];
+    assert_eq!(best["distance_m"], 1590.3);
+    assert_eq!(best["duration_s"], 165.8);
+    assert_eq!(best["shape"], "uqrzhAranmP|wIceGniJ_rG~Ww|A");
+    let leg = &best["legs"][0];
+    assert_eq!(leg["summary"], "Avenida da Liberdade, Rua do Ouro");
+    // The leg's line joins its steps' lines without repeating their shared points.
+    assert_eq!(leg["shape"], best["shape"]);
+    let steps = leg["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[0]["maneuver"], "depart");
+    assert_eq!(steps[0]["street"], "Avenida da Liberdade");
+    assert_eq!(steps[0]["location"], json!([-9.149994, 38.725419]));
+    assert_eq!(steps[1]["maneuver"], "turn");
+    assert_eq!(steps[1]["modifier"], "left");
+    assert_eq!(steps[1]["instruction"], "Turn left onto Rua do Ouro.");
+    assert!(
+        steps[2].get("street").is_none(),
+        "an empty name is left out"
+    );
+    // A street with no name goes by its number.
+    assert_eq!(routes[1]["legs"][0]["steps"][0]["street"], "N6");
+
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    let sent = &fake.bodies[0];
+    assert_eq!(sent["costing"], "auto");
+    assert_eq!(sent["format"], "osrm");
+    assert_eq!(sent["alternates"], 2);
+    assert_eq!(sent["language"], "en-US");
+    assert_eq!(sent["costing_options"]["auto"]["use_tolls"], 0);
+    let headers = &fake.headers[0];
+    assert_eq!(headers[header::USER_AGENT], USER_AGENT);
+    assert!(headers.get(header::COOKIE).is_none());
+    assert!(headers.get("x-forwarded-for").is_none());
+}
+
+#[tokio::test]
+async fn navigation_routes_keep_the_osrm_shape_for_guidance() {
+    let (address, _fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut trip = lisbon_trip();
+    trip["units"] = json!("imperial");
+    trip["language"] = json!("pt-PT");
+    let (status, headers, body) = post_json(&app, "/routes/navigation", &trip).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body["code"], "Ok");
+    assert_eq!(body["source"]["name"], "Example Maps");
+    let step = &body["routes"][0]["legs"][0]["steps"][0];
+    assert_eq!(
+        step["voiceInstructions"][0]["announcement"],
+        "Drive southeast on Avenida da Liberdade."
+    );
+    assert_eq!(
+        step["bannerInstructions"][0]["primary"]["text"],
+        "Avenida da Liberdade"
+    );
+    assert_eq!(body["waypoints"].as_array().map(Vec::len), Some(2));
+    assert!(
+        body.get("id").is_none(),
+        "only the OSRM fields pass through"
+    );
+}
+
+#[tokio::test]
+async fn a_place_outside_the_area_is_a_clear_problem() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    // Lisbon to Porto: the destination is outside the area.
+    let trip = json!({ "mode": "drive", "stops": [[-9.14, 38.72], [-8.61, 41.15]] });
+    let (status, _, body) = post_json(&app, "/routes", &trip).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["type"], "/api/wayline/v1/problems/outside-coverage");
+    assert_eq!(
+        body["detail"],
+        "The destination is outside the area this server routes in."
+    );
+
+    let area = json!({ "mode": "walk", "center": [-8.61, 41.15], "minutes": [15] });
+    let (status, _, body) = post_json(&app, "/isochrones", &area).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["type"], "/api/wayline/v1/problems/outside-coverage");
+    assert_eq!(calls(&fake), 0, "Valhalla isn't asked");
+}
+
+#[tokio::test]
+async fn requests_outside_the_limits_are_refused_before_valhalla() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), Vec::new()).await;
+    let many: Vec<[f64; 2]> = (0..21)
+        .map(|index| [f64::from(index) * 0.01, 0.0])
+        .collect();
+    let bad = [
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72]] }),
+        json!({ "mode": "walk", "stops": many }),
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72], [190.0, 38.72]] }),
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72], [-9.14, 38.72]] }),
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72], [-9.13, 38.71]], "heading": 400 }),
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72], [-9.13, 38.71]], "preference": "shortest" }),
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72], [-9.13, 38.71]], "language": "en_US" }),
+        json!({ "mode": "walk", "stops": [[-9.14, 38.72], [-9.13, 38.71]], "speed": 5 }),
+        json!({ "mode": "fly", "stops": [[-9.14, 38.72], [-9.13, 38.71]] }),
+    ];
+    for request in bad {
+        let (status, _, body) = post_json(&app, "/routes", &request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{request}");
+        assert_eq!(body["type"], "/api/wayline/v1/problems/invalid-request");
+    }
+    for minutes in [json!([]), json!([121]), json!([5, 10, 15, 20, 25])] {
+        let area = json!({ "mode": "walk", "center": [36.82, -1.29], "minutes": minutes });
+        let (status, _, _) = post_json(&app, "/isochrones", &area).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{minutes}");
+    }
+    assert_eq!(calls(&fake), 0);
+}
+
+#[tokio::test]
+async fn no_route_is_a_problem_without_valhallas_words() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), Vec::new()).await;
+    let trip = json!({ "mode": "walk", "stops": [[-9.14, 38.72], [-9.13, 38.71]] });
+
+    fake.lock().unwrap_or_else(PoisonError::into_inner).error = Some(NO_PATH);
+    let (status, _, body) = post_json(&app, "/routes", &trip).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["type"], "/api/wayline/v1/problems/no-route");
+    assert_eq!(body["detail"], "No route connects these places.");
+
+    fake.lock().unwrap_or_else(PoisonError::into_inner).error = Some(NO_EDGES);
+    let (status, _, body) = post_json(&app, "/routes/navigation", &trip).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["type"], "/api/wayline/v1/problems/no-route");
+    assert!(!body.to_string().contains("edges"));
+}
+
+#[tokio::test]
+async fn travel_time_areas_anywhere() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), Vec::new()).await;
+    let area = json!({ "mode": "walk", "center": [36.8219, -1.2921], "minutes": [30, 15, 15] });
+    let (status, headers, body) = post_json(&app, "/isochrones", &area).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body["type"], "FeatureCollection");
+    assert_eq!(body["source"]["server"], "maps.example.org");
+    let features = body["features"].as_array().expect("features");
+    assert_eq!(features.len(), 2);
+    assert_eq!(features[0]["properties"]["contour"], 30);
+
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    let sent = &fake.bodies[0];
+    assert_eq!(fake.paths[0], "/isochrone");
+    assert_eq!(sent["costing"], "pedestrian");
+    assert_eq!(sent["contours"], json!([{ "time": 15 }, { "time": 30 }]));
+    assert_eq!(sent["polygons"], true);
+    assert_eq!(sent["generalize"], 30);
+}
+
+#[tokio::test]
+async fn an_engine_that_is_down_is_a_503_and_not_ready() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("address");
+    drop(listener);
+    let (app, routing) = module(format!("http://{address}"), Vec::new()).await;
+    let trip = json!({ "mode": "bike", "stops": [[-9.14, 38.72], [-9.13, 38.71]] });
+    let (status, _, body) = post_json(&app, "/routes", &trip).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body["type"],
+        "/api/wayline/v1/problems/upstream-unavailable"
+    );
+    assert!(!body.to_string().contains(&address.port().to_string()));
+    assert!(matches!(routing.ready().await, Readiness::NotReady(_)));
+
+    let (address, _fake) = fake_valhalla().await;
+    let (_, routing) = module(format!("http://{address}"), Vec::new()).await;
+    assert_eq!(routing.ready().await, Readiness::Ready);
+}

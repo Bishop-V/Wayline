@@ -170,4 +170,4 @@ A phase is done when all of these hold:
 - Whether saved places should be encrypted on the device before sync, so the server can never read them.
 - When live tile layers (closures, fresh edits) become worth serving through Martin.
 - How one host's packs can be installed against another host.
-- How accounts work across federated servers: one account everywhere or one per server, sign-in for private overlays, and which servers sync goes through. Waits for the accounts design ([community servers](community-servers.md#open-questions-that-depend-on-accounts)).
+- How accounts work across federated servers: one account everywhere or one per server, sign-in for private overlays, and which servers sync goes through. Proposed in [accounts across servers](accounts-across-servers.md), with its own open questions.

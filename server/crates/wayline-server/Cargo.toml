@@ -27,6 +27,7 @@ toml.workspace = true
 utoipa.workspace = true
 wayline-accounts.workspace = true
 wayline-context.workspace = true
+wayline-routing.workspace = true
 wayline-search.workspace = true
 wayline-kit.workspace = true
 wayline-model.workspace = true

@@ -64,7 +64,51 @@ sudo systemctl enable --now wayline
 wayline doctor --config /etc/wayline/wayline.toml
 ```
 
-Put Caddy in front for HTTPS. [deploy/Caddyfile](deploy/Caddyfile) is all it needs, with `WAYLINE_DOMAIN` set or the domain written in its place. On NixOS, a `services.wayline` module will do all of this in one place; until then, the steps above work there too.
+Put Caddy in front for HTTPS. [deploy/Caddyfile](deploy/Caddyfile) is all it needs, with `WAYLINE_DOMAIN` set or the domain written in its place.
+
+## On NixOS
+
+The repository is a Nix flake with the `wayline` package and a `services.wayline` module, which writes the settings, checks them when the system is built, runs the server with the same lockdown as `deploy/wayline.service`, and can put Caddy in front. In your system's `flake.nix`:
+
+```nix
+{
+  inputs.wayline.url = "github:Bishop-V/Wayline";
+
+  outputs = { nixpkgs, wayline, ... }: {
+    nixosConfigurations.maps = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        wayline.nixosModules.default
+        { nixpkgs.overlays = [ wayline.overlays.default ]; }
+      ];
+    };
+  };
+}
+```
+
+Then in `configuration.nix`:
+
+```nix
+services.wayline = {
+  enable = true;
+  settings.server.identity = {
+    id = "maps.example.org";
+    name = "Example Maps";
+    operator = "Example";
+    contact = "maps@example.org";
+    coverage = [ [ [ -1.5 50.2 ] [ -1.2 50.2 ] [ -1.2 50.5 ] [ -1.5 50.5 ] [ -1.5 50.2 ] ] ];
+  };
+  roles = [ "search" ];               # the modules this host runs
+  caddy.virtualHost = "maps.example.org";
+};
+```
+
+`settings` takes every key of [config/wayline.example.toml](config/wayline.example.toml), written as Nix. A wrong key or value stops `nixos-rebuild` with the same message `wayline check` gives. Other options: `logLevel`, `memoryMax`, `openFirewall` (off; leave it off when Caddy runs on the host) and `package`. Without the overlay, set `services.wayline.package = wayline.packages.x86_64-linux.wayline`.
+
+After `nixos-rebuild switch`, `wayline doctor --config /etc/wayline/wayline.toml` lists what to fix before going public.
+
+To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 
 ## Before going public
 

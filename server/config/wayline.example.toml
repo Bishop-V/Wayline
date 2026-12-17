@@ -117,3 +117,12 @@ follows_wayline_privacy_rules = false
 #
 # [modules.search.http]
 # timeout_ms = 6500
+
+# The routing module: street routes, turn-by-turn guidance and travel time areas from your own
+# Valhalla server. Stops outside the module's area (its own `coverage` here, or else the
+# server's) get an outside-coverage problem.
+# [modules.routing]
+# enabled = true
+# valhalla_url = "http://127.0.0.1:8002"
+# language = "en-US"             # for instructions when a request names none
+# coverage = [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
