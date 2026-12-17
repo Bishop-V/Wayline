@@ -16,6 +16,7 @@ import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
 import { prepareMapDetails } from './prepare-map-details.mjs';
 import { prepareMainRoads } from './prepare-main-roads.mjs';
+import { prepareStreetMarkings } from './prepare-street-markings.mjs';
 import { prepareFonts } from './prepare-fonts.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
@@ -297,6 +298,7 @@ const catalogPath = join(publicDir, 'poi-catalog.json');
 const rebuildCatalog = preparePois || metro || ((photoSource || prepareOverviews) && !await readFile(catalogPath, 'utf8')
   .then((data) => JSON.parse(data).length > 0, () => false));
 const detailsPath = join(publicDir, 'map-details.geojson');
+const markingsPath = join(publicDir, 'street-markings.geojson');
 if (rebuildCatalog || refreshAreas || refreshDetails || refreshMainRoads) {
   await mkdir(dataDir, { recursive: true });
   const regional = metroExtract;
@@ -316,11 +318,16 @@ if (rebuildCatalog || refreshAreas || refreshDetails || refreshMainRoads) {
   if (rebuildCatalog || refreshDetails) {
     await prepareMapDetails({ ...options, extract: detailsExtract, output: detailsPath, cellsDirectory: join(publicDir, 'map-details') });
   }
+  // Lane lines, lane arrows and crosswalks come with the details, from the same extract. Not on a catalog refresh
+  // alone, like the main roads below.
+  if (refreshDetails) {
+    await prepareStreetMarkings({ ...options, extract: detailsExtract, output: markingsPath, cellsDirectory: join(publicDir, 'street-markings') });
+  }
   // Not on a catalog refresh alone, which uses the regional extract and would shrink a wider archive to the region.
   if (refreshMainRoads) await prepareMainRoads({ ...options, extract: detailsExtract, output: join(publicDir, 'main-roads.pmtiles') });
 }
-if (!await exists(detailsPath)) {
-  await writeFile(detailsPath, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');
+for (const path of [detailsPath, markingsPath]) {
+  if (!await exists(path)) await writeFile(path, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');
 }
 if (!await exists(catalogPath)) {
   await writeFile(catalogPath, '[]\n');

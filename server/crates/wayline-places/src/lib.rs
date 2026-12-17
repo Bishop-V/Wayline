@@ -4,6 +4,9 @@
 //! Layer 2. See `docs/backend/data.md` and `docs/backend/port-plan.md`.
 
 mod config;
+mod hours;
+mod photos;
+mod reviews;
 mod routes;
 mod store;
 
@@ -17,10 +20,19 @@ pub use config::Config;
 pub use store::{PlaceStore, STORE_SCHEMA, STORE_SCHEMA_VERSION, StoredArea, StoredPlace};
 
 /// The `places` module, built once from its settings section.
-#[derive(Debug)]
 pub struct Places {
     source: Source,
     store: PlaceStore,
+    photos: photos::Photos,
+    reviews: reviews::Reviews,
+}
+
+impl std::fmt::Debug for Places {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Places")
+            .field("store", &self.store)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Module for Places {
@@ -29,9 +41,23 @@ impl Module for Places {
 
     async fn build(config: Self::Config, shared: &Shared) -> anyhow::Result<Self> {
         let store = PlaceStore::open(&PathBuf::from(&config.store)).await?;
+        let photos = photos::Photos::new(
+            shared.upstream("wikidata", &config.http)?,
+            shared.upstream("commons", &config.http)?,
+            config.wikidata_url,
+            config.commons_url,
+            config.cache_entries,
+        );
+        let reviews = reviews::Reviews::new(
+            shared.upstream("mangrove", &config.http)?,
+            config.mangrove_url,
+            config.cache_entries,
+        );
         Ok(Self {
             source: shared.source().clone(),
             store,
+            photos,
+            reviews,
         })
     }
 
@@ -40,6 +66,8 @@ impl Module for Places {
     }
 
     async fn ready(&self) -> Readiness {
+        // Photos and reviews depend on Wikimedia and Mangrove; when one is down, only its endpoint
+        // says so.
         if self.store.ping().await {
             Readiness::Ready
         } else {

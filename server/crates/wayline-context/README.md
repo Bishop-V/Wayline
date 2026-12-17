@@ -36,7 +36,6 @@ Answers carry a `Cache-Control` max-age to match, so Caddy and browsers can cach
 - `lib.rs`: the module, its settings and its part of the OpenAPI description
 - `weather.rs`, `air.rs`, `wikimedia.rs`: one endpoint each, with the provider's answer format
 - `grid.rs`: rounding positions, and reading coordinates from a query
-- `cache.rs`: the in-memory cache
 - `tests/`: every endpoint against a fake provider answering with recorded answers from `tests/fixtures/`
 
 ## Depends on
