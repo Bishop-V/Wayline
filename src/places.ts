@@ -1,7 +1,7 @@
 import type { Polygon } from 'geojson';
 import type { PracticalDetails } from './good-to-know';
-import { baseOsmReference, normalize, oneEdit, placeCell } from './place-index-fields';
-export { normalize } from './place-index-fields';
+import { baseOsmReference, normalize, oneEdit, osmFeature, osmReference, placeCell } from './place-index-fields';
+export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset } from './region';
 import { openingStatusAt } from './place-hours';
 
@@ -59,7 +59,6 @@ export type BrowseQuery = {
   priceLevel?: PriceLevel; minRating?: number;
 };
 
-const osmReference = /^(node|way|relation)\/\d+$/;
 const localPlaceId = /^(pois|places):\d+$/;
 
 export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
@@ -146,22 +145,9 @@ async function catalogDetails(osm: string) {
   return (await request.catch(() => undefined))?.[osm];
 }
 
-/**
- * The OpenStreetMap feature behind a place. Places picked from the basemap carry it in their tile
- * id, so this works for any place on the map, not only those in the prepared place catalog.
- */
-export function osmFeature(place: Place) {
-  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1] ?? baseOsmReference(place.id);
-  return id && osmReference.test(id) ? id : undefined;
-}
 
 export function placeReference(place: Place) {
   return osmFeature(place) ?? (localPlaceId.test(place.id) ? place.id : undefined);
-}
-
-export function samePlace(a: Place, b: Place) {
-  const feature = osmFeature(a);
-  return a.id === b.id || (feature !== undefined && feature === osmFeature(b));
 }
 
 export async function placeDetails(place: Place, includeDetails = true) {
