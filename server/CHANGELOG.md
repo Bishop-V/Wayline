@@ -1,0 +1,27 @@
+# Changelog
+
+What changed in the Wayline server program, `wayline`, for people who run a server. Newest first. Versions follow [semantic versioning](https://semver.org), and [releases and updates](../docs/backend/releases.md) says what the numbers mean and how a release is made.
+
+A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**.
+
+## Unreleased
+
+The first release of the Rust server.
+
+### Added
+
+- The `wayline` command: `init` writes a settings file, `check` checks it, `doctor` lists what to fix before going public, `serve` runs the server, `spec` prints the API description and `version` prints the program and API versions ([#130](https://github.com/Bishop-V/Wayline/pull/130), [#131](https://github.com/Bishop-V/Wayline/pull/131)).
+- `wayline version --check` and `wayline doctor` say when a newer release is out.
+- The server document at `/.well-known/wayline-server`, `GET /api/wayline/v1/meta`, health checks at `/healthz` and `/readyz`, and metrics on a separate local address ([#125](https://github.com/Bishop-V/Wayline/pull/125), [#129](https://github.com/Bishop-V/Wayline/pull/129)).
+- The `context` module: weather, air quality and the Wikimedia sign-in for photo uploads ([#136](https://github.com/Bishop-V/Wayline/pull/136)).
+- The `accounts` module: Wayline accounts and OpenStreetMap sign-in, reading the same database file as the older Node accounts service ([#135](https://github.com/Bishop-V/Wayline/pull/135)).
+- The `routing` module: street routes and travel time areas through Valhalla ([#138](https://github.com/Bishop-V/Wayline/pull/138)).
+- The `search` module: `/search`, `/search/suggest` and `/reverse` from the server's own index, with categories and searching by kind of place, falling back to Photon outside it ([#141](https://github.com/Bishop-V/Wayline/pull/141), [#142](https://github.com/Bishop-V/Wayline/pull/142), [#143](https://github.com/Bishop-V/Wayline/pull/143)).
+- `wayline-build`, which builds the place store, administrative areas, addresses and the search index from OpenStreetMap ([#137](https://github.com/Bishop-V/Wayline/pull/137), [#140](https://github.com/Bishop-V/Wayline/pull/140), [#141](https://github.com/Bishop-V/Wayline/pull/141), [#147](https://github.com/Bishop-V/Wayline/pull/147)).
+- Ways to run it: a container image with a compose file that puts Caddy in front, a systemd unit for a plain Linux server, and a Nix package with a NixOS module ([#130](https://github.com/Bishop-V/Wayline/pull/130), [#134](https://github.com/Bishop-V/Wayline/pull/134)).
+- Releases: a container image for x86-64 and ARM at `ghcr.io/bishop-v/wayline`, static Linux downloads with checksums, and this changelog.
+- The accounts database carries a schema version, and the server applies new database changes when it starts.
+
+### API
+
+- `v1`, as described in `server/openapi.json`.

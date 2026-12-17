@@ -19,6 +19,7 @@ Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTI
 | [Many community servers](community-servers.md) | How apps could find and trust very many servers run by others (a campus, a shopping centre, a city): the options for discovery, trust, privacy and browser limits, and the federation plan the port follows |
 | [Building the federated system](federation.md) | The build plan for federation: modules per server, the server document, per-module discovery, the `wayline` command and ways to install for other operators, the build order, and a review of the plan |
 | [Accounts across servers](accounts-across-servers.md) | How a person's account works with many servers: the Wayline address, home servers, signed passes for other servers, private saved places and lists, and one Mangrove reviewer per account. Proposed |
+| [Releases and updates](releases.md) | What has a version, what the numbers mean, the changelog, how a release is made and published, and how each kind of server updates to it |
 | [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
 | [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
 

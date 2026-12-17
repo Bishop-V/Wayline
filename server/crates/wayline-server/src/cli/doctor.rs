@@ -20,7 +20,7 @@ use wayline_kit::{Settings, Shared};
 use wayline_model::ServerKind;
 use wayline_server::build_modules;
 
-use super::show;
+use super::{show, update};
 
 /// The path of the server document, which says which server answers.
 const SERVER_DOCUMENT: &str = "/.well-known/wayline-server";
@@ -81,6 +81,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
     }
     findings.extend(review(&settings));
     findings.push(check_running(settings.server.listen, &settings.server.identity.id).await);
+    findings.push(newer_release().await);
 
     let mut text = String::new();
     for finding in &findings {
@@ -106,6 +107,17 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Whether a newer release is out. Not being able to ask is only a warning: some servers can't
+/// reach GitHub on purpose.
+async fn newer_release() -> Finding {
+    let found = update::check(update::releases_url().as_deref()).await;
+    let level = match found {
+        update::Update::Current { .. } => Level::Ok,
+        update::Update::Newer { .. } | update::Update::Unknown(_) => Level::Warning,
+    };
+    Finding::new(level, found.message())
 }
 
 /// True for ids under names kept for testing, which no public server can have.
