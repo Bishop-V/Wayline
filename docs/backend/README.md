@@ -18,6 +18,7 @@ Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTI
 | [Decentralising Wayline](decentralising.md) | Options for depending less on one server or operator (the device, self-hosted instances, mirrors, peer to peer, federation, people keeping their own data), compared, with an order. Not decided yet |
 | [Many community servers](community-servers.md) | How apps could find and trust very many servers run by others (a campus, a shopping centre, a city): the options for discovery, trust, privacy and browser limits, and the federation plan the port follows |
 | [Building the federated system](federation.md) | The build plan for federation: modules per server, the server document, per-module discovery, the `wayline` command and ways to install for other operators, the build order, and a review of the plan |
+| [Accounts across servers](accounts-across-servers.md) | How a person's account works with many servers: the Wayline address, home servers, signed passes for other servers, and private saved places and lists. Proposed |
 | [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
 | [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
 

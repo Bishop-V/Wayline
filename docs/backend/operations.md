@@ -13,7 +13,7 @@
 
 ## Deployment
 
-- **One binary, one NixOS module.** `nix/package.nix` builds `wayline-server` and `wayline-build`. `nix/module.nix` provides `services.wayline`, which writes the configuration, runs the server as a locked-down systemd service (dynamic user, read-only data, no new privileges, private temp, a memory limit), and adds the Caddy routes. Valhalla and MOTIS keep their own services.
+- **One binary, one NixOS module.** The repository is a Nix flake. `nix/package.nix` builds the `wayline` program (and `wayline-build` once it exists). `nix/module.nix` provides `services.wayline`, which writes the configuration from Nix and checks it at build time, runs the server as a locked-down systemd service (dynamic user, read-only system, no new privileges, private temp, an optional memory limit), and can add the Caddy site. `nix/test.nix` starts it in a NixOS virtual machine. How to use it is in [RUNNING.md](../../server/RUNNING.md#on-nixos). Valhalla and MOTIS keep their own services.
 - **Behind Caddy.** Caddy serves the web app, PMTiles and pack files, and forwards `/api/wayline/` to the server. During the port it also keeps today's paths ([port plan](port-plan.md#how-the-web-app-keeps-working-during-the-move)).
 - **Data releases** live in `/srv/data/wayline/releases/<id>/` with a `current` link. Moving the link and sending the server `SIGHUP` (or waiting for it to notice) swaps releases with no restart.
 - **Upgrades** are a new build and a restart. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
@@ -112,7 +112,7 @@ A server workflow runs when `server/`, `clients/`, `nix/` or `docs/backend/` cha
 4. `cargo xtask clients`, and the web job's `npm run check` against the regenerated TypeScript types
 5. `cargo deny check`
 6. WebAssembly build of `wayline-core` (from phase 5)
-7. `nix build` of the package
+7. `nix build` of the package, and the NixOS module started in a virtual machine
 8. Benchmarks on the fixture, compared with `main`, reported on the pull request
 
 ## Releases

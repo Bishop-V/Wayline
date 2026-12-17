@@ -18,6 +18,12 @@ flowchart LR
 - **Guidance logic without the page.** Snapping a location to the route, picking the next instruction, deciding when to speak, and spotting a missed turn live in [navigation-core.ts](../src/navigation-core.ts), which has no DOM code and is covered by `npm test`. It follows Ferrostar's rules: an announcement plays once the distance left in a step falls below its `distanceAlongGeometry`, and three location fixes in a row away from the route trigger a new route from where you are.
 - **The guidance screen.** [navigation.ts](../src/navigation.ts) watches the device location, shows the next maneuver and arrival time, reads instructions aloud with the browser's speech synthesis, follows your heading on the map, and reroutes through Valhalla. It asks the browser to keep the screen on.
 
+## Routes from the Wayline server
+
+The Wayline server can now plan street routes itself, as its routing module (see [its README](../server/crates/wayline-routing/README.md)). It answers `POST /api/wayline/v1/routes` with Wayline's own route shape, `POST /api/wayline/v1/routes/navigation` with the same OSRM-style answer that Ferrostar reads, and `POST /api/wayline/v1/isochrones` with the areas reachable in a few minutes. It checks each request against the area the server covers and keeps no record of where anyone asked to go.
+
+The web app and the native apps keep using `/api/valhalla/route` for now. They move to the server's endpoints once its answers have been compared against Valhalla's on a real deployment, and `/api/valhalla/` goes after that.
+
 ## Using the prototype
 
 1. Plan a driving, cycling or walking route. Routes from Valhalla show a **Start** button on the selected route and in its details.
