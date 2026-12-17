@@ -73,12 +73,86 @@ function localWeekTime(now: Date, timeZone?: string) {
   return { today, minute };
 }
 
+const monthCodes = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dates = new Map<string, ReturnType<typeof zonedDateFormat>>();
+/** Today's date in the place's clock as a number like 20261217, so dates compare in order. */
+function localDate(now: Date, timeZone?: string) {
+  const key = timeZone ?? '';
+  let format = dates.get(key);
+  if (!format) {
+    format = zonedDateFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit' }, timeZone);
+    dates.set(key, format);
+  }
+  const parts = format.formatToParts(now.getTime());
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((entry) => entry.type === type)?.value);
+  return part('year') * 10000 + part('month') * 100 + part('day');
+}
+
+const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+/**
+ * A rule for dates in a given year, such as `2026 Dec 20-2027 Jan 05 off`, `2026 Dec 20-25 off`
+ * or `2026 Dec off`. Rules without a year repeat every year and aren't read here.
+ */
+function datedRule(rule: string) {
+  const match = /^(\d{4})\s+([A-Z][a-z]{2})(?:\s+(\d{1,2}))?(?:\s*(-)\s*(?:(\d{4})\s+)?(?:([A-Z][a-z]{2})\s*)?(\d{1,2})?)?\s*:?\s+(\S.*)$/.exec(rule);
+  if (!match) return;
+  const [, fromYear, fromMonthCode, fromDay, dash, toYearText, toMonthCode, toDay, times] = match;
+  const isRange = dash !== undefined;
+  const fromMonth = monthCodes.indexOf(fromMonthCode) + 1;
+  const toMonth = toMonthCode ? monthCodes.indexOf(toMonthCode) + 1 : fromMonth;
+  if (fromMonth < 1 || toMonth < 1) return;
+  if (isRange && !toYearText && !toMonthCode && !toDay) return;
+  const startYear = +fromYear;
+  const start = startYear * 10000 + fromMonth * 100 + (fromDay ? +fromDay : 1);
+  let endYear = toYearText ? +toYearText : startYear;
+  const endDay = (year: number) => toDay ? +toDay : !isRange && fromDay ? +fromDay : lastDay(year, toMonth);
+  let end = endYear * 10000 + toMonth * 100 + endDay(endYear);
+  // `2026 Dec 20-Jan 05` runs into the next year.
+  if (!toYearText && end < start) {
+    endYear += 1;
+    end = endYear * 10000 + toMonth * 100 + endDay(endYear);
+  }
+  if (end < start) return;
+  return { start, end, times: times.trim() };
+}
+
+/**
+ * Reads the parts of an opening_hours value that depend on today's date. `off` or `closed` alone,
+ * or a dated `off` rule that covers today and runs over more than a day, means the place is
+ * temporarily closed. A dated `off` rule for today alone means it's closed today only. Dated rules
+ * that aren't in effect today are dropped, so the weekly hours around them can still be read.
+ * Returns nothing when the value has dated hours for today, which aren't read yet.
+ */
+export function currentHours(value: string, now = new Date(), timeZone?: string) {
+  const trimmed = value.trim();
+  if (/^(off|closed)$/i.test(trimmed)) return { weekly: '', closure: 'temporary' as const };
+  if (!/(^|;)\s*\d{4}\s+[A-Z][a-z]{2}\b/.test(trimmed)) return { weekly: trimmed };
+  const today = localDate(now, timeZone);
+  const weekly: string[] = [];
+  let closure: 'temporary' | 'today' | undefined;
+  for (const rule of trimmed.split(/\s*;\s*/)) {
+    if (!/^\d{4}\s/.test(rule)) {
+      weekly.push(rule);
+      continue;
+    }
+    const dated = datedRule(rule);
+    if (!dated) return;
+    if (dated.start > today || dated.end < today) continue;
+    if (!/^(off|closed)$/i.test(dated.times)) return;
+    closure = dated.end > dated.start || closure === 'temporary' ? 'temporary' : 'today';
+  }
+  return { weekly: weekly.join('; '), closure };
+}
+
 export function openingStatusAt(now = new Date(), timeZone?: string) {
   const { today, minute } = localWeekTime(now, timeZone);
   return (value?: string): boolean | undefined => {
     if (!value?.trim()) return;
     if (value.trim() === '24/7') return true;
-    const week = parseWeeklyHours(value);
+    const current = currentHours(value, now, timeZone);
+    if (current?.closure) return false;
+    const week = current && parseWeeklyHours(current.weekly);
     if (!week) return;
     return week[today].some(({ start, end }) => start <= minute && minute < end)
       || week[(today + 6) % 7].some(({ end }) => minute + dayMinutes < end);
@@ -89,14 +163,28 @@ export function openingStatusAt(now = new Date(), timeZone?: string) {
  * Open or closed now, with the weekly schedule. The time zone is the place's own; pass null when it
  * isn't known, and no status is given, because "Open" in the wrong clock is worse than none.
  */
-export function placeHours(value: string, now = new Date(), clock24h = false, timeZone?: string | null) {
-  const week = parseWeeklyHours(value);
-  if (!week || timeZone === null) return;
-  const { today, minute } = localWeekTime(now, timeZone);
+export function placeHours(value: string, now = new Date(), clock24h = false, timeZone?: string | null): {
+  open: boolean; temporarilyClosed: boolean; transition: string; schedule: { day: string; current: boolean; hours: string }[];
+} | undefined {
+  const current = currentHours(value, now, timeZone ?? undefined);
+  if (!current) return;
+  // Closed for now is true in any clock, so it's said even when the place's time zone isn't known.
+  // A dated closure then counts only when it covers today in every time zone on Earth, so a date
+  // near midnight in the device's clock isn't taken for the place's.
+  const temporarilyClosed = timeZone === null
+    ? ['Etc/GMT+12', 'Etc/GMT-14'].every((zone) => currentHours(value, now, zone)?.closure === 'temporary')
+    : current.closure === 'temporary';
+  const week = current.weekly ? parseWeeklyHours(current.weekly) : undefined;
+  if (temporarilyClosed && !week) return { open: false, temporarilyClosed, transition: '', schedule: [] };
+  if (!week || (timeZone === null && !temporarilyClosed)) return;
+  const { today, minute } = localWeekTime(now, timeZone ?? undefined);
+  if (current.closure === 'today') week[today] = [];
   const periods: Period[] = [];
   for (let offset = -1; offset <= 7; offset++) {
     for (const { start, end } of week[(today + offset + 7) % 7]) {
-      periods.push({ start: start + offset * dayMinutes, end: end + offset * dayMinutes });
+      // A day that's closed also closes the end of last night's hours that runs into it.
+      const last = offset === -1 && current.closure === 'today' ? Math.min(end, dayMinutes) : end;
+      periods.push({ start: start + offset * dayMinutes, end: last + offset * dayMinutes });
     }
   }
   const next = mergePeriods(periods).find(({ end }) => minute < end);
@@ -119,5 +207,6 @@ export function placeHours(value: string, now = new Date(), clock24h = false, ti
         ? 'Open 24 hours' : `${formatTime(start, clock24h)}–${formatTime(end, clock24h)}`).join(', ') || 'Closed',
     };
   });
-  return { open, transition, schedule };
+  if (temporarilyClosed) return { open: false, temporarilyClosed, transition: '', schedule };
+  return { open, temporarilyClosed, transition, schedule };
 }

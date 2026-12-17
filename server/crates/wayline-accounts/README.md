@@ -35,7 +35,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 
 ## Storage
 
-`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
+`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. The file's schema version is SQLite's `user_version`: at start the store applies, in one transaction, each step in `MIGRATIONS` the file hasn't had, and refuses a file made by a newer program. A change to the tables is a new step at the end of that list, never an edit to a released one, and goes in the server's [changelog](../../CHANGELOG.md). Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
 
 ## Limits
 

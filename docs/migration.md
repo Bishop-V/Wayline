@@ -11,6 +11,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
+| Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -295,6 +296,29 @@ Then zoom to a signalled junction in the region and in another city the extract 
 
 With `--details-extract`, the details cover the whole extract. Without it, they cover the region's extract only. The cells stay out of the offline pack.
 
+## Main roads when zoomed out
+
+Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. The map draws them below zoom 9 from `public/maps/main-roads.pmtiles`, built from an OpenStreetMap extract with Osmium. Without the file, the map works as before, with those gaps.
+
+1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`).
+2. Build the archive from the widest extract the server has. With the North America basemap, use the North America extract; if it is already in `.data` from the traffic lights, give its path instead of the URL:
+
+   ```sh
+   npm run data:prepare -- --main-roads --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   ```
+
+   It prints how many ways of each class it joined and how many tiles it wrote. It keeps every main road in memory while it joins them: a test with 300,000 roads and 6 million points took about 6 seconds and 0.5 GB. North America has more, so expect a few minutes and a few gigabytes (not measured yet); check the peak the first time. The file is tens of megabytes. Regional offline packs include it. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
+3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build` for the North America map, then restart the site. The build adds the archive only if the file exists, so rebuild after every new archive.
+
+**Check:**
+
+```sh
+ls -lh public/maps/main-roads.pmtiles
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.pmtiles   # 200
+```
+
+Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
+
 ## Making Wayline work in any city
 
 Shared code no longer assumes Calgary. The editor, place pages, opening hours, street routing and search work wherever the basemap reaches, and everything that belongs to one city now lives in `config/region.json`.
@@ -573,6 +597,39 @@ curl -s -X POST "https://<your site>/wayline/api/wayline/v1/routes" \
   -d '{"mode":"walk","stops":[[<lon>,<lat>],[<lon>,<lat>]]}'
 ```
 
+## The Wayline server from releases
+
+The Wayline server (`wayline serve`) now has numbered releases ([releases](backend/releases.md)). On a NixOS host it runs from the repository's flake, pinned to a release tag, so updating the server is changing the tag and rebuilding. These steps put it on Wayline's own NixOS host; the web app, Valhalla, MOTIS and the Node accounts service stay as they are.
+
+1. **Free the name.** The NixOS module runs the server as `wayline.service`. If the web app (vite preview on `127.0.0.1:4173`) already runs under that name, rename its unit to `wayline-web` where it is defined, rebuild, and from then on restart `wayline-web` after building the site. Caddy reaches the web app by its address, so nothing else changes.
+2. **Add the flake input**, pinned to the release, in the host's `flake.nix`, and add the module and overlay to the host's modules as [server/RUNNING.md](../server/RUNNING.md#on-nixos) shows:
+
+   ```nix
+   inputs.wayline.url = "github:Bishop-V/Wayline/v0.1.0";
+   ```
+
+3. **Turn the server on** in the host's configuration. Leave `caddy.virtualHost` unset: the site's own Caddy and the preview server already pass `/api/wayline/` and `/.well-known/wayline-server` to `127.0.0.1:8100`, the server's default address.
+
+   ```nix
+   services.wayline = {
+     enable = true;
+     settings.server.identity = {
+       id = "<the site's domain>";
+       name = "<a name for the server>";
+       operator = "<who runs it>";
+       contact = "<how to reach them>";
+     };
+     roles = [ "context" "routing" ];   # weather and sign-in, and street routes through Valhalla on 127.0.0.1:8002
+   };
+   ```
+
+   Leave out `[modules.accounts]` while the Node accounts service answers `/api/account/*` ([Accounts in the Rust server](#accounts-in-the-rust-server)).
+4. **Build and switch:** `nix flake update wayline`, then `nixos-rebuild switch`. A wrong setting stops the build with the message `wayline check` gives. The program builds from source on the host the first time, which takes a few minutes.
+
+**Check:** `systemctl status wayline` is running, `wayline version` prints the release, and `curl -s http://127.0.0.1:8100/api/wayline/v1/meta` answers JSON with that `server_version`. The checks in [Weather, air quality and Wikimedia sign-in from the Wayline server](#weather-air-quality-and-wikimedia-sign-in-from-the-wayline-server) and [Street routes from the Wayline server](#street-routes-from-the-wayline-server) then pass on the public site.
+
+**Updating** to a later release: read its section in [server/CHANGELOG.md](../server/CHANGELOG.md) and do any **Upgrade steps**, change the tag in `inputs.wayline.url`, then run `nix flake update wayline` and `nixos-rebuild switch`. `wayline version --check` says whether a newer release is out. `nixos-rebuild switch --rollback` goes back.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
@@ -586,3 +643,4 @@ These steps were written from the repository, not run on the server:
 - Valhalla's disk, memory and time for North America (estimates), and the Docker image size.
 - Whether the server's OpenStreetMap extract (from BBBike by default) carries timestamps for "last edited".
 - Live calls to Transitous, Valhalla, OpenStreetMap and Wikimedia from the new code. None of these services was reachable from the machine the code was written on.
+- How the web app's unit and the host's flake are laid out on Wayline's own host, for [The Wayline server from releases](#the-wayline-server-from-releases).

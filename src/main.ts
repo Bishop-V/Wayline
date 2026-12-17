@@ -13,7 +13,7 @@ import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
-import type { MapClick, MapView, MeasureEdit } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
 import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
 import type { MenuItem } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -57,7 +57,8 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
-import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus } from './region';
+import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
+import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
@@ -254,7 +255,7 @@ let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
-let hoverPreview: { hide(): void } | undefined;
+let hoverPreview: MapPlaceHover | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
 let initialLocationPending = true;
@@ -1240,7 +1241,14 @@ function addWebsiteRow(list: HTMLElement, website: URL) {
   list.append(row);
 }
 
-function renderHoursStatus(label: HTMLElement, open: boolean, transition: string) {
+type HoursStatus = NonNullable<ReturnType<typeof placeHours>>;
+
+function renderHoursStatus(label: HTMLElement, { open, temporarilyClosed, transition }: HoursStatus) {
+  // A place closed for now says so in place of its hours, as on Google Maps.
+  if (temporarilyClosed) {
+    label.replaceChildren(element('span', 'hours-closed', 'Temporarily closed'));
+    return;
+  }
   label.replaceChildren(element('span', open ? 'hours-open' : 'hours-closed', open ? 'Open' : 'Closed'));
   if (transition) label.append(' · ' + transition);
 }
@@ -1256,7 +1264,7 @@ function openingHoursLabel(value: string, point: Point, now = new Date()) {
   const label = element('span');
   label.dataset.openingStatus = value;
   label.dataset.hoursZone = zone;
-  renderHoursStatus(label, status.open, status.transition);
+  renderHoursStatus(label, status);
   return label;
 }
 
@@ -1269,22 +1277,26 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   hours.replaceChildren();
   if (current) {
     const label = element('span');
-    renderHoursStatus(label, current.open, current.transition);
+    renderHoursStatus(label, current);
     summary.append(label);
-    const schedule = element('dl', 'detail-schedule');
-    for (const day of current.schedule) {
-      const row = element('div', day.current ? 'current-day' : '');
-      row.append(element('dt', '', day.day), element('dd', '', day.hours));
-      schedule.append(row);
+    hours.append(summary);
+    // A place closed for now with no hours to come shows only that it's closed.
+    if (current.schedule.length) {
+      const schedule = element('dl', 'detail-schedule');
+      for (const day of current.schedule) {
+        const row = element('div', day.current ? 'current-day' : '');
+        row.append(element('dt', '', day.day), element('dd', '', day.hours));
+        schedule.append(row);
+      }
+      hours.append(schedule);
     }
-    hours.append(summary, schedule);
   } else {
     summary.append(element('span', '', 'Opening hours'));
     const schedule = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
     hours.append(summary, element('p', '', schedule));
   }
-  summary.append(icon('chevron-down'));
   const suggest = hoursSuggestions.get(hours);
+  if (!current || current.schedule.length || suggest) summary.append(icon('chevron-down'));
   if (suggest) {
     const link = element('button', 'hours-suggest', 'Suggest new hours');
     link.type = 'button';
@@ -1292,6 +1304,9 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
     hours.append(link);
   }
 }
+
+const isTemporarilyClosed = (place: Pick<Place, 'openingHours' | 'point'>) => Boolean(place.openingHours
+  && placeHours(place.openingHours, new Date(), clock24h, zoneFromData(hoursZone(place.point)))?.temporarilyClosed);
 
 function addHoursRow(list: HTMLElement, value: string, place: Place) {
   if (value.trim() === '24/7') {
@@ -1305,7 +1320,8 @@ function addHoursRow(list: HTMLElement, value: string, place: Place) {
     hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
   }
   renderHoursSchedule(hours, value);
-  addDetailRow(list, 'clock', hours);
+  const closed = isTemporarilyClosed(place);
+  addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours).classList.toggle('detail-closed-row', closed);
 }
 
 function* phoneNumbers(value: string) {
@@ -1639,6 +1655,8 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   const transit = place.stopIds?.length || (categories.transit.kinds as readonly string[]).includes(place.kind) ? stationDepartures(place, routeTime, beginSearchLoading) : undefined;
   if (transit) heading.append(transit.stopCodes);
   heading.append(kind);
+  // Closed for now is said under the kind of place too, where it's seen before the details.
+  if (isTemporarilyClosed(place)) heading.append(element('p', 'hours-closed detail-closed', 'Temporarily closed'));
   if (locality) renderLocalityWeather(heading, place, time);
   const overviewPanel = element('div');
   const reviewsPanel = element('div');
@@ -1772,6 +1790,9 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     return;
   }
   cancelPlaceSelection();
+  // Picking one of a list of results, from the list or its pin, leaves the map where it is and only moves the red
+  // pin, as on Google Maps. The map pans just enough to show the pin if it is out of view, and never zooms.
+  const pickedResult = fly && view === 'explore' && hasFullResults() && explorePins.some((item) => samePlace(item, place));
   // A city or area picked from its name on the map takes the selected style at once, as on Google Maps, while its
   // boundary and details load.
   if (isNameOnly(place) && !area && place.source === 'map') mapView?.selectTitle(place);
@@ -1845,6 +1866,9 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     else if (isNameOnly(place)) {
       mapView?.clearMark();
       if (fly && isPopulatedPlace(record)) mapView?.fitPoints([record.point], () => {});
+    } else if (pickedResult) {
+      mapView?.mark(record.point, false, record);
+      mapView?.keepInView(record.point);
     } else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
     // A selected city, town or neighbourhood keeps its name on the map, as in Google Maps.
     if (isNameOnly(place) || isNameOnly(record)) mapView?.selectTitle(record);
@@ -2392,11 +2416,18 @@ function renderBrowseRows(places: Place[], append = false) {
     if (place.id === restoreId) restoreFocus = button;
     const highlight = () => mapView?.highlightPlace?.(place);
     const clearHighlight = () => mapView?.highlightPlace?.();
-    card.addEventListener('pointerenter', highlight);
-    card.addEventListener('pointerleave', clearHighlight);
+    // Resting the pointer on a row also shows the place's card at its pin, as Google Maps does, without moving the map.
+    card.addEventListener('pointerenter', (event) => {
+      highlight();
+      if (event.pointerType !== 'touch') hoverPreview?.row(place, card, () => mapView?.pinAnchor?.(place));
+    });
+    card.addEventListener('pointerleave', () => {
+      clearHighlight();
+      hoverPreview?.leave(card);
+    });
     button.addEventListener('focus', highlight);
     button.addEventListener('blur', clearHighlight);
-    button.addEventListener('click', () => { clearHighlight(); selectSearchResult(place); });
+    button.addEventListener('click', () => { clearHighlight(); hoverPreview?.hide(); selectSearchResult(place); });
     card.addEventListener('click', (event) => {
       if (event.target instanceof Element && !event.target.closest('button, a')) button.click();
     });
@@ -3329,19 +3360,23 @@ function showModeTime(travelMode: TravelMode, time: ModeTime) {
   }
 }
 
-/** Plans one mode, holding street modes to the region's coverage when this server's MOTIS has to plan them. */
+/**
+ * Plans one mode. Street modes go wherever this server's Valhalla tiles reach, and are held to the
+ * region's routing coverage only when MOTIS has to plan them. Transit always asks the server first,
+ * because its gateway can send plans on to Transitous beyond the region's own feeds.
+ */
 async function planTrip(places: Place[], travelMode: Mode, schedule: RouteTiming, options: RouteOptions,
-  coverageError: Error | undefined, signal: AbortSignal) {
-  // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
-  // Valhalla routes wherever its own tiles reach (North America on the live server), so street
-  // routes are only held to the region's coverage when MOTIS has to plan them.
-  if (coverageError && travelMode !== 'TRANSIT' && !await valhallaServes(travelMode)) throw coverageError;
+  signal: AbortSignal) {
+  const streetRouter = travelMode !== 'TRANSIT' && await valhallaServes(travelMode);
+  signal.throwIfAborted();
+  const outside = streetRouter ? undefined : coverageProblem(places.map((place) => place.point), travelMode);
+  if (outside && travelMode !== 'TRANSIT') throw outside;
   const result = await planRoute(places, travelMode, schedule, signal, options).catch((error) => {
-    if (coverageError && !signal.aborted) throw coverageError;
+    if (outside && !signal.aborted) throw outside;
     throw error;
   });
   signal.throwIfAborted();
-  if (coverageError && !result.length) throw coverageError;
+  if (outside && !result.length) throw outside;
   return result;
 }
 
@@ -3357,7 +3392,7 @@ async function runDirections() {
   const form = new FormData(routeForm);
   const preference = (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'];
   const options = routeOptionsFor(currentMode, preference);
-  let trip: { key: string; places: Place[]; schedule: RouteTiming; coverageError?: Error } | undefined;
+  let trip: { key: string; places: Place[]; schedule: RouteTiming } | undefined;
   try {
     useTripClock(biasPoint());
     const timing = routeTiming.value;
@@ -3366,12 +3401,6 @@ async function runDirections() {
     const sides = routeSides();
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
-    const areas = places.map((place) => coverageAt(place.point, 'routing'));
-    const coverageError = areas.some((area) => !area)
-      ? new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.')
-      : new Set(areas).size > 1
-        ? new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.')
-        : undefined;
     useTripClock(places[0].point);
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
@@ -3380,13 +3409,13 @@ async function runDirections() {
     const key = tripKey()!;
     // Trips that leave now are only reused for a short while, because departures move on.
     modeTimes.keep(key, schedule.kind === 'now' ? 90_000 : Infinity);
-    trip = { key, places, schedule, coverageError };
+    trip = { key, places, schedule };
     const reusable = preference === 'recommended';
     let result = reusable ? modeTimes.cached(key, currentMode) : undefined;
     if (!result) {
       modeTimes.pending(key, currentMode);
       try {
-        result = await planTrip(places, currentMode, schedule, options, coverageError, controller.signal);
+        result = await planTrip(places, currentMode, schedule, options, controller.signal);
         modeTimes.record(key, currentMode, { trips: result }, reusable);
       } catch (error) {
         modeTimes.record(key, currentMode, controller.signal.aborted ? undefined : { error });
@@ -3404,15 +3433,15 @@ async function runDirections() {
       button.disabled = false;
     }
     // Only once the chosen mode has its answer, so the other tabs never hold it up.
-    if (trip) fillModeTimes(trip.key, trip.places, trip.schedule, trip.coverageError);
+    if (trip) fillModeTimes(trip.key, trip.places, trip.schedule);
   }
 }
 
-function fillModeTimes(key: string, places: Place[], schedule: RouteTiming, coverageError: Error | undefined) {
+function fillModeTimes(key: string, places: Place[], schedule: RouteTiming) {
   // Transit plans one destination, so its tab stays empty for trips with stops.
   const modes = travelModes.filter((travelMode) => travelMode !== 'TRANSIT' || places.length === 2);
   void modeTimes.fill(key, modes, (travelMode, signal) =>
-    planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), coverageError, signal)
+    planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), signal)
       .then((trips) => {
         if (!trips.length) throw new Error(noTripReason(travelMode));
         return trips;
@@ -4079,7 +4108,7 @@ clockSwitch.addEventListener('change', () => {
   const now = new Date();
   for (const label of document.querySelectorAll<HTMLElement>('[data-opening-status]')) {
     const status = placeHours(label.dataset.openingStatus!, now, clock24h, zoneFromData(label.dataset.hoursZone));
-    if (status) renderHoursStatus(label, status.open, status.transition);
+    if (status) renderHoursStatus(label, status);
   }
 });
 byId('locate').addEventListener('click', async () => {

@@ -396,19 +396,21 @@ export const selectedPinDot = { cx: 15, cy: 12.5, r: 4 };
 export const selectedPinColors = { fill: '#ea4335', edge: '#b31412', dot: '#a50e0e' };
 
 /**
- * Google Maps shows every result of a search with more than one result as the same small red marker, not each
- * place's own pin: a red disc with a white edge and a white ring round a dark red centre. A search with one result
- * keeps Wayline's own pin. The disc sits where a pin's head would, in the same 30 by 36 frame, and the map moves
- * it down onto the place itself. Shared, so lists such as Recents can show the same marker.
+ * A search with several results, such as a category search, shows each result that has room as a red pin with its
+ * category's icon and name, as Google Maps does. Lower-ranked results with no room for a pin become this small red
+ * dot instead, so every result still shows, and a dot grows into a pin once zooming in makes room. A search with one
+ * result keeps Wayline's own pin. The dot is centred where a pin's head would be, in the same 30 by 36 frame, and
+ * the map moves it down onto the place itself.
  */
+export const resultPinColors = { fill: selectedPinColors.fill, edge: '#ffffff' };
 export const resultDot = {
-  cx: 15, cy: 14.5, r: 8.5, edge: 1.5, ringR: 4, dotR: 2.5,
-  fill: selectedPinColors.fill, edgeColor: '#ffffff', ring: '#ffffff', dot: selectedPinColors.dot,
+  cx: 15, cy: 14.5, r: 4.5, edge: 1.5, dotR: 1.75,
+  fill: selectedPinColors.fill, edgeColor: '#ffffff', dot: selectedPinColors.dot,
 };
 
 /**
- * The result marker as an svg element, with every colour set on it so it draws the same as a page element or an image.
- * With a size it is cropped to the disc, for a list; without one it fills a pin's 30 by 36 frame, for the map.
+ * The small result dot as an svg element, with every colour set on it so it draws the same as a page element or an
+ * image. With a size it is cropped to the dot, for a list; without one it fills a pin's 30 by 36 frame, for the map.
  */
 export function resultDotSvg(size?: number) {
   const frame = document.createElementNS(svgNamespace, 'svg');
@@ -434,7 +436,7 @@ export function resultDotSvg(size?: number) {
     }
     return element;
   };
-  frame.append(circle(r, resultDot.fill, resultDot.edgeColor), circle(resultDot.ringR, resultDot.ring), circle(resultDot.dotR, resultDot.dot));
+  frame.append(circle(r, resultDot.fill, resultDot.edgeColor), circle(resultDot.dotR, resultDot.dot));
   return frame;
 }
 

@@ -249,7 +249,11 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--panel);
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
+/* Hover tints the whole card, so the selected card keeps one even style and a hovered one never shows a
+   second box inside it. */
+.journey-card:not([data-selected]):hover { background: var(--soft); }
 .journey-card[data-selected] { border-color: var(--detail-icon); background: color-mix(in srgb, var(--detail-icon) 6%, var(--panel)); }
 .journey {
   display: grid;
@@ -263,7 +267,7 @@
   background: transparent;
   text-align: start;
 }
-.journey:is(:hover, :focus-visible) { background: var(--soft); }
+.journey:focus-visible { outline-offset: -2px; }
 .journey-summary, .journey-metric {
   display: grid;
   gap: 0.25rem;

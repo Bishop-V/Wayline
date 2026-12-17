@@ -1,16 +1,20 @@
 # A Wayline server with Caddy in front, which gets and renews the HTTPS certificate.
-# RUNNING.md (one folder up) has the steps. In short, from this folder:
+# RUNNING.md (one folder up) has the steps. In short, from this folder, with WAYLINE_DOMAIN and
+# WAYLINE_VERSION set in a .env file beside this one:
 #
 #   mkdir -p settings
 #   docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
-#   WAYLINE_DOMAIN=maps.example.org docker compose up -d
+#   docker compose up -d
 #   docker compose exec wayline wayline doctor
+#
+# To update, change WAYLINE_VERSION in .env, then `docker compose pull && docker compose up -d`.
+# To build the program from this repository instead of using a released image, add
+# `-f compose.yaml -f compose.source.yaml` to every command.
 
 services:
   wayline:
-    build:
-      context: ..
-    image: wayline:local
+    # A released image. Pin the version: `latest` moves on with every release.
+    image: ghcr.io/bishop-v/wayline:${WAYLINE_VERSION:-latest}
     restart: unless-stopped
     volumes:
       # Holds wayline.toml. `wayline init` writes it here.

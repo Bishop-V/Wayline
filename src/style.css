@@ -577,7 +577,7 @@
 }
 .place-detail:is([data-tab="reviews"], [data-tab="about"], [data-tab="departures"]) {
   & .detail-header { position: sticky; top: 0; z-index: 2; display: grid; grid-template: 'back title close' var(--detail-subview-title-height, 0px) 'tabs tabs tabs' auto / var(--detail-pane-nav-width, var(--detail-gutter)) minmax(0, 1fr) var(--detail-pane-nav-width, var(--detail-gutter)); align-items: center; background: var(--panel); }
-  & :is(.detail-photo, .detail-cover-placeholder, .detail-kind, .station-stop-codes) { display: none; }
+  & :is(.detail-photo, .detail-cover-placeholder, .detail-kind, .detail-closed, .station-stop-codes) { display: none; }
   & .detail-navigation { display: contents; }
   & .detail-navigation .icon-button { position: static; justify-self: center; display: var(--detail-pane-nav-display, none); min-width: 32px; min-height: 32px; border-radius: 50%; background: var(--soft); }
   & .detail-back { grid-area: back; }
@@ -698,6 +698,8 @@
 }
 .hours-open { color: var(--open-status); }
 .hours-closed { color: var(--closed-status); }
+.detail-closed { margin: 0.15rem 0 0; font-size: 0.875rem; }
+.detail-closed-row > .lucide { color: var(--closed-status); }
 .detail-hours { flex: 1; min-width: 0; }
 .detail-hours summary { display: flex; gap: 0.6rem; align-items: center; list-style: none; cursor: pointer; }
 .detail-hours summary .lucide { width: 14px; height: 14px; }
