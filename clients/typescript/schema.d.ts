@@ -194,13 +194,37 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search by name
+         * Search by name or kind of place
          * @description Places, areas and addresses whose names match every word of `q`, best first. With `lat`
-         *     and `lon`, nearer results rank higher. Results come from this server's own data; when it
-         *     has nothing, the server asks a worldwide geocoder, and those results say `worldwide` in
-         *     `found_in`. Neither the query nor the position is written to the logs.
+         *     and `lon`, nearer results rank higher. When `q` names a kind of place ("coffee", "gas
+         *     stations near me") or `category` is given, the results are places of that kind, nearest
+         *     and most important first, and `q` with a `category` narrows them by name. Results come
+         *     from this server's own data; when a search by name finds nothing there, the server asks a
+         *     worldwide geocoder, and those results say `worldwide` in `found_in`. Neither the query nor
+         *     the position is written to the logs.
          */
         get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/search/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The category chips
+         * @description The categories the apps show as chips under the search box, in order, so every app shows
+         *     the same ones. Pass a category's `id` to `/search` as `category`.
+         */
+        get: operations["search_categories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -657,6 +681,24 @@ export interface components {
             routes: components["schemas"]["Route"][];
             /** @description The server that answered. */
             source: components["schemas"]["Source"];
+        };
+        /** @description The answer to `GET /api/wayline/v1/search/categories`. */
+        SearchCategories: {
+            /** @description The categories, in the order to show them. */
+            categories: components["schemas"]["SearchCategory"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+        };
+        /** @description One category the apps show as a chip under the search box. */
+        SearchCategory: {
+            /** @description The chip's icon, by its name in the Lucide icon set: `utensils`, `coffee`. */
+            icon: string;
+            /** @description The id to pass to `/search` as `category`: `food`, `coffee`. */
+            id: string;
+            /** @description The kinds of place it covers, as OpenStreetMap values: `restaurant`, `fast_food`. */
+            kinds: string[];
+            /** @description The chip's words, in English. */
+            title: string;
         };
         /** @description One search result. */
         SearchResult: {
@@ -1172,9 +1214,11 @@ export interface operations {
     };
     search: {
         parameters: {
-            query: {
-                /** @description What to look for, 1 to 200 characters */
-                q: string;
+            query?: {
+                /** @description What to look for, 1 to 200 characters. Needed unless `category` is given */
+                q?: string;
+                /** @description A category id from `/search/categories`: only places of its kinds */
+                category?: string;
                 /** @description Latitude to prefer results near, with `lon` */
                 lat?: number;
                 /** @description Longitude to prefer results near, with `lat` */
@@ -1197,7 +1241,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResults"];
                 };
             };
-            /** @description A missing query or an invalid parameter */
+            /** @description A missing query, an unknown category or an invalid parameter */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1213,6 +1257,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    search_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The categories, in the order to show them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchCategories"];
                 };
             };
         };

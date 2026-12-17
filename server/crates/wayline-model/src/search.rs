@@ -91,3 +91,25 @@ pub struct Nearby {
     /// How far it is from the point, in metres.
     pub distance_m: f64,
 }
+
+/// One category the apps show as a chip under the search box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SearchCategory {
+    /// The id to pass to `/search` as `category`: `food`, `coffee`.
+    pub id: String,
+    /// The chip's words, in English.
+    pub title: String,
+    /// The chip's icon, by its name in the Lucide icon set: `utensils`, `coffee`.
+    pub icon: String,
+    /// The kinds of place it covers, as OpenStreetMap values: `restaurant`, `fast_food`.
+    pub kinds: Vec<String>,
+}
+
+/// The answer to `GET /api/wayline/v1/search/categories`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SearchCategories {
+    /// The server that answered.
+    pub source: Source,
+    /// The categories, in the order to show them.
+    pub categories: Vec<SearchCategory>,
+}

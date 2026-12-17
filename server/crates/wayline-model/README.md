@@ -11,7 +11,7 @@ None. Modules serve these types.
 - `lib.rs`: the public list of types
 - `problem.rs`: `Problem`, the RFC 9457 error body every error answer uses, and `ProblemKind`, the catalogue of error types
 - `meta.rs`: `Meta`, the answer to `/meta`, and `ReadyReport`, the answer to `/readyz`
-- `search.rs`: `SearchResults` and `SearchResult`, the answers to `/search` and `/search/suggest`, and `Reverse`, the answer to `/reverse`
+- `search.rs`: `SearchResults` and `SearchResult`, the answers to `/search` and `/search/suggest`, `SearchCategories`, the answer to `/search/categories`, and `Reverse`, the answer to `/reverse`
 - `server.rs`: `ServerDocument`, what a server says about itself to apps and registries, `Source`, which server an answer came from, and `is_server_id`, the rule for server ids
 
 ## Depends on

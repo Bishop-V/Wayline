@@ -436,15 +436,24 @@
         "tags": [
           "search"
         ],
-        "summary": "Search by name",
-        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. Results come from this server's own data; when it\nhas nothing, the server asks a worldwide geocoder, and those results say `worldwide` in\n`found_in`. Neither the query nor the position is written to the logs.",
+        "summary": "Search by name or kind of place",
+        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. Neither the query nor\nthe position is written to the logs.",
         "operationId": "search",
         "parameters": [
           {
             "name": "q",
             "in": "query",
-            "description": "What to look for, 1 to 200 characters",
-            "required": true,
+            "description": "What to look for, 1 to 200 characters. Needed unless `category` is given",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "A category id from `/search/categories`: only places of its kinds",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -493,7 +502,7 @@
             }
           },
           "400": {
-            "description": "A missing query or an invalid parameter",
+            "description": "A missing query, an unknown category or an invalid parameter",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -508,6 +517,28 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/search/categories": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "The category chips",
+        "description": "The categories the apps show as chips under the search box, in order, so every app shows\nthe same ones. Pass a category's `id` to `/search` as `category`.",
+        "operationId": "search_categories",
+        "responses": {
+          "200": {
+            "description": "The categories, in the order to show them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchCategories"
                 }
               }
             }
@@ -1514,6 +1545,58 @@
           "source": {
             "$ref": "#/components/schemas/Source",
             "description": "The server that answered."
+          }
+        }
+      },
+      "SearchCategories": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/search/categories`.",
+        "required": [
+          "source",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchCategory"
+            },
+            "description": "The categories, in the order to show them."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          }
+        }
+      },
+      "SearchCategory": {
+        "type": "object",
+        "description": "One category the apps show as a chip under the search box.",
+        "required": [
+          "id",
+          "title",
+          "icon",
+          "kinds"
+        ],
+        "properties": {
+          "icon": {
+            "type": "string",
+            "description": "The chip's icon, by its name in the Lucide icon set: `utensils`, `coffee`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id to pass to `/search` as `category`: `food`, `coffee`."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The kinds of place it covers, as OpenStreetMap values: `restaurant`, `fast_food`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The chip's words, in English."
           }
         }
       },

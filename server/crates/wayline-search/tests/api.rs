@@ -25,6 +25,9 @@ const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
      "properties":{"osm_type":"R","osm_id":5,"osm_key":"place","osm_value":"city","type":"city",
                    "name":"Faraway","state":"Coastal","country":"Elsewhere"}}]}"#;
 
+/// The geocoder's answer when it finds nothing.
+const NOTHING: &str = r#"{"type":"FeatureCollection","features":[]}"#;
+
 type Asked = Arc<Mutex<Vec<String>>>;
 
 async fn fake_geocoder() -> (SocketAddr, Asked) {
@@ -34,11 +37,17 @@ async fn fake_geocoder() -> (SocketAddr, Asked) {
             "/api/",
             get(
                 |State(asked): State<Asked>, RawQuery(query): RawQuery| async move {
+                    let query = query.unwrap_or_default();
+                    let answer = if query.starts_with("q=nowhere") {
+                        NOTHING
+                    } else {
+                        WORLDWIDE
+                    };
                     asked
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .push(query.unwrap_or_default());
-                    ([(header::CONTENT_TYPE, "application/json")], WORLDWIDE).into_response()
+                        .push(query);
+                    ([(header::CONTENT_TYPE, "application/json")], answer).into_response()
                 },
             ),
         )
@@ -177,6 +186,11 @@ async fn search_reads_the_index_and_asks_worldwide_only_when_it_has_nothing() {
     // The geocoder gets the words and a rounded position, nothing more.
     let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert_eq!(asked, ["q=faraway&lang=en&lat=43.7&lon=-70.3&limit=10"]);
+    // Finding nothing anywhere is kept only briefly, since the map data may catch up.
+    let (status, cache, answer) = get_json(&app, "/search?q=nowhere").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=60"));
+    assert!(ids(&answer).is_empty());
 }
 
 #[tokio::test]
@@ -256,4 +270,62 @@ async fn bad_requests_are_problems() {
             "{uri}"
         );
     }
+}
+
+#[tokio::test]
+async fn kinds_of_place_are_searched_by_word_or_category() {
+    let (address, asked) = fake_geocoder().await;
+    let app = app(Some(build_index("kinds")), Some(address)).await;
+
+    // An everyday word for a kind of place, with or without "near me".
+    for uri in [
+        "/search?q=coffee&lat=50&lon=10",
+        "/search?q=Cafes%20near%20me&lat=50&lon=10",
+        "/search?category=coffee&lat=50&lon=10",
+    ] {
+        let (status, _, answer) = get_json(&app, uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(ids(&answer), ["osm:node:1"], "{uri}");
+    }
+    // A category with words narrows by name.
+    let (_, _, answer) = get_json(&app, "/search?category=parks&q=riverside").await;
+    assert_eq!(ids(&answer), ["osm:way:2"]);
+    let (_, _, answer) = get_json(&app, "/search?category=parks&q=mill").await;
+    assert!(ids(&answer).is_empty());
+    // A kind this server has none of stays empty: the worldwide geocoder only knows names.
+    let (_, _, answer) = get_json(&app, "/search?q=gas%20stations").await;
+    assert!(ids(&answer).is_empty());
+    assert!(
+        asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
+
+    let (status, _, answer) = get_json(&app, "/search?category=nightclubs").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["type"], "/api/wayline/v1/problems/invalid-request");
+}
+
+#[tokio::test]
+async fn the_category_chips_come_in_order() {
+    let app = app(None, None).await;
+    let (status, cache, answer) = get_json(&app, "/search/categories").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=86400"));
+    let categories = answer["categories"].as_array().expect("categories");
+    let ids: Vec<&str> = categories
+        .iter()
+        .map(|category| category["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(
+        ids,
+        ["food", "hotels", "bars", "coffee", "parks", "transit"]
+    );
+    assert_eq!(categories[3]["title"], "Coffee");
+    assert_eq!(categories[3]["icon"], "coffee");
+    assert_eq!(
+        categories[3]["kinds"],
+        serde_json::json!(["cafe", "coffee_shop"])
+    );
 }

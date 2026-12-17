@@ -19,8 +19,8 @@ use tantivy::{
     DocAddress, DocId, Score, SegmentReader, TantivyDocument, Term,
     collector::TopDocs,
     query::{
-        BooleanQuery, BoostQuery, FuzzyTermQuery, Occur, Query as TantivyQuery, RangeQuery,
-        TermQuery,
+        BooleanQuery, BoostQuery, ConstScoreQuery, FuzzyTermQuery, Occur, Query as TantivyQuery,
+        RangeQuery, TermQuery,
     },
     schema::{
         FAST, Field, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing, TextOptions,
@@ -115,6 +115,10 @@ pub struct Query {
     pub limit: usize,
     /// Whether the last word may be the start of a longer word, as while typing.
     pub prefix: bool,
+    /// Only entries of these kinds, such as `cafe` and `coffee_shop`. Empty means any kind.
+    /// With kinds and no words, every entry of those kinds matches, ranked by importance and
+    /// distance alone: "coffee near me".
+    pub kinds: Vec<String>,
 }
 
 /// One result.
@@ -344,10 +348,38 @@ impl SearchIndex {
     /// The best matches for a query, best first.
     pub fn search(&self, query: &Query) -> anyhow::Result<Vec<Hit>> {
         let words = normalise(&query.text);
-        if words.is_empty() || query.limit == 0 {
+        if (words.is_empty() && query.kinds.is_empty()) || query.limit == 0 {
             return Ok(Vec::new());
         }
-        let text_query = self.text_query(&words, query.prefix);
+        let kinds = (!query.kinds.is_empty()).then(|| {
+            let any: Vec<(Occur, Box<dyn TantivyQuery>)> = query
+                .kinds
+                .iter()
+                .map(|kind| {
+                    (
+                        Occur::Should,
+                        Box::new(TermQuery::new(
+                            Term::from_field_text(self.fields.kind, kind),
+                            IndexRecordOption::Basic,
+                        )) as Box<dyn TantivyQuery>,
+                    )
+                })
+                .collect();
+            // Every entry of a wanted kind counts the same; importance and distance rank them.
+            Box::new(ConstScoreQuery::new(Box::new(BooleanQuery::new(any)), 1.0))
+                as Box<dyn TantivyQuery>
+        });
+        let text_query: Box<dyn TantivyQuery> = match (words.is_empty(), kinds) {
+            (true, Some(kinds)) => kinds,
+            (false, Some(kinds)) => Box::new(BooleanQuery::new(vec![
+                (
+                    Occur::Must,
+                    Box::new(self.text_query(&words, query.prefix)) as Box<dyn TantivyQuery>,
+                ),
+                (Occur::Must, kinds),
+            ])),
+            (_, None) => Box::new(self.text_query(&words, query.prefix)),
+        };
         let near = query.near;
         let collector =
             TopDocs::with_limit(query.limit).tweak_score(move |segment: &SegmentReader| {
@@ -371,7 +403,7 @@ impl SearchIndex {
                 }
             });
         let searcher = self.reader.searcher();
-        let found: Vec<(Score, DocAddress)> = searcher.search(&text_query, &collector)?;
+        let found: Vec<(Score, DocAddress)> = searcher.search(text_query.as_ref(), &collector)?;
         found
             .into_iter()
             .map(|(score, address)| {
