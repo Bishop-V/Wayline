@@ -8,7 +8,7 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /places/{id}` | One place by the id `/search` gives (`osm:node:123`): `name`, `other_names`, `kind`, `lat` and `lon`, `address`, `areas` (smallest first, each with `id`, `name` and `level`), `contact` (`website`, `phones`, `email`), `opening_hours` as written in OpenStreetMap, `wheelchair`, `cuisine`, `religion`, `check_date`, `last_edited`, `wikidata`, and every map tag in `tags` |
+| `GET /places/{id}` | One place by the id `/search` gives (`osm:node:123`): `name`, `other_names`, `kind`, `lat` and `lon`, `address`, `areas` (smallest first, each with `id`, `name` and `level`), `contact` (`website`, `phones`, `email`), `opening_hours` as written in OpenStreetMap, `wheelchair`, `cuisine`, `religion`, `check_date`, `last_edited`, `wikidata`, and every map tag in `tags`. The tags are OpenStreetMap's own public tags, as the data build read them |
 | `GET /areas/{id}?outline=` | One country, region, city or neighbourhood (`osm:relation:62422`): `name`, `other_names`, `level` (OpenStreetMap's `admin_level`, 2 for a country), `lat` and `lon`, `wikidata`, `parents` (smallest first) and its `outline` as a GeoJSON `MultiPolygon`. `outline=false` leaves the outline out, since a country's can be large |
 
 Not built yet: `/places/{id}/photos`, `/places/{id}/reviews`, `POST /places/{id}/refresh`, "open now", a subtitle and related places.
@@ -40,5 +40,5 @@ Off unless `wayline.toml` has a `[modules.places]` section. See [`server/config/
 ## Common changes
 
 - [Add an endpoint](../../../docs/backend/extending.md#add-an-endpoint)
-- Changing the store's tables: change `STORE_SCHEMA`, raise `STORE_SCHEMA_VERSION` and the build's `SET_SCHEMA_VERSION` together, and raise the `place-store` stage's version so the next build writes it again
+- Changing the store's tables: change `STORE_SCHEMA`, raise `STORE_SCHEMA_VERSION`, and raise the `place-store` stage's version so the next build writes it again
 - [Extending the server](../../../docs/backend/extending.md) for the rest

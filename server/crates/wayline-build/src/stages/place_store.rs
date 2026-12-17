@@ -28,9 +28,6 @@ pub const PLACE_STORE_FILE: &str = "places.sqlite";
 /// The place store's version, defined by its reader in the `places` module.
 pub use wayline_places::STORE_SCHEMA_VERSION as PLACE_STORE_SCHEMA_VERSION;
 
-/// Sets `user_version` to [`PLACE_STORE_SCHEMA_VERSION`]; a test checks the two agree.
-const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 3";
-
 /// Reads `places.jsonl` and writes `places.sqlite`.
 #[derive(Debug, Clone, Copy)]
 pub struct PlaceStore;
@@ -197,9 +194,12 @@ async fn write_store(
     }
     transaction.commit().await?;
 
-    sqlx::query(SET_SCHEMA_VERSION)
-        .execute(&mut connection)
-        .await?;
+    // A number from the places module, not outside text, so it is safe in the statement.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "PRAGMA user_version = {PLACE_STORE_SCHEMA_VERSION}"
+    )))
+    .execute(&mut connection)
+    .await?;
     sqlx::query("ANALYZE").execute(&mut connection).await?;
     sqlx::query("VACUUM").execute(&mut connection).await?;
     connection.close().await?;
