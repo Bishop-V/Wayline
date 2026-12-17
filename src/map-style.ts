@@ -3,7 +3,7 @@ import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt } from './map-detail';
 import type { WidthStops } from './map-detail';
-import { asset, basemapArchive } from './region';
+import { asset, basemapArchive, mainRoadsArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
@@ -136,6 +136,18 @@ const trunkColors: Record<string, 'highway' | 'highway_casing_early' | 'highway_
   roads_bridges_major: 'bridges_highway',
   roads_bridges_major_casing: 'bridges_highway_casing',
 };
+
+/** The zoomed-out highways built by scripts/prepare-main-roads.mjs, which fill in what the basemap leaves out. */
+export const mainRoadsSource = 'main-roads';
+/** The archive's highest zoom (mainRoadsMaxZoom in scripts/prepare-main-roads.mjs); the map scales it up from there. */
+export const mainRoadsMaxZoom = 8;
+/**
+ * Below overviewHighwayZoom these main road layers draw from the main roads archive instead of the basemap, whose
+ * zoomed-out tiles keep only motorways (trunk roads arrive at zoom 6 and primary roads at 7). Bridges and tunnels
+ * draw as ordinary road there, as they are too short to see.
+ */
+const mainRoadLayers = new Set(['roads_major_casing_early', 'roads_major', 'roads_highway_casing_early', 'roads_highway']);
+const replacedByMainRoads = /^roads_(?:(?:tunnels|bridges)_)?(?:major|highway)(?:_casing(?:_early)?)?$/;
 
 // Major roads and highways draw their casing a second time above minor roads at overview zooms.
 // From this zoom only the lower copy draws, so casings sit under every road fill and junctions merge into one shape.
@@ -276,6 +288,14 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
         'text-color': ['case', ['boolean', ['feature-state', 'hover'], false], areaLabelHoverColor(theme), labelColor],
       };
     }
+    if (layer.id === 'places_locality') {
+      // City and town names stand alone, centred on the place, with no dot under or beside them, as on Google Maps.
+      delete layer.layout['icon-image'];
+      delete layer.layout['icon-size'];
+      delete layer.layout['icon-padding'];
+      delete layer.layout['text-radial-offset'];
+      layer.layout['text-variable-anchor'] = ['center'];
+    }
     if (layer.id === 'places_subplace') {
       layer.filter = neighbourhoodFilter;
       layer.layout['text-field'] = ['get', 'name'];
@@ -287,6 +307,15 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
     }
   }
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
+    // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
+    // which left a gap in every highway at each river crossing in between.
+    if (layer.id === 'roads_bridges_major') layer.minzoom = overviewHighwayZoom;
+    if (mainRoadsArchive && replacedByMainRoads.test(layer.id) && layer.type === 'line') {
+      const basemap = { ...layer, minzoom: Math.max(layer.minzoom ?? 0, overviewHighwayZoom) };
+      if (!mainRoadLayers.has(layer.id)) return [basemap];
+      const { minzoom: _, ...overview } = layer;
+      return [{ ...overview, id: layer.id + '_overview', source: mainRoadsSource, maxzoom: overviewHighwayZoom }, basemap];
+    }
     if (layer.id === 'roads_minor_service') return [...roadLayers(layer), parkingAisleLayer(theme)];
     if (layer.id === 'buildings' && layer.type === 'fill') return [
       ...parkingLayers(theme),
@@ -301,6 +330,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
     sprite: asset('sprites/' + theme),
     sources: {
       basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive },
+      ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [

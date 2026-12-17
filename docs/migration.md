@@ -11,6 +11,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
+| Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -294,6 +295,29 @@ On a server that serves the site with `npm start`, use `http://127.0.0.1:4173` i
 Then zoom to a signalled junction in the region and in another city the extract covers, such as Vancouver: a small traffic light should appear at zoom 17, nearby parking lots should be hatched with grey aisles from zoom 16, and a park or station with a public restroom should show its round sign at zoom 17.
 
 With `--details-extract`, the details cover the whole extract. Without it, they cover the region's extract only. The cells stay out of the offline pack.
+
+## Main roads when zoomed out
+
+Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. The map draws them below zoom 9 from `public/maps/main-roads.pmtiles`, built from an OpenStreetMap extract with Osmium. Without the file, the map works as before, with those gaps.
+
+1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`).
+2. Build the archive from the widest extract the server has. With the North America basemap, use the North America extract; if it is already in `.data` from the traffic lights, give its path instead of the URL:
+
+   ```sh
+   npm run data:prepare -- --main-roads --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   ```
+
+   It prints how many ways of each class it joined and how many tiles it wrote. It keeps every main road in memory while it joins them: a test with 300,000 roads and 6 million points took about 6 seconds and 0.5 GB. North America has more, so expect a few minutes and a few gigabytes (not measured yet); check the peak the first time. The file is tens of megabytes. Regional offline packs include it. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
+3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build` for the North America map, then restart the site. The build adds the archive only if the file exists, so rebuild after every new archive.
+
+**Check:**
+
+```sh
+ls -lh public/maps/main-roads.pmtiles
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.pmtiles   # 200
+```
+
+Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
 
 ## Making Wayline work in any city
 

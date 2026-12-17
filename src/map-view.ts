@@ -9,7 +9,7 @@ import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
-import { areaLabelHoverColor, filterKinds, mapStyle, neighbourhoodFilter } from './map-style';
+import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapStyle, neighbourhoodFilter } from './map-style';
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
@@ -635,6 +635,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let basemapFailed = false;
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
   map.on('error', (event) => {
+    // Without the zoomed-out highways the map still works, with the basemap's own main roads.
+    if ('sourceId' in event && event.sourceId === mainRoadsSource) return;
     if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
       basemapFailed = true;
       showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');

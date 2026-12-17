@@ -15,6 +15,7 @@ import { preparePlacePhotos } from './prepare-photos.mjs';
 import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
 import { prepareMapDetails } from './prepare-map-details.mjs';
+import { prepareMainRoads } from './prepare-main-roads.mjs';
 import { prepareFonts } from './prepare-fonts.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
@@ -31,6 +32,8 @@ if (prepareElevation && !routing) throw new Error('Use --elevation together with
 const preparePois = process.argv.includes('--pois');
 const refreshAreas = process.argv.includes('--areas');
 const refreshDetails = process.argv.some((arg) => arg === '--details' || arg.startsWith('--details-extract='));
+// --main-roads builds the zoomed-out highways alone; --details builds them with the details, from the same extract.
+const refreshMainRoads = refreshDetails || process.argv.includes('--main-roads');
 const photoOption = process.argv.find((arg) => arg === '--photos' || arg.startsWith('--photos='));
 const photoSource = photoOption === '--photos' ? 'local' : photoOption?.slice('--photos='.length);
 if (photoSource !== undefined && photoSource !== 'local' && photoSource !== 'wikimedia') {
@@ -294,7 +297,7 @@ const catalogPath = join(publicDir, 'poi-catalog.json');
 const rebuildCatalog = preparePois || metro || ((photoSource || prepareOverviews) && !await readFile(catalogPath, 'utf8')
   .then((data) => JSON.parse(data).length > 0, () => false));
 const detailsPath = join(publicDir, 'map-details.geojson');
-if (rebuildCatalog || refreshAreas || refreshDetails) {
+if (rebuildCatalog || refreshAreas || refreshDetails || refreshMainRoads) {
   await mkdir(dataDir, { recursive: true });
   const regional = metroExtract;
   const extract = await exists(regional) ? regional : osmExtract;
@@ -302,17 +305,19 @@ if (rebuildCatalog || refreshAreas || refreshDetails) {
   const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: serviceBounds };
   if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath, indoorOutput: join(publicDir, 'indoor.geojson') });
   if (rebuildCatalog || refreshAreas) await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
+  // --details-extract=<file or URL> builds the details and the main roads from a wider extract than the place catalog,
+  // such as a province or north-america-latest.osm.pbf, so traffic lights and highways show in every city on the map.
+  const wider = process.argv.find((arg) => arg.startsWith('--details-extract='))?.slice('--details-extract='.length);
+  let detailsExtract = extract;
+  if ((rebuildCatalog || refreshMainRoads) && wider && /^https?:/.test(wider)) {
+    detailsExtract = join(dataDir, basename(new URL(wider).pathname));
+    await download(wider, detailsExtract, refresh);
+  } else if (wider) detailsExtract = resolve(wider);
   if (rebuildCatalog || refreshDetails) {
-    // --details-extract=<file or URL> builds the details from a wider extract than the place catalog,
-    // such as a province or north-america-latest.osm.pbf, so traffic lights show in every city on the map.
-    const wider = process.argv.find((arg) => arg.startsWith('--details-extract='))?.slice('--details-extract='.length);
-    let detailsExtract = extract;
-    if (wider && /^https?:/.test(wider)) {
-      detailsExtract = join(dataDir, basename(new URL(wider).pathname));
-      await download(wider, detailsExtract, refresh);
-    } else if (wider) detailsExtract = resolve(wider);
     await prepareMapDetails({ ...options, extract: detailsExtract, output: detailsPath, cellsDirectory: join(publicDir, 'map-details') });
   }
+  // Not on a catalog refresh alone, which uses the regional extract and would shrink a wider archive to the region.
+  if (refreshMainRoads) await prepareMainRoads({ ...options, extract: detailsExtract, output: join(publicDir, 'main-roads.pmtiles') });
 }
 if (!await exists(detailsPath)) {
   await writeFile(detailsPath, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');
