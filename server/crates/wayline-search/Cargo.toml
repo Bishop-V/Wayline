@@ -1,6 +1,6 @@
 [package]
 name = "wayline-search"
-description = "Wayline's place search: the search index the data build writes and the server reads."
+description = "Wayline's place search: the search index, the search endpoints and the worldwide fallback."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,9 +10,18 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tantivy.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+wayline-kit.workspace = true
+wayline-model.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
 
 [lints]
 workspace = true

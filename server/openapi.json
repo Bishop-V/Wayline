@@ -253,6 +253,60 @@
         }
       }
     },
+    "/api/wayline/v1/reverse": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "What is at a point",
+        "description": "The nearest address within 60 metres, the nearest place within 40 metres, and the areas\nthey are in, from this server's own data. `covered` is false when this server has no\nsearch data, so an empty answer says nothing about the point.",
+        "operationId": "reverse",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "Latitude in degrees, -90 to 90",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "Longitude in degrees, -180 to 180",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is at the point",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reverse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A missing or invalid position",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/routes": {
       "post": {
         "tags": [
@@ -366,6 +420,164 @@
           },
           "503": {
             "description": "The routing engine didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search by name",
+        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. Results come from this server's own data; when it\nhas nothing, the server asks a worldwide geocoder, and those results say `worldwide` in\n`found_in`. Neither the query nor the position is written to the logs.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "What to look for, 1 to 200 characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "Latitude to prefer results near, with `lon`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "Longitude to prefer results near, with `lat`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most results, 1 to 20; 10 when missing",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The results, best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A missing query or an invalid parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server had nothing and the worldwide geocoder couldn't be asked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/search/suggest": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Suggestions while typing",
+        "description": "Like `/search`, but the last word may be cut short (\"berl\" finds Berlin), and only this\nserver's own data is read, so it stays fast enough to ask on every key press.",
+        "operationId": "suggest",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "What has been typed so far, 1 to 200 characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "Latitude to prefer results near, with `lon`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "Longitude to prefer results near, with `lat`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most suggestions, 1 to 10; 5 when missing",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions, best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A missing query or an invalid parameter",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -666,6 +878,14 @@
           }
         }
       },
+      "FoundIn": {
+        "type": "string",
+        "description": "Where a search result was found.",
+        "enum": [
+          "index",
+          "worldwide"
+        ]
+      },
       "IsochroneRequest": {
         "type": "object",
         "description": "The body of `POST /api/wayline/v1/isochrones`.",
@@ -849,6 +1069,28 @@
           }
         }
       },
+      "Nearby": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SearchResult",
+            "description": "The result."
+          },
+          {
+            "type": "object",
+            "required": [
+              "distance_m"
+            ],
+            "properties": {
+              "distance_m": {
+                "type": "number",
+                "format": "double",
+                "description": "How far it is from the point, in metres."
+              }
+            }
+          }
+        ],
+        "description": "A result near a point, with how far it is."
+      },
       "NotReady": {
         "type": "object",
         "description": "One module that isn't ready.",
@@ -967,6 +1209,71 @@
           "ready": {
             "type": "boolean",
             "description": "True when every switched-on module is ready."
+          }
+        }
+      },
+      "ResultType": {
+        "type": "string",
+        "description": "What a search result stands for.",
+        "enum": [
+          "place",
+          "area",
+          "address"
+        ]
+      },
+      "Reverse": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/reverse`: what is at a point.",
+        "required": [
+          "source",
+          "areas",
+          "covered",
+          "attribution"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Nearby",
+                "description": "The nearest address, if one is close enough."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The areas the nearest address or place is in, smallest first. Empty when nothing is\nclose enough or the point is outside this server's data."
+          },
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Whose data the answer comes from, to credit beside it."
+          },
+          "covered": {
+            "type": "boolean",
+            "description": "False when this server has no search data to answer from, so an empty answer says\nnothing about the point."
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Nearby",
+                "description": "The nearest place, if one is close enough."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
           }
         }
       },
@@ -1203,6 +1510,90 @@
               "$ref": "#/components/schemas/Route"
             },
             "description": "The best route first, then any alternatives."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          }
+        }
+      },
+      "SearchResult": {
+        "type": "object",
+        "description": "One search result.",
+        "required": [
+          "id",
+          "type",
+          "name",
+          "lat",
+          "lon",
+          "areas",
+          "found_in"
+        ],
+        "properties": {
+          "areas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The areas it's in, smallest first, for a second line such as `Berlin, Germany`."
+          },
+          "found_in": {
+            "$ref": "#/components/schemas/FoundIn",
+            "description": "Where it was found."
+          },
+          "id": {
+            "type": "string",
+            "description": "The result's id, such as `osm:node:123`."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kind of place, as an OpenStreetMap value such as `cafe` or `park`. Missing for\naddresses, and for areas from this server's index."
+          },
+          "lat": {
+            "type": "number",
+            "format": "double",
+            "description": "Latitude in degrees."
+          },
+          "lon": {
+            "type": "number",
+            "format": "double",
+            "description": "Longitude in degrees."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name to show."
+          },
+          "type": {
+            "$ref": "#/components/schemas/ResultType",
+            "description": "What it stands for."
+          }
+        }
+      },
+      "SearchResults": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/search` and `GET /api/wayline/v1/search/suggest`.",
+        "required": [
+          "source",
+          "results",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Whose data the results come from, to credit beside them."
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "description": "The results, best first."
           },
           "source": {
             "$ref": "#/components/schemas/Source",
@@ -1457,6 +1848,10 @@
     {
       "name": "routing",
       "description": "Street routes, turn-by-turn guidance and travel time areas"
+    },
+    {
+      "name": "search",
+      "description": "Search by name and what is at a point"
     }
   ]
 }

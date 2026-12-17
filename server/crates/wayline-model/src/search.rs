@@ -1,0 +1,93 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::{Provider, Source};
+
+/// What a search result stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ResultType {
+    /// A place: a shop, a park, a station.
+    Place,
+    /// An administrative area or settlement: a country, a state, a city, a neighbourhood.
+    Area,
+    /// An address.
+    Address,
+}
+
+/// Where a search result was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FoundIn {
+    /// This server's own search index, built from its map data.
+    Index,
+    /// The worldwide geocoder this server asks for places outside its own data. These results
+    /// can't be opened as places on this server.
+    Worldwide,
+}
+
+/// One search result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct SearchResult {
+    /// The result's id, such as `osm:node:123`.
+    pub id: String,
+    /// What it stands for.
+    #[serde(rename = "type")]
+    pub result_type: ResultType,
+    /// The name to show.
+    pub name: String,
+    /// The kind of place, as an OpenStreetMap value such as `cafe` or `park`. Missing for
+    /// addresses, and for areas from this server's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Latitude in degrees.
+    pub lat: f64,
+    /// Longitude in degrees.
+    pub lon: f64,
+    /// The areas it's in, smallest first, for a second line such as `Berlin, Germany`.
+    pub areas: Vec<String>,
+    /// Where it was found.
+    pub found_in: FoundIn,
+}
+
+/// The answer to `GET /api/wayline/v1/search` and `GET /api/wayline/v1/search/suggest`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct SearchResults {
+    /// The server that answered.
+    pub source: Source,
+    /// The results, best first.
+    pub results: Vec<SearchResult>,
+    /// Whose data the results come from, to credit beside them.
+    pub attribution: Vec<Provider>,
+}
+
+/// The answer to `GET /api/wayline/v1/reverse`: what is at a point.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct Reverse {
+    /// The server that answered.
+    pub source: Source,
+    /// The nearest address, if one is close enough.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<Nearby>,
+    /// The nearest place, if one is close enough.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Nearby>,
+    /// The areas the nearest address or place is in, smallest first. Empty when nothing is
+    /// close enough or the point is outside this server's data.
+    pub areas: Vec<String>,
+    /// False when this server has no search data to answer from, so an empty answer says
+    /// nothing about the point.
+    pub covered: bool,
+    /// Whose data the answer comes from, to credit beside it.
+    pub attribution: Vec<Provider>,
+}
+
+/// A result near a point, with how far it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct Nearby {
+    /// The result.
+    #[serde(flatten)]
+    pub result: SearchResult,
+    /// How far it is from the point, in metres.
+    pub distance_m: f64,
+}

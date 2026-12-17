@@ -3217,9 +3217,16 @@ name = "wayline-search"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "serde",
  "serde_json",
  "tantivy",
+ "tokio",
+ "tower",
+ "tracing",
+ "utoipa",
+ "wayline-kit",
+ "wayline-model",
 ]
 
 [[package]]
@@ -3243,6 +3250,7 @@ dependencies = [
  "wayline-kit",
  "wayline-model",
  "wayline-routing",
+ "wayline-search",
 ]
 
 [[package]]

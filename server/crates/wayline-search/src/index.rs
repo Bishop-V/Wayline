@@ -9,6 +9,7 @@
 
 use std::{
     fs,
+    ops::Bound,
     path::{Path, PathBuf},
 };
 
@@ -17,7 +18,10 @@ use serde::{Deserialize, Serialize};
 use tantivy::{
     DocAddress, DocId, Score, SegmentReader, TantivyDocument, Term,
     collector::TopDocs,
-    query::{BooleanQuery, BoostQuery, FuzzyTermQuery, Occur, Query as TantivyQuery, TermQuery},
+    query::{
+        BooleanQuery, BoostQuery, FuzzyTermQuery, Occur, Query as TantivyQuery, RangeQuery,
+        TermQuery,
+    },
     schema::{
         FAST, Field, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing, TextOptions,
         Value as _,
@@ -38,7 +42,8 @@ const TOKENIZER: &str = "wayline";
 /// Words longer than this are dropped, so a stray long string can't bloat the index.
 const LONGEST_WORD: usize = 40;
 
-/// Words at least this long match with one letter wrong, added, missing or swapped.
+/// Words at least this long match with one letter wrong, added, missing or swapped, unless
+/// they are all digits: a postcode or house number one digit off is another place.
 const FUZZY_FROM: usize = 5;
 
 /// Memory for the writer's buffers. Larger means fewer, bigger segments while building.
@@ -57,7 +62,8 @@ pub enum Record {
 }
 
 impl Record {
-    fn as_str(self) -> &'static str {
+    /// The name used in the index and the API: `place`, `area` or `address`.
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Place => "place",
             Self::Area => "area",
@@ -375,6 +381,73 @@ impl SearchIndex {
             .collect()
     }
 
+    /// The entries of the given kinds within `within_m` metres of a point, nearest first, each
+    /// with its distance in metres.
+    pub fn nearest(
+        &self,
+        point: [f64; 2],
+        within_m: f64,
+        records: &[Record],
+        limit: usize,
+    ) -> anyhow::Result<Vec<(Hit, f64)>> {
+        if records.is_empty() || limit == 0 || within_m.is_nan() || within_m <= 0.0 {
+            return Ok(Vec::new());
+        }
+        let [lon, lat] = point;
+        // A box around the point, a little larger than the circle, then exact distances.
+        let lat_span = within_m / METRES_PER_DEGREE;
+        let lon_span = lat_span / lat.to_radians().cos().max(0.01);
+        let range = |field: Field, middle: f64, span: f64| -> Box<dyn TantivyQuery> {
+            Box::new(RangeQuery::new(
+                Bound::Included(Term::from_field_f64(field, middle - span)),
+                Bound::Included(Term::from_field_f64(field, middle + span)),
+            ))
+        };
+        let kinds: Vec<(Occur, Box<dyn TantivyQuery>)> = records
+            .iter()
+            .map(|record| {
+                (
+                    Occur::Should,
+                    Box::new(TermQuery::new(
+                        Term::from_field_text(self.fields.record, record.as_str()),
+                        IndexRecordOption::Basic,
+                    )) as Box<dyn TantivyQuery>,
+                )
+            })
+            .collect();
+        let query = BooleanQuery::new(vec![
+            (Occur::Must, range(self.fields.lat, lat, lat_span)),
+            (Occur::Must, range(self.fields.lon, lon, lon_span)),
+            (Occur::Must, Box::new(BooleanQuery::new(kinds))),
+        ]);
+        let collector = TopDocs::with_limit(limit).tweak_score(move |segment: &SegmentReader| {
+            let columns = segment.fast_fields();
+            let lons = columns
+                .f64("lon")
+                .map(|column| column.first_or_default_col(0.0));
+            let lats = columns
+                .f64("lat")
+                .map(|column| column.first_or_default_col(0.0));
+            move |doc: DocId, _score: Score| match (lons.as_ref(), lats.as_ref()) {
+                // Nearest first: the larger the score, the smaller the distance.
+                (Ok(lons), Ok(lats)) => -kilometres(point, [lons.get_val(doc), lats.get_val(doc)]),
+                _ => f64::NEG_INFINITY,
+            }
+        });
+        let searcher = self.reader.searcher();
+        let found: Vec<(f64, DocAddress)> = searcher.search(&query, &collector)?;
+        let mut nearest = Vec::with_capacity(found.len());
+        for (_, address) in found {
+            let document: TantivyDocument = searcher.doc(address)?;
+            let hit = self.hit(&document, 0.0)?;
+            let metres = kilometres(point, hit.point) * 1000.0;
+            if metres <= within_m {
+                nearest.push((hit, metres));
+            }
+        }
+        Ok(nearest)
+    }
+
     /// Every word must match a name, a kind or an area. The last word may also be the start
     /// of a word, and longer words may have one letter wrong.
     fn text_query(&self, words: &[String], prefix: bool) -> BooleanQuery {
@@ -406,7 +479,7 @@ impl SearchIndex {
                         )),
                     ));
                 }
-                if word.chars().count() >= FUZZY_FROM {
+                if word.chars().count() >= FUZZY_FROM && !word.chars().all(|c| c.is_ascii_digit()) {
                     any.push((
                         Occur::Should,
                         Box::new(BoostQuery::new(
@@ -461,6 +534,9 @@ impl SearchIndex {
         &self.index
     }
 }
+
+/// Metres in a degree of latitude, near enough everywhere.
+const METRES_PER_DEGREE: f64 = 111_320.0;
 
 /// From 1.5 at the query's position down towards 0.5 far away: 1.0 at 10 km.
 fn closeness(near: [f64; 2], point: [f64; 2]) -> f64 {

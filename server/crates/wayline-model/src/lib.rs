@@ -7,6 +7,7 @@ mod context;
 mod meta;
 mod problem;
 mod routing;
+mod search;
 mod server;
 
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
@@ -16,6 +17,7 @@ pub use routing::{
     DistanceUnits, IsochroneRequest, Isochrones, NavigationRoutes, Route, RouteAvoid, RouteLeg,
     RoutePreference, RouteRequest, RouteStep, Routes, StreetMode,
 };
+pub use search::{FoundIn, Nearby, ResultType, Reverse, SearchResult, SearchResults};
 pub use server::{
     Access, Coverage, CoverageType, FloorRange, Privacy, ServerDocument, ServerKind, Source,
     is_server_id,

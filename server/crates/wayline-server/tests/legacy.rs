@@ -163,3 +163,34 @@ async fn checking_settings_builds_nothing() {
     assert!(!database.exists());
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[tokio::test]
+async fn the_web_apps_geocode_path_answers_as_the_node_middleware_did() {
+    // A geocoder that is never reached: a bad search is refused before any call, and an
+    // unreachable geocoder is a bare 503, not a problem document.
+    let text = "[modules.search]\nphoton_url = \"http://127.0.0.1:9/api/\"\n\n\
+                [modules.search.http]\ntimeout_ms = 500\n";
+    let mut settings = Settings::from_toml(text).expect("valid settings");
+    let modules = build_modules(&mut settings, &Shared::new(), false)
+        .await
+        .expect("search builds");
+    let app = Arc::new(App::new(
+        settings.server,
+        modules,
+        Arc::new(Metrics::default()),
+    ));
+    let router = router(app);
+
+    for (path, status) in [("/api/geocode", 400), ("/api/geocode?q=Riverton", 503)] {
+        let mut request = Request::get(path).body(Body::empty()).expect("a request");
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40_000))));
+        let response = router.clone().oneshot(request).await.expect("an answer");
+        assert_eq!(response.status().as_u16(), status, "{path}");
+        let body = to_bytes(response.into_body(), 1 << 16)
+            .await
+            .expect("a body");
+        assert!(body.is_empty(), "{path} answered with a body");
+    }
+}

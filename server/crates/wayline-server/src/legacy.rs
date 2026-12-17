@@ -6,7 +6,10 @@
 //! in their old shapes, not as problems, and are not in the OpenAPI description.
 
 use axum::{Router, response::Response};
+use std::sync::Arc;
+
 use wayline_accounts::Accounts;
+use wayline_search::Search;
 
 use crate::middleware::KeepBody;
 
@@ -19,6 +22,14 @@ async fn keep_body(mut response: Response) -> Response {
 /// `/api/account/*`, as the Node accounts service answered it.
 pub(crate) fn accounts(accounts: &Accounts) -> Router {
     accounts
+        .legacy_routes()
+        .layer(axum::middleware::map_response(keep_body))
+}
+
+/// `/api/geocode`, as the Node geocoder middleware answered it: Photon's JSON as it came, or a
+/// bare 400, 429 or 503.
+pub(crate) fn search(search: &Arc<Search>) -> Router {
+    search
         .legacy_routes()
         .layer(axum::middleware::map_response(keep_body))
 }
