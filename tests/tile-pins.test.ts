@@ -47,12 +47,12 @@ test('tile pins carry their own colour and icon, with no hidden selected marker'
   }
 });
 
-test('the red result marker carries its own colours, so lists and images draw it the same as the map', () => {
+test('the small red result dot carries its own colours, so lists and images draw it the same as the map', () => {
   for (const svg of [symbols.resultDotSvg(), symbols.resultDotSvg(24)]) {
     const circles = [...svg.querySelectorAll('circle')];
-    assert.equal(circles.length, 3);
+    assert.equal(circles.length, 2);
     assert.deepEqual(circles.map((circle) => circle.getAttribute('fill')),
-      [symbols.resultDot.fill, symbols.resultDot.ring, symbols.resultDot.dot]);
+      [symbols.resultDot.fill, symbols.resultDot.dot]);
     assert.equal(circles[0].getAttribute('stroke'), '#ffffff');
   }
   assert.equal(symbols.resultDotSvg().getAttribute('viewBox'), '0 0 30 36');

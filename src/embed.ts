@@ -56,6 +56,7 @@ applyTheme(currentTheme());
 const noopHover: MapPlaceHover = {
   show() {},
   leave() {},
+  row() {},
   locality() {},
   hide() {},
 };

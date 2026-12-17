@@ -13,7 +13,7 @@ import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapStyle, neighbourh
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { browseMaxZoom, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';
@@ -802,6 +802,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     },
     setResultPins: poi.setResults,
     highlightPlace: poi.highlightPlace,
+    pinAnchor: poi.pinAnchor,
     setSearchArea(next) {
       if (searchArea === next) return;
       searchArea = next;
@@ -819,6 +820,15 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (!locationDot.isConnected) locationMarker.addTo(map);
     },
     centerOn,
+    keepInView(point) {
+      const canvas = map.getCanvas();
+      const padding = mapPadding();
+      const { x, y } = map.project(point);
+      // Room for the pin standing above the place, and a little to spare at the sides.
+      if (x >= padding.left + inViewMargin && x <= canvas.clientWidth - padding.right - inViewMargin &&
+        y >= padding.top + poiMarkerHeight + inViewMargin && y <= canvas.clientHeight - padding.bottom - inViewMargin) return;
+      map.easeTo({ center: point, zoom: map.getZoom(), offset: mapOffset(), duration: mapPanDurationMs });
+    },
     jumpTo(targetCenter, targetZoom) {
       map.jumpTo({ center: targetCenter, zoom: targetZoom });
     },
