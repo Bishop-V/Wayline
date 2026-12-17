@@ -12,6 +12,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 | Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
+| Lane lines and crosswalks | A `street-markings/` folder and `street-markings.geojson` built from the OpenStreetMap extract by the `--details` run, then a rebuild. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -318,6 +319,29 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.p
 ```
 
 Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
+
+## Adding lane lines and crosswalks
+
+Up close, the map draws a thin line between the lanes of roads that OpenStreetMap tags with a lane count, an arrow in each turn lane before a junction, and crosswalks over the road. Lane lines and arrows come from `public/maps/street-markings/`, built by the same `--details` run as the traffic lights. Without it, the map works as before, with crosswalks over the road but no lane lines or arrows.
+
+1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`). It needs `osmium getparents`, which Osmium has had since version 1.13.
+2. Run the details build again from the widest extract the server has; if the extract is already in `.data`, give its path instead of the URL:
+
+   ```sh
+   npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   ```
+
+   Besides the traffic lights, it now prints how many stretches of lane lines, lane arrows and crosswalks it drew, and how many grid cells it wrote. It reads the extract twice more: once to keep the roads with lane tags and the crosswalks, and once with `osmium getparents` to find every road that meets them. It holds about 10 bytes for each node of a road with lane tags, and writes a temporary copy of those roads in `.data`. Neither has been measured on North America yet, so check the time, memory and disk the first time.
+3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build`, then restart the site.
+
+**Check:**
+
+```sh
+ls public/maps/street-markings | head -3   # cells.json and cell files such as -2285_1021.json
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/street-markings/cells.json   # 200
+```
+
+Then zoom in to MapLibre zoom 18 or closer on a junction of two main roads whose lanes are mapped: thin lines should run between the lanes and stop before the junction, with an arrow in each turn lane.
 
 ## Making Wayline work in any city
 

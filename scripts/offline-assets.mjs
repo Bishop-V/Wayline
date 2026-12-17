@@ -9,14 +9,15 @@ const root = 'dist';
 const onlineOnly = Boolean(process.env.WAYLINE_BASEMAP);
 const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
 const sourcePlaceFiles = new Set(['poi-catalog.json', 'poi-index.json', 'places.json'].map((file) => join(root, 'maps', file)));
+const cellDirectories = new Set(['map-details', 'street-markings'].map((name) => join(root, 'maps', name)));
 const hash = createHash('sha256');
 let size = 0;
 
 async function collect(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name);
-    // The grid cells of map details can cover a continent; offline packs keep the regional map-details.geojson.
-    if (item.isDirectory()) { if (path !== join(root, 'maps', 'map-details')) await collect(path); }
+    // The grid cells of map details and street markings can cover a continent; offline packs keep the regional files.
+    if (item.isDirectory()) { if (!cellDirectories.has(path)) await collect(path); }
     // The zoomed-out main roads stay in: the map draws main roads below zoom 9 only from them.
     else if (item.isFile() && !sourcePlaceFiles.has(path)) {
       files.push(relative(root, path).replaceAll('\\', '/'));

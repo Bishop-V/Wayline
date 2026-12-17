@@ -242,3 +242,31 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
   // In town, primary roads go back to being a step below highways.
   assert.ok(majorWidth(14, 'primary') < majorWidth(14, 'trunk'));
 });
+
+test('lane lines, turn arrows and crosswalks draw on the road surface, under bridges and names', async () => {
+  const { roadPixels18 } = await import('../scripts/prepare-street-markings.mjs');
+  const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
+  // The data script draws arrows and crosswalks to the width the style gives each road at zoom 18.
+  for (const road of ['local', 'major', 'highway'] as const) assert.equal(roadPixels18[road], widthAt(roadWidth[road], 18));
+  const style = mapStyle('light');
+  const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
+  for (const id of ['roads_crossings', 'street_lanes_1', 'street_arrows', 'street_crossings']) {
+    assert.ok(at(id) > at('roads_highway') && at(id) > at('roads_major') && at(id) > at('roads_minor'), id + ' above roads');
+    assert.ok(at(id) < at('roads_bridges_other_casing') && at(id) < at('roads_bridges_highway'), id + ' below bridges');
+  }
+  // Sidewalks stay under the road fills, so only the crosswalks cross them.
+  assert.ok(at('roads_other_sidewalk') < at('roads_major'));
+  // The lines between lanes share out the road's drawn width: on a four-lane main road, the middle line is on the
+  // centre of the road and the others a quarter of its width either side.
+  const offset = (line: number) => {
+    const layer = style.layers.find(({ id }) => id === 'street_lanes_' + line);
+    const value = layer?.type === 'line' ? layer.paint?.['line-offset'] : undefined;
+    const parsed = createExpression(value, { type: 'number', 'property-type': 'data-driven', expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+    assert.equal(parsed.result, 'success');
+    return (zoom: number, road: string) => (parsed.value as { evaluate: (...args: unknown[]) => number })
+      .evaluate({ zoom }, { type: 2, properties: { marking: 'lanes', lanes: 4, road } });
+  };
+  assert.equal(offset(2)(18, 'major'), 0);
+  assert.equal(offset(1)(18, 'major'), -widthAt(roadWidth.major, 18) / 4);
+  assert.ok(Math.abs(offset(3)(19, 'highway') - widthAt(roadWidth.highway, 19) / 4) < 0.01);
+});

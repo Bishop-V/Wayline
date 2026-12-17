@@ -26,6 +26,7 @@ import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
+import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
@@ -336,6 +337,21 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     });
   }
   map.on('moveend', showMapDetails);
+  // Lane lines, turn arrows and crosswalks load the same way, closer in, from smaller cells.
+  let streetMarkingsKey: string | undefined;
+  let streetMarkingsRequest = 0;
+  function showStreetMarkings() {
+    if (map.getZoom() < streetMarkingsFetchZoom) return;
+    const style = map.style;
+    const request = ++streetMarkingsRequest;
+    const bounds = map.getBounds();
+    void streetMarkingsAround([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]).then(({ key, features }) => {
+      if (request !== streetMarkingsRequest || map.style !== style || key === streetMarkingsKey) return;
+      streetMarkingsKey = key;
+      (map.getSource(streetMarkingsSource) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
+    });
+  }
+  map.on('moveend', showStreetMarkings);
   // Made at the end of createMap, so its style.load handler runs after this one and its layers go in above Wayline's.
   let overlays: ReturnType<typeof createMapOverlays>;
   map.on('style.load', () => {
@@ -349,6 +365,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     for (const { id, image } of details.images) map.addImage(id, image, { pixelRatio });
     mapDetailsKey = undefined;
     showMapDetails();
+    streetMarkingsKey = undefined;
+    showStreetMarkings();
     poiImages ??= tilePoiImages(pixelRatio);
     void poiImages.then((images) => {
       if (map.style !== style) return;
