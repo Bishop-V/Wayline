@@ -129,6 +129,13 @@ follows_wayline_privacy_rules = false
 
 # The places module: /places/{id} and /areas/{id} read the place store the data build writes
 # (places.sqlite in its work folder). The store is needed; the server won't start without it.
+# /places/{id}/photos asks Wikidata and Wikimedia Commons for a place's photos and keeps each
+# list for six hours; /places/{id}/reviews asks Mangrove and keeps each list for 15 minutes.
+# Neither passes on anything of the visitor's. The rest are its defaults.
 # [modules.places]
 # enabled = true
 # store = "/var/lib/wayline/build/work/places.sqlite"
+# wikidata_url = "https://www.wikidata.org/w/api.php"
+# commons_url = "https://commons.wikimedia.org/w/api.php"
+# mangrove_url = "https://api.mangrove.reviews/reviews"
+# cache_entries = 10000          # places whose photo lists, and review lists, are kept

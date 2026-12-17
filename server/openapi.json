@@ -321,7 +321,7 @@
           "places"
         ],
         "summary": "One place",
-        "description": "A place from this server's map data: its names, kind, address, the areas it is in, how to\nreach it, opening hours, wheelchair access, when it was last checked, and every map tag. Ids\nare the ones `/search` gives for results found in this server's index.",
+        "description": "A place from this server's map data: its names, kind, address, the areas it is in, how to\nreach it, opening hours and whether it is open, wheelchair access, when it was last checked,\nand every map tag. Ids are the ones `/search` gives for results found in this server's index.",
         "operationId": "place",
         "parameters": [
           {
@@ -329,6 +329,15 @@
             "in": "path",
             "description": "The place's id, such as `osm:node:123`",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "description": "A time with an offset, such as `2026-12-18T18:00:00-07:00`, to say whether the place is open then; now when missing",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -345,8 +354,124 @@
               }
             }
           },
+          "400": {
+            "description": "`at` isn't a time with an offset",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "This server's data has no place with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/places/{id}/photos": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "A place's photos",
+        "description": "Freely licensed photos of a place from Wikimedia Commons, found through its Wikidata item\n(its main image, its Commons category and files that depict it) and its own\n`wikimedia_commons` tag: the main image first, at most 24. Each photo carries the credit and\nlicence to show beside it. The images themselves load from Wikimedia's image host. A place\nwith nothing to find photos by gets an empty list.",
+        "operationId": "photos",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The place's id, such as `osm:node:123`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place's photos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacePhotos"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no place with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Wikimedia couldn't be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/places/{id}/reviews": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "A place's reviews",
+        "description": "Reviews of a place from [Mangrove](https://mangrove.reviews/), the open review service,\nnewest first, with its ratings summed up as stars. Mangrove reviews points on the map, so\nthe reviews kept are those that name the place's OpenStreetMap object, or that have its name\nwithin 50 metres of it. Only reviews under CC BY 4.0, CC BY-SA 4.0 or CC BY-SA 3.0 are\nkept, and generated ones are left out. `write_url` opens Mangrove's page to write one.",
+        "operationId": "reviews",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The place's id, such as `osm:node:123`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place's reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceReviews"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no place with that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Mangrove couldn't be reached",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1379,6 +1504,42 @@
           }
         }
       },
+      "OpenState": {
+        "type": "object",
+        "description": "Whether a place is open at one moment, and until when.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "changes_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When that changes, as a time with the place's own offset such as\n`2026-12-17T09:00:00+00:00`. Missing when it doesn't change in the next week."
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The note the hours give for this time, such as `by appointment`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/OpenStatus",
+            "description": "Open, closed or unknown."
+          }
+        }
+      },
+      "OpenStatus": {
+        "type": "string",
+        "description": "Whether a place is open.",
+        "enum": [
+          "open",
+          "closed",
+          "unknown"
+        ]
+      },
       "PlaceDetails": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data.",
@@ -1464,6 +1625,17 @@
             "type": "string",
             "description": "The name to show: the English name where there is one, otherwise the local name."
           },
+          "open": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OpenState",
+                "description": "Whether it is open at the time asked about (now, unless the request gives `at`), worked\nout from `opening_hours` in the place's own time zone. Missing when it has no hours, or\nhours this server can't read. Public holidays aren't counted yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "opening_hours": {
             "type": [
               "string",
@@ -1499,6 +1671,13 @@
               "type": "string"
             }
           },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The place's IANA time zone, such as `Europe/Lisbon`, which its opening hours are read in."
+          },
           "wheelchair": {
             "type": [
               "string",
@@ -1512,6 +1691,181 @@
               "null"
             ],
             "description": "Its Wikidata item, such as `Q64`, for photos and a summary."
+          }
+        }
+      },
+      "PlacePhoto": {
+        "type": "object",
+        "description": "A photo of a place, hosted by Wikimedia Commons. Show `author` and `license` beside it.",
+        "required": [
+          "url",
+          "page",
+          "license"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who to credit, as plain text. Missing only for public-domain photos that name no one."
+          },
+          "license": {
+            "type": "string",
+            "description": "The licence's short name, such as `CC BY-SA 4.0`, `CC0` or `Public domain`."
+          },
+          "license_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The licence's page on creativecommons.org, when it has one."
+          },
+          "page": {
+            "type": "string",
+            "description": "The photo's page on Wikimedia Commons, which has the full image and its details."
+          },
+          "taken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was taken, as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, when Commons knows."
+          },
+          "url": {
+            "type": "string",
+            "description": "The image, about 960 pixels wide, on Wikimedia's own image host. Load it without a\nreferrer."
+          }
+        }
+      },
+      "PlacePhotos": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/places/{id}/photos`.",
+        "required": [
+          "source",
+          "id",
+          "photos",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Where the list came from."
+          },
+          "id": {
+            "type": "string",
+            "description": "The place's id."
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacePhoto"
+            },
+            "description": "Its photos, its main image first. Empty when none were found, or when the place has no\nWikidata item or Commons link to find them by."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          }
+        }
+      },
+      "PlaceReview": {
+        "type": "object",
+        "description": "One review of a place, from Mangrove's open reviews.",
+        "required": [
+          "signature",
+          "license",
+          "url"
+        ],
+        "properties": {
+          "issued": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was written, as an RFC 3339 time in UTC."
+          },
+          "license": {
+            "type": "string",
+            "description": "Its licence, as an SPDX id such as `CC-BY-4.0`."
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the reviewer gave."
+          },
+          "opinion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the reviewer wrote."
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The rating from 0 to 100, when it has one. Stars are `rating / 20`.",
+            "minimum": 0
+          },
+          "signature": {
+            "type": "string",
+            "description": "The review's signature, which identifies it on Mangrove."
+          },
+          "url": {
+            "type": "string",
+            "description": "The review on Mangrove's site."
+          }
+        }
+      },
+      "PlaceReviews": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/places/{id}/reviews`.",
+        "required": [
+          "source",
+          "id",
+          "summary",
+          "reviews",
+          "write_url",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Where the reviews came from."
+          },
+          "id": {
+            "type": "string",
+            "description": "The place's id."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceReview"
+            },
+            "description": "Its reviews, newest first."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RatingSummary",
+            "description": "Its ratings, summed up."
+          },
+          "write_url": {
+            "type": "string",
+            "description": "Where to write a review of it on Mangrove's site."
           }
         }
       },
@@ -1594,6 +1948,37 @@
           "url": {
             "type": "string",
             "description": "The provider's web page."
+          }
+        }
+      },
+      "RatingSummary": {
+        "type": "object",
+        "description": "The ratings of a place, summed up.",
+        "required": [
+          "count",
+          "stars"
+        ],
+        "properties": {
+          "average": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The average in stars, from 0 to 5 to one decimal place. Missing with no ratings."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reviews with a rating.",
+            "minimum": 0
+          },
+          "stars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StarCount"
+            },
+            "description": "The count for each number of stars, 5 first."
           }
         }
       },
@@ -2194,6 +2579,34 @@
           "server": {
             "type": "string",
             "description": "The server's id, as in its [`ServerDocument`]."
+          }
+        }
+      },
+      "StarCount": {
+        "type": "object",
+        "description": "How many reviews gave one number of stars.",
+        "required": [
+          "stars",
+          "count",
+          "share"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reviews that gave it.",
+            "minimum": 0
+          },
+          "share": {
+            "type": "number",
+            "format": "double",
+            "description": "Their share of the rated reviews, from 0 to 1."
+          },
+          "stars": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From 1 to 5.",
+            "minimum": 0
           }
         }
       },

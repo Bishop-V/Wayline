@@ -1,12 +1,22 @@
-//! `/places/{id}` and `/areas/{id}` over a small place store written here, with places and
-//! areas from more than one country.
+//! `/places/{id}`, its photos and reviews, and `/areas/{id}` over a small place store written
+//! here, with places and areas from more than one country, and stand-ins for Wikimedia and
+//! Mangrove.
 
-use std::path::{Path, PathBuf};
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use axum::{
-    Router,
+    Json, Router,
     body::{Body, to_bytes},
-    http::{Request, StatusCode, header},
+    extract::{Query, State},
+    http::{HeaderMap, Request, StatusCode, header},
+    routing::get as route_get,
 };
 use serde_json::{Value, json};
 use sqlx::{
@@ -87,6 +97,11 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
         "wheelchair": "limited",
         "cuisine": "coffee_shop;portuguese",
     });
+    let park_tags = json!({
+        "leisure": "park",
+        "name": "Harbour Park",
+        "wikimedia_commons": "File:Harbour_Park.jpg",
+    });
     for (id, name, kind, lon, lat, aliases, tags, areas) in [
         (
             "osm:node:10",
@@ -106,14 +121,14 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
             151.2,
             -33.86,
             "[]".to_owned(),
-            json!({"leisure": "park", "name": "Harbour Park"}).to_string(),
+            park_tags.to_string(),
             "[]",
         ),
     ] {
         sqlx::query(
             "INSERT INTO places (id, name, kind, lon, lat, address, is_shop, campus, check_date,
-                last_edited, aliases, tags, areas)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, '2026-11-02', ?, ?, ?)",
+                last_edited, wikidata, time_zone, aliases, tags, areas)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, '2026-11-02', ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(name)
@@ -122,6 +137,12 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
         .bind(lat)
         .bind((id == "osm:node:10").then_some("12 Rua da Estrela, Lisbon"))
         .bind((id == "osm:node:10").then_some("2026-05-02"))
+        .bind((id == "osm:node:10").then_some("Q1000"))
+        .bind(if id == "osm:node:10" {
+            "Europe/Lisbon"
+        } else {
+            "Australia/Sydney"
+        })
         .bind(aliases)
         .bind(tags)
         .bind(areas)
@@ -141,8 +162,17 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
 }
 
 async fn app(store: &Path) -> Router {
+    // Nothing listens on port 9, so a test that doesn't expect photo lookups can't make one.
+    app_with_wikimedia(store, "127.0.0.1:9".parse().expect("an address")).await
+}
+
+async fn app_with_wikimedia(store: &Path, wikimedia: SocketAddr) -> Router {
     let config = Config {
         store: store.display().to_string(),
+        wikidata_url: format!("http://{wikimedia}/wikidata"),
+        commons_url: format!("http://{wikimedia}/commons"),
+        mangrove_url: format!("http://{wikimedia}/mangrove"),
+        ..Config::default()
     };
     let module = Places::build(config, &Shared::new())
         .await
@@ -177,7 +207,10 @@ async fn a_place_has_its_details_and_the_areas_it_is_in() {
     let app = app(&write_store("place", STORE_SCHEMA_VERSION).await).await;
     let (status, cache, place) = get(&app, "/places/osm:node:10").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    // Whether it is open now goes stale as the clock moves.
+    assert_eq!(cache.as_deref(), Some("public, max-age=60"));
+    assert_eq!(place["time_zone"], "Europe/Lisbon");
+    assert!(place["open"]["status"].is_string());
     assert_eq!(place["name"], "Café Estrela");
     assert_eq!(place["other_names"], json!(["Estrela"]));
     assert_eq!(place["kind"], "cafe");
@@ -207,11 +240,39 @@ async fn a_place_has_its_details_and_the_areas_it_is_in() {
         "OpenStreetMap contributors"
     );
 
-    let (status, _, park) = get(&app, "/places/osm:way:20").await;
+    let (status, cache, park) = get(&app, "/places/osm:way:20").await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert!(park.get("open").is_none());
     assert_eq!(park["areas"], json!([]));
     assert_eq!(park["contact"], json!({}));
     assert!(park.get("opening_hours").is_none());
+}
+
+#[tokio::test]
+async fn open_or_closed_at_a_time_is_read_in_the_place_s_own_time_zone() {
+    let app = app(&write_store("open", STORE_SCHEMA_VERSION).await).await;
+    // 18:30 in Calgary on a Wednesday is 01:30 on Thursday in Lisbon.
+    let (status, cache, closed) =
+        get(&app, "/places/osm:node:10?at=2026-12-16T18:30:00-07:00").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert_eq!(
+        closed["open"],
+        json!({"status": "closed", "changes_at": "2026-12-17T08:00:00+00:00"})
+    );
+    let (_, _, open) = get(&app, "/places/osm:node:10?at=2026-12-17T12:00:00Z").await;
+    assert_eq!(
+        open["open"],
+        json!({"status": "open", "changes_at": "2026-12-17T19:00:00+00:00"})
+    );
+    let (status, _, problem) = get(&app, "/places/osm:node:10?at=tomorrow").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("`at`"))
+    );
 }
 
 #[tokio::test]
@@ -288,5 +349,248 @@ async fn a_store_of_another_version_or_none_at_all_is_refused() {
     assert!(
         error.to_string().contains("there's no place store"),
         "{error}"
+    );
+}
+
+/// A file as Commons describes it, free and credited unless `license` says otherwise.
+fn file(title: &str, license: &str, index: Option<i64>) -> Value {
+    let name = title.trim_start_matches("File:").replace(' ', "_");
+    json!({
+        "title": title,
+        "index": index,
+        "imageinfo": [{
+            "thumburl": format!("https://upload.wikimedia.org/thumb/960px-{name}"),
+            "descriptionurl": format!("https://commons.wikimedia.org/wiki/File:{name}"),
+            "extmetadata": {
+                "LicenseShortName": {"value": license},
+                "Artist": {"value": "<a href=\"https://commons.wikimedia.org/wiki/User:Ana\">Ana</a>"},
+                "DateTimeOriginal": {"value": "2025-03-04 09:00:00"},
+            },
+        }],
+    })
+}
+
+#[derive(Clone, Default)]
+struct Asked {
+    count: Arc<AtomicUsize>,
+    leaked: Arc<AtomicUsize>,
+}
+
+fn note(asked: &Asked, headers: &HeaderMap) {
+    asked.count.fetch_add(1, Ordering::SeqCst);
+    if headers.contains_key(header::COOKIE) || headers.contains_key(header::REFERER) {
+        asked.leaked.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+async fn wikidata(
+    State(asked): State<Asked>,
+    headers: HeaderMap,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    note(&asked, &headers);
+    assert_eq!(query.get("ids").map(String::as_str), Some("Q1000"));
+    Json(json!({"entities": {"Q1000": {"claims": {
+        "P18": [{"mainsnak": {"datavalue": {"value": "Cafe front.jpg"}}}],
+        "P373": [{"mainsnak": {"datavalue": {"value": "Cafe Estrela"}}}],
+    }}}}))
+}
+
+async fn commons(
+    State(asked): State<Asked>,
+    headers: HeaderMap,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    note(&asked, &headers);
+    let pages = if let Some(titles) = query.get("titles") {
+        titles
+            .split('|')
+            .map(|title| file(title, "CC BY-SA 4.0", None))
+            .collect()
+    } else if query.get("gcmtitle").map(String::as_str) == Some("Category:Cafe Estrela") {
+        vec![
+            file("File:Cafe front.jpg", "CC BY-SA 4.0", None),
+            file("File:Menu board.jpg", "All rights reserved", None),
+            file("File:Cafe floor plan.pdf", "CC0", None),
+        ]
+    } else if query.get("gsrsearch").map(String::as_str) == Some("haswbstatement:P180=Q1000") {
+        vec![
+            file("File:Counter.jpg", "CC0", Some(2)),
+            file("File:Terrace.jpg", "CC BY 4.0", Some(1)),
+        ]
+    } else {
+        Vec::new()
+    };
+    Json(json!({"query": {"pages": pages}}))
+}
+
+async fn mangrove(
+    State(asked): State<Asked>,
+    headers: HeaderMap,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    note(&asked, &headers);
+    let bbox: Vec<f64> = query["bbox"]
+        .split(',')
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    // The box is west, south, east, north, and holds the café.
+    assert!(bbox[0] < -9.16 && bbox[2] > -9.16 && bbox[1] < 38.71 && bbox[3] > 38.71);
+    Json(json!({"reviews": [
+        {"signature": "old", "payload": {
+            "sub": "geo:38.7101,-9.1601?q=Caf%C3%A9%20Estrela&u=30",
+            "rating": 60, "iat": 1_700_000_000, "metadata": {"nickname": "Rui"},
+        }},
+        {"signature": "new", "payload": {
+            "sub": "geo:38.7102,-9.1602?q=Somewhere%20else",
+            "rating": 100, "opinion": "Best pastries", "iat": 1_760_000_000,
+            "metadata": {"osm_id": "node/10", "license": "CC-BY-SA-4.0"},
+        }},
+        {"signature": "neighbour", "payload": {
+            "sub": "geo:38.7102,-9.1602?q=Bakery",
+            "rating": 20, "iat": 1_760_000_000, "metadata": {},
+        }},
+    ]}))
+}
+
+async fn fake_wikimedia() -> (SocketAddr, Asked) {
+    let asked = Asked::default();
+    let app = Router::new()
+        .route("/wikidata", route_get(wikidata))
+        .route("/commons", route_get(commons))
+        .route("/mangrove", route_get(mangrove))
+        .with_state(asked.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let address = listener.local_addr().expect("an address");
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (address, asked)
+}
+
+#[tokio::test]
+async fn photos_come_from_the_place_s_wikidata_item_and_commons_tag() {
+    let (wikimedia, asked) = fake_wikimedia().await;
+    let app = app_with_wikimedia(
+        &write_store("photos", STORE_SCHEMA_VERSION).await,
+        wikimedia,
+    )
+    .await;
+    let (status, cache, answer) = get(&app, "/places/osm:node:10/photos").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    let pages: Vec<&str> = answer["photos"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|photo| photo["page"].as_str())
+        .collect();
+    // The main image first, then the category's free photos, then files that depict the
+    // place in the search's own order. Not free, not a photo and seen before are left out.
+    assert_eq!(
+        pages,
+        [
+            "https://commons.wikimedia.org/wiki/File:Cafe_front.jpg",
+            "https://commons.wikimedia.org/wiki/File:Terrace.jpg",
+            "https://commons.wikimedia.org/wiki/File:Counter.jpg",
+        ]
+    );
+    assert_eq!(answer["photos"][0]["author"], "Ana");
+    assert_eq!(answer["photos"][0]["license"], "CC BY-SA 4.0");
+    assert_eq!(answer["photos"][0]["taken"], "2025-03-04");
+    assert_eq!(answer["attribution"][0]["name"], "Wikimedia Commons");
+    let first = asked.count.load(Ordering::SeqCst);
+    assert_eq!(
+        first, 4,
+        "Wikidata, then the files, category and depicts searches"
+    );
+
+    // The list is kept, so a second visitor doesn't reach Wikimedia.
+    assert_eq!(
+        get(&app, "/places/osm:node:10/photos").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(asked.count.load(Ordering::SeqCst), first);
+
+    // A place with only a Commons tag.
+    let (_, _, park) = get(&app, "/places/osm:way:20/photos").await;
+    assert_eq!(
+        park["photos"][0]["page"],
+        "https://commons.wikimedia.org/wiki/File:Harbour_Park.jpg"
+    );
+    assert_eq!(
+        asked.leaked.load(Ordering::SeqCst),
+        0,
+        "nothing of the visitor's"
+    );
+    assert_eq!(
+        get(&app, "/places/osm:node:99/photos").await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn photos_say_so_when_wikimedia_cannot_be_reached() {
+    let app = app(&write_store("photos-down", STORE_SCHEMA_VERSION).await).await;
+    let (status, cache, problem) = get(&app, "/places/osm:node:10/photos").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+    assert_ne!(cache.as_deref(), Some("public, max-age=3600"));
+}
+
+#[tokio::test]
+async fn reviews_are_those_about_the_place_newest_first_with_a_summary() {
+    let (mangrove, asked) = fake_wikimedia().await;
+    let app = app_with_wikimedia(
+        &write_store("reviews", STORE_SCHEMA_VERSION).await,
+        mangrove,
+    )
+    .await;
+    let (status, cache, answer) = get(&app, "/places/osm:node:10/reviews").await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(cache.as_deref(), Some("public, max-age=900"));
+    let signatures: Vec<&str> = answer["reviews"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|review| review["signature"].as_str())
+        .collect();
+    assert_eq!(
+        signatures,
+        ["new", "old"],
+        "the bakery's review isn't the café's"
+    );
+    assert_eq!(answer["reviews"][0]["license"], "CC-BY-SA-4.0");
+    assert_eq!(answer["reviews"][1]["nickname"], "Rui");
+    assert_eq!(answer["summary"]["average"], 4.0);
+    assert_eq!(answer["summary"]["count"], 2);
+    assert_eq!(
+        answer["summary"]["stars"][0],
+        json!({"stars": 5, "count": 1, "share": 0.5})
+    );
+    assert!(
+        answer["write_url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("https://mangrove.reviews/search?sub=geo%3A"))
+    );
+    assert_eq!(answer["attribution"][0]["name"], "Mangrove");
+    assert_eq!(
+        get(&app, "/places/osm:node:10/reviews").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        asked.count.load(Ordering::SeqCst),
+        1,
+        "kept for the second visitor"
+    );
+    assert_eq!(
+        asked.leaked.load(Ordering::SeqCst),
+        0,
+        "nothing of the visitor's"
+    );
+
+    let down = crate::app(&write_store("reviews-down", STORE_SCHEMA_VERSION).await).await;
+    assert_eq!(
+        get(&down, "/places/osm:node:10/reviews").await.0,
+        StatusCode::SERVICE_UNAVAILABLE
     );
 }

@@ -6,7 +6,6 @@
 //! `README.md` beside this file.
 
 mod air;
-mod cache;
 mod grid;
 mod weather;
 mod wikimedia;
