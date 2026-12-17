@@ -22,7 +22,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
   const preview = element('div', 'map-place-preview');
   preview.hidden = true;
   shell.append(preview);
-  let current: HTMLButtonElement | string | undefined;
+  let current: HTMLElement | string | undefined;
   let localityUnderPointer: string | undefined;
   let showTimer: number | undefined;
   let dismissTimer: number | undefined;
@@ -65,7 +65,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
     preview.style.maxHeight = Math.max(0, useAbove ? spaceAbove : spaceBelow) + 'px';
   }
 
-  function show(place: Place, anchorRect: () => DOMRect, trigger?: HTMLButtonElement) {
+  function show(place: Place, anchorRect: () => DOMRect | undefined, trigger?: HTMLElement) {
     const target = trigger ?? place.id;
     if (current === target) {
       window.clearTimeout(dismissTimer);
@@ -168,9 +168,14 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
         if (body.isConnected) hide();
         return;
       }
-      trigger?.classList.add('preview-map-pin');
+      const anchor = anchorRect();
+      if (!anchor) {
+        hide();
+        return;
+      }
+      if (trigger?.matches('.poi-map-pin')) trigger.classList.add('preview-map-pin');
       preview.hidden = false;
-      position(anchorRect(), ready);
+      position(anchor, ready);
     }, 160);
   }
 
@@ -179,6 +184,7 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
   window.addEventListener('resize', hide);
   return {
     show: (place, trigger, anchor) => show(place, () => anchor.getBoundingClientRect(), trigger),
+    row: (place, trigger, anchor) => show(place, anchor, trigger),
     hide,
     leave(trigger) { if (trigger === current) dismissSoon(); },
     locality(hit) {

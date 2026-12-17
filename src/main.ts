@@ -13,7 +13,7 @@ import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
-import type { MapClick, MapView, MeasureEdit } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
 import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
 import type { MenuItem } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
@@ -254,7 +254,7 @@ let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
-let hoverPreview: { hide(): void } | undefined;
+let hoverPreview: MapPlaceHover | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
 let initialLocationPending = true;
@@ -1772,6 +1772,9 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     return;
   }
   cancelPlaceSelection();
+  // Picking one of a list of results, from the list or its pin, leaves the map where it is and only moves the red
+  // pin, as on Google Maps. The map pans just enough to show the pin if it is out of view, and never zooms.
+  const pickedResult = fly && view === 'explore' && hasFullResults() && explorePins.some((item) => samePlace(item, place));
   // A city or area picked from its name on the map takes the selected style at once, as on Google Maps, while its
   // boundary and details load.
   if (isNameOnly(place) && !area && place.source === 'map') mapView?.selectTitle(place);
@@ -1845,6 +1848,9 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     else if (isNameOnly(place)) {
       mapView?.clearMark();
       if (fly && isPopulatedPlace(record)) mapView?.fitPoints([record.point], () => {});
+    } else if (pickedResult) {
+      mapView?.mark(record.point, false, record);
+      mapView?.keepInView(record.point);
     } else mapView?.mark(record.point, fly, record.id.startsWith('pin:') ? undefined : record);
     // A selected city, town or neighbourhood keeps its name on the map, as in Google Maps.
     if (isNameOnly(place) || isNameOnly(record)) mapView?.selectTitle(record);
@@ -2392,11 +2398,18 @@ function renderBrowseRows(places: Place[], append = false) {
     if (place.id === restoreId) restoreFocus = button;
     const highlight = () => mapView?.highlightPlace?.(place);
     const clearHighlight = () => mapView?.highlightPlace?.();
-    card.addEventListener('pointerenter', highlight);
-    card.addEventListener('pointerleave', clearHighlight);
+    // Resting the pointer on a row also shows the place's card at its pin, as Google Maps does, without moving the map.
+    card.addEventListener('pointerenter', (event) => {
+      highlight();
+      if (event.pointerType !== 'touch') hoverPreview?.row(place, card, () => mapView?.pinAnchor?.(place));
+    });
+    card.addEventListener('pointerleave', () => {
+      clearHighlight();
+      hoverPreview?.leave(card);
+    });
     button.addEventListener('focus', highlight);
     button.addEventListener('blur', clearHighlight);
-    button.addEventListener('click', () => { clearHighlight(); selectSearchResult(place); });
+    button.addEventListener('click', () => { clearHighlight(); hoverPreview?.hide(); selectSearchResult(place); });
     card.addEventListener('click', (event) => {
       if (event.target instanceof Element && !event.target.closest('button, a')) button.click();
     });
