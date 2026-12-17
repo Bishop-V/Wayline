@@ -18,6 +18,10 @@ Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreet
 
 Run `npm run data:prepare -- --details` to extract traffic lights, public restrooms, parking lots and parking aisles from OpenStreetMap with Osmium. The basemap leaves them out, so the map draws them from `public/maps/map-details.geojson` at street zooms. Rebuilding the place catalog also refreshes them. To cover more than the region, see [Adding traffic lights and parking](migration.md#adding-traffic-lights-and-parking).
 
+## Main roads when zoomed out
+
+The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. Run `npm run data:prepare -- --main-roads` (or `--details`, which builds them too) to cut motorways, trunk roads and primary roads from the OpenStreetMap extract with Osmium into `public/maps/main-roads.pmtiles`, a small archive for zooms 3 to 8. The build picks it up and both maps draw it below zoom 9. To cover more than the region, see [Main roads when zoomed out](migration.md#main-roads-when-zoomed-out).
+
 ## Search filters
 
 Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. To make known price tiers searchable, add a `priceLevel` from 1 to 4 under the place’s OSM type and ID in `config/search-overrides.json`. The Price control is available when matching places have price tiers.

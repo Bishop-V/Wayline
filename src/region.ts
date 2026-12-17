@@ -19,6 +19,8 @@ export const onlineBasemap = import.meta.env.WAYLINE_ONLINE_BASEMAP as {
   minZoom: number;
   wrap: boolean;
 } | null;
+/** Motorways, trunk and primary roads for the zoomed-out map, when the server has built them (scripts/prepare-main-roads.mjs). */
+export const mainRoadsArchive = import.meta.env.WAYLINE_MAIN_ROADS ? asset(import.meta.env.WAYLINE_MAIN_ROADS as string) : undefined;
 export const photoAsset = (file: string) => new URL('place-photos/' + file, base).href;
 
 /** Where the basemap draws. The camera, pins, shared links and dropped pins use this extent. */

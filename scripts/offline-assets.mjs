@@ -17,7 +17,8 @@ async function collect(directory) {
     const path = join(directory, item.name);
     // The grid cells of map details can cover a continent; offline packs keep the regional map-details.geojson.
     if (item.isDirectory()) { if (path !== join(root, 'maps', 'map-details')) await collect(path); }
-    else if (item.isFile() && !sourcePlaceFiles.has(path)) {
+    // So can the zoomed-out main roads; offline, main roads show from zoom 9.
+    else if (item.isFile() && !sourcePlaceFiles.has(path) && path !== join(root, 'maps', 'main-roads.pmtiles')) {
       files.push(relative(root, path).replaceAll('\\', '/'));
     }
   }
