@@ -12,7 +12,7 @@ use sqlx::{
 use wayline_model::{AreaName, Contact, Coverage, CoverageType};
 
 /// Stored as SQLite's `user_version`. A reader refuses a store with any other version.
-pub const STORE_SCHEMA_VERSION: i64 = 3;
+pub const STORE_SCHEMA_VERSION: i64 = 4;
 
 /// The statements that make an empty store. Lists of names and ids, tags and outlines are
 /// JSON text.
@@ -33,6 +33,7 @@ pub const STORE_SCHEMA: &[&str] = &[
         check_date TEXT,
         last_edited TEXT,
         wikidata TEXT,
+        time_zone TEXT,
         aliases TEXT NOT NULL,
         tags TEXT NOT NULL,
         areas TEXT NOT NULL
@@ -84,6 +85,7 @@ pub struct StoredPlace {
     pub areas: Vec<AreaName>,
     pub contact: Contact,
     pub opening_hours: Option<String>,
+    pub time_zone: Option<String>,
     pub wheelchair: Option<String>,
     pub cuisine: Vec<String>,
     pub religion: Option<String>,
@@ -156,7 +158,7 @@ impl PlaceStore {
         }
         let Some(row) = sqlx::query(
             "SELECT id, name, kind, lon, lat, address, religion, check_date, last_edited,
-                wikidata, aliases, tags, areas
+                wikidata, time_zone, aliases, tags, areas
              FROM places WHERE id = ?",
         )
         .bind(id)
@@ -191,6 +193,7 @@ impl PlaceStore {
             areas,
             contact,
             opening_hours: tag(&["opening_hours"]),
+            time_zone: row.try_get("time_zone")?,
             wheelchair: tag(&["wheelchair"]),
             cuisine: list(tag(&["cuisine"]).as_deref()),
             religion: row.try_get("religion")?,

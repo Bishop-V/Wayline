@@ -11,6 +11,9 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+opening-hours.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

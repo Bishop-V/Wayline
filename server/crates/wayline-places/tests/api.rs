@@ -112,8 +112,8 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
     ] {
         sqlx::query(
             "INSERT INTO places (id, name, kind, lon, lat, address, is_shop, campus, check_date,
-                last_edited, aliases, tags, areas)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, '2026-11-02', ?, ?, ?)",
+                last_edited, time_zone, aliases, tags, areas)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, '2026-11-02', ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(name)
@@ -122,6 +122,11 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
         .bind(lat)
         .bind((id == "osm:node:10").then_some("12 Rua da Estrela, Lisbon"))
         .bind((id == "osm:node:10").then_some("2026-05-02"))
+        .bind(if id == "osm:node:10" {
+            "Europe/Lisbon"
+        } else {
+            "Australia/Sydney"
+        })
         .bind(aliases)
         .bind(tags)
         .bind(areas)
@@ -177,7 +182,10 @@ async fn a_place_has_its_details_and_the_areas_it_is_in() {
     let app = app(&write_store("place", STORE_SCHEMA_VERSION).await).await;
     let (status, cache, place) = get(&app, "/places/osm:node:10").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    // Whether it is open now goes stale as the clock moves.
+    assert_eq!(cache.as_deref(), Some("public, max-age=60"));
+    assert_eq!(place["time_zone"], "Europe/Lisbon");
+    assert!(place["open"]["status"].is_string());
     assert_eq!(place["name"], "Café Estrela");
     assert_eq!(place["other_names"], json!(["Estrela"]));
     assert_eq!(place["kind"], "cafe");
@@ -207,11 +215,39 @@ async fn a_place_has_its_details_and_the_areas_it_is_in() {
         "OpenStreetMap contributors"
     );
 
-    let (status, _, park) = get(&app, "/places/osm:way:20").await;
+    let (status, cache, park) = get(&app, "/places/osm:way:20").await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert!(park.get("open").is_none());
     assert_eq!(park["areas"], json!([]));
     assert_eq!(park["contact"], json!({}));
     assert!(park.get("opening_hours").is_none());
+}
+
+#[tokio::test]
+async fn open_or_closed_at_a_time_is_read_in_the_place_s_own_time_zone() {
+    let app = app(&write_store("open", STORE_SCHEMA_VERSION).await).await;
+    // 18:30 in Calgary on a Wednesday is 01:30 on Thursday in Lisbon.
+    let (status, cache, closed) =
+        get(&app, "/places/osm:node:10?at=2026-12-16T18:30:00-07:00").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert_eq!(
+        closed["open"],
+        json!({"status": "closed", "changes_at": "2026-12-17T08:00:00+00:00"})
+    );
+    let (_, _, open) = get(&app, "/places/osm:node:10?at=2026-12-17T12:00:00Z").await;
+    assert_eq!(
+        open["open"],
+        json!({"status": "open", "changes_at": "2026-12-17T19:00:00+00:00"})
+    );
+    let (status, _, problem) = get(&app, "/places/osm:node:10?at=tomorrow").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("`at`"))
+    );
 }
 
 #[tokio::test]

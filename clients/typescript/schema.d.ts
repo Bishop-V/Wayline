@@ -153,8 +153,8 @@ export interface paths {
         /**
          * One place
          * @description A place from this server's map data: its names, kind, address, the areas it is in, how to
-         *     reach it, opening hours, wheelchair access, when it was last checked, and every map tag. Ids
-         *     are the ones `/search` gives for results found in this server's index.
+         *     reach it, opening hours and whether it is open, wheelchair access, when it was last checked,
+         *     and every map tag. Ids are the ones `/search` gives for results found in this server's index.
          */
         get: operations["place"];
         put?: never;
@@ -591,6 +591,23 @@ export interface components {
             /** @description Why, in words. Never holds personal data. */
             reason: string;
         };
+        /** @description Whether a place is open at one moment, and until when. */
+        OpenState: {
+            /**
+             * @description When that changes, as a time with the place's own offset such as
+             *     `2026-12-17T09:00:00+00:00`. Missing when it doesn't change in the next week.
+             */
+            changes_at?: string | null;
+            /** @description The note the hours give for this time, such as `by appointment`. */
+            comment?: string | null;
+            /** @description Open, closed or unknown. */
+            status: components["schemas"]["OpenStatus"];
+        };
+        /**
+         * @description Whether a place is open.
+         * @enum {string}
+         */
+        OpenStatus: "open" | "closed" | "unknown";
         /** @description The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data. */
         PlaceDetails: {
             /** @description Its address on one line, when the map data has one. */
@@ -626,6 +643,7 @@ export interface components {
             lon: number;
             /** @description The name to show: the English name where there is one, otherwise the local name. */
             name: string;
+            open?: components["schemas"]["OpenState"] | null;
             /**
              * @description Its opening hours in the OpenStreetMap `opening_hours` format, read in the place's own
              *     time zone.
@@ -641,6 +659,8 @@ export interface components {
             tags: {
                 [key: string]: string;
             };
+            /** @description The place's IANA time zone, such as `Europe/Lisbon`, which its opening hours are read in. */
+            time_zone?: string | null;
             /** @description Whether a wheelchair user can get in: `yes`, `limited` or `no`, as the map data says. */
             wheelchair?: string | null;
             /** @description Its Wikidata item, such as `Q64`, for photos and a summary. */
@@ -1278,7 +1298,10 @@ export interface operations {
     };
     place: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A time with an offset, such as `2026-12-18T18:00:00-07:00`, to say whether the place is open then; now when missing */
+                at?: string;
+            };
             header?: never;
             path: {
                 /** @description The place's id, such as `osm:node:123` */
@@ -1295,6 +1318,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlaceDetails"];
+                };
+            };
+            /** @description `at` isn't a time with an offset */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description This server's data has no place with that id */

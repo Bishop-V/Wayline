@@ -30,6 +30,32 @@ pub struct Contact {
     pub email: Option<String>,
 }
 
+/// Whether a place is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenStatus {
+    /// Open.
+    Open,
+    /// Closed.
+    Closed,
+    /// The hours say it may be open, such as "by appointment" or "call ahead".
+    Unknown,
+}
+
+/// Whether a place is open at one moment, and until when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OpenState {
+    /// Open, closed or unknown.
+    pub status: OpenStatus,
+    /// When that changes, as a time with the place's own offset such as
+    /// `2026-12-17T09:00:00+00:00`. Missing when it doesn't change in the next week.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes_at: Option<String>,
+    /// The note the hours give for this time, such as `by appointment`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
 /// The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct PlaceDetails {
@@ -59,6 +85,14 @@ pub struct PlaceDetails {
     /// time zone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening_hours: Option<String>,
+    /// The place's IANA time zone, such as `Europe/Lisbon`, which its opening hours are read in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
+    /// Whether it is open at the time asked about (now, unless the request gives `at`), worked
+    /// out from `opening_hours` in the place's own time zone. Missing when it has no hours, or
+    /// hours this server can't read. Public holidays aren't counted yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<OpenState>,
     /// Whether a wheelchair user can get in: `yes`, `limited` or `no`, as the map data says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wheelchair: Option<String>,

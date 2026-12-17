@@ -23,6 +23,7 @@ sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+tzf-rs.workspace = true
 wayline-places.workspace = true
 wayline-search.workspace = true
 

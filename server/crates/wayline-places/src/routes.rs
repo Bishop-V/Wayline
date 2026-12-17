@@ -10,6 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use wayline_kit::ApiProblem;
 use wayline_model::{AreaDetails, PlaceDetails, Problem, ProblemKind, Provider};
@@ -18,6 +19,9 @@ use crate::Places;
 
 /// How long a client may keep a place or area: the data changes only with a new build.
 const MAX_AGE: u32 = 3_600;
+
+/// How long a client may keep a place whose answer says whether it is open now.
+const OPEN_NOW_MAX_AGE: u32 = 60;
 
 /// The module's routes, relative to the API base.
 pub(crate) fn router(module: Arc<Places>) -> Router {
@@ -44,6 +48,8 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::AreaDetails,
             wayline_model::AreaName,
             wayline_model::Contact,
+            wayline_model::OpenState,
+            wayline_model::OpenStatus,
             wayline_model::Coverage,
             wayline_model::CoverageType,
             wayline_model::Provider,
@@ -63,11 +69,11 @@ fn openstreetmap() -> Provider {
     }
 }
 
-fn cached(body: impl IntoResponse) -> Response {
+fn cached(max_age: u32, body: impl IntoResponse) -> Response {
     (
         [(
             header::CACHE_CONTROL,
-            HeaderValue::from_str(&format!("public, max-age={MAX_AGE}"))
+            HeaderValue::from_str(&format!("public, max-age={max_age}"))
                 .unwrap_or(HeaderValue::from_static("no-store")),
         )],
         body,
@@ -87,52 +93,95 @@ fn failed(error: &anyhow::Error) -> ApiProblem {
     ApiProblem::from(ProblemKind::Internal)
 }
 
+/// The query string of `/places/{id}`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct PlaceQuery {
+    at: Option<String>,
+}
+
 /// One place
 ///
 /// A place from this server's map data: its names, kind, address, the areas it is in, how to
-/// reach it, opening hours, wheelchair access, when it was last checked, and every map tag. Ids
-/// are the ones `/search` gives for results found in this server's index.
+/// reach it, opening hours and whether it is open, wheelchair access, when it was last checked,
+/// and every map tag. Ids are the ones `/search` gives for results found in this server's index.
 #[utoipa::path(
     get,
     path = "/api/wayline/v1/places/{id}",
     tag = "places",
-    params(("id" = String, Path, description = "The place's id, such as `osm:node:123`")),
+    params(
+        ("id" = String, Path, description = "The place's id, such as `osm:node:123`"),
+        ("at" = Option<String>, Query, description = "A time with an offset, such as `2026-12-18T18:00:00-07:00`, to say whether the place is open then; now when missing"),
+    ),
     responses(
         (status = 200, description = "The place", body = PlaceDetails),
+        (status = 400, description = "`at` isn't a time with an offset", body = wayline_model::Problem, content_type = "application/problem+json"),
         (status = 404, description = "This server's data has no place with that id", body = wayline_model::Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn place(
     State(places): State<Arc<Places>>,
     Path(id): Path<String>,
+    Query(query): Query<PlaceQuery>,
 ) -> Result<Response, ApiProblem> {
+    let at = match query.at.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(text) => Some(
+            DateTime::parse_from_rfc3339(text)
+                .map(|time| time.with_timezone(&Utc))
+                .map_err(|_| {
+                    ApiProblem(Problem::of(ProblemKind::InvalidRequest).with_detail(
+                        "`at` must be a time with an offset, such as 2026-12-18T18:00:00-07:00.",
+                    ))
+                })?,
+        ),
+    };
     let place = places
         .store
         .place(&id)
         .await
         .map_err(|error| failed(&error))?
         .ok_or_else(|| not_found("place"))?;
-    Ok(cached(Json(PlaceDetails {
-        source: places.source.clone(),
-        id: place.id,
-        name: place.name,
-        other_names: place.other_names,
-        kind: place.kind,
-        lat: place.lat,
-        lon: place.lon,
-        address: place.address,
-        areas: place.areas,
-        contact: place.contact,
-        opening_hours: place.opening_hours,
-        wheelchair: place.wheelchair,
-        cuisine: place.cuisine,
-        religion: place.religion,
-        check_date: place.check_date,
-        last_edited: place.last_edited,
-        wikidata: place.wikidata,
-        tags: place.tags,
-        attribution: vec![openstreetmap()],
-    })))
+    let open = place.opening_hours.as_deref().and_then(|hours| {
+        crate::hours::open_state(
+            hours,
+            place.time_zone.as_deref(),
+            place.lat,
+            place.lon,
+            at.unwrap_or_else(Utc::now),
+        )
+    });
+    // An answer about now goes stale as the clock moves; one about a set time doesn't.
+    let max_age = if open.is_some() && at.is_none() {
+        OPEN_NOW_MAX_AGE
+    } else {
+        MAX_AGE
+    };
+    Ok(cached(
+        max_age,
+        Json(PlaceDetails {
+            source: places.source.clone(),
+            id: place.id,
+            name: place.name,
+            other_names: place.other_names,
+            kind: place.kind,
+            lat: place.lat,
+            lon: place.lon,
+            address: place.address,
+            areas: place.areas,
+            contact: place.contact,
+            opening_hours: place.opening_hours,
+            time_zone: place.time_zone,
+            open,
+            wheelchair: place.wheelchair,
+            cuisine: place.cuisine,
+            religion: place.religion,
+            check_date: place.check_date,
+            last_edited: place.last_edited,
+            wikidata: place.wikidata,
+            tags: place.tags,
+            attribution: vec![openstreetmap()],
+        }),
+    ))
 }
 
 /// The query string of `/areas/{id}`.
@@ -181,17 +230,20 @@ pub(crate) async fn area(
         .await
         .map_err(|error| failed(&error))?
         .ok_or_else(|| not_found("area"))?;
-    Ok(cached(Json(AreaDetails {
-        source: places.source.clone(),
-        id: area.id,
-        name: area.name,
-        other_names: area.other_names,
-        level: area.level,
-        lat: area.lat,
-        lon: area.lon,
-        wikidata: area.wikidata,
-        parents: area.parents,
-        outline: area.outline,
-        attribution: vec![openstreetmap()],
-    })))
+    Ok(cached(
+        MAX_AGE,
+        Json(AreaDetails {
+            source: places.source.clone(),
+            id: area.id,
+            name: area.name,
+            other_names: area.other_names,
+            level: area.level,
+            lat: area.lat,
+            lon: area.lon,
+            wikidata: area.wikidata,
+            parents: area.parents,
+            outline: area.outline,
+            attribution: vec![openstreetmap()],
+        }),
+    ))
 }

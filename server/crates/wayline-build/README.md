@@ -66,7 +66,7 @@ The folder is written as `search.part` and swapped into place when finished.
 
 ## The place store
 
-One `places` table with the fields above, `aliases` and `tags` as JSON, and indexes by kind, position and Wikidata item. Each place's `areas` lists the ids of the administrative areas it is in, smallest first, so a place page can say "in Mitte, Berlin, Germany" without a lookup.
+One `places` table with the fields above, `aliases` and `tags` as JSON, and indexes by kind, position and Wikidata item. Each place's `areas` lists the ids of the administrative areas it is in, smallest first, so a place page can say "in Mitte, Berlin, Germany" without a lookup. Each place also gets its `time_zone`, found from its position with the time zone outlines bundled in `tzf-rs`, so the server can say whether it is open now without that data.
 
 An `addresses` table holds every address with the areas it is in, indexed by position and by street, for reverse lookup and address search.
 
@@ -86,7 +86,7 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 
 ## Depends on
 
-osmpbf, sqlx (SQLite), sha2, serde_json, clap and tokio, and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
+osmpbf, sqlx (SQLite), sha2, serde_json, clap and tokio, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
 
 ## Tests
 

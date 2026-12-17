@@ -4,6 +4,7 @@
 //! Layer 2. See `docs/backend/data.md` and `docs/backend/port-plan.md`.
 
 mod config;
+mod hours;
 mod routes;
 mod store;
 

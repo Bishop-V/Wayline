@@ -38,7 +38,7 @@ impl Stage for PlaceStore {
     }
 
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -118,6 +118,9 @@ async fn write_store(
             .await?;
     }
 
+    // The time zone at each place, so the server can read its opening hours. The boundaries
+    // come with the build program, made from OpenStreetMap by timezone-boundary-builder.
+    let zones = tzf_rs::DefaultFinder::new();
     let mut count = 0_u64;
     for line in BufReader::new(File::open(source)?).lines() {
         let line = line?;
@@ -129,8 +132,8 @@ async fn write_store(
         sqlx::query(
             "INSERT INTO places (id, name, kind, lon, lat, area_m2, address, street,
                 house_number, religion, is_shop, campus, check_date, last_edited, wikidata,
-                aliases, tags, areas)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                time_zone, aliases, tags, areas)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&place.id)
         .bind(&place.name)
@@ -147,6 +150,7 @@ async fn write_store(
         .bind(&place.check_date)
         .bind(&place.last_edited)
         .bind(&place.wikidata)
+        .bind(time_zone(&zones, place.point))
         .bind(serde_json::to_string(&place.aliases)?)
         .bind(serde_json::to_string(&place.tags)?)
         .bind(serde_json::to_string(
@@ -209,4 +213,10 @@ async fn write_store(
         "place store written"
     );
     Ok(())
+}
+
+/// The IANA time zone at a point, or `None` out at sea.
+fn time_zone(zones: &tzf_rs::DefaultFinder, [lon, lat]: [f64; 2]) -> Option<String> {
+    let name = zones.get_tz_name(lon, lat);
+    (!name.is_empty()).then(|| name.to_owned())
 }
