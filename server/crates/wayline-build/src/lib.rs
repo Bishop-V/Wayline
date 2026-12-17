@@ -2,6 +2,7 @@
 //! when their inputs or version change. Runs as its own low-priority job, never inside the
 //! server. See `docs/backend/data.md` and this crate's README.
 
+pub mod address;
 pub mod area;
 pub mod geometry;
 pub mod lookup;
