@@ -57,7 +57,8 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
-import { asset, coverageAt, coverageNames, onlineBasemap, onMap, showMapStatus } from './region';
+import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
+import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
@@ -3329,19 +3330,23 @@ function showModeTime(travelMode: TravelMode, time: ModeTime) {
   }
 }
 
-/** Plans one mode, holding street modes to the region's coverage when this server's MOTIS has to plan them. */
+/**
+ * Plans one mode. Street modes go wherever this server's Valhalla tiles reach, and are held to the
+ * region's routing coverage only when MOTIS has to plan them. Transit always asks the server first,
+ * because its gateway can send plans on to Transitous beyond the region's own feeds.
+ */
 async function planTrip(places: Place[], travelMode: Mode, schedule: RouteTiming, options: RouteOptions,
-  coverageError: Error | undefined, signal: AbortSignal) {
-  // The server can plan transit trips beyond its own coverage through Transitous, so transit tries first.
-  // Valhalla routes wherever its own tiles reach (North America on the live server), so street
-  // routes are only held to the region's coverage when MOTIS has to plan them.
-  if (coverageError && travelMode !== 'TRANSIT' && !await valhallaServes(travelMode)) throw coverageError;
+  signal: AbortSignal) {
+  const streetRouter = travelMode !== 'TRANSIT' && await valhallaServes(travelMode);
+  signal.throwIfAborted();
+  const outside = streetRouter ? undefined : coverageProblem(places.map((place) => place.point), travelMode);
+  if (outside && travelMode !== 'TRANSIT') throw outside;
   const result = await planRoute(places, travelMode, schedule, signal, options).catch((error) => {
-    if (coverageError && !signal.aborted) throw coverageError;
+    if (outside && !signal.aborted) throw outside;
     throw error;
   });
   signal.throwIfAborted();
-  if (coverageError && !result.length) throw coverageError;
+  if (outside && !result.length) throw outside;
   return result;
 }
 
@@ -3357,7 +3362,7 @@ async function runDirections() {
   const form = new FormData(routeForm);
   const preference = (form.get('route-preference') ?? 'recommended') as RouteOptions['preference'];
   const options = routeOptionsFor(currentMode, preference);
-  let trip: { key: string; places: Place[]; schedule: RouteTiming; coverageError?: Error } | undefined;
+  let trip: { key: string; places: Place[]; schedule: RouteTiming } | undefined;
   try {
     useTripClock(biasPoint());
     const timing = routeTiming.value;
@@ -3366,12 +3371,6 @@ async function runDirections() {
     const sides = routeSides();
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
-    const areas = places.map((place) => coverageAt(place.point, 'routing'));
-    const coverageError = areas.some((area) => !area)
-      ? new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.')
-      : new Set(areas).size > 1
-        ? new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.')
-        : undefined;
     useTripClock(places[0].point);
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
@@ -3380,13 +3379,13 @@ async function runDirections() {
     const key = tripKey()!;
     // Trips that leave now are only reused for a short while, because departures move on.
     modeTimes.keep(key, schedule.kind === 'now' ? 90_000 : Infinity);
-    trip = { key, places, schedule, coverageError };
+    trip = { key, places, schedule };
     const reusable = preference === 'recommended';
     let result = reusable ? modeTimes.cached(key, currentMode) : undefined;
     if (!result) {
       modeTimes.pending(key, currentMode);
       try {
-        result = await planTrip(places, currentMode, schedule, options, coverageError, controller.signal);
+        result = await planTrip(places, currentMode, schedule, options, controller.signal);
         modeTimes.record(key, currentMode, { trips: result }, reusable);
       } catch (error) {
         modeTimes.record(key, currentMode, controller.signal.aborted ? undefined : { error });
@@ -3404,15 +3403,15 @@ async function runDirections() {
       button.disabled = false;
     }
     // Only once the chosen mode has its answer, so the other tabs never hold it up.
-    if (trip) fillModeTimes(trip.key, trip.places, trip.schedule, trip.coverageError);
+    if (trip) fillModeTimes(trip.key, trip.places, trip.schedule);
   }
 }
 
-function fillModeTimes(key: string, places: Place[], schedule: RouteTiming, coverageError: Error | undefined) {
+function fillModeTimes(key: string, places: Place[], schedule: RouteTiming) {
   // Transit plans one destination, so its tab stays empty for trips with stops.
   const modes = travelModes.filter((travelMode) => travelMode !== 'TRANSIT' || places.length === 2);
   void modeTimes.fill(key, modes, (travelMode, signal) =>
-    planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), coverageError, signal)
+    planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), signal)
       .then((trips) => {
         if (!trips.length) throw new Error(noTripReason(travelMode));
         return trips;

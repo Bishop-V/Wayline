@@ -22,6 +22,8 @@ let details: typeof import('../src/map-details.ts');
 let motis: typeof import('../src/motis.ts');
 let routePresentation: typeof import('../src/route-presentation.ts');
 let departureBoard: typeof import('../src/departure-board.ts');
+let tripCoverage: typeof import('../src/trip-coverage.ts');
+let routing: typeof import('../src/routing.ts');
 
 const vancouver: [number, number] = [-123.1207, 49.2827];
 const seattle: [number, number] = [-122.3321, 47.6062];
@@ -67,6 +69,8 @@ before(async () => {
   motis = await server.ssrLoadModule('/src/motis.ts') as typeof motis;
   routePresentation = await server.ssrLoadModule('/src/route-presentation.ts') as typeof routePresentation;
   departureBoard = await server.ssrLoadModule('/src/departure-board.ts') as typeof departureBoard;
+  tripCoverage = await server.ssrLoadModule('/src/trip-coverage.ts') as typeof tripCoverage;
+  routing = await server.ssrLoadModule('/src/routing.ts') as typeof routing;
 });
 after(async () => {
   await server?.close();
@@ -301,4 +305,35 @@ test('a busy stop still shows a rarer kind of service, with its own tab and depa
   assert.equal(tabs[1].isConnected, true);
   assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
   assert.equal(tabs[0].tabIndex, -1);
+});
+
+test('transit outside the region’s own feeds never sends people back to the region', () => {
+  const inside = region.coverage.find((area) => area.services.includes('transit'))!;
+  const [west, south, east, north] = inside.bounds;
+  const middle: [number, number] = [(west + east) / 2, (south + north) / 2];
+  assert.equal(tripCoverage.coverageProblem([middle, middle], 'TRANSIT'), undefined);
+  for (const [from, to] of [[vancouver, vancouver], [seattle, seattle], [london, london], [vancouver, middle]]) {
+    const problem = tripCoverage.coverageProblem([from, to], 'TRANSIT');
+    assert.ok(problem, 'transit from ' + from.join(','));
+    for (const area of region.coverage) assert.doesNotMatch(problem.message, new RegExp(area.name), 'names ' + area.name);
+  }
+  // A server without a street router still says where its own street routes reach.
+  assert.match(tripCoverage.coverageProblem([vancouver, seattle], 'CAR')!.message, new RegExp(inside.name));
+  assert.equal(tripCoverage.coverageProblem([middle, middle], 'WALK'), undefined);
+});
+
+test('a street route Valhalla can’t make in any city keeps Valhalla’s reason', async () => {
+  routes.push([/GET .*\/api\/valhalla\/status$/, () => Response.json({ version: '3.9.3' })]);
+  routes.push([/POST .*\/api\/valhalla\/route$/, () => Response.json({ error_code: 442, error: 'No path could be found' }, { status: 400 })]);
+  routes.push([/GET .*\/api\/v6\/plan/, () => Response.json({ error: 'outside the street graph' }, { status: 500 })]);
+  const stops = [places.pin(vancouver), places.pin(seattle)];
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await assert.rejects(routing.planRoute(stops, 'CAR', { kind: 'now' }, new AbortController().signal),
+      { message: 'No route found between these points.' });
+  } finally {
+    console.warn = warn;
+  }
+  assert.ok(requests.some((request) => request.method === 'POST' && request.url.endsWith('/api/valhalla/route')));
 });
