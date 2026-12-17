@@ -7,6 +7,7 @@ import { asset, basemapArchive, mainRoadsArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
+import { streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -192,7 +193,8 @@ const stackedRoad = /^roads_(?:bridges|tunnels)_/;
 
 /**
  * `webPins` is false for the native apps, which draw the basemap's own sprite icons for places.
- * `lazyDetails` starts the traffic light and parking source empty, for the web map to fill as the view nears street level.
+ * `lazyDetails` starts the traffic light, parking and street marking sources empty, for the web map to fill as the view
+ * nears street level.
  */
 export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = {}): StyleSpecification {
   const palette = mapPalette(theme);
@@ -306,7 +308,20 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       layer.layout['text-padding'] = 12;
     }
   }
+  // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
+  // The sidewalk layer under the roads only shows their ends.
+  const crossing = { color: palette.footpath, width: widthCurve(footpathWidth) };
+  const surfaceMarkings: LayerSpecification[] = [{
+    id: 'roads_crossings', type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: roadBands.sidewalk.zoom,
+    filter: ['all', ['!has', 'is_tunnel'], ['!has', 'is_bridge'], ['==', 'kind', 'path'], ['==', 'kind_detail', 'crossing']],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': crossing.color, 'line-width': crossing.width },
+  }, ...streetMarkingLayers(theme, crossing)];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
+    const styledLayers = styleLayer(layer);
+    return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
+  }).concat(trafficSignalLayer(), restroomLayer());
+  function styleLayer(layer: LayerSpecification): LayerSpecification[] {
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
     if (layer.id === 'roads_bridges_major') layer.minzoom = overviewHighwayZoom;
@@ -323,7 +338,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       { ...layer, id: 'building_parts', minzoom: mapDetail.buildingPart, filter: ['==', 'kind', 'building_part'] },
     ];
     return roadLayers(layer);
-  }).concat(trafficSignalLayer(), restroomLayer());
+  }
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),
@@ -332,6 +347,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       basemap: { type: 'vector', url: 'pmtiles://' + basemapArchive },
       ...(mainRoadsArchive ? { [mainRoadsSource]: { type: 'vector', url: 'pmtiles://' + mainRoadsArchive } as const } : {}),
       [mapDetailsSource]: mapDetailsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
+      [streetMarkingsSource]: streetMarkingsSourceSpec(lazyDetails ? { type: 'FeatureCollection', features: [] } : undefined),
     },
     layers: [
       ...styled.filter(layer => layer.type !== 'symbol'),
