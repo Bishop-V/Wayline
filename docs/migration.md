@@ -633,7 +633,7 @@ The Wayline server (`wayline serve`) now has numbered releases ([releases](backe
 2. **Add the flake input**, pinned to the release, in the host's `flake.nix`, and add the module and overlay to the host's modules as [server/RUNNING.md](../server/RUNNING.md#on-nixos) shows:
 
    ```nix
-   inputs.wayline.url = "github:Bishop-V/Wayline/v0.1.0";
+   inputs.wayline.url = "github:Bishop-V/Wayline/v0.2.0";
    ```
 
 3. **Turn the server on** in the host's configuration. Leave `caddy.virtualHost` unset: the site's own Caddy and the preview server already pass `/api/wayline/` and `/.well-known/wayline-server` to `127.0.0.1:8100`, the server's default address.
@@ -648,11 +648,16 @@ The Wayline server (`wayline serve`) now has numbered releases ([releases](backe
        contact = "<how to reach them>";
      };
      roles = [ "context" "routing" ];   # weather and sign-in, and street routes through Valhalla on 127.0.0.1:8002
+     # The same client id as wikimedia.clientId in config/contribute.json. Leave it out if the
+     # site has no Wikimedia app: the server's sign-in route is then off and the app uses its older one.
+     settings.modules.context.wikimedia_client_id = "<client id>";
    };
    ```
 
    Leave out `[modules.accounts]` while the Node accounts service answers `/api/account/*` ([Accounts in the Rust server](#accounts-in-the-rust-server)).
-4. **Build and switch:** `nix flake update wayline`, then `nixos-rebuild switch`. A wrong setting stops the build with the message `wayline check` gives. The program builds from source on the host the first time, which takes a few minutes.
+4. **Build and switch:** `nix flake update wayline`, then `nixos-rebuild switch`. A wrong setting stops the build with the message `wayline check` gives. The program builds from source for the host's own kind of processor (ARM on an Ampere host, x86-64 otherwise) the first time, which takes a few minutes.
+
+Use 0.2.0 or later. 0.1.0 finishes a Wikimedia sign-in for any app that asks, and its search index can't be opened under the NixOS service.
 
 **Check:** `systemctl status wayline` is running, `wayline version` prints the release, and `curl -s http://127.0.0.1:8100/api/wayline/v1/meta` answers JSON with that `server_version`. The checks in [Weather, air quality and Wikimedia sign-in from the Wayline server](#weather-air-quality-and-wikimedia-sign-in-from-the-wayline-server) and [Street routes from the Wayline server](#street-routes-from-the-wayline-server) then pass on the public site.
 
@@ -660,7 +665,7 @@ The Wayline server (`wayline serve`) now has numbered releases ([releases](backe
 
 ## Search and place pages from the Wayline server
 
-The Wayline server can answer search, suggestions, what's here, and place and area pages from its own data: a search index and a place store that `wayline-build` writes from an OpenStreetMap extract. Place pages also say whether a place is open now in its own time zone, and list its photos from Wikimedia Commons and its reviews from Mangrove. The web app doesn't call these yet, so turning them on changes nothing for visitors. These steps follow [The Wayline server from releases](#the-wayline-server-from-releases) and need a release after 0.1.0, which puts `wayline-build` in the `wayline` package and adds open now, photos and reviews.
+The Wayline server can answer search, suggestions, what's here, and place and area pages from its own data: a search index and a place store that `wayline-build` writes from an OpenStreetMap extract. Place pages also say whether a place is open now in its own time zone, and list its photos from Wikimedia Commons and its reviews from Mangrove. The web app doesn't call these yet, so turning them on changes nothing for visitors. These steps follow [The Wayline server from releases](#the-wayline-server-from-releases) and need 0.2.0 or later, which puts `wayline-build` in the `wayline` package, opens the search index from the service's read-only system and adds open now, photos and reviews.
 
 1. **Build the data.** Any `.osm.pbf` extract works; the one the site's map data comes from is `.data/<region id>.osm.pbf` in the site's folder. On a host that also serves the site, run it at low priority. Each stage reruns only when its input changed, so running it again after a failure, or with a newer extract, picks up where it stopped.
 
