@@ -112,3 +112,47 @@ test('reviewSummary calculates average and 5-to-1 star buckets and ignores missi
   const shareSum = mixed.buckets.reduce((sum, b) => sum + b.share, 0);
   assert.ok(Math.abs(shareSum - 1) < 1e-9);
 });
+
+const cafe = { id: 'cafe', osm: 'node/42', name: 'Example Café', point: [2.17, 41.4] as [number, number], kind: 'cafe' };
+
+function answering(status: number, body: unknown, seen: string[] = []): typeof fetch {
+  return async (input) => {
+    seen.push(String(input));
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  };
+}
+
+test('placeReviews reads a place\'s reviews from this site\'s Wayline server', async () => {
+  const seen: string[] = [];
+  const answer = {
+    source: { id: 'maps.example.org', name: 'Example maps' },
+    id: 'osm:node:42',
+    summary: { average: 4, count: 1, stars: [] },
+    reviews: [
+      { signature: 'new', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: '2026-12-01T10:00:00Z', license: 'CC-BY-4.0', url: 'https://mangrove.reviews/list?signature=new' },
+      { signature: 'unrated', rating: null, opinion: 'Quiet in the mornings', nickname: null, issued: null, license: 'CC-BY-SA-4.0', url: 'https://mangrove.reviews/list?signature=unrated' },
+      { signature: 'other-licence', rating: 40, license: 'CC0-1.0', url: 'https://mangrove.reviews/list?signature=other-licence' },
+    ],
+    write_url: 'https://mangrove.reviews/search',
+    attribution: [],
+  };
+  const found = await reviews.placeReviews(cafe, { fetch: answering(200, answer, seen) });
+  assert.match(seen[0], /\/api\/wayline\/v1\/places\/osm%3Anode%3A42\/reviews$/);
+  assert.deepEqual(found, [
+    { signature: 'new', license: 'CC-BY-4.0', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: Date.parse('2026-12-01T10:00:00Z') / 1000 },
+    { signature: 'unrated', license: 'CC-BY-SA-4.0', opinion: 'Quiet in the mornings' },
+  ]);
+});
+
+test('placeReviews falls back to the site\'s prepared reviews when the server has none for the place', async () => {
+  const notFound = { type: '/api/wayline/v1/problems/not-found', title: 'Not found', status: 404 };
+  const prepared = { 'node/42': [{ signature: 'prepared', rating: 60, license: 'CC-BY-4.0' }] };
+  const before = globalThis.fetch;
+  globalThis.fetch = answering(200, prepared);
+  try {
+    const found = await reviews.placeReviews(cafe, { fetch: answering(404, notFound) });
+    assert.deepEqual(found.map((review: Review) => review.signature), ['prepared']);
+  } finally {
+    globalThis.fetch = before;
+  }
+});

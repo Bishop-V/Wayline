@@ -146,6 +146,12 @@ async function catalogDetails(osm: string) {
 }
 
 
+/** The place's id on a Wayline server, such as `osm:node:123`, for a place from OpenStreetMap. */
+export function serverPlaceId(place: Place) {
+  const feature = osmFeature(place);
+  return feature ? `osm:${feature.replace('/', ':')}` : undefined;
+}
+
 export function placeReference(place: Place) {
   return osmFeature(place) ?? (localPlaceId.test(place.id) ? place.id : undefined);
 }
