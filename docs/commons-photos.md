@@ -12,7 +12,7 @@ All lookups are anonymous, send no cookies or referrer, and run only when the Ov
 ## What an upload contains
 
 - The file, uploaded with the contributor's account through the Commons Action API (`action=upload`), with the summary "Photo of *place*, uploaded with Wayline".
-- A file page with `{{Information}}` (description, date taken, `{{own}}`, the contributor as author), `{{Object location}}` at the place's coordinates, a link to the place on OpenStreetMap and Wikidata, `{{self|cc-by-sa-4.0}}`, and the categories the contributor chose. The place's Commons category is suggested when Wikidata has one.
+- A file page with `{{Information}}` (description, date taken, `{{own}}`, the contributor as author), `{{Object location}}` at the place's coordinates, a link to the place's Wikidata item, `{{self|cc-by-sa-4.0}}`, and the categories the contributor chose. The place's Commons category is suggested when Wikidata has one. The page links to no other website: Commons can ask a new account to solve a CAPTCHA before it saves a page that adds one, and an upload from Wayline has no way to show it.
 - When the place has a Wikidata item, a caption and a "depicts" (P180) statement, so other tools can find the photo. If that step fails the upload still stands.
 
 The dialog explains the Commons rules before sign-in: own photos only, the licence is public and permanent, people, artwork and screens shouldn't be the subject, and location data in the file is published.
