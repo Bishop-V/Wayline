@@ -76,6 +76,20 @@ jobs:
             echo "Dry run: no changelog section for $VERSION yet, which is fine before \`cargo xtask release\`."
             echo "Dry run of wayline $VERSION; nothing is published." > ../notes.md
           fi
+          # Every release page also says how to install and update, for the operator who
+          # arrives there first.
+          sed "s/@VERSION@/$VERSION/g" >> ../notes.md <<'EOF'
+
+          ### Installing and updating
+
+          Do this release's **Upgrade steps** first, when it has any.
+
+          - **Containers:** set `WAYLINE_VERSION=@VERSION@` in `.env`, then run `docker compose pull && docker compose up -d`.
+          - **Without containers:** download `wayline-@VERSION@-x86_64-linux.tar.gz` or `wayline-@VERSION@-aarch64-linux.tar.gz` and `SHA256SUMS` below, run `sha256sum --check --ignore-missing SHA256SUMS`, install `wayline` from the archive and restart the service.
+          - **NixOS:** set `inputs.wayline.url = "github:Bishop-V/Wayline/v@VERSION@";`, then run `nix flake update wayline` and `nixos-rebuild switch`.
+
+          [Running a server](https://github.com/Bishop-V/Wayline/blob/v@VERSION@/server/RUNNING.md) has the full steps, a first install included, and how to go back.
+          EOF
           cat ../notes.md
       - uses: actions/upload-artifact@v5
         with:
