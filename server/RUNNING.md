@@ -31,7 +31,7 @@ This needs Docker with Compose, or Podman with `podman compose`. [deploy/compose
 mkdir -p wayline/settings && cd wayline
 curl -fsSLO https://raw.githubusercontent.com/Bishop-V/Wayline/main/server/deploy/compose.yaml
 curl -fsSLO https://raw.githubusercontent.com/Bishop-V/Wayline/main/server/deploy/Caddyfile
-printf 'WAYLINE_DOMAIN=maps.example.org\nWAYLINE_VERSION=0.1.0\n' > .env
+printf 'WAYLINE_DOMAIN=maps.example.org\nWAYLINE_VERSION=0.2.0\n' > .env
 docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
 docker compose up -d
 docker compose exec wayline wayline doctor
@@ -48,7 +48,7 @@ To build the image from the source instead, clone the repository and add [deploy
 Each release has a single-file program for x86-64 and ARM Linux, with no other dependencies, and a `SHA256SUMS` file to check it against. Pick the release from the [releases page](https://github.com/Bishop-V/Wayline/releases) and your processor type (`uname -m` says `x86_64` or `aarch64`):
 
 ```sh
-version=0.1.0 arch=$(uname -m)
+version=0.2.0 arch=$(uname -m)
 base=https://github.com/Bishop-V/Wayline/releases/download/v$version
 curl -fsSLO "$base/wayline-$version-$arch-linux.tar.gz"
 curl -fsSLO "$base/SHA256SUMS"
@@ -80,7 +80,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 
 ```nix
 {
-  inputs.wayline.url = "github:Bishop-V/Wayline/v0.1.0";
+  inputs.wayline.url = "github:Bishop-V/Wayline/v0.2.0";
 
   outputs = { nixpkgs, wayline, ... }: {
     nixosConfigurations.maps = nixpkgs.lib.nixosSystem {
@@ -95,7 +95,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 }
 ```
 
-The `/v0.1.0` at the end pins the server to that release. Leave it off to follow the newest work on the main branch instead.
+The `/v0.2.0` at the end pins the server to that release. Leave it off to follow the newest work on the main branch instead.
 
 Then in `configuration.nix`:
 

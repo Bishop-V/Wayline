@@ -6,9 +6,12 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-18
+
 ### Upgrade steps
 
 - With the `places` module on, run `wayline-build` again before restarting: the place store is now version 4, and the server won't start with an older one ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+- With the `context` module on, set `wikimedia_client_id` to the client id the web app is built with (`wikimedia.clientId` in `config/contribute.json`) to keep the server's Wikimedia sign-in. Without it the sign-in route is off, and the web app uses its older route ([#139](https://github.com/Bishop-V/Wayline/pull/139)).
 
 ### Added
 
@@ -18,6 +21,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- The Wikimedia sign-in route answers only for the site's own app, set as `wikimedia_client_id`, so nobody can use the server to finish a sign-in for another app ([#139](https://github.com/Bishop-V/Wayline/pull/139)).
 - The search index opens from a folder the server can't write to, as under the NixOS service ([#161](https://github.com/Bishop-V/Wayline/pull/161)).
 
 ## 0.1.0 - 2026-12-17
