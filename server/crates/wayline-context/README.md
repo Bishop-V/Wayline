@@ -16,6 +16,7 @@ Every answer names this server as its `source` and credits its `provider` with t
 
 - Positions are rounded to a grid of 0.05 degrees (about 5 km) before a provider sees them, and answers are for the grid point. Nearby visitors share a cached answer, so a provider can't follow one person.
 - The providers get Wayline's `User-Agent` and nothing of the visitor's: no address, cookies, referrer or browser.
+- The token endpoint answers only for this site's own Wikimedia app (`wikimedia_client_id`), so nobody can use the server to finish a sign-in for another app. Without that setting the endpoint is off and answers 404.
 - The token endpoint passes on only the OAuth fields, answers with only the token fields, sets no cookies and is never cached. Its form is never logged.
 
 ## Caching
@@ -28,7 +29,7 @@ Answers carry a `Cache-Control` max-age to match, so Caddy and browsers can cach
 
 ## Settings
 
-`[modules.context]`, with the defaults in [`config/wayline.example.toml`](../../config/wayline.example.toml): the three provider addresses (to point at a mirror), `cache_entries`, and the usual `[modules.context.http]` limits, which apply to each provider separately.
+`[modules.context]`, with the defaults in [`config/wayline.example.toml`](../../config/wayline.example.toml): the three provider addresses (to point at a mirror), `wikimedia_client_id` (the client id the web app is built with), `cache_entries`, and the usual `[modules.context.http]` limits, which apply to each provider separately.
 
 ## Where things are
 
