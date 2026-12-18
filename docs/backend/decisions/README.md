@@ -11,7 +11,7 @@ To change a decision, add a new record that replaces the old one and say so in b
 | [0003: axum for HTTP](0003-axum.md) | 14 December 2026 |
 | [0004: REST and JSON, described code-first with OpenAPI](0004-rest-openapi-code-first.md) | 14 December 2026 |
 | [0005: Wayline's own search index on tantivy](0005-search-on-tantivy.md) | 14 December 2026 |
-| [0006: SQLite now, PostgreSQL with PostGIS on a bigger server](0006-sqlite-now-postgresql-later.md) | 14 December 2026 |
+| [0006: SQLite now, PostgreSQL with PostGIS on a bigger server](0006-sqlite-now-postgresql-later.md) | 14 December 2026, replaced by 0014 |
 | [0007: Valhalla for streets and MOTIS for transit, behind traits](0007-routing-and-transit-engines.md) | 14 December 2026 |
 | [0008: Static PMTiles for the map](0008-static-tiles.md) | 14 December 2026 |
 | [0009: WebSocket and snapshot endpoints for live data](0009-live-updates.md) | 14 December 2026 |
@@ -19,3 +19,4 @@ To change a decision, add a new record that replaces the old one and say so in b
 | [0011: A NixOS module, a container image and a static binary](0011-deployment.md) | 14 December 2026, extended 16 December 2026 |
 | [0012: Wayline as a federated system](0012-federation.md) | 16 December 2026 |
 | [0013: Generators for modules and endpoints](0013-module-generators.md) | 16 December 2026 |
+| [0014: SQLite by default, PostgreSQL as an option for bigger servers](0014-sqlite-default-postgresql-option.md) | 18 December 2026, replaces 0006 |
