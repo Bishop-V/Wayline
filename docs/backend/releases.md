@@ -48,7 +48,7 @@ The release's page on GitHub shows that section as it is.
 
 The tag starts the release workflow, [.github/workflows/release.yml](../../.github/workflows/release.yml):
 
-1. **Check:** the tag must match the version in `server/Cargo.toml`, and the changelog must have a section for it, which becomes the release notes.
+1. **Check:** the tag must match the version in `server/Cargo.toml`, and the changelog must have a section for it, which becomes the release notes. The notes end with short install and update steps for that version.
 2. **Build:** the program is built as a static Linux binary on an x86-64 machine and on an ARM machine, from the same `Dockerfile` the container check uses, and each is run once to check that it starts.
 3. **Package:** each binary goes in `wayline-0.2.0-x86_64-linux.tar.gz` or `wayline-0.2.0-aarch64-linux.tar.gz` with the licence, the example settings, the systemd unit, the operator guide and the changelog. `SHA256SUMS` lists the checksums.
 4. **Image:** the same two binaries go into one container image for both processor types, `ghcr.io/bishop-v/wayline:0.2.0`, also tagged `0.2` and, for a release without a suffix, `latest`.
