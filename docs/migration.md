@@ -517,7 +517,7 @@ Search now finds cities, stations, streets and other places outside the configur
 cd /srv/data/wayline
 git pull
 npm run build
-sudo systemctl restart wayline.service
+sudo systemctl restart wayline-web.service   # wayline.service before the Wayline server took that name
 ```
 
 By default it asks the public [Photon](https://photon.komoot.io/) server, which allows light use only. The server keeps answers for six hours, waits a second between requests and turns searches away when more than four are waiting, so one site stays well inside that. Two settings in the service's environment change this:
@@ -567,7 +567,7 @@ cd /srv/data/wayline
 git pull
 npm run data:fonts
 WAYLINE_BASEMAP=north-america npm run build   # or plain npm run build for a regional map
-sudo systemctl restart wayline.service
+sudo systemctl restart wayline-web.service   # wayline.service before the Wayline server took that name
 ```
 
 Any later `npm run data:prepare` run fetches missing ranges too, so this step only matters until the next one.
@@ -657,9 +657,11 @@ The Wayline server (`wayline serve`) now has numbered releases ([releases](backe
    Leave out `[modules.accounts]` while the Node accounts service answers `/api/account/*` ([Accounts in the Rust server](#accounts-in-the-rust-server)).
 4. **Build and switch:** `nix flake update wayline`, then `nixos-rebuild switch`. A wrong setting stops the build with the message `wayline check` gives. The program builds from source for the host's own kind of processor (ARM on an Ampere host, x86-64 otherwise) the first time, which takes a few minutes.
 
+5. **Bring the site up to date**, so visitors reach the server. The preview server passes `/api/wayline/` and `/.well-known/wayline-server` on to the server only from the site's build of Dec 16, 2026 onward; an older build answers those addresses with an error page, and the app quietly keeps using its older routes. Pull and build the site as usual, then `sudo systemctl restart wayline-web`.
+
 Use 0.2.0 or later. 0.1.0 finishes a Wikimedia sign-in for any app that asks, and its search index can't be opened under the NixOS service.
 
-**Check:** `systemctl status wayline` is running, `wayline version` prints the release, and `curl -s http://127.0.0.1:8100/api/wayline/v1/meta` answers JSON with that `server_version`. The checks in [Weather, air quality and Wikimedia sign-in from the Wayline server](#weather-air-quality-and-wikimedia-sign-in-from-the-wayline-server) and [Street routes from the Wayline server](#street-routes-from-the-wayline-server) then pass on the public site.
+**Check:** `systemctl status wayline` is running, `wayline version` prints the release, and `curl -s http://127.0.0.1:8100/api/wayline/v1/meta` answers JSON with that `server_version`. The same address through the site, `https://<your site>/wayline/api/wayline/v1/meta`, answers the same JSON; an error page there means the site's build is older than step 5 asks for. The checks in [Weather, air quality and Wikimedia sign-in from the Wayline server](#weather-air-quality-and-wikimedia-sign-in-from-the-wayline-server) and [Street routes from the Wayline server](#street-routes-from-the-wayline-server) then pass on the public site.
 
 **Updating** to a later release: read its section in [server/CHANGELOG.md](../server/CHANGELOG.md) and do any **Upgrade steps**, change the tag in `inputs.wayline.url`, then run `nix flake update wayline` and `nixos-rebuild switch`. `wayline version --check` says whether a newer release is out. `nixos-rebuild switch --rollback` goes back.
 
