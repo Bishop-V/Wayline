@@ -8,6 +8,8 @@ export type Meta = components['schemas']['Meta'];
 export type ServerDocument = components['schemas']['ServerDocument'];
 export type Source = components['schemas']['Source'];
 export type Problem = components['schemas']['Problem'];
+export type PlaceReviews = components['schemas']['PlaceReviews'];
+export type PlacePhotos = components['schemas']['PlacePhotos'];
 
 /** The JSON body of a path's successful GET answer, or never when it has none. */
 type GetAnswer<P extends keyof paths> = paths[P] extends {
@@ -49,6 +51,8 @@ type Options = {
   signal?: AbortSignal;
   /** Query parameters, such as a position. */
   query?: Record<string, string>;
+  /** Values for the path's `{name}` parts, such as a place's id. */
+  params?: Record<string, string>;
   /** For tests. */
   fetch?: typeof fetch;
 };
@@ -66,7 +70,12 @@ export function thisSite(): URL {
 export async function getJson<P extends JsonGetPath>(server: string | URL, path: P, options: Options = {}): Promise<GetAnswer<P>> {
   const root = new URL(server);
   if (!root.pathname.endsWith('/')) root.pathname += '/';
-  const url = new URL(path.replace(/^\//, ''), root);
+  const filled = path.replace(/\{(\w+)\}/g, (part, name: string) => {
+    const value = options.params?.[name];
+    if (value === undefined) throw new TypeError(`${path} needs a value for ${part}`);
+    return encodeURIComponent(value);
+  });
+  const url = new URL(filled.replace(/^\//, ''), root);
   if (options.query) url.search = new URLSearchParams(options.query).toString();
   const send = options.fetch ?? fetch;
   let response: Response;
@@ -107,3 +116,11 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
     ...options,
     query: { lat: points.map(([, lat]) => lat.toFixed(3)).join(','), lon: points.map(([lon]) => lon.toFixed(3)).join(',') },
   });
+
+/** A place's reviews from Mangrove, newest first, with a summary of their ratings, from `/places/{id}/reviews`. */
+export const serverPlaceReviews = (server: string | URL, id: string, options?: Options) =>
+  getJson(server, '/api/wayline/v1/places/{id}/reviews', { ...options, params: { id } });
+
+/** Up to 24 freely licensed photos of a place from Wikimedia Commons, its main image first, from `/places/{id}/photos`. */
+export const serverPlacePhotos = (server: string | URL, id: string, options?: Options) =>
+  getJson(server, '/api/wayline/v1/places/{id}/photos', { ...options, params: { id } });
