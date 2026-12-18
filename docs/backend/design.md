@@ -169,7 +169,7 @@ Every outside engine or service sits behind a trait, so a second implementation 
 | `PlaceSource` | The release's place store, then OpenStreetMap read live for fresher data | Other open datasets with their own ID prefix |
 | `RealtimeFeed` | GTFS-Realtime over HTTP | GBFS for bikes and scooters, SIRI |
 | `ReviewSource`, `PhotoSource` | Mangrove; Commons and Panoramax | Other open sources |
-| `AccountStore` | SQLite | PostgreSQL, once Wayline has a bigger server |
+| `AccountStore` | SQLite | PostgreSQL, as an option for big servers |
 
 Each adapter turns the engine's own shape into `wayline-model` types at the edge, so nothing else in the server knows which engine answered.
 
@@ -248,7 +248,7 @@ Nothing city-specific is ever in code or defaults. Coverage comes from the data 
 | HTTP client | [reqwest](https://github.com/seanmonstar/reqwest) | One shared client with pooling and per-adapter timeouts |
 | JSON | [serde](https://serde.rs/) | |
 | Search | [tantivy](https://github.com/quickwit-oss/tantivy) | Memory-mapped, prefix and fuzzy queries, opens fast |
-| Accounts and sync | SQLite through [sqlx](https://github.com/launchbadge/sqlx) | Migrations as numbered files, SQL that PostgreSQL also accepts, so the planned move is small |
+| Accounts and sync | SQLite through [sqlx](https://github.com/launchbadge/sqlx) | Migrations as numbered files, SQL that PostgreSQL also accepts, so the planned PostgreSQL option is small |
 | Place store, packs | SQLite through [rusqlite](https://github.com/rusqlite/rusqlite) | Read-only, FTS5 inside packs. sqlx and rusqlite must use the same `libsqlite3-sys` version, because Cargo links only one SQLite, so the two are upgraded together |
 | Geometry | [geo](https://github.com/georust/geo), [rstar](https://github.com/georust/rstar) | Point-in-polygon, nearest neighbour |
 | OpenStreetMap input | [osmpbf](https://github.com/b-r-u/osmpbf) | In `wayline-build` |
