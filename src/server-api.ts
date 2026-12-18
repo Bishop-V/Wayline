@@ -9,6 +9,7 @@ export type ServerDocument = components['schemas']['ServerDocument'];
 export type Source = components['schemas']['Source'];
 export type Problem = components['schemas']['Problem'];
 export type PlaceReviews = components['schemas']['PlaceReviews'];
+export type PlacePhotos = components['schemas']['PlacePhotos'];
 
 /** The JSON body of a path's successful GET answer, or never when it has none. */
 type GetAnswer<P extends keyof paths> = paths[P] extends {
@@ -119,3 +120,7 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
 /** A place's reviews from Mangrove, newest first, with a summary of their ratings, from `/places/{id}/reviews`. */
 export const serverPlaceReviews = (server: string | URL, id: string, options?: Options) =>
   getJson(server, '/api/wayline/v1/places/{id}/reviews', { ...options, params: { id } });
+
+/** Up to 24 freely licensed photos of a place from Wikimedia Commons, its main image first, from `/places/{id}/photos`. */
+export const serverPlacePhotos = (server: string | URL, id: string, options?: Options) =>
+  getJson(server, '/api/wayline/v1/places/{id}/photos', { ...options, params: { id } });
