@@ -1,7 +1,10 @@
-// Finds cities, places, streets and stations by name anywhere, through this site's /api/geocode endpoint
-// (a Photon geocoder over OpenStreetMap data). The configured region's own index and MOTIS only know the region,
-// so this is what finds Vancouver, a station in another city or a street there.
+// Finds cities, places, streets and stations by name anywhere. The configured region's own index and MOTIS only
+// know the region, so this is what finds Vancouver, a station in another city or a street there. It asks this
+// site's Wayline server first, whose search reads its own data and then a worldwide geocoder, and falls back to
+// the older /api/geocode endpoint (a Photon geocoder over OpenStreetMap data) when the server has no search.
 import type { Place, Point } from './places';
+import { ServerProblem, serverSearch, thisSite } from './server-api';
+import type { SearchResult } from './server-api';
 
 type Properties = {
   osm_type?: string; osm_id?: number; osm_key?: string; osm_value?: string; type?: string;
@@ -64,6 +67,52 @@ export function worldPlace(feature: Feature): Place | undefined {
   };
 }
 
+const serverTypes: Record<string, string> = { node: 'node', way: 'way', relation: 'relation' };
+
+/** One of the Wayline server's search results as a Wayline place. Exported for tests. */
+export function serverResultPlace(result: SearchResult): Place | undefined {
+  const name = result.name.trim();
+  const { lat, lon } = result;
+  if (!name || !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  const [source, type, number] = result.id.split(':');
+  const osm = source === 'osm' && serverTypes[type] && /^[1-9]\d*$/.test(number ?? '') ? `${type}/${number}` : undefined;
+  const kind = result.kind?.trim() || (result.type === 'address' ? 'address' : result.type === 'area' ? 'locality' : 'place');
+  const area = unique(result.areas.slice(0, 2), name).join(', ');
+  return {
+    id: osm ? 'osm:' + osm : ['world', name, lon.toFixed(5), lat.toFixed(5)].join(':'),
+    name, point: [lon, lat], kind, source: 'world',
+    ...(osm ? { osm } : {}),
+    ...(area ? { area } : {}),
+    ...(result.type === 'address' ? { address: name } : {}),
+  };
+}
+
+/** The server's answer, or undefined when this site's server has no search, so the older endpoint is asked. */
+async function fromServer(q: string, center: Point, limit: number) {
+  try {
+    const answer = await serverSearch(thisSite(), {
+      q, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 20)),
+    }, { signal: AbortSignal.timeout(8000) });
+    return answer.results.flatMap((result) => serverResultPlace(result) ?? []);
+  } catch (error) {
+    if (error instanceof ServerProblem && error.slug === 'rate-limited') {
+      pausedUntil = Date.now() + 10_000;
+      return [];
+    }
+    return;
+  }
+}
+
+async function fromGeocoder(params: URLSearchParams) {
+  const url = new URL(import.meta.env.BASE_URL + 'api/geocode', document.baseURI);
+  url.search = params.toString();
+  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (response.status === 429 || response.status === 503) pausedUntil = Date.now() + 10_000;
+  if (!response.ok) throw new Error('Search beyond the region is unavailable.');
+  const body = await response.json() as { features?: Feature[] };
+  return (body.features ?? []).flatMap((feature) => worldPlace(feature) ?? []);
+}
+
 const cache = new Map<string, Promise<Place[]>>();
 let pausedUntil = 0;
 
@@ -81,14 +130,7 @@ export function worldSearch(text: string, center: Point, zoom?: number, limit = 
   const key = params.toString().toLowerCase();
   let request = cache.get(key);
   if (!request) {
-    const url = new URL(import.meta.env.BASE_URL + 'api/geocode', document.baseURI);
-    url.search = params.toString();
-    request = fetch(url, { headers: { Accept: 'application/json' } }).then(async (response) => {
-      if (response.status === 429 || response.status === 503) pausedUntil = Date.now() + 10_000;
-      if (!response.ok) throw new Error('Search beyond the region is unavailable.');
-      const body = await response.json() as { features?: Feature[] };
-      return (body.features ?? []).flatMap((feature) => worldPlace(feature) ?? []);
-    }).catch(() => {
+    request = fromServer(q, center, limit).then((found) => found ?? fromGeocoder(params)).catch(() => {
       cache.delete(key);
       return [];
     });

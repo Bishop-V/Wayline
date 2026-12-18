@@ -12,6 +12,7 @@ export type PlaceReviews = components['schemas']['PlaceReviews'];
 export type PlacePhotos = components['schemas']['PlacePhotos'];
 export type PlaceDetails = components['schemas']['PlaceDetails'];
 export type OpenState = components['schemas']['OpenState'];
+export type SearchResult = components['schemas']['SearchResult'];
 
 /** The JSON body of a path's successful GET answer, or never when it has none. */
 type GetAnswer<P extends keyof paths> = paths[P] extends {
@@ -118,6 +119,10 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
     ...options,
     query: { lat: points.map(([, lat]) => lat.toFixed(3)).join(','), lon: points.map(([lon]) => lon.toFixed(3)).join(',') },
   });
+
+/** Places, areas and addresses that match `q`, best first, from `/search`. */
+export const serverSearch = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/search', { ...options, query });
 
 /** A place's details from `/places/{id}`, with whether it's open now, read in its own time zone. */
 export const serverPlace = (server: string | URL, id: string, options?: Options) =>
