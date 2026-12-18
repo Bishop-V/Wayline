@@ -129,7 +129,7 @@ Desktop apps for Windows, macOS and Linux, well after the iOS app ships, on the 
 
 Work the plan wants after the port, mostly because today's hardware can't hold it yet. None of it blocks a phase.
 
-- **PostgreSQL with PostGIS.** Better for the long term (several servers writing accounts, replication, spatial queries in the database, live tile layers through Martin), but a database server is too much to add beside Valhalla and MOTIS on today's host. Once Wayline has a bigger server: add a PostgreSQL `AccountStore`, copy accounts and sync across once, and move place and area lookups into PostGIS. The plan keeps this small from the start ([storage](options.md#storage)).
+- **PostgreSQL with PostGIS as an option.** SQLite stays the default. PostgreSQL suits a big public server with many accounts and reviews, or one running several copies of the server at once (several writers, replication, spatial queries in the database, live tile layers through Martin), but a database server is too much for most hosts, today's included. When it's built: add a PostgreSQL `AccountStore` that an operator picks in settings, a one-time copy of accounts and sync for a server that switches, and PostGIS for place and area lookups on those servers. When is still to be decided. Until then, new server queries stay portable between the two ([storage](options.md#storage), [decision 0014](decisions/0014-sqlite-default-postgresql-option.md)).
 
 - **Delegated regional registries** for community servers, once one registry has too much to review ([community servers](community-servers.md#the-plan)).
 

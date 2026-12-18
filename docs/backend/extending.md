@@ -81,7 +81,7 @@ Example: lists of saved places shared between people.
 
 1. `cargo xtask new-migration accounts shared-lists` creates a numbered file in `server/crates/wayline-accounts/migrations/`. Only the owning module touches its tables.
 2. Migrations only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
-3. Write SQL that both SQLite and PostgreSQL accept, so the planned move to PostgreSQL needs no rewrite: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
+3. Write SQL that both SQLite and PostgreSQL accept, so the planned PostgreSQL option needs no rewrite: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
 4. Use sqlx's checked queries, and run `cargo xtask db-prepare` to refresh the committed query data so builds without a database still compile.
 5. Test with a fresh database per test.
 6. If the data is personal, say so in the crate's guide, and hold it in `Private<T>` in code.
