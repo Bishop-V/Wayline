@@ -1,11 +1,14 @@
 // Looks up current Commons photos for a place, so new uploads appear before the next photo import.
-// Requests are anonymous, carry no cookies or referrer, and only run for places linked to Wikidata
-// or places this browser uploaded to.
+// This site's Wayline server is asked first; until it runs the places module, or for places outside
+// its data, the browser asks Wikidata and Commons itself. Those requests are anonymous, carry no
+// cookies or referrer, and only run for places linked to Wikidata or places this browser uploaded to.
 import contribute from '../config/contribute.json';
 import { commonsKey, commonsPhoto, validWikidata } from './commons-file';
 import { rememberedUploads } from './commons-upload';
-import { placePhotos } from './places';
+import { placePhotos, serverPlaceId } from './places';
 import type { Place, PlacePhoto } from './places';
+import { serverPlacePhotos, thisSite } from './server-api';
+import type { PlacePhotos } from './server-api';
 import { apiHeaders, commonsUrl, wikidataApi } from './wikimedia-auth';
 
 type Claim = { mainsnak?: { datavalue?: { value?: unknown } } };
@@ -59,32 +62,71 @@ function byTitles(titles: string[], signal?: AbortSignal) {
   return titles.length ? pages({ titles: titles.slice(0, 40).join('|') }, signal) : Promise.resolve([]);
 }
 
+function photosOn(found: Page[]) {
+  return found.flatMap((page) => {
+    const photo = page.title && photoFile.test(page.title) ? commonsPhoto(page.imageinfo?.[0]) : undefined;
+    return photo ? [photo] : [];
+  });
+}
+
+/** The photos in a Wayline server's answer, in the form the place page shows. */
+export function photosFromServer(answer: PlacePhotos): PlacePhoto[] {
+  return answer.photos.map((photo) => ({
+    url: photo.url,
+    source: photo.page,
+    author: photo.author ?? '',
+    license: photo.license,
+    licenseUrl: photo.license_url ?? undefined,
+    taken: photo.taken ?? undefined,
+  }));
+}
+
+/** The place's photos from this site's Wayline server, or undefined when it can't say. */
+async function serverPhotos(place: PhotoPlace, signal?: AbortSignal, send?: typeof fetch) {
+  const id = place.id === undefined ? undefined : serverPlaceId({ id: place.id, osm: place.osm });
+  if (!id) return;
+  try {
+    const timeout = AbortSignal.timeout(8000);
+    const answer = await serverPlacePhotos(thisSite(), id, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, fetch: send });
+    return photosFromServer(answer);
+  } catch {
+    return;
+  }
+}
+
+type PhotoPlace = { id?: string; osm?: string; wikidata?: string };
+
 /** Returns Commons photos for the place that the local photo index does not already have. */
-export async function liveCommonsPhotos(place: { wikidata?: string }, reference: string | undefined, known: PlacePhoto[], signal?: AbortSignal) {
+export async function liveCommonsPhotos(place: PhotoPlace, reference: string | undefined, known: PlacePhoto[], signal?: AbortSignal, send?: typeof fetch) {
   if (!livePhotosEnabled) return [];
   const own = reference ? rememberedUploads(reference) : [];
   const wikidata = validWikidata(place.wikidata);
-  if (!own.length && !wikidata) return [];
-  const links = wikidata ? await wikidataLinks(wikidata, signal).catch(() => undefined) : undefined;
-  const requests: Promise<Page[]>[] = [byTitles([...own, ...(links?.files ?? [])], signal)];
-  if (links?.category) {
-    requests.push(pages({
-      generator: 'categorymembers', gcmtitle: 'Category:' + links.category, gcmtype: 'file',
-      gcmsort: 'timestamp', gcmdir: 'desc', gcmlimit: '12',
-    }, signal));
-  }
-  if (wikidata) {
-    requests.push(pages({ generator: 'search', gsrsearch: 'haswbstatement:P180=' + wikidata, gsrnamespace: '6', gsrlimit: '12' }, signal));
+  const fromServer = await serverPhotos(place, signal, send);
+  if (!own.length && !wikidata && !fromServer?.length) return [];
+  // This browser's own uploads may be too new for the server's lists, so they're always looked up here.
+  const requests: Promise<PlacePhoto[]>[] = [];
+  if (fromServer) {
+    if (own.length) requests.push(byTitles(own, signal).then(photosOn));
+    requests.push(Promise.resolve(fromServer));
+  } else {
+    const links = wikidata ? await wikidataLinks(wikidata, signal).catch(() => undefined) : undefined;
+    requests.push(byTitles([...own, ...(links?.files ?? [])], signal).then(photosOn));
+    if (links?.category) {
+      requests.push(pages({
+        generator: 'categorymembers', gcmtitle: 'Category:' + links.category, gcmtype: 'file',
+        gcmsort: 'timestamp', gcmdir: 'desc', gcmlimit: '12',
+      }, signal).then(photosOn));
+    }
+    if (wikidata) {
+      requests.push(pages({ generator: 'search', gsrsearch: 'haswbstatement:P180=' + wikidata, gsrnamespace: '6', gsrlimit: '12' }, signal).then(photosOn));
+    }
   }
   const results = await Promise.allSettled(requests);
   const seen = new Set(known.map((photo) => commonsKey(photo.source)));
   const found = new Map<string, PlacePhoto>();
   for (const result of results) {
     if (result.status !== 'fulfilled') continue;
-    for (const page of result.value) {
-      if (!page.title || !photoFile.test(page.title)) continue;
-      const photo = commonsPhoto(page.imageinfo?.[0]);
-      if (!photo) continue;
+    for (const photo of result.value) {
       const key = commonsKey(photo.source);
       if (!seen.has(key) && !found.has(key)) found.set(key, photo);
     }
@@ -101,12 +143,12 @@ const coverLookups = new Map<string, Promise<PlacePhoto[]>>();
  * Commons photos of a place found through its Wikidata item: its main image first, then its category and the files
  * that depict it. One lookup per item is shared by the place page, its hover card and Recents.
  */
-export function liveCoverPhotos(place: { wikidata?: string }): Promise<PlacePhoto[]> {
+export function liveCoverPhotos(place: PhotoPlace): Promise<PlacePhoto[]> {
   const wikidata = validWikidata(place.wikidata);
   if (!livePhotosEnabled || !wikidata) return Promise.resolve([]);
   let lookup = coverLookups.get(wikidata);
   if (!lookup) {
-    lookup = liveCommonsPhotos({ wikidata }, undefined, []).catch(() => {
+    lookup = liveCommonsPhotos({ id: place.id, osm: place.osm, wikidata }, undefined, []).catch(() => {
       coverLookups.delete(wikidata);
       return [];
     });

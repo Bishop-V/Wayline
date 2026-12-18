@@ -665,7 +665,7 @@ Use 0.2.0 or later. 0.1.0 finishes a Wikimedia sign-in for any app that asks, an
 
 ## Search and place pages from the Wayline server
 
-The Wayline server can answer search, suggestions, what's here, and place and area pages from its own data: a search index and a place store that `wayline-build` writes from an OpenStreetMap extract. Place pages also say whether a place is open now in its own time zone, and list its photos from Wikimedia Commons and its reviews from Mangrove. The web app doesn't call these yet, so turning them on changes nothing for visitors. These steps follow [The Wayline server from releases](#the-wayline-server-from-releases) and need 0.2.0 or later, which puts `wayline-build` in the `wayline` package, opens the search index from the service's read-only system and adds open now, photos and reviews.
+The Wayline server can answer search, suggestions, what's here, and place and area pages from its own data: a search index and a place store that `wayline-build` writes from an OpenStreetMap extract. Place pages also say whether a place is open now in its own time zone, and list its photos from Wikimedia Commons and its reviews from Mangrove. Once the `places` module is on, the web app reads a place's reviews and its newest Commons photos from the server, instead of the browser asking Mangrove, Wikidata and Commons. Reviews are then current rather than as of the last `--reviews` run. For places the server's data doesn't have, the app falls back to the prepared reviews and to asking Wikimedia from the browser. The app still works out open now itself, but for hours too complex for it to read, such as ones with public holidays or dates, it asks the server and shows "Open · Closes …" in place of just the hours. Search for places beyond the region's own data now asks the server's `/search` first, which reads its own index and then its worldwide geocoder, and uses the older `/api/geocode` only when the server has no search. Suggestions while typing and the region's own search don't call the server yet. These steps follow [The Wayline server from releases](#the-wayline-server-from-releases) and need 0.2.0 or later, which puts `wayline-build` in the `wayline` package, opens the search index from the service's read-only system and adds open now, photos and reviews.
 
 1. **Build the data.** Any `.osm.pbf` extract works; the one the site's map data comes from is `.data/<region id>.osm.pbf` in the site's folder. On a host that also serves the site, run it at low priority. Each stage reruns only when its input changed, so running it again after a failure, or with a newer extract, picks up where it stopped.
 
@@ -700,7 +700,7 @@ curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>' | head -c 300
 curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>/photos' | head -c 300
 ```
 
-The search answers with results `"found_in": "index"`, the place page has its `areas` and, when it has opening hours, `open`, and the photos answer a list (empty for a place with no Wikidata item or Commons category).
+The search answers with results `"found_in": "index"`, the place page has its `areas` and, when it has opening hours, `open`, and the photos answer a list (empty for a place with no Wikidata item or Commons category). On the site, a place's **Reviews** tab shows the same reviews as `/api/wayline/v1/places/<id>/reviews`, and the browser's network panel shows its photos coming from `/api/wayline/v1/places/<id>/photos`, not from the browser asking Wikidata and Commons.
 
 ## Not covered here
 

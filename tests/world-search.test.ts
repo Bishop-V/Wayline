@@ -102,3 +102,51 @@ test('a looser worldwide match is kept, after closer matches', async () => {
   assert.deepEqual((await search.searchPlaces('Riverton', inRegion, [loose, exact], 5)).map(({ id }) => id),
     ['osm:node/6', 'osm:node/7']);
 });
+
+const serverResult = (fields: Record<string, unknown>) => ({ areas: [], found_in: 'worldwide', type: 'place', ...fields });
+
+test('a Wayline server result becomes a place with its OpenStreetMap feature, kind and area', () => {
+  const [lon, lat] = farAway;
+  assert.deepEqual(world.serverResultPlace(serverResult({
+    id: 'osm:relation:1852574', name: 'Riverton', kind: 'city', type: 'area', lat, lon, areas: ['North Province', 'Examplestan', 'Earth'],
+  }) as never), { id: 'osm:relation/1852574', osm: 'relation/1852574', name: 'Riverton', point: farAway, kind: 'city', source: 'world',
+    area: 'North Province, Examplestan' });
+  const address = world.serverResultPlace(serverResult({ id: 'osm:node:9', name: '12 Mill Lane', type: 'address', lat, lon, areas: ['Riverton'] }) as never);
+  assert.equal(address?.kind, 'address');
+  assert.equal(address?.address, '12 Mill Lane');
+  assert.equal(world.serverResultPlace(serverResult({ id: 'osm:area:x', name: 'Somewhere', lat, lon }) as never)?.osm, undefined);
+  assert.equal(world.serverResultPlace(serverResult({ id: 'osm:node:1', name: ' ', lat, lon }) as never), undefined);
+});
+
+test('worldwide search asks the Wayline server first, and the older geocoder only when the server has no search', async () => {
+  const [lon, lat] = farAway;
+  const asked: string[] = [];
+  try {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      asked.push(url.pathname);
+      if (url.pathname.endsWith('/api/wayline/v1/search')) {
+        return Response.json({ results: [serverResult({ id: 'osm:node:5', name: 'Harbour Cafe Riverton', kind: 'cafe', lat, lon })], attribution: [] });
+      }
+      return new Response('', { status: 404 });
+    };
+    const found = await world.worldSearch('Harbour Cafe Riverton', farAway);
+    assert.deepEqual(found.map((place) => place.osm), ['node/5']);
+    assert.deepEqual(asked, ['/api/wayline/v1/search']);
+
+    asked.length = 0;
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      asked.push(url.pathname);
+      if (url.pathname.endsWith('/api/geocode')) {
+        return Response.json({ features: [feature({ osm_type: 'N', osm_id: 6, osm_key: 'amenity', osm_value: 'cafe', name: 'Quay Cafe Riverton' }, farAway)] });
+      }
+      return new Response('', { status: 404 });
+    };
+    const fallback = await world.worldSearch('Quay Cafe Riverton', farAway);
+    assert.deepEqual(fallback.map((place) => place.osm), ['node/6']);
+    assert.deepEqual(asked, ['/api/wayline/v1/search', '/api/geocode']);
+  } finally {
+    globalThis.fetch = async () => new Response('', { status: 404 });
+  }
+});

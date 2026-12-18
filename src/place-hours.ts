@@ -210,3 +210,34 @@ export function placeHours(value: string, now = new Date(), clock24h = false, ti
   if (temporarilyClosed) return { open: false, temporarilyClosed, transition: '', schedule };
   return { open, temporarilyClosed, transition, schedule };
 }
+
+/** Whether a place is open, as a Wayline server worked it out from the place's hours. */
+export type ServerOpenState = { status: 'open' | 'closed' | 'unknown'; changes_at?: string | null; comment?: string | null };
+
+/**
+ * Open or closed now, from a Wayline server's answer, for hours too complex for `placeHours` to
+ * read, such as public holidays or dated hours. The time it changes is given in the place's own
+ * clock, as the server wrote it. Nothing is said when the server can't tell, or when the time it
+ * changes has already passed, because the answer is then out of date.
+ */
+export function serverHoursStatus(state: ServerOpenState, now = new Date(), clock24h = false): {
+  open: boolean; temporarilyClosed: false; transition: string; schedule: [];
+} | undefined {
+  if (state.status === 'unknown') return;
+  const open = state.status === 'open';
+  if (!state.changes_at) return { open, temporarilyClosed: false, transition: '', schedule: [] };
+  const change = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(state.changes_at);
+  const at = Date.parse(state.changes_at);
+  if (!change || Number.isNaN(at) || at <= now.getTime()) return;
+  const [, year, month, day, hour, minute, zone, sign, offsetHours, offsetMinutes] = change;
+  const offset = zone === 'Z' ? 0 : (sign === '-' ? -1 : 1) * (+offsetHours * 60 + +offsetMinutes);
+  // Today in the place's clock, from the offset the server gave for the change.
+  const local = new Date(now.getTime() + offset * 60_000);
+  const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  const changeDay = Date.UTC(+year, +month - 1, +day);
+  const days = Math.round((changeDay - today) / (dayMinutes * 60_000));
+  if (days > 7) return { open, temporarilyClosed: false, transition: '', schedule: [] };
+  const when = days <= 0 ? '' : days === 1 ? ' tomorrow' : ` ${weekdays[new Date(changeDay).getUTCDay()]}`;
+  const transition = `${open ? 'Closes' : 'Opens'} ${formatTime(+hour * 60 + +minute, clock24h)}${when}`;
+  return { open, temporarilyClosed: false, transition, schedule: [] };
+}
