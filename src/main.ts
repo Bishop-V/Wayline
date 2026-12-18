@@ -43,7 +43,8 @@ import { createModeTimes, formatModeTime, noTripReason, travelModes } from './mo
 import type { ModeTime, TravelMode } from './mode-times';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
-import { placeHours } from './place-hours';
+import { placeHours, serverHoursStatus } from './place-hours';
+import type { ServerOpenState } from './place-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
@@ -54,7 +55,7 @@ import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './
 import { worldSearch } from './world-search';
 import {
   browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, serverOpenState,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -1289,6 +1290,8 @@ function openingHoursLabel(value: string, point: Point, now = new Date()) {
 
 /** What Suggest new hours does under a place's hours, kept beside the element so a redraw keeps it. */
 const hoursSuggestions = new WeakMap<HTMLElement, () => void>();
+/** The server's word on whether a place is open, for hours Wayline can't read itself, kept for redraws. */
+const serverHours = new WeakMap<HTMLElement, ServerOpenState>();
 
 function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   const summary = element('summary');
@@ -1310,7 +1313,14 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
       hours.append(schedule);
     }
   } else {
-    summary.append(element('span', '', 'Opening hours'));
+    // Hours too complex to read here, such as ones for public holidays, still say whether the
+    // place is open when the server has worked it out.
+    const server = serverHours.get(hours);
+    const status = server && serverHoursStatus(server, new Date(), clock24h);
+    const label = element('span');
+    if (status) renderHoursStatus(label, status);
+    else label.textContent = 'Opening hours';
+    summary.append(label);
     const schedule = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
     hours.append(summary, element('p', '', schedule));
   }
@@ -1339,6 +1349,13 @@ function addHoursRow(list: HTMLElement, value: string, place: Place) {
     hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
   }
   renderHoursSchedule(hours, value);
+  if (!placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone))) {
+    void serverOpenState(place).then((state) => {
+      if (!state || !hours.isConnected) return;
+      serverHours.set(hours, state);
+      renderHoursSchedule(hours, value);
+    });
+  }
   const closed = isTemporarilyClosed(place);
   addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours).classList.toggle('detail-closed-row', closed);
 }

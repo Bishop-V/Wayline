@@ -4,6 +4,8 @@ import { baseOsmReference, normalize, oneEdit, osmFeature, osmReference, placeCe
 export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset } from './region';
 import { openingStatusAt } from './place-hours';
+import type { ServerOpenState } from './place-hours';
+import { serverPlace, thisSite } from './server-api';
 
 export type Point = [number, number];
 export type PlaceBounds = [Point, Point];
@@ -150,6 +152,23 @@ async function catalogDetails(osm: string) {
 export function serverPlaceId(place: { id: string; osm?: string }) {
   const feature = osmFeature(place);
   return feature ? `osm:${feature.replace('/', ':')}` : undefined;
+}
+
+/**
+ * Whether this site's Wayline server says the place is open now, worked out from its hours in its
+ * own time zone. Nothing when the place isn't from OpenStreetMap, the server doesn't have it or
+ * can't be reached in 8 seconds, so a site without the places module just shows the hours.
+ */
+export async function serverOpenState(place: { id: string; osm?: string }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<ServerOpenState | undefined> {
+  const id = serverPlaceId(place);
+  if (!id) return;
+  const timeout = AbortSignal.timeout(8000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  try {
+    return (await serverPlace(thisSite(), id, { signal, fetch: options.fetch })).open ?? undefined;
+  } catch {
+    return;
+  }
 }
 
 export function placeReference(place: Place) {

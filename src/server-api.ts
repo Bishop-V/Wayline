@@ -10,6 +10,8 @@ export type Source = components['schemas']['Source'];
 export type Problem = components['schemas']['Problem'];
 export type PlaceReviews = components['schemas']['PlaceReviews'];
 export type PlacePhotos = components['schemas']['PlacePhotos'];
+export type PlaceDetails = components['schemas']['PlaceDetails'];
+export type OpenState = components['schemas']['OpenState'];
 
 /** The JSON body of a path's successful GET answer, or never when it has none. */
 type GetAnswer<P extends keyof paths> = paths[P] extends {
@@ -116,6 +118,10 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
     ...options,
     query: { lat: points.map(([, lat]) => lat.toFixed(3)).join(','), lon: points.map(([lon]) => lon.toFixed(3)).join(',') },
   });
+
+/** A place's details from `/places/{id}`, with whether it's open now, read in its own time zone. */
+export const serverPlace = (server: string | URL, id: string, options?: Options) =>
+  getJson(server, '/api/wayline/v1/places/{id}', { ...options, params: { id } });
 
 /** A place's reviews from Mangrove, newest first, with a summary of their ratings, from `/places/{id}/reviews`. */
 export const serverPlaceReviews = (server: string | URL, id: string, options?: Options) =>
