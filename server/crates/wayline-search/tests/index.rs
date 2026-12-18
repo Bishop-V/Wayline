@@ -24,7 +24,8 @@ fn tempfolder(name: &str) -> PathBuf {
     folder
 }
 
-fn build(name: &str) -> SearchIndex {
+/// Writes the test index into a new folder and gives the folder.
+fn write(name: &str) -> PathBuf {
     let folder = tempfolder(name);
     let mut writer = IndexWriter::create(&folder).expect("a new index");
     let berlin = [13.405, 52.52];
@@ -87,7 +88,57 @@ fn build(name: &str) -> SearchIndex {
         writer.add(entry).expect("adding an entry");
     }
     assert_eq!(writer.finish().expect("finishing"), entries.len() as u64);
-    SearchIndex::open(&folder).expect("opening the index")
+    folder
+}
+
+fn build(name: &str) -> SearchIndex {
+    SearchIndex::open(&write(name)).expect("opening the index")
+}
+
+/// Sets every file in `folder`, and the folder, to `mode`'s permissions.
+#[cfg(unix)]
+fn set_modes(folder: &std::path::Path, files: u32, folder_mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    for file in fs::read_dir(folder).expect("the index folder") {
+        let path = file.expect("a file").path();
+        fs::set_permissions(&path, fs::Permissions::from_mode(files)).expect("a file's mode");
+    }
+    fs::set_permissions(folder, fs::Permissions::from_mode(folder_mode))
+        .expect("the folder's mode");
+}
+
+/// The server may run as a user that can't write to the index, as a NixOS service does. Run as
+/// root, this passes either way, since root may write anywhere.
+#[cfg(unix)]
+#[test]
+fn opens_an_index_it_cannot_write_to() {
+    let folder = write("read-only");
+    let before: Vec<_> = fs::read_dir(&folder)
+        .expect("the index folder")
+        .map(|file| file.expect("a file").file_name())
+        .collect();
+    set_modes(&folder, 0o444, 0o555);
+
+    let opened = SearchIndex::open(&folder);
+    let after: Vec<_> = fs::read_dir(&folder)
+        .expect("the index folder")
+        .map(|file| file.expect("a file").file_name())
+        .collect();
+    set_modes(&folder, 0o644, 0o755);
+
+    let index = opened.expect("opening a read-only index");
+    assert_eq!(index.len(), 6);
+    assert_eq!(
+        ids(&search(&index, "burger eck", false, None)),
+        ["osm:node:3"]
+    );
+    // Opening wrote nothing, not even a lock file, so a read-only mount works too.
+    assert_eq!(
+        before.len(),
+        after.len(),
+        "files before: {before:?}, after: {after:?}"
+    );
+    let _ = fs::remove_dir_all(&folder);
 }
 
 fn search(index: &SearchIndex, text: &str, prefix: bool, near: Option<[f64; 2]>) -> Vec<Hit> {

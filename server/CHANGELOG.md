@@ -6,6 +6,20 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Upgrade steps
+
+- With the `places` module on, run `wayline-build` again before restarting: the place store is now version 4, and the server won't start with an older one ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+
+### Added
+
+- Place pages give the place's `time_zone` and whether it is `open` now, when that next changes and the hours' comment; `?at=` asks about another moment ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+- `GET /places/{id}/photos` (freely licensed photos from Wikimedia Commons) and `GET /places/{id}/reviews` (reviews and a star summary from Mangrove), with new `wikidata_url`, `commons_url`, `mangrove_url`, `cache_entries` and `http` settings for the places module ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+- The Nix package installs `wayline-build` beside `wayline` ([#161](https://github.com/Bishop-V/Wayline/pull/161)).
+
+### Fixed
+
+- The search index opens from a folder the server can't write to, as under the NixOS service ([#161](https://github.com/Bishop-V/Wayline/pull/161)).
+
 ## 0.1.0 - 2026-12-17
 
 The first release of the Rust server.

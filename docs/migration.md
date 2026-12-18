@@ -658,6 +658,45 @@ The Wayline server (`wayline serve`) now has numbered releases ([releases](backe
 
 **Updating** to a later release: read its section in [server/CHANGELOG.md](../server/CHANGELOG.md) and do any **Upgrade steps**, change the tag in `inputs.wayline.url`, then run `nix flake update wayline` and `nixos-rebuild switch`. `wayline version --check` says whether a newer release is out. `nixos-rebuild switch --rollback` goes back.
 
+## Search and place pages from the Wayline server
+
+The Wayline server can answer search, suggestions, what's here, and place and area pages from its own data: a search index and a place store that `wayline-build` writes from an OpenStreetMap extract. Place pages also say whether a place is open now in its own time zone, and list its photos from Wikimedia Commons and its reviews from Mangrove. The web app doesn't call these yet, so turning them on changes nothing for visitors. These steps follow [The Wayline server from releases](#the-wayline-server-from-releases) and need a release after 0.1.0, which puts `wayline-build` in the `wayline` package and adds open now, photos and reviews.
+
+1. **Build the data.** Any `.osm.pbf` extract works; the one the site's map data comes from is `.data/<region id>.osm.pbf` in the site's folder. On a host that also serves the site, run it at low priority. Each stage reruns only when its input changed, so running it again after a failure, or with a newer extract, picks up where it stopped.
+
+   ```sh
+   sudo mkdir -p /var/lib/wayline-data
+   sudo nice -n 19 ionice -c 3 wayline-build \
+     --extract /srv/data/wayline/.data/<region id>.osm.pbf \
+     --work /var/lib/wayline-data
+   ```
+
+   It writes `search/` (the index) and `places.sqlite` (the place store) there, with the files it builds them from. The server's service runs as its own user with a read-only system, so the folder must be readable by every user (the default) and outside `/home`.
+2. **Turn the modules on** in the host's configuration, beside the roles already there:
+
+   ```nix
+   services.wayline = {
+     roles = [ "context" "routing" "search" "places" ];
+     settings.modules.search.index = "/var/lib/wayline-data/search";
+     settings.modules.places.store = "/var/lib/wayline-data/places.sqlite";
+   };
+   ```
+
+   Then `nixos-rebuild switch`. The server won't start with `places` on and no place store, so build the data first.
+3. **After each new build**, run `sudo systemctl restart wayline`: the server reads the index and the store when it starts.
+
+The site's Caddy and preview server already pass `/api/wayline/` to the server, so nothing else changes.
+
+**Check:** with `<id>` a place from the first search result:
+
+```sh
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/search?q=<a café in the region>' | head -c 300
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>' | head -c 300
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>/photos' | head -c 300
+```
+
+The search answers with results `"found_in": "index"`, the place page has its `areas` and, when it has opening hours, `open`, and the photos answer a list (empty for a place with no Wikidata item or Commons category).
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
@@ -672,3 +711,4 @@ These steps were written from the repository, not run on the server:
 - Whether the server's OpenStreetMap extract (from BBBike by default) carries timestamps for "last edited".
 - Live calls to Transitous, Valhalla, OpenStreetMap and Wikimedia from the new code. None of these services was reachable from the machine the code was written on.
 - How the web app's unit and the host's flake are laid out on Wayline's own host, for [The Wayline server from releases](#the-wayline-server-from-releases).
+- The time and memory `wayline-build` takes for a large extract, such as a continent, for [Search and place pages from the Wayline server](#search-and-place-pages-from-the-wayline-server).
