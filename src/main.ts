@@ -43,7 +43,7 @@ import { createModeTimes, formatModeTime, noTripReason, travelModes } from './mo
 import type { ModeTime, TravelMode } from './mode-times';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
-import { placeHours, serverHoursStatus } from './place-hours';
+import { placeHours, placeHoursWithServer, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
@@ -2463,10 +2463,13 @@ function renderBrowseRows(places: Place[], append = false) {
       if (!card.isConnected) return;
       setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
       const hours = record.openingHours?.trim();
-      if (hours === '24/7') availability.append(element('span', 'hours-open', 'Open 24 hours'));
-      else if (hours) {
-        const label = openingHoursLabel(hours, record.point, now);
-        if (label) availability.append(label);
+      let openingLabel: HTMLElement | undefined;
+      if (hours === '24/7') {
+        openingLabel = element('span', 'hours-open', 'Open 24 hours');
+        availability.append(openingLabel);
+      } else if (hours) {
+        openingLabel = openingHoursLabel(hours, record.point, now);
+        if (openingLabel) availability.append(openingLabel);
       }
       const phone = record.phone ? phoneNumbers(record.phone).next().value?.number : undefined;
       if (phone) availability.append(availability.hasChildNodes() ? ' · ' + phone : phone);
@@ -2477,6 +2480,16 @@ function renderBrowseRows(places: Place[], append = false) {
         website.prepend(icon('globe'));
         actions.prepend(website);
       }
+      void serverOpenState(place).then((state) => {
+        if (!state || !card.isConnected) return;
+        const status = placeHoursWithServer(hours, state, new Date(), clock24h, zoneFromData(hoursZone(record.point)));
+        if (!status) return;
+        const label = element('span');
+        renderHoursStatus(label, status);
+        if (openingLabel) openingLabel.replaceWith(label);
+        else availability.prepend(label);
+        availability.hidden = false;
+      });
     });
     void placeRating(place).then((summary) => {
       if (!summary || !card.isConnected) return;

@@ -241,3 +241,9 @@ export function serverHoursStatus(state: ServerOpenState, now = new Date(), cloc
   const transition = `${open ? 'Closes' : 'Opens'} ${formatTime(+hour * 60 + +minute, clock24h)}${when}`;
   return { open, temporarilyClosed: false, transition, schedule: [] };
 }
+
+/** Prefer a current server answer, falling back to the place's hours when the server can't tell. */
+export function placeHoursWithServer(value: string | undefined, state: ServerOpenState | undefined, now = new Date(),
+  clock24h = false, timeZone?: string | null) {
+  return (state && serverHoursStatus(state, now, clock24h)) ?? (value ? placeHours(value, now, clock24h, timeZone) : undefined);
+}
