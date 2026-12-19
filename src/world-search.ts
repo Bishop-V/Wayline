@@ -3,7 +3,7 @@
 // site's Wayline server first, whose search reads its own data and then a worldwide geocoder, and falls back to
 // the older /api/geocode endpoint (a Photon geocoder over OpenStreetMap data) when the server has no search.
 import type { Place, Point } from './places';
-import { ServerProblem, serverSearch, thisSite } from './server-api';
+import { ServerProblem, serverSearch, serverSearchSuggest, thisSite } from './server-api';
 import type { SearchResult } from './server-api';
 
 type Properties = {
@@ -85,6 +85,18 @@ export function serverResultPlace(result: SearchResult): Place | undefined {
     ...(area ? { area } : {}),
     ...(result.type === 'address' ? { address: name } : {}),
   };
+}
+
+/** Suggestions from this site's index while typing, or undefined when its server can't answer. */
+export async function worldSuggestions(text: string, center: Point, limit = 5, signal?: AbortSignal): Promise<Place[] | undefined> {
+  try {
+    const answer = await serverSearchSuggest(thisSite(), {
+      q: text, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 10)),
+    }, { signal });
+    return answer.results.flatMap((result) => serverResultPlace(result) ?? []);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The server's answer, or undefined when this site's server has no search, so the older endpoint is asked. */

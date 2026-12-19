@@ -124,6 +124,10 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
 export const serverSearch = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/search', { ...options, query });
 
+/** Places, areas and addresses suggested while typing, from `/search/suggest`. */
+export const serverSearchSuggest = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/search/suggest', { ...options, query });
+
 /** A place's details from `/places/{id}`, with whether it's open now, read in its own time zone. */
 export const serverPlace = (server: string | URL, id: string, options?: Options) =>
   getJson(server, '/api/wayline/v1/places/{id}', { ...options, params: { id } });
