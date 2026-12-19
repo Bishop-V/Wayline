@@ -8,7 +8,7 @@
 // those roads share with every other road (osmium getparents), with no need to hold all roads in memory.
 import { spawnSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { driveSide } from '@rapideditor/country-coder';
@@ -373,6 +373,23 @@ export function markingCells(geometry) {
 }
 
 /**
+ * Writes one `n<id>` line per node for `osmium getparents`, a block at a time: across a continent the list is longer
+ * than the longest string JavaScript can hold.
+ */
+export async function writeNodeIds(path, ids, block = 65536) {
+  const file = await open(path, 'w');
+  try {
+    for (let start = 0; start < ids.length; start += block) {
+      const lines = Array.from(ids.subarray(start, start + block), (id) => 'n' + id);
+      await file.write(lines.join('\n') + '\n');
+    }
+    if (ids.length === 0) await file.write('\n');
+  } finally {
+    await file.close();
+  }
+}
+
+/**
  * Builds the markings from `extract`: one file per grid cell in `cellsDirectory`, plus cells.json, for the whole
  * extract, and the regional file `output`, limited to `bounds`.
  */
@@ -396,7 +413,7 @@ export async function prepareStreetMarkings({ osmium, extract, dataDir, output, 
       if (properties['@type'] === 'way' && laneLayout(properties)) for (const id of properties['@way_nodes']) table.add(id);
     }
     table.seal();
-    await writeFile(idFile, Array.from(table.ids(), (id) => 'n' + id).join('\n') + '\n');
+    await writeNodeIds(idFile, table.ids());
     run(osmium, ['getparents', extract, '-i', idFile, '-f', 'opl', '-o', parents, '-O']);
     const ways = async function* () { for await (const line of lines(parents)) { const way = oplWay(line); if (way) yield way; } };
     for await (const way of ways()) countArms(table, [way]);
