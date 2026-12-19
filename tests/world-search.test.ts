@@ -150,3 +150,35 @@ test('worldwide search asks the Wayline server first, and the older geocoder onl
     globalThis.fetch = async () => new Response('', { status: 404 });
   }
 });
+
+test('typing suggestions come from the Wayline suggestion endpoint and keep server places', async () => {
+  const [lon, lat] = inRegion;
+  const asked: string[] = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    asked.push(url.pathname);
+    assert.equal(url.searchParams.get('q'), 'Rivert');
+    assert.equal(url.searchParams.get('lat'), lat.toFixed(1));
+    assert.equal(url.searchParams.get('lon'), lon.toFixed(1));
+    assert.equal(url.searchParams.get('limit'), '5');
+    return Response.json({ results: [serverResult({
+      id: 'osm:node:5', name: 'Riverton', kind: 'city', type: 'place', lat, lon, areas: ['North Province'],
+    })], attribution: [] });
+  };
+  try {
+    const found = await world.worldSuggestions('Rivert', inRegion);
+    assert.deepEqual(found?.map(({ id, name }) => [id, name]), [['osm:node/5', 'Riverton']]);
+    assert.deepEqual(asked, ['/api/wayline/v1/search/suggest']);
+  } finally {
+    globalThis.fetch = async () => new Response('', { status: 404 });
+  }
+});
+
+test('typing suggestions fall back when the Wayline suggestion endpoint is unavailable', async () => {
+  globalThis.fetch = async () => new Response('', { status: 404 });
+  try {
+    assert.equal(await world.worldSuggestions('Rivert', inRegion), undefined);
+  } finally {
+    globalThis.fetch = async () => new Response('', { status: 404 });
+  }
+});

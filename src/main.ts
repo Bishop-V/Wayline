@@ -52,7 +52,7 @@ import { renderRows, resultRow, suggestionSubtitle } from './place-results';
 import { savedListsView } from './saved-lists-ui';
 import { shownSavedPlaces } from './saved-lists';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
-import { worldSearch } from './world-search';
+import { worldSearch, worldSuggestions } from './world-search';
 import {
   browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
   parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, serverOpenState,
@@ -2637,8 +2637,10 @@ async function loadSearchSuggestions(query: string) {
   currentSearch = controller;
   const coordinates = parseCoordinates(query);
   const bias = biasPoint();
+  const server = coordinates ? undefined : await worldSuggestions(query, bias, liveMatchLimit, controller.signal);
+  if (controller.signal.aborted) return;
   const result = coordinates ? (onMap(coordinates.point) ? [coordinates] : [])
-    : await searchPlaces(query, bias, [], liveMatchLimit).catch(() => []);
+    : server?.length ? server : await searchPlaces(query, bias, [], liveMatchLimit).catch(() => []);
   if (controller.signal.aborted || !draftingSearch) return;
   displayLiveMatches(result);
   // Then look beyond the region's own index, once typing pauses, unless a place nearby already has exactly that name.
@@ -2647,7 +2649,7 @@ async function loadSearchSuggestions(query: string) {
   if (controller.signal.aborted) return;
   const world = await placesWorldwide(query, bias);
   if (!world.length || controller.signal.aborted || !draftingSearch) return;
-  const merged = await searchPlaces(query, bias, world, liveMatchLimit).catch(() => result);
+  const merged = await searchPlaces(query, bias, [...result, ...world], liveMatchLimit).catch(() => result);
   if (!controller.signal.aborted && draftingSearch) displayLiveMatches(merged);
 }
 function refreshBrowseArea() {
