@@ -65,7 +65,7 @@ Everything later phases build on. No feature moves yet.
 2. `Module` trait, configuration loading and validation, the middleware stack, `/meta`, `/healthz`, `/readyz`, the privacy wrapper types and the logging and metrics setup ([operations](operations.md)).
 3. OpenAPI generation, `server/openapi.json`, the breaking-change check, and `clients/typescript` with a typed fetch wrapper in the web app. The types already carry what [federation](community-servers.md#what-the-port-builds-phase-by-phase) needs: the server document in `/meta` and at `/.well-known/wayline-server`, a `source` on every answer, namespaced ids with domain server ids, open CORS on public reads, and the `overlay` kind.
 4. The `wayline` command for operators (`init`, `check`, `doctor`, `serve`), a container image and an operator guide, so others can run a server ([federation](federation.md#running-your-own-server)).
-5. CI workflow for the server, `cargo xtask check`, and the docs skeleton: `server/AGENTS.md`, a guide per crate, and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
+5. CI workflow for the server, `cargo xtask check`, and the docs skeleton: a guide per crate and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
 6. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services. The module takes a list of roles per host and every engine address as a setting, so later hosts need no change to it ([many small servers](many-servers.md#what-this-changes-in-the-port-plan)).
 
 Done when the server runs on the live host, `/api/wayline/v1/meta` answers through Caddy, and CI checks the spec and the crate boundaries.
@@ -129,7 +129,7 @@ Desktop apps for Windows, macOS and Linux, well after the iOS app ships, on the 
 
 Work the plan wants after the port, mostly because today's hardware can't hold it yet. None of it blocks a phase.
 
-- **PostgreSQL with PostGIS.** Better for the long term (several servers writing accounts, replication, spatial queries in the database, live tile layers through Martin), but a database server is too much to add beside Valhalla and MOTIS on today's host. Once Wayline has a bigger server: add a PostgreSQL `AccountStore`, copy accounts and sync across once, and move place and area lookups into PostGIS. The plan keeps this small from the start ([storage](options.md#storage)).
+- **PostgreSQL with PostGIS as an option.** SQLite stays the default. PostgreSQL suits a big public server with many accounts and reviews, or one running several copies of the server at once (several writers, replication, spatial queries in the database, live tile layers through Martin), but a database server is too much for most hosts, today's included. When it's built: add a PostgreSQL `AccountStore` that an operator picks in settings, a one-time copy of accounts and sync for a server that switches, and PostGIS for place and area lookups on those servers. When is still to be decided. Until then, new server queries stay portable between the two ([storage](options.md#storage), [decision 0014](decisions/0014-sqlite-default-postgresql-option.md)).
 
 - **Delegated regional registries** for community servers, once one registry has too much to review ([community servers](community-servers.md#the-plan)).
 

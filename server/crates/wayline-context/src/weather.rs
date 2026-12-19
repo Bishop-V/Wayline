@@ -12,12 +12,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use wayline_kit::{ApiProblem, Upstream, UpstreamError};
+use wayline_kit::{ApiProblem, Cache, Upstream, UpstreamError};
 use wayline_model::{Provider, Weather};
 
 use crate::{
     Context,
-    cache::Cache,
     grid::{Cell, coordinate},
 };
 

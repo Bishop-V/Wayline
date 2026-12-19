@@ -1,9 +1,11 @@
 import type { Polygon } from 'geojson';
 import type { PracticalDetails } from './good-to-know';
-import { baseOsmReference, normalize, oneEdit, placeCell } from './place-index-fields';
-export { normalize } from './place-index-fields';
+import { baseOsmReference, normalize, oneEdit, osmFeature, osmReference, placeCell } from './place-index-fields';
+export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset } from './region';
 import { openingStatusAt } from './place-hours';
+import type { ServerOpenState } from './place-hours';
+import { serverPlace, thisSite } from './server-api';
 
 export type Point = [number, number];
 export type PlaceBounds = [Point, Point];
@@ -59,7 +61,6 @@ export type BrowseQuery = {
   priceLevel?: PriceLevel; minRating?: number;
 };
 
-const osmReference = /^(node|way|relation)\/\d+$/;
 const localPlaceId = /^(pois|places):\d+$/;
 
 export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
@@ -146,22 +147,32 @@ async function catalogDetails(osm: string) {
   return (await request.catch(() => undefined))?.[osm];
 }
 
+
+/** The place's id on a Wayline server, such as `osm:node:123`, for a place from OpenStreetMap. */
+export function serverPlaceId(place: { id: string; osm?: string }) {
+  const feature = osmFeature(place);
+  return feature ? `osm:${feature.replace('/', ':')}` : undefined;
+}
+
 /**
- * The OpenStreetMap feature behind a place. Places picked from the basemap carry it in their tile
- * id, so this works for any place on the map, not only those in the prepared place catalog.
+ * Whether this site's Wayline server says the place is open now, worked out from its hours in its
+ * own time zone. Nothing when the place isn't from OpenStreetMap, the server doesn't have it or
+ * can't be reached in 8 seconds, so a site without the places module just shows the hours.
  */
-export function osmFeature(place: Place) {
-  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1] ?? baseOsmReference(place.id);
-  return id && osmReference.test(id) ? id : undefined;
+export async function serverOpenState(place: { id: string; osm?: string }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<ServerOpenState | undefined> {
+  const id = serverPlaceId(place);
+  if (!id) return;
+  const timeout = AbortSignal.timeout(8000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  try {
+    return (await serverPlace(thisSite(), id, { signal, fetch: options.fetch })).open ?? undefined;
+  } catch {
+    return;
+  }
 }
 
 export function placeReference(place: Place) {
   return osmFeature(place) ?? (localPlaceId.test(place.id) ? place.id : undefined);
-}
-
-export function samePlace(a: Place, b: Place) {
-  const feature = osmFeature(a);
-  return a.id === b.id || (feature !== undefined && feature === osmFeature(b));
 }
 
 export async function placeDetails(place: Place, includeDetails = true) {

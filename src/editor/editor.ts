@@ -850,16 +850,15 @@ function createEditor(options: EditorOptions) {
     const user = signedInUser();
     const submit = button('Save to OpenStreetMap', () => undefined, 'primary-button editor-submit');
     submit.type = 'submit';
-    const canSave = () => Boolean(signedInUser()) && !errors.length && comment.trim().length >= 3 && !uploading;
-    if (user) account.append('Saving as ', element('strong', '', user.name));
+    const canSave = () => testServer && Boolean(signedInUser()) && !errors.length && comment.trim().length >= 3 && !uploading;
+    if (!testServer) account.textContent = 'Saving from the full map editor is only available on the test server for now. Open Wayline with ?osm=test to try it.';
+    else if (user) account.append('Saving as ', element('strong', '', user.name));
     else if (loginAvailable) {
       account.append('Sign in to OpenStreetMap to save. It’s free, and your edits stay here while you sign in. ');
       const login = button('Sign in', () => { signIn().catch((error: unknown) => { uploadError = contributionError(error); renderPanel(); }); }, 'editor-secondary');
       login.prepend(icon('log-in'));
       account.append(login);
-    } else account.textContent = testServer
-      ? 'Signing in to the test server isn’t set up yet, so these changes can’t be saved here.'
-      : 'Signing in to OpenStreetMap isn’t set up on this Wayline server, so these changes can’t be saved.';
+    } else account.textContent = 'Signing in to the test server isn’t set up yet, so these changes can’t be saved here.';
     submit.disabled = !canSave();
     if (errors.length) submit.title = 'Fix the problems above first.';
     else if (comment.trim().length < 3) submit.title = 'Describe your changes first.';

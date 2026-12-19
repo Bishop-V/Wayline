@@ -16,7 +16,7 @@ use std::{
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use tantivy::{
-    DocAddress, DocId, Score, SegmentReader, TantivyDocument, Term,
+    DocAddress, DocId, ReloadPolicy, Score, SegmentReader, TantivyDocument, Term,
     collector::TopDocs,
     query::{
         BooleanQuery, BoostQuery, ConstScoreQuery, FuzzyTermQuery, Occur, Query as TantivyQuery,
@@ -28,6 +28,8 @@ use tantivy::{
     },
     tokenizer::{AsciiFoldingFilter, LowerCaser, RemoveLongFilter, SimpleTokenizer, TextAnalyzer},
 };
+
+use crate::read_only::ReadOnlyDirectory;
 
 /// Bumped whenever the index's fields or the way text is split change. The server refuses an
 /// index with another version, since its queries would quietly miss.
@@ -307,7 +309,8 @@ pub struct SearchIndex {
 }
 
 impl SearchIndex {
-    /// Opens the index in `folder`, refusing one written with another schema version.
+    /// Opens the index in `folder` for reading, refusing one written with another schema
+    /// version. Nothing is written to the folder, so it may be read-only.
     pub fn open(folder: &Path) -> anyhow::Result<Self> {
         let version_path = folder.join(VERSION_FILE);
         let version: VersionRecord = serde_json::from_slice(
@@ -323,11 +326,17 @@ impl SearchIndex {
             version.schema,
             INDEX_SCHEMA_VERSION
         );
-        let index = tantivy::Index::open_in_dir(folder)
+        let directory = ReadOnlyDirectory::open(folder)
+            .with_context(|| format!("opening the search index in {}", folder.display()))?;
+        let index = tantivy::Index::open(directory)
             .with_context(|| format!("opening the search index in {}", folder.display()))?;
         index.tokenizers().register(TOKENIZER, analyzer());
         let fields = Fields::from_schema(&index.schema())?;
-        let reader = index.reader()?;
+        // The index never changes while it is served, so it is read once.
+        let reader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()?;
         Ok(Self {
             index,
             reader,

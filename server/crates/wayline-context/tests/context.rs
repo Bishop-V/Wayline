@@ -128,10 +128,15 @@ async fn fake_provider() -> (SocketAddr, Seen_) {
 }
 
 async fn module(address: SocketAddr) -> Router {
+    module_with_client(address, "app").await
+}
+
+async fn module_with_client(address: SocketAddr, client_id: &str) -> Router {
     let config = Config {
         weather_url: format!("http://{address}/forecast"),
         air_quality_url: format!("http://{address}/air"),
         wikimedia_token_url: format!("http://{address}/token"),
+        wikimedia_client_id: client_id.to_owned(),
         ..Config::default()
     };
     let shared = Shared::new().with_source(Source {
@@ -458,4 +463,50 @@ async fn a_provider_that_is_down_gives_upstream_unavailable() {
         !body.to_string().contains("127.0.0.1"),
         "the provider's address isn't shown"
     );
+}
+
+#[tokio::test]
+async fn wikimedia_token_answers_only_for_the_sites_own_app() {
+    let (address, seen) = fake_provider().await;
+    let form = "grant_type=authorization_code&code=the-code&client_id=someone-else&redirect_uri=https%3A%2F%2Felsewhere.example%2F&code_verifier=the-verifier";
+
+    let router = module(address).await;
+    let (status, _, body) = call(
+        &router,
+        visitor("POST", "/oauth/wikimedia/token", Body::from(form)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("this site's own app")
+    );
+
+    // A server that hasn't set its app doesn't offer the route at all.
+    let router = module_with_client(address, "").await;
+    let (status, _, _) = call(
+        &router,
+        visitor("POST", "/oauth/wikimedia/token", Body::from(form)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    assert_eq!(
+        seen.lock().unwrap_or_else(PoisonError::into_inner).calls,
+        0,
+        "Wikimedia isn't asked for another app"
+    );
+}
+
+#[test]
+fn a_client_id_with_spaces_is_refused() {
+    use wayline_kit::Validate;
+    let config = Config {
+        wikimedia_client_id: "two words".to_owned(),
+        ..Config::default()
+    };
+    assert!(config.validate().is_err());
+    assert!(Config::default().validate().is_ok());
 }

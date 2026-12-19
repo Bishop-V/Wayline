@@ -13,12 +13,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use wayline_kit::{ApiProblem, Upstream, UpstreamError};
+use wayline_kit::{ApiProblem, Cache, Upstream, UpstreamError};
 use wayline_model::{AirQuality, AirReading, Problem, ProblemKind, Provider};
 
 use crate::{
     Context,
-    cache::Cache,
     grid::{Cell, coordinate},
 };
 

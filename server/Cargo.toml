@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-or-later"
@@ -14,6 +14,7 @@ publish = false
 # Crates in this workspace. Which crate may depend on which is checked by `cargo xtask check`.
 wayline-model = { path = "crates/wayline-model" }
 wayline-kit = { path = "crates/wayline-kit" }
+wayline-places = { path = "crates/wayline-places" }
 wayline-accounts = { path = "crates/wayline-accounts" }
 wayline-context = { path = "crates/wayline-context" }
 wayline-search = { path = "crates/wayline-search" }
@@ -24,14 +25,20 @@ anyhow = "1"
 axum = "0.8"
 base64 = "0.22"
 bytes = "1"
+# Dates and times: the opening hours of a place, read in its own time zone.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
 httpdate = "1"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.3"
+opening-hours = { version = "2", default-features = false }
 osmpbf = "0.3"
 # Outbound HTTP for modules. TLS is rustls with the ring provider, so no OpenSSL or aws-lc.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "query", "form"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 scrypt = { version = "0.11", default-features = false }
+# Release versions: `cargo xtask release` and the update check in `wayline version --check`.
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -45,6 +52,9 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["catch-panic", "compression-br", "compression-gzip", "cors", "limit", "request-id", "util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+# The time zone at a point, for the data build. Its boundaries are bundled, so no download.
+tzf-rs = { version = "2.3", default-features = false, features = ["bundled"] }
+url = "2"
 utoipa = "6"
 
 [workspace.lints.rust]

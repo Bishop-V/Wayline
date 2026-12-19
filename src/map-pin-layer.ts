@@ -9,6 +9,7 @@ import {
   pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, resultPinColors, selectedPinColors, selectedPinDot, selectedPinPath, selectedPinSymbol,
 } from './poi-symbols';
 import type { Place, Point } from './places';
+import type { SavedMark } from './saved-lists';
 import { motionAllowed, playPinMotion, selectionMotion } from './pin-animation';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
@@ -23,8 +24,8 @@ const imagePrefix = 'wayline-pin:';
 const labelLineHeight = 16;
 
 type Glyph = Pick<Place, 'kind' | 'campus' | 'religion'>;
-/** `dot` is a result's small red dot, `red` a result's red pin with its category's icon. */
-type PinImage = { glyph: Glyph; theme: Theme; selected: boolean; dot?: boolean; red?: boolean };
+/** `dot` is a result's small red dot, `red` a result's red pin with its category's icon, `mark` a saved list's pin. */
+type PinImage = { glyph: Glyph; theme: Theme; selected: boolean; dot?: boolean; red?: boolean; mark?: SavedMark };
 export type PinProperties = {
   icon: string;
   name: string;
@@ -59,15 +60,17 @@ export function pinInk(color: string, theme: Theme) {
   return theme === 'dark' ? mixColor(color, '#ffffff', 0.38) : mixColor(color, '#171717', 0.92);
 }
 
-function pinShape(glyph: Glyph, selected: boolean, dot = false, red = false) {
+function pinShape(glyph: Glyph, selected: boolean, dot = false, red = false, mark?: SavedMark) {
   if (selected) return 'selected';
   if (dot) return 'result';
   if (red) return 'result-pin';
+  if (mark) return 'pin';
   return glyph.kind === 'parking' ? 'parking' : glyph.kind === 'bus_stop' ? 'bus' : 'pin';
 }
 
-export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean, dot = false, red = false) {
+export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean, dot = false, red = false, mark?: SavedMark) {
   if (dot && !selected) return `${imagePrefix}${theme}:result`;
+  if (mark && !selected) return `${imagePrefix}${theme}:saved:${mark.key}`;
   const faith = kind === 'place_of_worship' ? religion ?? '' : '';
   return `${imagePrefix}${theme}:${pinShape({ kind }, selected, false, red)}:${kind}:${campus ? 'campus' : ''}:${faith}`;
 }
@@ -84,6 +87,7 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
     const result = frame.resultKeys.has(id);
     const dot = frame.dotKeys.has(id) && !selected;
     const red = isResultPin(id, frame);
+    const mark = selected || dot || red ? undefined : frame.savedMarks.get(id);
     const drop = dot ? resultDotDrop : 0;
     const title = label.side === 'center' && !selected;
     const where = label.side === 'center' && selected ? 'right' : label.side;
@@ -98,12 +102,12 @@ export function pinFeatures(frame: PinFrame, theme: Theme, featureId: (key: stri
       id: featureId(id),
       geometry: { type: 'Point', coordinates: [...place.point] },
       properties: {
-        icon: title ? '' : pinImageId(place, theme, selected, dot, red),
+        icon: title && !mark ? '' : pinImageId(place, theme, selected, dot, red, mark),
         name: label.side ? label.text : '',
         detail: label.side && label.detail ? '\n' + label.detail : '',
         scale: title ? label.scale ?? 1 : 1,
         anchor, offset, iconOffset: [0, drop],
-        ink: selected || red ? themeColors[theme].selectedLabel : pinInk(poiSymbol(place.kind, place.campus).color, theme),
+        ink: selected || red ? themeColors[theme].selectedLabel : pinInk(mark?.color ?? poiSymbol(place.kind, place.campus).color, theme),
         dim: frame.emphasize && !result && !selected,
         top: result || selected,
         sort: selected ? 1 : 0,
@@ -189,10 +193,10 @@ function glyphPath(icon: IconNode) {
  * Draws a pin in the same 30 by 36 frame as the page-element pins, at the map's own pixel density. An image at
  * another density is resampled when drawn, which blurs it on 1.25x and 1.5x screens.
  */
-function drawPin({ glyph, theme, selected, dot, red }: PinImage, pixelRatio: number) {
+function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRatio: number) {
   const colors = themeColors[theme];
-  const shape = pinShape(glyph, selected, dot, red);
-  const color = shape === 'result-pin' ? resultPinColors.fill : poiSymbol(glyph.kind, glyph.campus).color;
+  const shape = pinShape(glyph, selected, dot, red, mark);
+  const color = shape === 'result-pin' ? resultPinColors.fill : mark?.color ?? poiSymbol(glyph.kind, glyph.campus).color;
   // Every pin, the selected one included, is drawn at one size.
   const scale = poiMarkerSize / 30 * pixelRatio;
   const canvas = document.createElement('canvas');
@@ -280,7 +284,7 @@ function drawPin({ glyph, theme, selected, dot, red }: PinImage, pixelRatio: num
   context.save();
   context.translate(7, 6.5);
   context.scale(16 / 24, 16 / 24);
-  const symbol = poiGlyph(glyph);
+  const symbol = mark?.glyph ?? poiGlyph(glyph);
   if ('icon' in symbol) {
     context.strokeStyle = ink;
     context.lineWidth = 2.25;
@@ -499,7 +503,8 @@ export function mapPinLayer(
       const selected = id === next.selectedKey;
       const dot = next.dotKeys.has(id) && !selected;
       const red = isResultPin(id, next);
-      ensureImage(pinImageId(place, theme, selected, dot, red), { glyph: place, theme, selected, dot, red });
+      const mark = selected || dot || red ? undefined : next.savedMarks.get(id);
+      ensureImage(pinImageId(place, theme, selected, dot, red, mark), { glyph: place, theme, selected, dot, red, mark });
     }
     source.setData(data);
   }
@@ -531,6 +536,7 @@ export function mapPinLayer(
     setStopNames: placement.setStopNames,
     setResults: placement.setResults,
     select: placement.select,
+    setSaved: placement.setSaved,
     /** Adds the pin source and layers on top of the current style; call after every style load. */
     addLayers(next: Theme) {
       theme = next;

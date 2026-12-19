@@ -1,6 +1,8 @@
 import { asset } from './region';
-import { osmFeature, placeReference } from './places';
+import { osmFeature, placeReference, serverPlaceId } from './places';
 import type { Place } from './places';
+import { serverPlaceReviews, thisSite } from './server-api';
+import type { PlaceReviews } from './server-api';
 
 export const reviewLicenses = {
   'CC-BY-4.0': { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' },
@@ -86,7 +88,34 @@ export function sortReviews(reviews: readonly Review[], order: ReviewSort): Revi
   return indexed.map(({ review }) => review);
 }
 
-export async function placeReviews(place: Place) {
+/** The reviews in a Wayline server's answer, in the form the place page shows. */
+export function reviewsFromServer(answer: PlaceReviews): Review[] {
+  return answer.reviews.flatMap((review) => {
+    if (!Object.hasOwn(reviewLicenses, review.license)) return [];
+    const shown: Review = { signature: review.signature, license: review.license as Review['license'] };
+    if (typeof review.rating === 'number') shown.rating = review.rating;
+    if (review.opinion) shown.opinion = review.opinion;
+    if (review.nickname) shown.nickname = review.nickname;
+    const issued = review.issued ? Date.parse(review.issued) : NaN;
+    if (Number.isFinite(issued)) shown.issued = Math.floor(issued / 1000);
+    return [shown];
+  });
+}
+
+/**
+ * A place's reviews: from this site's Wayline server, which asks Mangrove as the page opens,
+ * and otherwise from the reviews prepared with the site's data.
+ */
+export async function placeReviews(place: Place, options: { fetch?: typeof fetch } = {}) {
+  const id = serverPlaceId(place);
+  if (id) {
+    try {
+      const answer = await serverPlaceReviews(thisSite(), id, { signal: AbortSignal.timeout(8000), fetch: options.fetch });
+      return reviewsFromServer(answer);
+    } catch {
+      // Until every Wayline site runs the server's places module, and for places outside its data.
+    }
+  }
   return reviewsFor(await loadReviews(), place);
 }
 

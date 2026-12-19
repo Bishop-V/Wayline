@@ -1,7 +1,12 @@
 # The Wayline server as a small container image: one static `wayline` program on Alpine.
 #
 # Build from this folder: docker build -t wayline .
-# Run it with deploy/compose.yaml, which puts Caddy in front for HTTPS; RUNNING.md has the steps.
+# Run it with deploy/compose.yaml and deploy/compose.source.yaml, which put Caddy in front for
+# HTTPS; RUNNING.md has the steps. Released images are built from deploy/release.Dockerfile
+# instead, around the same binaries as the release downloads.
+#
+# `docker build --target binary --output type=local,dest=out .` writes just the program to
+# out/wayline; the release workflow builds its downloads that way.
 
 FROM rust:1.97.0-alpine AS build
 RUN apk add --no-cache musl-dev
@@ -12,6 +17,9 @@ WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p wayline-server --bin wayline \
     && cp target/release/wayline /wayline
+
+FROM scratch AS binary
+COPY --from=build /wayline /wayline
 
 FROM alpine:3.25
 RUN adduser -D -H -u 10001 wayline

@@ -1,6 +1,6 @@
 # SQLite now, PostgreSQL with PostGIS on a bigger server
 
-**Decided:** 14 December 2026. **Status:** in force.
+**Decided:** 14 December 2026. **Status:** replaced by [0014](0014-sqlite-default-postgresql-option.md) on 18 December 2026: SQLite stays the default, and PostgreSQL becomes an option for bigger servers rather than a move for everyone.
 
 ## Context
 

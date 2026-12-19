@@ -3,7 +3,8 @@
 //!
 //! The browser can't call Wikimedia's token endpoint itself, because it doesn't allow other
 //! web origins. The server passes the form on with its own `User-Agent` and nothing of the
-//! visitor's, and answers with only the token fields: no cookies, never cached.
+//! visitor's, and answers with only the token fields: no cookies, never cached. It does this
+//! only for the site's own Wikimedia app, so it can't be used to sign in to someone else's.
 
 use std::sync::Arc;
 
@@ -25,11 +26,21 @@ use crate::Context;
 pub(crate) struct Tokens {
     upstream: Upstream,
     url: String,
+    client_id: String,
 }
 
 impl Tokens {
-    pub(crate) fn new(upstream: Upstream, url: String) -> Self {
-        Self { upstream, url }
+    pub(crate) fn new(upstream: Upstream, url: String, client_id: String) -> Self {
+        Self {
+            upstream,
+            url,
+            client_id,
+        }
+    }
+
+    /// Whether the site's own client id is set, so the route can answer.
+    pub(crate) fn is_set_up(&self) -> bool {
+        !self.client_id.is_empty()
     }
 }
 
@@ -55,10 +66,16 @@ impl std::fmt::Debug for TokenForm {
 }
 
 impl TokenForm {
-    /// The fields passed on to Wikimedia, refusing a form that can't be a valid request.
-    fn fields(&self) -> Result<Vec<(&'static str, &str)>, ApiProblem> {
+    /// The fields passed on to Wikimedia, refusing a form that can't be a valid request or is
+    /// for another app than the site's own.
+    fn fields(&self, client_id: &str) -> Result<Vec<(&'static str, &str)>, ApiProblem> {
         let invalid =
             |detail: &str| ApiProblem(Problem::of(ProblemKind::InvalidRequest).with_detail(detail));
+        if self.client_id != client_id {
+            return Err(invalid(
+                "This server finishes Wikimedia sign-ins only for this site's own app.",
+            ));
+        }
         let mut fields = vec![
             ("grant_type", self.grant_type.as_str()),
             ("client_id", self.client_id.as_str()),
@@ -104,8 +121,9 @@ struct TokenAnswer {
 ///
 /// Trades a Wikimedia sign-in code (or a refresh token) for an access token, for uploading
 /// photos to Wikimedia Commons in the person's name. The body is the standard OAuth 2.0 token
-/// form with PKCE, as `application/x-www-form-urlencoded`. The answer is never cached and sets
-/// no cookies.
+/// form with PKCE, as `application/x-www-form-urlencoded`. Only the site's own Wikimedia app
+/// can sign in this way, and a server that hasn't set its client id answers 404. The answer is
+/// never cached and sets no cookies.
 #[utoipa::path(
     post,
     path = "/api/wayline/v1/oauth/wikimedia/token",
@@ -116,7 +134,8 @@ struct TokenAnswer {
     ),
     responses(
         (status = 200, description = "The access token", body = WikimediaToken),
-        (status = 400, description = "An incomplete form, or Wikimedia refused the code", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 400, description = "An incomplete form, another app's client id, or Wikimedia refused the code", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 404, description = "This server hasn't set its Wikimedia app, so it doesn't finish sign-ins", body = wayline_model::Problem, content_type = "application/problem+json"),
         (status = 503, description = "Wikimedia couldn't be reached", body = wayline_model::Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -124,8 +143,8 @@ pub(crate) async fn token(
     State(context): State<Arc<Context>>,
     Form(form): Form<TokenForm>,
 ) -> Result<Response, ApiProblem> {
-    let fields = form.fields()?;
     let tokens = &context.tokens;
+    let fields = form.fields(&tokens.client_id)?;
     let response = tokens
         .upstream
         .post(&tokens.url)

@@ -1,4 +1,5 @@
-//! The `place-store` stage: the read-only SQLite place store the server answers from.
+//! The `place-store` stage: the read-only SQLite place store the server answers from. Its
+//! tables and version are defined in the `places` module, beside the reader.
 
 use std::{
     fs::File,
@@ -24,63 +25,8 @@ use crate::{
 /// The file this stage writes in the work folder.
 pub const PLACE_STORE_FILE: &str = "places.sqlite";
 
-/// Stored as SQLite's `user_version`, so a reader can refuse a store it doesn't understand.
-pub const PLACE_STORE_SCHEMA_VERSION: i64 = 3;
-
-/// Sets `user_version` to [`PLACE_STORE_SCHEMA_VERSION`]; a test checks the two agree.
-const SET_SCHEMA_VERSION: &str = "PRAGMA user_version = 3";
-
-const SCHEMA: &[&str] = &[
-    "CREATE TABLE places (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        lon REAL NOT NULL,
-        lat REAL NOT NULL,
-        area_m2 INTEGER,
-        address TEXT,
-        street TEXT,
-        house_number TEXT,
-        religion TEXT,
-        is_shop INTEGER NOT NULL,
-        campus INTEGER NOT NULL,
-        check_date TEXT,
-        last_edited TEXT,
-        wikidata TEXT,
-        aliases TEXT NOT NULL,
-        tags TEXT NOT NULL,
-        areas TEXT NOT NULL
-    )",
-    "CREATE INDEX places_by_kind ON places(kind)",
-    "CREATE INDEX places_by_position ON places(lat, lon)",
-    "CREATE INDEX places_by_wikidata ON places(wikidata) WHERE wikidata IS NOT NULL",
-    "CREATE TABLE areas (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        level INTEGER NOT NULL,
-        lon REAL NOT NULL,
-        lat REAL NOT NULL,
-        wikidata TEXT,
-        aliases TEXT NOT NULL,
-        parents TEXT NOT NULL,
-        polygons TEXT NOT NULL
-    )",
-    "CREATE VIRTUAL TABLE areas_by_bounds USING rtree(area, west, east, south, north)",
-    "CREATE TABLE addresses (
-        id TEXT PRIMARY KEY,
-        house_number TEXT NOT NULL,
-        street TEXT NOT NULL,
-        place TEXT,
-        unit TEXT,
-        postcode TEXT,
-        city TEXT,
-        lon REAL NOT NULL,
-        lat REAL NOT NULL,
-        areas TEXT NOT NULL
-    )",
-    "CREATE INDEX addresses_by_position ON addresses(lat, lon)",
-    "CREATE INDEX addresses_by_street ON addresses(street, house_number)",
-];
+/// The place store's version, defined by its reader in the `places` module.
+pub use wayline_places::STORE_SCHEMA_VERSION as PLACE_STORE_SCHEMA_VERSION;
 
 /// Reads `places.jsonl` and writes `places.sqlite`.
 #[derive(Debug, Clone, Copy)]
@@ -92,7 +38,7 @@ impl Stage for PlaceStore {
     }
 
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -132,7 +78,8 @@ async fn write_store(
         .journal_mode(SqliteJournalMode::Off)
         .synchronous(SqliteSynchronous::Off);
     let mut connection = SqliteConnection::connect_with(&options).await?;
-    for statement in SCHEMA {
+    // The tables are defined beside their reader, so the server and the build agree.
+    for statement in wayline_places::STORE_SCHEMA {
         sqlx::query(*statement).execute(&mut connection).await?;
     }
 
@@ -171,6 +118,9 @@ async fn write_store(
             .await?;
     }
 
+    // The time zone at each place, so the server can read its opening hours. The boundaries
+    // come with the build program, made from OpenStreetMap by timezone-boundary-builder.
+    let zones = tzf_rs::DefaultFinder::new();
     let mut count = 0_u64;
     for line in BufReader::new(File::open(source)?).lines() {
         let line = line?;
@@ -182,8 +132,8 @@ async fn write_store(
         sqlx::query(
             "INSERT INTO places (id, name, kind, lon, lat, area_m2, address, street,
                 house_number, religion, is_shop, campus, check_date, last_edited, wikidata,
-                aliases, tags, areas)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                time_zone, aliases, tags, areas)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&place.id)
         .bind(&place.name)
@@ -200,6 +150,7 @@ async fn write_store(
         .bind(&place.check_date)
         .bind(&place.last_edited)
         .bind(&place.wikidata)
+        .bind(time_zone(&zones, place.point))
         .bind(serde_json::to_string(&place.aliases)?)
         .bind(serde_json::to_string(&place.tags)?)
         .bind(serde_json::to_string(
@@ -247,9 +198,12 @@ async fn write_store(
     }
     transaction.commit().await?;
 
-    sqlx::query(SET_SCHEMA_VERSION)
-        .execute(&mut connection)
-        .await?;
+    // A number from the places module, not outside text, so it is safe in the statement.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "PRAGMA user_version = {PLACE_STORE_SCHEMA_VERSION}"
+    )))
+    .execute(&mut connection)
+    .await?;
     sqlx::query("ANALYZE").execute(&mut connection).await?;
     sqlx::query("VACUUM").execute(&mut connection).await?;
     connection.close().await?;
@@ -259,4 +213,10 @@ async fn write_store(
         "place store written"
     );
     Ok(())
+}
+
+/// The IANA time zone at a point, or `None` out at sea.
+fn time_zone(zones: &tzf_rs::DefaultFinder, [lon, lat]: [f64; 2]) -> Option<String> {
+    let name = zones.get_tz_name(lon, lat);
+    (!name.is_empty()).then(|| name.to_owned())
 }

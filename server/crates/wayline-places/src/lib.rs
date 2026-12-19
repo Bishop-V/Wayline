@@ -1,0 +1,82 @@
+//! The `places` module: place and area pages from the place store the data build writes. See
+//! `README.md` for what it serves.
+//!
+//! Layer 2. See `docs/backend/data.md` and `docs/backend/port-plan.md`.
+
+mod config;
+mod hours;
+mod photos;
+mod reviews;
+mod routes;
+mod store;
+
+use std::{path::PathBuf, sync::Arc};
+
+use axum::Router;
+use wayline_kit::{Module, Readiness, Shared};
+use wayline_model::Source;
+
+pub use config::Config;
+pub use store::{PlaceStore, STORE_SCHEMA, STORE_SCHEMA_VERSION, StoredArea, StoredPlace};
+
+/// The `places` module, built once from its settings section.
+pub struct Places {
+    source: Source,
+    store: PlaceStore,
+    photos: photos::Photos,
+    reviews: reviews::Reviews,
+}
+
+impl std::fmt::Debug for Places {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Places")
+            .field("store", &self.store)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Module for Places {
+    const NAME: &'static str = "places";
+    type Config = Config;
+
+    async fn build(config: Self::Config, shared: &Shared) -> anyhow::Result<Self> {
+        let store = PlaceStore::open(&PathBuf::from(&config.store)).await?;
+        let photos = photos::Photos::new(
+            shared.upstream("wikidata", &config.http)?,
+            shared.upstream("commons", &config.http)?,
+            config.wikidata_url,
+            config.commons_url,
+            config.cache_entries,
+        );
+        let reviews = reviews::Reviews::new(
+            shared.upstream("mangrove", &config.http)?,
+            config.mangrove_url,
+            config.cache_entries,
+        );
+        Ok(Self {
+            source: shared.source().clone(),
+            store,
+            photos,
+            reviews,
+        })
+    }
+
+    fn routes(self: &Arc<Self>) -> Router {
+        routes::router(Arc::clone(self))
+    }
+
+    async fn ready(&self) -> Readiness {
+        // Photos and reviews depend on Wikimedia and Mangrove; when one is down, only its endpoint
+        // says so.
+        if self.store.ping().await {
+            Readiness::Ready
+        } else {
+            Readiness::NotReady("the place store can't be read".to_owned())
+        }
+    }
+}
+
+/// This module's part of the API description. The server merges it into its own.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    routes::openapi()
+}

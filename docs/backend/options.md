@@ -110,9 +110,9 @@ The hardest choice, because search is Wayline's main product feature and must al
 | **SQLite (pick)** | No server to run or back up separately, one file per store, fast reads, already used by today's accounts. The same schema runs inside packs on phones. Write-ahead log handles our write load easily | One writer at a time per file, and only one machine can write. Spatial queries need our own R-tree instead of PostGIS |
 | PostgreSQL with PostGIS | Rich spatial queries, many writers, replication. Catenary and Nominatim use it | A database server on the host, more memory, separate backups and upgrades. Little of our data needs writes: search and places are read-only releases |
 
-**Decision:** SQLite while Wayline runs on today's server, and PostgreSQL with PostGIS once it has a bigger one, which is better for the long term. PostgreSQL is a [long-term item](port-plan.md#long-term-after-the-port).
+**Decision:** SQLite by default on every server. PostgreSQL with PostGIS is an option for servers that outgrow it, such as a big public server with many accounts and reviews or one running several copies of the server at once. Most servers will never need it. When it's built is a [long-term item](port-plan.md#long-term-after-the-port) ([decision 0014](decisions/0014-sqlite-default-postgresql-option.md)).
 
-**Keeping that move small:** accounts and sync go through the `AccountStore` trait and use [sqlx](https://github.com/launchbadge/sqlx), which speaks both SQLite and PostgreSQL. Their SQL sticks to what both databases support, and schema changes are numbered migration files. Moving then means a PostgreSQL implementation of the trait, a one-time copy of the data, and PostGIS taking over spatial lookups from the in-memory index.
+**Keeping that option small:** accounts and sync go through the `AccountStore` trait and use [sqlx](https://github.com/launchbadge/sqlx), which speaks both SQLite and PostgreSQL. Their SQL sticks to what both databases support, and schema changes are numbered migration files. Adding it then means a PostgreSQL implementation of the trait, a one-time copy of the data for a server that switches, and PostGIS taking over spatial lookups from the in-memory index on those servers.
 
 ## Street routing engine
 

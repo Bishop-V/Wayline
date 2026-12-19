@@ -12,7 +12,7 @@ All lookups are anonymous, send no cookies or referrer, and run only when the Ov
 ## What an upload contains
 
 - The file, uploaded with the contributor's account through the Commons Action API (`action=upload`), with the summary "Photo of *place*, uploaded with Wayline".
-- A file page with `{{Information}}` (description, date taken, `{{own}}`, the contributor as author), `{{Object location}}` at the place's coordinates, a link to the place on OpenStreetMap and Wikidata, `{{self|cc-by-sa-4.0}}`, and the categories the contributor chose. The place's Commons category is suggested when Wikidata has one.
+- A file page with `{{Information}}` (description, date taken, `{{own}}`, the contributor as author), `{{Object location}}` at the place's coordinates, a link to the place's Wikidata item, `{{self|cc-by-sa-4.0}}`, and the categories the contributor chose. The place's Commons category is suggested when Wikidata has one. The page links to no other website: Commons can ask a new account to solve a CAPTCHA before it saves a page that adds one, and an upload from Wayline has no way to show it.
 - When the place has a Wikidata item, a caption and a "depicts" (P180) statement, so other tools can find the photo. If that step fails the upload still stands.
 
 The dialog explains the Commons rules before sign-in: own photos only, the licence is public and permanent, people, artwork and screens shouldn't be the subject, and location data in the file is published.
@@ -41,7 +41,7 @@ This needs the maintainer's own Wikimedia account and is done once per site addr
    - **Allowed IP ranges:** leave the defaults.
    - Read and accept the developer agreement.
 3. Submit. Copy the **client application key** (client ID). Wikimedia also shows a secret; Wayline does not use it.
-4. Put the client ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`.
+4. Put the client ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`. Where the site runs a Wayline server, put the same client ID in its settings as `wikimedia_client_id` under `[modules.context]`: the server finishes sign-ins only for that app.
 5. Deploy the build and the updated Caddyfile, then reload Caddy.
 
 Until an OAuth administrator approves the app, only the account that registered it can sign in. That is enough to test the whole flow. Approval usually takes a few days; the [OAuth app guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) explain what reviewers check, and non-confidential OAuth 2 clients are an accepted case for browser apps.

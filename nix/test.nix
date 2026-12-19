@@ -35,5 +35,6 @@
     assert "maps.example.org" in known, known
     machine.succeed("curl --fail -s http://127.0.0.1:8101/metrics | grep -q wayline_")
     machine.succeed("wayline check --config /etc/wayline/wayline.toml")
+    machine.succeed("wayline-build --version")
   '';
 }

@@ -18,6 +18,10 @@ Run `npm run data:prepare -- --areas` to extract area boundaries from OpenStreet
 
 Run `npm run data:prepare -- --details` to extract traffic lights, public restrooms, parking lots and parking aisles from OpenStreetMap with Osmium. The basemap leaves them out, so the map draws them from `public/maps/map-details.geojson` at street zooms. Rebuilding the place catalog also refreshes them. To cover more than the region, see [Adding traffic lights and parking](migration.md#adding-traffic-lights-and-parking).
 
+## Lane lines and crosswalks
+
+The same `--details` run builds street markings: lines between lanes from `lanes` (with `lanes:forward`, `lanes:backward` and `lanes:both_ways`), lane arrows from `turn:lanes`, and crosswalks mapped only as a `highway=crossing` point on a road with lane tags. It keeps only roads with lane tags and crosswalks from the extract, then asks Osmium (`getparents`) for every road that shares a node with them to find the junctions where the lines stop, so a continent's extract stays light. The web map loads `public/maps/street-markings/` (0.05° cells) near street level; the Android app and offline packs use `public/maps/street-markings.geojson`, limited to the region. Crosswalks mapped as footways come from the basemap. See [Adding lane lines and crosswalks](migration.md#adding-lane-lines-and-crosswalks).
+
 ## Main roads when zoomed out
 
 The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. Run `npm run data:prepare -- --main-roads` (or `--details`, which builds them too) to cut motorways, trunk roads and primary roads from the OpenStreetMap extract with Osmium into `public/maps/main-roads.pmtiles`, a small archive for zooms 3 to 8. The build picks it up and both maps draw it below zoom 9. A regional offline pack includes it. To cover more than the region, see [Main roads when zoomed out](migration.md#main-roads-when-zoomed-out).

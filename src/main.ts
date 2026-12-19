@@ -43,16 +43,19 @@ import { createModeTimes, formatModeTime, noTripReason, travelModes } from './mo
 import type { ModeTime, TravelMode } from './mode-times';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
-import { placeHours } from './place-hours';
+import { placeHours, serverHoursStatus } from './place-hours';
+import type { ServerOpenState } from './place-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
+import { savedListsView } from './saved-lists-ui';
+import { shownSavedPlaces } from './saved-lists';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import { worldSearch } from './world-search';
 import {
   browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, serverOpenState,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -69,6 +72,13 @@ import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell } from './weather';
+
+declare global {
+  interface Window {
+    __waylineRenderer?: 'maplibre' | 'leaflet';
+    __waylineReady?: () => Promise<void>;
+  }
+}
 
 initializeIcons();
 
@@ -210,7 +220,6 @@ const routeSuggestionStatus = byId('route-suggestion-status');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
 /** Travel times on the mode tabs for the trip in the form. */
 const modeTimes = createModeTimes<Journey>({ onChange: showModeTime });
-let saved = readLocal<Place[]>('saved', []);
 const savedHistory = readLocal<RecentSearch[]>('recent-searches', []);
 let recentSearches = Array.isArray(savedHistory) ? savedHistory : [];
 let renderedRecentSearches: RecentSearch[] | undefined;
@@ -255,6 +264,25 @@ let rankedResults: Place[] = [];
 let resultsComplete = false;
 let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
+const savedLists = savedListsView({
+  read: () => ({ stored: readLocal<unknown>('saved-lists', null), legacy: readLocal<unknown>('saved', []) }),
+  store: (state) => storeLocal('saved-lists', state),
+  panel: byId('saved-lists'),
+  status: savedStatus,
+  open: (place) => selectPlace(place),
+  changed() {
+    pushSavedPins();
+    if (view === 'saved') {
+      const current = selected;
+      if (current && !savedLists.panelPlaces().some((place) => samePlace(place, current))) byId('saved-detail').hidden = true;
+      syncResultPins();
+    }
+  },
+});
+// Places on lists shown on the map keep their list's pin at every zoom.
+function pushSavedPins() {
+  mapView?.setSavedPins(shownSavedPlaces(savedLists.state));
+}
 let hoverPreview: MapPlaceHover | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
@@ -411,7 +439,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? explorePins : view === 'saved' ? saved : view === 'recents' ? recents.places() : routeAlongPins;
+  const places = view === 'explore' ? explorePins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -609,10 +637,9 @@ function applyTheme() {
   gallery.refreshTheme();
 }
 function renderSaved() {
-  savedStatus.textContent = saved.length ? '' : 'Save a place from its details to find it here.';
+  savedLists.render();
   const current = selected;
-  if (current && !saved.some((place) => samePlace(place, current))) byId('saved-detail').hidden = true;
-  renderRows(byId('saved-list'), saved, (place) => selectPlace(place));
+  if (current && !savedLists.panelPlaces().some((place) => samePlace(place, current))) byId('saved-detail').hidden = true;
 }
 function formatPoint(point: Point) {
   return point[1].toFixed(5) + ', ' + point[0].toFixed(5);
@@ -1270,6 +1297,8 @@ function openingHoursLabel(value: string, point: Point, now = new Date()) {
 
 /** What Suggest new hours does under a place's hours, kept beside the element so a redraw keeps it. */
 const hoursSuggestions = new WeakMap<HTMLElement, () => void>();
+/** The server's word on whether a place is open, for hours Wayline can't read itself, kept for redraws. */
+const serverHours = new WeakMap<HTMLElement, ServerOpenState>();
 
 function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
   const summary = element('summary');
@@ -1291,7 +1320,14 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
       hours.append(schedule);
     }
   } else {
-    summary.append(element('span', '', 'Opening hours'));
+    // Hours too complex to read here, such as ones for public holidays, still say whether the
+    // place is open when the server has worked it out.
+    const server = serverHours.get(hours);
+    const status = server && serverHoursStatus(server, new Date(), clock24h);
+    const label = element('span');
+    if (status) renderHoursStatus(label, status);
+    else label.textContent = 'Opening hours';
+    summary.append(label);
     const schedule = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
     hours.append(summary, element('p', '', schedule));
   }
@@ -1320,6 +1356,13 @@ function addHoursRow(list: HTMLElement, value: string, place: Place) {
     hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
   }
   renderHoursSchedule(hours, value);
+  if (!placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone))) {
+    void serverOpenState(place).then((state) => {
+      if (!state || !hours.isConnected) return;
+      serverHours.set(hours, state);
+      renderHoursSchedule(hours, value);
+    });
+  }
   const closed = isTemporarilyClosed(place);
   addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours).classList.toggle('detail-closed-row', closed);
 }
@@ -1610,31 +1653,7 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
 }
 
 function savePlaceButton(place: Place, notice: HTMLElement, compact = false) {
-  const button = action('', 'bookmark', () => {
-    const isSaved = saved.some((item) => samePlace(item, place));
-    const next = isSaved ? saved.filter((item) => !samePlace(item, place)) : [...saved, place];
-    if (!storeLocal('saved', next)) {
-      notice.textContent = 'This browser could not store the place.';
-      return;
-    }
-    saved = next;
-    update(!isSaved);
-    if (view === 'saved') {
-      renderSaved();
-      syncResultPins();
-    }
-  });
-  function update(isSaved: boolean) {
-    const label = isSaved ? 'Saved' : 'Save';
-    button.setAttribute('aria-pressed', String(isSaved));
-    if (compact) {
-      setControlLabel(button, label);
-    } else {
-      button.lastChild!.textContent = label;
-    }
-  }
-  update(saved.some((item) => samePlace(item, place)));
-  return button;
+  return savedLists.saveButton(place, notice, compact);
 }
 
 function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], overview: PlaceOverview | undefined) {
@@ -2079,7 +2098,7 @@ function clickMap(point: Point, place?: Place, fly = true, keyboard = false) {
     showDroppedPin(pin(point), false);
     return;
   }
-  if (view !== 'explore' && (view !== 'saved' || !saved.some((item) => samePlace(item, place)))) {
+  if (view !== 'explore' && (view !== 'saved' || !savedLists.panelPlaces().some((item) => samePlace(item, place)))) {
     switchView('explore', !isPanelCollapsed());
   }
   selectPlace(place, fly, undefined, keyboard);
@@ -2378,7 +2397,7 @@ function showRouteSuggestions(side: Endpoint) {
     routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
   };
   if (!query) {
-    showPlaces(saved);
+    showPlaces(savedLists.allPlaces());
     return;
   }
   showPlaces([]);
@@ -4311,6 +4330,7 @@ async function startMap() {
   try {
     const { createMap } = await import('./map-view');
     mapView = createMap(theme, click, hover, start);
+    pushSavedPins();
     container.dataset.renderer = 'webgl';
   } catch (error) {
     console.warn('Wayline is switching to the 2D map.', error);
@@ -4320,6 +4340,7 @@ async function startMap() {
       const initialTheme = theme;
       mapView = await createCanvasMap(initialTheme, click, hover, start);
       if (theme !== initialTheme) mapView.setTheme(theme);
+      pushSavedPins();
       container.dataset.renderer = 'canvas';
     } catch (fallbackError) {
       console.error('Wayline could not start the 2D map.', fallbackError);
@@ -4328,6 +4349,12 @@ async function startMap() {
       return;
     }
   }
+  window.__waylineRenderer = container.dataset.renderer === 'webgl' ? 'maplibre' : 'leaflet';
+  window.__waylineReady = async () => {
+    await document.fonts.ready;
+    if (window.__waylineRenderer === 'maplibre') await mapView?.waitUntilIdle?.();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  };
   const scale = container.querySelector('.map-scale-bar');
   if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));

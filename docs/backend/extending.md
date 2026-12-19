@@ -62,7 +62,7 @@ Example: `GET /places/{id}/hours`, returning a place's opening hours for the nex
 1. `cargo xtask new-module <name>` creates `server/crates/wayline-<name>/` with `Cargo.toml`, `lib.rs` implementing `Module`, `config.rs`, `routes.rs`, `service.rs`, `README.md` from the guide template, and tests. It also does the wiring: the crate's layer in `xtask/src/boundaries.rs`, its line in `build_modules` in `wayline-server/src/modules.rs` (the one place where modules are built and the traits they need are passed in), its API description merged in `wayline-server/src/lib.rs`, the workspace and server `Cargo.toml` lines, and a commented section in `server/config/wayline.example.toml`, so it stays switched off until a server turns it on. The new crate passes `cargo xtask check` as generated.
 2. Fill in its `README.md` and settings, then add endpoints with `cargo xtask new-endpoint`.
 3. If it needs another module's data, add a trait in `wayline-kit` and have `wayline-server` pass the implementation in. Never depend on the other module's crate.
-4. Add it to the module table in [the finished system](design.md#modules) and to `server/AGENTS.md`.
+4. Add it to the module table in [the finished system](design.md#modules).
 
 ## Add a data source
 
@@ -81,7 +81,7 @@ Example: lists of saved places shared between people.
 
 1. `cargo xtask new-migration accounts shared-lists` creates a numbered file in `server/crates/wayline-accounts/migrations/`. Only the owning module touches its tables.
 2. Migrations only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
-3. Write SQL that both SQLite and PostgreSQL accept, so the planned move to PostgreSQL needs no rewrite: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
+3. Write SQL that both SQLite and PostgreSQL accept, so the planned PostgreSQL option needs no rewrite: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
 4. Use sqlx's checked queries, and run `cargo xtask db-prepare` to refresh the committed query data so builds without a database still compile.
 5. Test with a fresh database per test.
 6. If the data is personal, say so in the crate's guide, and hold it in `Private<T>` in code.

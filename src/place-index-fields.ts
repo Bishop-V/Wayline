@@ -10,6 +10,22 @@ export function baseOsmReference(id: string) {
   return Number.isSafeInteger(encoded) && type ? `${type}/${encoded % 2 ** 44}` : undefined;
 }
 
+export const osmReference = /^(node|way|relation)\/\d+$/;
+
+/**
+ * The OpenStreetMap feature behind a place. Places picked from the basemap carry it in their tile
+ * id, so this works for any place on the map, not only those in the prepared place catalog.
+ */
+export function osmFeature(place: { id: string; osm?: string }) {
+  const id = place.osm ?? place.id.match(/^(?:motis|osm):(.+)$/)?.[1] ?? baseOsmReference(place.id);
+  return id && osmReference.test(id) ? id : undefined;
+}
+
+export function samePlace(a: { id: string; osm?: string }, b: { id: string; osm?: string }) {
+  const feature = osmFeature(a);
+  return a.id === b.id || (feature !== undefined && feature === osmFeature(b));
+}
+
 const streetWords: Record<string, string> = {
   ave: 'avenue', blvd: 'boulevard', cres: 'crescent', dr: 'drive', hwy: 'highway',
   rd: 'road', st: 'street', tr: 'trail', northwest: 'nw', northeast: 'ne', southwest: 'sw', southeast: 'se',

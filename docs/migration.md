@@ -12,6 +12,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 | Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
+| Lane lines and crosswalks | A `street-markings/` folder and `street-markings.geojson` built from the OpenStreetMap extract by the `--details` run, then a rebuild. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -319,6 +320,29 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.p
 
 Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
 
+## Adding lane lines and crosswalks
+
+Up close, the map draws a thin line between the lanes of roads that OpenStreetMap tags with a lane count, an arrow in each turn lane before a junction, and crosswalks over the road. Lane lines and arrows come from `public/maps/street-markings/`, built by the same `--details` run as the traffic lights. Without it, the map works as before, with crosswalks over the road but no lane lines or arrows.
+
+1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`). It needs `osmium getparents`, which Osmium has had since version 1.13.
+2. Run the details build again from the widest extract the server has; if the extract is already in `.data`, give its path instead of the URL:
+
+   ```sh
+   npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   ```
+
+   Besides the traffic lights, it now prints how many stretches of lane lines, lane arrows and crosswalks it drew, and how many grid cells it wrote. It reads the extract twice more: once to keep the roads with lane tags and the crosswalks, and once with `osmium getparents` to find every road that meets them. It holds about 10 bytes for each node of a road with lane tags, and writes a temporary copy of those roads in `.data`. Neither has been measured on North America yet, so check the time, memory and disk the first time.
+3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build`, then restart the site.
+
+**Check:**
+
+```sh
+ls public/maps/street-markings | head -3   # cells.json and cell files such as -2285_1021.json
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/street-markings/cells.json   # 200
+```
+
+Then zoom in to MapLibre zoom 18 or closer on a junction of two main roads whose lanes are mapped: thin lines should run between the lanes and stop before the junction, with an arrow in each turn lane.
+
 ## Making Wayline work in any city
 
 Shared code no longer assumes Calgary. The editor, place pages, opening hours, street routing and search work wherever the basemap reaches, and everything that belongs to one city now lives in `config/region.json`.
@@ -493,7 +517,7 @@ Search now finds cities, stations, streets and other places outside the configur
 cd /srv/data/wayline
 git pull
 npm run build
-sudo systemctl restart wayline.service
+sudo systemctl restart wayline-web.service   # wayline.service before the Wayline server took that name
 ```
 
 By default it asks the public [Photon](https://photon.komoot.io/) server, which allows light use only. The server keeps answers for six hours, waits a second between requests and turns searches away when more than four are waiting, so one site stays well inside that. Two settings in the service's environment change this:
@@ -543,7 +567,7 @@ cd /srv/data/wayline
 git pull
 npm run data:fonts
 WAYLINE_BASEMAP=north-america npm run build   # or plain npm run build for a regional map
-sudo systemctl restart wayline.service
+sudo systemctl restart wayline-web.service   # wayline.service before the Wayline server took that name
 ```
 
 Any later `npm run data:prepare` run fetches missing ranges too, so this step only matters until the next one.
@@ -559,7 +583,11 @@ To switch a site over, turn the context module on in the server's settings and s
 ```toml
 [modules.context]
 enabled = true
+# The same client id as wikimedia.clientId in config/contribute.json, for photo uploads.
+wikimedia_client_id = "<client id>"
 ```
+
+The server finishes Wikimedia sign-ins only for that client id. Leave it out if the site has no Wikimedia app; the app then keeps using the older sign-in route.
 
 ```sh
 wayline check --config /etc/wayline/wayline.toml
@@ -597,6 +625,85 @@ curl -s -X POST "https://<your site>/wayline/api/wayline/v1/routes" \
   -d '{"mode":"walk","stops":[[<lon>,<lat>],[<lon>,<lat>]]}'
 ```
 
+## The Wayline server from releases
+
+The Wayline server (`wayline serve`) now has numbered releases ([releases](backend/releases.md)). On a NixOS host it runs from the repository's flake, pinned to a release tag, so updating the server is changing the tag and rebuilding. These steps put it on Wayline's own NixOS host; the web app, Valhalla, MOTIS and the Node accounts service stay as they are.
+
+1. **Free the name.** The NixOS module runs the server as `wayline.service`. If the web app (vite preview on `127.0.0.1:4173`) already runs under that name, rename its unit to `wayline-web` where it is defined, rebuild, and from then on restart `wayline-web` after building the site. Caddy reaches the web app by its address, so nothing else changes.
+2. **Add the flake input**, pinned to the release, in the host's `flake.nix`, and add the module and overlay to the host's modules as [server/RUNNING.md](../server/RUNNING.md#on-nixos) shows:
+
+   ```nix
+   inputs.wayline.url = "github:Bishop-V/Wayline/v0.2.0";
+   ```
+
+3. **Turn the server on** in the host's configuration. Leave `caddy.virtualHost` unset: the site's own Caddy and the preview server already pass `/api/wayline/` and `/.well-known/wayline-server` to `127.0.0.1:8100`, the server's default address.
+
+   ```nix
+   services.wayline = {
+     enable = true;
+     settings.server.identity = {
+       id = "<the site's domain>";
+       name = "<a name for the server>";
+       operator = "<who runs it>";
+       contact = "<how to reach them>";
+     };
+     roles = [ "context" "routing" ];   # weather and sign-in, and street routes through Valhalla on 127.0.0.1:8002
+     # The same client id as wikimedia.clientId in config/contribute.json. Leave it out if the
+     # site has no Wikimedia app: the server's sign-in route is then off and the app uses its older one.
+     settings.modules.context.wikimedia_client_id = "<client id>";
+   };
+   ```
+
+   Leave out `[modules.accounts]` while the Node accounts service answers `/api/account/*` ([Accounts in the Rust server](#accounts-in-the-rust-server)).
+4. **Build and switch:** `nix flake update wayline`, then `nixos-rebuild switch`. A wrong setting stops the build with the message `wayline check` gives. The program builds from source for the host's own kind of processor (ARM on an Ampere host, x86-64 otherwise) the first time, which takes a few minutes.
+
+5. **Bring the site up to date**, so visitors reach the server. The preview server passes `/api/wayline/` and `/.well-known/wayline-server` on to the server only from the site's build of Dec 16, 2026 onward; an older build answers those addresses with an error page, and the app quietly keeps using its older routes. Pull and build the site as usual, then `sudo systemctl restart wayline-web`.
+
+Use 0.2.0 or later. 0.1.0 finishes a Wikimedia sign-in for any app that asks, and its search index can't be opened under the NixOS service.
+
+**Check:** `systemctl status wayline` is running, `wayline version` prints the release, and `curl -s http://127.0.0.1:8100/api/wayline/v1/meta` answers JSON with that `server_version`. The same address through the site, `https://<your site>/wayline/api/wayline/v1/meta`, answers the same JSON; an error page there means the site's build is older than step 5 asks for. The checks in [Weather, air quality and Wikimedia sign-in from the Wayline server](#weather-air-quality-and-wikimedia-sign-in-from-the-wayline-server) and [Street routes from the Wayline server](#street-routes-from-the-wayline-server) then pass on the public site.
+
+**Updating** to a later release: read its section in [server/CHANGELOG.md](../server/CHANGELOG.md) and do any **Upgrade steps**, change the tag in `inputs.wayline.url`, then run `nix flake update wayline` and `nixos-rebuild switch`. `wayline version --check` says whether a newer release is out. `nixos-rebuild switch --rollback` goes back.
+
+## Search and place pages from the Wayline server
+
+The Wayline server can answer search, suggestions, what's here, and place and area pages from its own data: a search index and a place store that `wayline-build` writes from an OpenStreetMap extract. Place pages also say whether a place is open now in its own time zone, and list its photos from Wikimedia Commons and its reviews from Mangrove. Once the `places` module is on, the web app reads a place's reviews and its newest Commons photos from the server, instead of the browser asking Mangrove, Wikidata and Commons. Reviews are then current rather than as of the last `--reviews` run. For places the server's data doesn't have, the app falls back to the prepared reviews and to asking Wikimedia from the browser. The app still works out open now itself, but for hours too complex for it to read, such as ones with public holidays or dates, it asks the server and shows "Open · Closes …" in place of just the hours. Search for places beyond the region's own data now asks the server's `/search` first, which reads its own index and then its worldwide geocoder, and uses the older `/api/geocode` only when the server has no search. Suggestions while typing and the region's own search don't call the server yet. These steps follow [The Wayline server from releases](#the-wayline-server-from-releases) and need 0.2.0 or later, which puts `wayline-build` in the `wayline` package, opens the search index from the service's read-only system and adds open now, photos and reviews.
+
+1. **Build the data.** Any `.osm.pbf` extract works; the one the site's map data comes from is `.data/<region id>.osm.pbf` in the site's folder. On a host that also serves the site, run it at low priority. Each stage reruns only when its input changed, so running it again after a failure, or with a newer extract, picks up where it stopped.
+
+   ```sh
+   sudo mkdir -p /var/lib/wayline-data
+   sudo nice -n 19 ionice -c 3 wayline-build \
+     --extract /srv/data/wayline/.data/<region id>.osm.pbf \
+     --work /var/lib/wayline-data
+   ```
+
+   It writes `search/` (the index) and `places.sqlite` (the place store) there, with the files it builds them from. The server's service runs as its own user with a read-only system, so the folder must be readable by every user (the default) and outside `/home`.
+2. **Turn the modules on** in the host's configuration, beside the roles already there:
+
+   ```nix
+   services.wayline = {
+     roles = [ "context" "routing" "search" "places" ];
+     settings.modules.search.index = "/var/lib/wayline-data/search";
+     settings.modules.places.store = "/var/lib/wayline-data/places.sqlite";
+   };
+   ```
+
+   Then `nixos-rebuild switch`. The server won't start with `places` on and no place store, so build the data first.
+3. **After each new build**, run `sudo systemctl restart wayline`: the server reads the index and the store when it starts.
+
+The site's Caddy and preview server already pass `/api/wayline/` to the server, so nothing else changes.
+
+**Check:** with `<id>` a place from the first search result:
+
+```sh
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/search?q=<a café in the region>' | head -c 300
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>' | head -c 300
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>/photos' | head -c 300
+```
+
+The search answers with results `"found_in": "index"`, the place page has its `areas` and, when it has opening hours, `open`, and the photos answer a list (empty for a place with no Wikidata item or Commons category). On the site, a place's **Reviews** tab shows the same reviews as `/api/wayline/v1/places/<id>/reviews`, and the browser's network panel shows its photos coming from `/api/wayline/v1/places/<id>/photos`, not from the browser asking Wikidata and Commons.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
@@ -610,3 +717,5 @@ These steps were written from the repository, not run on the server:
 - Valhalla's disk, memory and time for North America (estimates), and the Docker image size.
 - Whether the server's OpenStreetMap extract (from BBBike by default) carries timestamps for "last edited".
 - Live calls to Transitous, Valhalla, OpenStreetMap and Wikimedia from the new code. None of these services was reachable from the machine the code was written on.
+- How the web app's unit and the host's flake are laid out on Wayline's own host, for [The Wayline server from releases](#the-wayline-server-from-releases).
+- The time and memory `wayline-build` takes for a large extract, such as a continent, for [Search and place pages from the Wayline server](#search-and-place-pages-from-the-wayline-server).

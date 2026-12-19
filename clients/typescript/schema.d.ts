@@ -43,6 +43,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/areas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One area
+         * @description A country, region, city or neighbourhood from this server's map data, with the larger areas
+         *     it is in and its outline. Outlines of large areas can be big, so ask with `outline=false`
+         *     when only the name and position are needed.
+         */
+        get: operations["area"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/isochrones": {
         parameters: {
             query?: never;
@@ -94,8 +116,9 @@ export interface paths {
          * Finish signing in to Wikimedia
          * @description Trades a Wikimedia sign-in code (or a refresh token) for an access token, for uploading
          *     photos to Wikimedia Commons in the person's name. The body is the standard OAuth 2.0 token
-         *     form with PKCE, as `application/x-www-form-urlencoded`. The answer is never cached and sets
-         *     no cookies.
+         *     form with PKCE, as `application/x-www-form-urlencoded`. Only the site's own Wikimedia app
+         *     can sign in this way, and a server that hasn't set its client id answers 404. The answer is
+         *     never cached and sets no cookies.
          */
         post: operations["token"];
         delete?: never;
@@ -113,6 +136,76 @@ export interface paths {
         };
         /** This API's OpenAPI description, the same as `server/openapi.json` in the repository. */
         get: operations["openapi_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/places/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One place
+         * @description A place from this server's map data: its names, kind, address, the areas it is in, how to
+         *     reach it, opening hours and whether it is open, wheelchair access, when it was last checked,
+         *     and every map tag. Ids are the ones `/search` gives for results found in this server's index.
+         */
+        get: operations["place"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/places/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A place's photos
+         * @description Freely licensed photos of a place from Wikimedia Commons, found through its Wikidata item
+         *     (its main image, its Commons category and files that depict it) and its own
+         *     `wikimedia_commons` tag: the main image first, at most 24. Each photo carries the credit and
+         *     licence to show beside it. The images themselves load from Wikimedia's image host. A place
+         *     with nothing to find photos by gets an empty list.
+         */
+        get: operations["photos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/places/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A place's reviews
+         * @description Reviews of a place from [Mangrove](https://mangrove.reviews/), the open review service,
+         *     newest first, with its ratings summed up as stars. Mangrove reviews points on the map, so
+         *     the reviews kept are those that name the place's OpenStreetMap object, or that have its name
+         *     within 50 metres of it. Only reviews under CC BY 4.0, CC BY-SA 4.0 or CC BY-SA 3.0 are
+         *     kept, and generated ones are left out. `write_url` opens Mangrove's page to write one.
+         */
+        get: operations["reviews"];
         put?: never;
         post?: never;
         delete?: never;
@@ -361,7 +454,64 @@ export interface components {
              */
             us_aqi?: number | null;
         };
-        /** @description A GeoJSON `MultiPolygon` with longitude and latitude in degrees, simplified. */
+        /** @description The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood. */
+        AreaDetails: {
+            /** @description Whose data this is, to credit beside it. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The area's id, such as `osm:relation:62422`. */
+            id: string;
+            /**
+             * Format: double
+             * @description Latitude of its label point, in degrees.
+             */
+            lat: number;
+            /**
+             * Format: int64
+             * @description Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas.
+             */
+            level: number;
+            /**
+             * Format: double
+             * @description Longitude of its label point, in degrees.
+             */
+            lon: number;
+            /** @description Its name. */
+            name: string;
+            /** @description Every other name it goes by. */
+            other_names: string[];
+            outline?: components["schemas"]["Coverage"] | null;
+            /** @description The larger areas it is in, smallest first. */
+            parents: components["schemas"]["AreaName"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Its Wikidata item, such as `Q64`, for photos and quick facts. */
+            wikidata?: string | null;
+        };
+        /** @description An area a place or another area is in, named so a client can show it without asking again. */
+        AreaName: {
+            /** @description The area's id, such as `osm:relation:62422`, for `GET /areas/{id}`. */
+            id: string;
+            /**
+             * Format: int64
+             * @description Its OpenStreetMap `admin_level`: 2 for a country, higher numbers for smaller areas.
+             */
+            level: number;
+            /** @description Its name. */
+            name: string;
+        };
+        /** @description How to reach a place, as its map data gives it. */
+        Contact: {
+            /** @description Its email address. */
+            email?: string | null;
+            /** @description Its phone numbers, as written in the map data. */
+            phones?: string[];
+            /** @description Its web site. */
+            website?: string | null;
+        };
+        /**
+         * @description A GeoJSON `MultiPolygon` with longitude and latitude in degrees: the area a server or module
+         *     answers for, or an area's outline.
+         */
         Coverage: {
             /** @description Polygons, each a list of rings, each a closed list of `[longitude, latitude]` points. */
             coordinates: number[][][][];
@@ -490,6 +640,148 @@ export interface components {
             /** @description Why, in words. Never holds personal data. */
             reason: string;
         };
+        /** @description Whether a place is open at one moment, and until when. */
+        OpenState: {
+            /**
+             * @description When that changes, as a time with the place's own offset such as
+             *     `2026-12-17T09:00:00+00:00`. Missing when it doesn't change in the next week.
+             */
+            changes_at?: string | null;
+            /** @description The note the hours give for this time, such as `by appointment`. */
+            comment?: string | null;
+            /** @description Open, closed or unknown. */
+            status: components["schemas"]["OpenStatus"];
+        };
+        /**
+         * @description Whether a place is open.
+         * @enum {string}
+         */
+        OpenStatus: "open" | "closed" | "unknown";
+        /** @description The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data. */
+        PlaceDetails: {
+            /** @description Its address on one line, when the map data has one. */
+            address?: string | null;
+            /**
+             * @description The areas it is in, smallest first: a neighbourhood or city, then its region and
+             *     country.
+             */
+            areas: components["schemas"]["AreaName"][];
+            /** @description Whose data this is, to credit beside it. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The newest date someone confirmed the place in person, such as `2026-05-02`. */
+            check_date?: string | null;
+            /** @description How to reach it. */
+            contact: components["schemas"]["Contact"];
+            /** @description The food it serves, such as `pizza` or `vietnamese`. */
+            cuisine?: string[];
+            /** @description The place's id, such as `osm:node:123`. */
+            id: string;
+            /** @description What it is, as an OpenStreetMap value such as `cafe`, `park` or `university`. */
+            kind: string;
+            /** @description The day the place was last edited in the map data. */
+            last_edited?: string | null;
+            /**
+             * Format: double
+             * @description Latitude of its label point, in degrees.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Longitude of its label point, in degrees.
+             */
+            lon: number;
+            /** @description The name to show: the English name where there is one, otherwise the local name. */
+            name: string;
+            open?: components["schemas"]["OpenState"] | null;
+            /**
+             * @description Its opening hours in the OpenStreetMap `opening_hours` format, read in the place's own
+             *     time zone.
+             */
+            opening_hours?: string | null;
+            /** @description Every other name it goes by, such as a short name or its name in the local language. */
+            other_names: string[];
+            /** @description The religion, for a place of worship. */
+            religion?: string | null;
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Every OpenStreetMap tag, for details this answer doesn't name yet. */
+            tags: {
+                [key: string]: string;
+            };
+            /** @description The place's IANA time zone, such as `Europe/Lisbon`, which its opening hours are read in. */
+            time_zone?: string | null;
+            /** @description Whether a wheelchair user can get in: `yes`, `limited` or `no`, as the map data says. */
+            wheelchair?: string | null;
+            /** @description Its Wikidata item, such as `Q64`, for photos and a summary. */
+            wikidata?: string | null;
+        };
+        /** @description A photo of a place, hosted by Wikimedia Commons. Show `author` and `license` beside it. */
+        PlacePhoto: {
+            /** @description Who to credit, as plain text. Missing only for public-domain photos that name no one. */
+            author?: string | null;
+            /** @description The licence's short name, such as `CC BY-SA 4.0`, `CC0` or `Public domain`. */
+            license: string;
+            /** @description The licence's page on creativecommons.org, when it has one. */
+            license_url?: string | null;
+            /** @description The photo's page on Wikimedia Commons, which has the full image and its details. */
+            page: string;
+            /** @description When it was taken, as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, when Commons knows. */
+            taken?: string | null;
+            /**
+             * @description The image, about 960 pixels wide, on Wikimedia's own image host. Load it without a
+             *     referrer.
+             */
+            url: string;
+        };
+        /** @description The answer to `GET /api/wayline/v1/places/{id}/photos`. */
+        PlacePhotos: {
+            /** @description Where the list came from. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The place's id. */
+            id: string;
+            /**
+             * @description Its photos, its main image first. Empty when none were found, or when the place has no
+             *     Wikidata item or Commons link to find them by.
+             */
+            photos: components["schemas"]["PlacePhoto"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+        };
+        /** @description One review of a place, from Mangrove's open reviews. */
+        PlaceReview: {
+            /** @description When it was written, as an RFC 3339 time in UTC. */
+            issued?: string | null;
+            /** @description Its licence, as an SPDX id such as `CC-BY-4.0`. */
+            license: string;
+            /** @description The name the reviewer gave. */
+            nickname?: string | null;
+            /** @description What the reviewer wrote. */
+            opinion?: string | null;
+            /**
+             * Format: int32
+             * @description The rating from 0 to 100, when it has one. Stars are `rating / 20`.
+             */
+            rating?: number | null;
+            /** @description The review's signature, which identifies it on Mangrove. */
+            signature: string;
+            /** @description The review on Mangrove's site. */
+            url: string;
+        };
+        /** @description The answer to `GET /api/wayline/v1/places/{id}/reviews`. */
+        PlaceReviews: {
+            /** @description Where the reviews came from. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The place's id. */
+            id: string;
+            /** @description Its reviews, newest first. */
+            reviews: components["schemas"]["PlaceReview"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
+            /** @description Its ratings, summed up. */
+            summary: components["schemas"]["RatingSummary"];
+            /** @description Where to write a review of it on Mangrove's site. */
+            write_url: string;
+        };
         /** @description A server's privacy promise. */
         Privacy: {
             /**
@@ -534,6 +826,21 @@ export interface components {
             name: string;
             /** @description The provider's web page. */
             url: string;
+        };
+        /** @description The ratings of a place, summed up. */
+        RatingSummary: {
+            /**
+             * Format: double
+             * @description The average in stars, from 0 to 5 to one decimal place. Missing with no ratings.
+             */
+            average?: number | null;
+            /**
+             * Format: int32
+             * @description Reviews with a rating.
+             */
+            count: number;
+            /** @description The count for each number of stars, 5 first. */
+            stars: components["schemas"]["StarCount"][];
         };
         /** @description The answer to `GET /readyz`. */
         ReadyReport: {
@@ -799,6 +1106,24 @@ export interface components {
             /** @description The server's id, as in its [`ServerDocument`]. */
             server: string;
         };
+        /** @description How many reviews gave one number of stars. */
+        StarCount: {
+            /**
+             * Format: int32
+             * @description Reviews that gave it.
+             */
+            count: number;
+            /**
+             * Format: double
+             * @description Their share of the rated reviews, from 0 to 1.
+             */
+            share: number;
+            /**
+             * Format: int32
+             * @description From 1 to 5.
+             */
+            stars: number;
+        };
         /**
          * @description How a street route is travelled.
          * @enum {string}
@@ -933,6 +1258,50 @@ export interface operations {
             };
         };
     };
+    area: {
+        parameters: {
+            query?: {
+                /** @description Whether to include the outline; `true` when missing */
+                outline?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The area's id, such as `osm:relation:62422` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The area */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaDetails"];
+                };
+            };
+            /** @description `outline` is neither `true` nor `false` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description This server's data has no area with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     isochrones: {
         parameters: {
             query?: never;
@@ -1036,8 +1405,17 @@ export interface operations {
                     "application/json": components["schemas"]["WikimediaToken"];
                 };
             };
-            /** @description An incomplete form, or Wikimedia refused the code */
+            /** @description An incomplete form, another app's client id, or Wikimedia refused the code */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description This server hasn't set its Wikimedia app, so it doesn't finish sign-ins */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1072,6 +1450,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    place: {
+        parameters: {
+            query?: {
+                /** @description A time with an offset, such as `2026-12-18T18:00:00-07:00`, to say whether the place is open then; now when missing */
+                at?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceDetails"];
+                };
+            };
+            /** @description `at` isn't a time with an offset */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description This server's data has no place with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place's photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacePhotos"];
+                };
+            };
+            /** @description This server's data has no place with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Wikimedia couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place's reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceReviews"];
+                };
+            };
+            /** @description This server's data has no place with that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Mangrove couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

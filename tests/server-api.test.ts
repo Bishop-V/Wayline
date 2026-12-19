@@ -56,3 +56,10 @@ test('reports a server that cannot be reached', async () => {
   await assert.rejects(serverMeta('https://maps.example.org/', { fetch: failing }), ServerUnreachable);
   await assert.rejects(serverMeta('https://maps.example.org/', { fetch: answering(502, 'bad gateway') }), ServerUnreachable);
 });
+
+test('fills a path\'s parts, escaping them', async () => {
+  const seen: string[] = [];
+  await getJson('https://maps.example.org/', '/api/wayline/v1/places/{id}', { params: { id: 'osm:node:1' }, fetch: answering(200, {}, seen) });
+  assert.equal(seen[0], 'https://maps.example.org/api/wayline/v1/places/osm%3Anode%3A1');
+  await assert.rejects(getJson('https://maps.example.org/', '/api/wayline/v1/places/{id}', { fetch: answering(200, {}) }), TypeError);
+});

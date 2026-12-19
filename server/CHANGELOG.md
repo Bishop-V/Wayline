@@ -1,0 +1,48 @@
+# Changelog
+
+What changed in the Wayline server program, `wayline`, for people who run a server. Newest first. Versions follow [semantic versioning](https://semver.org), and [releases and updates](../docs/backend/releases.md) says what the numbers mean and how a release is made.
+
+A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**.
+
+## Unreleased
+
+## 0.2.0 - 2026-12-18
+
+### Upgrade steps
+
+- With the `places` module on, run `wayline-build` again before restarting: the place store is now version 4, and the server won't start with an older one ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+- With the `context` module on, set `wikimedia_client_id` to the client id the web app is built with (`wikimedia.clientId` in `config/contribute.json`) to keep the server's Wikimedia sign-in. Without it the sign-in route is off, and the web app uses its older route ([#139](https://github.com/Bishop-V/Wayline/pull/139)).
+
+### Added
+
+- Place pages give the place's `time_zone` and whether it is `open` now, when that next changes and the hours' comment; `?at=` asks about another moment ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+- `GET /places/{id}/photos` (freely licensed photos from Wikimedia Commons) and `GET /places/{id}/reviews` (reviews and a star summary from Mangrove), with new `wikidata_url`, `commons_url`, `mangrove_url`, `cache_entries` and `http` settings for the places module ([#158](https://github.com/Bishop-V/Wayline/pull/158)).
+- The Nix package installs `wayline-build` beside `wayline` ([#161](https://github.com/Bishop-V/Wayline/pull/161)).
+
+### Fixed
+
+- The Wikimedia sign-in route answers only for the site's own app, set as `wikimedia_client_id`, so nobody can use the server to finish a sign-in for another app ([#139](https://github.com/Bishop-V/Wayline/pull/139)).
+- The search index opens from a folder the server can't write to, as under the NixOS service ([#161](https://github.com/Bishop-V/Wayline/pull/161)).
+
+## 0.1.0 - 2026-12-17
+
+The first release of the Rust server.
+
+### Added
+
+- The `wayline` command: `init` writes a settings file, `check` checks it, `doctor` lists what to fix before going public, `serve` runs the server, `spec` prints the API description and `version` prints the program and API versions ([#130](https://github.com/Bishop-V/Wayline/pull/130), [#131](https://github.com/Bishop-V/Wayline/pull/131)).
+- `wayline version --check` and `wayline doctor` say when a newer release is out.
+- The server document at `/.well-known/wayline-server`, `GET /api/wayline/v1/meta`, health checks at `/healthz` and `/readyz`, and metrics on a separate local address ([#125](https://github.com/Bishop-V/Wayline/pull/125), [#129](https://github.com/Bishop-V/Wayline/pull/129)).
+- The `context` module: weather, air quality and the Wikimedia sign-in for photo uploads ([#136](https://github.com/Bishop-V/Wayline/pull/136)).
+- The `accounts` module: Wayline accounts and OpenStreetMap sign-in, reading the same database file as the older Node accounts service ([#135](https://github.com/Bishop-V/Wayline/pull/135)).
+- The `routing` module: street routes and travel time areas through Valhalla ([#138](https://github.com/Bishop-V/Wayline/pull/138)).
+- The `search` module: `/search`, `/search/suggest` and `/reverse` from the server's own index, with categories and searching by kind of place, falling back to Photon outside it ([#141](https://github.com/Bishop-V/Wayline/pull/141), [#142](https://github.com/Bishop-V/Wayline/pull/142), [#143](https://github.com/Bishop-V/Wayline/pull/143)).
+- The `places` module: place and area pages at `GET /places/{id}` and `GET /areas/{id}`, read from the place store the data build writes ([#150](https://github.com/Bishop-V/Wayline/pull/150)).
+- `wayline-build`, which builds the place store, administrative areas, addresses and the search index from OpenStreetMap ([#137](https://github.com/Bishop-V/Wayline/pull/137), [#140](https://github.com/Bishop-V/Wayline/pull/140), [#141](https://github.com/Bishop-V/Wayline/pull/141), [#147](https://github.com/Bishop-V/Wayline/pull/147)).
+- Ways to run it: a container image with a compose file that puts Caddy in front, a systemd unit for a plain Linux server, and a Nix package with a NixOS module ([#130](https://github.com/Bishop-V/Wayline/pull/130), [#134](https://github.com/Bishop-V/Wayline/pull/134)).
+- Releases: a container image for x86-64 and ARM at `ghcr.io/bishop-v/wayline`, static Linux downloads with checksums, and this changelog.
+- The accounts database carries a schema version, and the server applies new database changes when it starts.
+
+### API
+
+- `v1`, as described in `server/openapi.json`.

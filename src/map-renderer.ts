@@ -7,7 +7,8 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg, resultPinColors } from './poi-symbols';
+import { glyphIcon, hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg, resultPinColors } from './poi-symbols';
+import type { SavedMark } from './saved-lists';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
 import type { MapArea } from './areas';
@@ -38,6 +39,7 @@ export type MeasureOptions = { closed?: boolean; label?: string };
 
 export interface MapView {
   center(): Point;
+  waitUntilIdle?(): Promise<void>;
   /**
    * What the person can see: the centre and bounds of the part the side panels leave uncovered, and
    * mapBounds, the whole map including what sits behind the panels.
@@ -55,6 +57,8 @@ export interface MapView {
   setVehicles(data: Vehicles): void;
   setTheme(theme: Theme): void;
   setResultPins(places: Place[], emphasize?: boolean): void;
+  /** Places on lists shown on the map; their pins take the list's icon and colour. */
+  setSavedPins(places: { place: Place; mark: SavedMark }[]): void;
   /** Highlights a place's map pin while its row in a results list is hovered or focused. */
   highlightPlace?(place?: Place): void;
   /** Where a place's pin is on the page, when it shows in the part of the map the side panels leave uncovered. */
@@ -154,6 +158,8 @@ export type PinFrame = {
   dotKeys: Set<string>;
   selectedKey?: string;
   emphasize: boolean;
+  /** How pins of places on lists shown on the map look, by place key. */
+  savedMarks: ReadonlyMap<string, SavedMark>;
 };
 /** What a renderer last drew for one place, which the next layout builds on. */
 type DrawnPin = {
@@ -329,6 +335,8 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
   let loading = false;
   let placeIndex: Awaited<ReturnType<typeof poiPlaceIndex>> | undefined;
   let results: Place[] = [];
+  let saved: { place: Place; mark: SavedMark }[] = [];
+  let savedMarks = new Map<string, SavedMark>();
   let emphasizeResults = false;
   let selected: Place | undefined;
   let indoorRooms: ReadonlySet<string> | undefined;
@@ -441,14 +449,19 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const group = displayGroups.get(id);
       return !visible.has(id) && (!group || (!placedGroups.has(group) && (required || !groupsWithAreaLabels.has(group))));
     }
-    function addVisible(pin: PositionedPlace, required = false) {
+    /**
+     * Shows a pin if it has room. A required pin (a result or the selected place) may sit on the map's own labels;
+     * one that must avoid them, such as a saved place, is still placed before other places but never covers a label.
+     */
+    function addVisible(pin: PositionedPlace, required = false, avoidLabels = !required) {
       const { x, y, place } = pin;
       const id = placeKey(place);
       if (!canPlace(id, required)) return false;
       const group = displayGroups.get(id);
       const campus = isCampus(place);
       const park = isParkArea(place);
-      if (id !== selectedKey && (park || (campus && zoom >= mapDetail.campusTitle))) {
+      // A park or campus is named on its ground instead of a pin, unless it is saved: then its list's pin shows.
+      if (id !== selectedKey && !savedMarks.has(id) && (park || (campus && zoom >= mapDetail.campusTitle))) {
         const title = placeLabel(pin, required, true);
         if (title.side) {
           visible.set(id, pin);
@@ -462,7 +475,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const rect = pinBounds(x, y);
       const radius = required ? minPinSpacing / 2 : iconSpacing;
       const spacing = pinSpacing(x, y, radius);
-      if (!space.fits(rect) || !iconSpace.fits(spacing) || !dotSpace.fits(rect) || (!required && labelCollides(rect))) return false;
+      if (!space.fits(rect) || !iconSpace.fits(spacing) || !dotSpace.fits(rect) || (avoidLabels && labelCollides(rect))) return false;
       if (campus || overview || id === selectedKey || poiPriority(place, poiMinZoom(place)) === 0) {
         const label = placeLabel(pin, required);
         if (!label.side && !required && (campus || overview)) return false;
@@ -774,9 +787,25 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     }
     // Dots before names, so every result shows: a name finds room round the dots, but a dot has nowhere else to go.
     const dotKeys = foreground.finishDots();
+    // Places on lists shown on the map come next, ahead of other places, at every zoom, but never over a map label.
+    for (const { place } of saved) {
+      const id = placeKey(place);
+      if (id === selectedKey || resultKeys.has(id) || !foreground.canPlace(id)) continue;
+      const pin = { place, ...project(place.point) };
+      if (!inBuffer(pin)) continue;
+      const previous = panning && sameZoom ? markers.get(id) : undefined;
+      if (previous && !previous.selected && !previous.result) {
+        const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
+        if ((!bounds || foreground.space.fits(bounds)) && foreground.space.fits(pinBounds(pin.x, pin.y))) {
+          foreground.keep({ ...pin, id, label: previous.layout });
+          continue;
+        }
+      }
+      foreground.addVisible(pin, true, true);
+    }
     foreground.placeNewLabels();
     const { visible, labels } = foreground;
-    const isOrdinaryPin = (id: string) => id !== selectedKey && !resultKeys.has(id) && !indoorRooms?.has(id);
+    const isOrdinaryPin = (id: string) => id !== selectedKey && !resultKeys.has(id) && !savedMarks.has(id) && !indoorRooms?.has(id);
     const carried: PlacedPoi[] = [];
     for (const id of carriedPins) {
       const previous = markers.get(id);
@@ -853,7 +882,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       });
     }
     markers = drawn;
-    draw({ pins, width, height, rem, panning, resultKeys, dotKeys, selectedKey, emphasize: emphasizeResults });
+    draw({ pins, width, height, rem, panning, resultKeys, dotKeys, selectedKey, emphasize: emphasizeResults, savedMarks });
   }
 
   return {
@@ -881,6 +910,13 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       selected = place;
       scheduleLayout();
     },
+    /** Places on lists shown on the map, with the look their pins take. */
+    setSaved(next: { place: Place; mark: SavedMark }[]) {
+      saved = next.filter(({ place }) => !isLocality(place));
+      savedMarks = new Map(saved.map(({ place, mark }) => [placeKey(place), mark]));
+      carriedPins.clear();
+      scheduleLayout();
+    },
   };
 }
 
@@ -896,13 +932,13 @@ export function poiOverlay<Marker>(
 ) {
   const markers = new Map<string, {
     place: Place; point: Point; marker: Marker; button: HTMLButtonElement; symbol: HTMLSpanElement;
-    label: HTMLSpanElement; layout: PlaceLabel;
+    label: HTMLSpanElement; layout: PlaceLabel; mark?: string;
   }>();
 
   const motion = selectionMotion();
 
   function drawMarkers(frame: PinFrame) {
-    const { pins, width, height, resultKeys, dotKeys, selectedKey, emphasize: emphasizeResults } = frame;
+    const { pins, width, height, resultKeys, dotKeys, selectedKey, emphasize: emphasizeResults, savedMarks } = frame;
     const { enter, leave } = motion({ pins, width, height, selectedKey });
     const visible = new Map(pins.map((pin) => [pin.id, pin]));
     for (const [id, entry] of markers) {
@@ -952,16 +988,19 @@ export function poiOverlay<Marker>(
       }
       const dot = dotKeys.has(id);
       const red = isResultPin(id, frame);
+      const mark = dot || red ? undefined : savedMarks.get(id);
       if (!entry.symbol.firstChild || entry.place.kind !== place.kind || entry.place.campus !== place.campus
         || entry.place.religion !== place.religion || entry.button.classList.contains('result-dot-map-pin') !== dot
-        || entry.button.classList.contains('red-result-map-pin') !== red) {
+        || entry.button.classList.contains('red-result-map-pin') !== red || entry.mark !== mark?.key) {
+        entry.mark = mark?.key;
         entry.button.classList.toggle('result-dot-map-pin', dot);
         entry.button.classList.toggle('red-result-map-pin', red);
-        entry.symbol.replaceChildren(dot ? resultDotSvg() : poiPinSymbol(place));
+        entry.button.classList.toggle('saved-map-pin', Boolean(mark));
+        entry.symbol.replaceChildren(dot ? resultDotSvg() : mark ? poiPinSymbol({ kind: 'saved' }, glyphIcon(mark.glyph)) : poiPinSymbol(place));
         // A result pin is red whatever kind of place it is, with its category's icon, as on Google Maps.
-        entry.button.style.setProperty('--poi-color', red ? resultPinColors.fill : poiSymbol(place.kind, place.campus).color);
-        entry.button.classList.toggle('parking-map-pin', !red && place.kind === 'parking');
-        entry.button.classList.toggle('bus-stop-map-pin', !red && place.kind === 'bus_stop');
+        entry.button.style.setProperty('--poi-color', red ? resultPinColors.fill : mark?.color ?? poiSymbol(place.kind, place.campus).color);
+        entry.button.classList.toggle('parking-map-pin', !red && !mark && place.kind === 'parking');
+        entry.button.classList.toggle('bus-stop-map-pin', !red && !mark && place.kind === 'bus_stop');
       }
       if (entry.button.getAttribute('aria-label') !== place.name) entry.button.setAttribute('aria-label', place.name);
       const tabIndex = x >= 0 && x <= width && y >= 0 && y <= height ? 0 : -1;
@@ -1014,6 +1053,7 @@ export function poiOverlay<Marker>(
       const rect = entry.button.getBoundingClientRect();
       return inUncoveredMap(rect) ? rect : undefined;
     },
+    setSaved: placement.setSaved,
   };
 }
 

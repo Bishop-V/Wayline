@@ -121,6 +121,12 @@ Opening a saved place asks its source server for fresh details. If that server c
 - **A private copy on the home server**, through the `/sync/changes` endpoints in [the API](api.md#endpoints), so a new device gets the lists back. Recents and history sync only if the person turns that on, as the API already says.
 - **Never on other servers.** A campus or region server sees a request for one place's details, the same as anyone browsing, and never learns that the place is saved.
 
+### What the web app keeps today
+
+The web app already keeps lists on the device, in browser storage under `wayline:saved-lists` ([saved-lists.ts](../../src/saved-lists.ts)), so sync only has to carry what is there. Each list has an `id`, a `name`, a `description`, an `icon` (one of Wayline's drawn icons or one emoji), a `color`, whether it is `shown` on the map, and its `entries` in the person's own order. Each entry holds the place as it was saved (id, name, position, kind and any OpenStreetMap reference), `savedAt`, and an optional `note`. The four starter lists carry a `starter` name so a new device can match them up rather than make a second Favourites.
+
+For the home server to keep a private copy, the accounts module needs per-account storage for these lists and their order, carried as encrypted changes through `/sync/changes`, with the list's order and the entries' order surviving a merge between two devices. Until then the lists stay in the one browser, and the Saved panel says so.
+
 ### Who holds the key
 
 **Decided:** the home server holds the key by default, and private sync with a passkey is a setting people can turn on. The sync PIN and split key are kept below as the alternatives weighed. The sync format is the same either way: changes are encrypted on the device before they leave it, as [decentralising](decentralising.md#7-people-keep-their-own-data-encrypted) recommends before sync is built. What differs is who holds the key.

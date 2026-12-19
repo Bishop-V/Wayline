@@ -68,10 +68,6 @@ function coordinate(value: number) {
   return Number(value.toFixed(6)).toString();
 }
 
-export function osmUrl(osm?: string) {
-  return osm && /^(node|way|relation)\/\d+$/.test(osm) ? 'https://www.openstreetmap.org/' + osm : undefined;
-}
-
 export function validWikidata(id?: string) {
   return id && /^Q[1-9]\d*$/.test(id) ? id : undefined;
 }
@@ -79,13 +75,11 @@ export function validWikidata(id?: string) {
 export function fileDescriptionPage(details: CommonsFileDetails) {
   const { place } = details;
   const [lon, lat] = place.point;
-  const osm = osmUrl(place.osm);
   const wikidata = validWikidata(place.wikidata);
-  const links = [
-    osm ? '[' + osm + ' ' + literal(place.name + ' on OpenStreetMap') + ']' : '',
-    wikidata ? '[[d:' + wikidata + '|' + wikidata + ']]' : '',
-  ].filter(Boolean);
-  const description = [literal(details.description), links.length ? 'Place: ' + links.join(' · ') : '']
+  // No links to other websites here: Commons can ask a new account to solve a CAPTCHA before
+  // saving a page that adds one, and an upload from Wayline has no way to show it.
+  const placeLink = wikidata ? 'Place: [[d:' + wikidata + '|' + wikidata + ']]' : '';
+  const description = [literal(details.description), placeLink]
     .filter(Boolean).join('\n\n');
   const author = details.author.replace(/[[\]|{}<>]/g, '');
   const lines = [

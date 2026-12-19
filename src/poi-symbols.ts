@@ -362,7 +362,11 @@ export function poiGlyph({ kind, campus, religion }: Pick<Place, 'kind' | 'campu
 }
 
 export function poiIcon(place: Pick<Place, 'kind' | 'campus' | 'religion'>) {
-  const glyph = poiGlyph(place);
+  return glyphIcon(poiGlyph(place));
+}
+
+/** An icon as an inline SVG: a drawn icon, or a character such as an emoji. */
+export function glyphIcon(glyph: { icon: IconNode } | { character: string }) {
   const icon = createElement('icon' in glyph ? glyph.icon : [], { class: 'lucide', 'aria-hidden': 'true' });
   if ('character' in glyph) {
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
