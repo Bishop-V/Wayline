@@ -2,6 +2,8 @@
 
 This page describes Wayline once the port is done. [The port plan](port-plan.md) says how we get there, and [options weighed](options.md) says why each part was chosen.
 
+**This is the target architecture, not a description of everything implemented today.** The current server includes the `context`, `routing`, `accounts`, `search` and `places` modules. Crates and modules marked `Planned` in the tables or `[planned]` in the tree are not in the workspace yet; see [the backend guide](README.md#what-is-implemented-today) for the current status.
+
 ## Contents
 
 - [Shape of the system](#shape-of-the-system)
@@ -65,6 +67,8 @@ flowchart LR
 
 ## Repository layout
 
+The layout below is the planned end state. Entries marked `[planned]` are not in the repository yet.
+
 ```text
 server/
   Cargo.toml              workspace: shared versions, lints, profiles
@@ -74,24 +78,24 @@ server/
   crates/
     wayline-model/        API types and error types
     wayline-kit/          shared plumbing: config, HTTP client, caches, telemetry, privacy types
-    wayline-core/         logic that also runs on devices (no I/O)
+    wayline-core/         logic that also runs on devices (no I/O) [planned]
     wayline-search/       search module
     wayline-places/       places and areas module
     wayline-routing/      routing module and the routing engine trait
-    wayline-transit/      transit module and the transit engine trait
-    wayline-live/         live vehicles and alerts module
-    wayline-packs/        coverage and pack catalog module
-    wayline-accounts/     accounts, sessions, devices, sync module
+    wayline-transit/      transit module and the transit engine trait [planned]
+    wayline-live/         live vehicles and alerts module [planned]
+    wayline-packs/        coverage and pack catalog module [planned]
+    wayline-accounts/     accounts and sessions; devices and sync planned
     wayline-context/      weather, air quality and sign-in helper proxies
     wayline-server/       the binary: loads config, builds enabled modules, serves
     wayline-build/        the data build binary
-    wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core
-  fixtures/               small test area data, recorded engine answers, search quality cases
-  xtask/                  cargo xtask: check, spec, clients, bench, new-module, new-endpoint
+    wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core [planned]
+  fixtures/               small test area data, recorded engine answers, search quality cases [planned]
+  xtask/                  cargo xtask: check, boundaries, spec, new-module, new-endpoint, release, release-notes
 clients/
   typescript/             generated TypeScript types for the web app
-  kotlin/                 generator settings for android/core
-  swift/                  generator settings for the iOS app
+  kotlin/                 generator settings for android/core [planned]
+  swift/                  generator settings for the iOS app [planned]
 nix/
   package.nix             wayline-server and wayline-build
   module.nix              services.wayline NixOS module
@@ -102,21 +106,21 @@ Generated client code is never edited by hand. Each client folder holds the gene
 
 ## Crates and their boundaries
 
-The crates form layers. A crate may depend only on crates in strictly lower layers, so crates in the same layer never depend on each other, and CI checks this with `cargo xtask check` (it reads `cargo metadata` and fails on any edge not in the table below).
+Implemented and planned crates follow these layers. A crate may depend only on crates in strictly lower layers, so crates in the same layer never depend on each other. CI checks the dependencies of crates in the workspace with `cargo xtask check`; the Status column distinguishes those crates from planned ones.
 
-| Layer | Crates | May depend on | Holds |
+| Layer | Crates | Status | May depend on | Holds |
 | --- | --- | --- | --- |
-| 0. Types | `wayline-model` | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives |
-| 1. Shared | `wayline-core`, `wayline-kit` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types |
-| 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters |
-| 3. Programs | `wayline-server`, `wayline-build`, `wayline-ffi` | any lower layer | Wiring only. No feature logic |
+| 0. Types | `wayline-model` | Implemented | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives |
+| 1. Shared | `wayline-core`, `wayline-kit` | `wayline-kit` implemented; `wayline-core` planned | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types |
+| 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | Search, places, routing, accounts and context implemented; transit, live and packs planned | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters |
+| 3. Programs | `wayline-server`, `wayline-build`, `wayline-ffi` | Server and build implemented; FFI planned | any lower layer | Wiring only. No feature logic |
 
 Rules that keep this extendable:
 
 - **Modules never depend on each other.** When one module needs another's data (places needs reverse lookup from search, for example), the need is a trait in `wayline-kit`, and `wayline-server` passes the implementation in when it builds the modules. This keeps every module testable on its own and splittable into its own process.
 - **`wayline-core` has no I/O.** It takes bytes or a reader and returns values. Anything that touches the network, the file system or a clock goes in a module and is passed in.
 - **One owner per table and file.** Each SQLite table and each data release file belongs to exactly one module. Others ask through a trait.
-- **No `unsafe`** outside `wayline-ffi`. The workspace sets `unsafe_code = "forbid"`.
+- **No `unsafe`** in the workspace. The `unsafe_code = "forbid"` lint applies to every crate.
 
 ## Modules
 
@@ -145,16 +149,16 @@ pub trait Module: Send + Sync + 'static {
 }
 ```
 
-| Module | Endpoints | Depends on (through traits) | Writes |
+| Module | Status | Endpoints | Depends on (through traits) | Writes |
 | --- | --- | --- | --- |
-| `search` | `/search`, `/search/suggest`, `/search/categories`, `/reverse` | `Geocoder` fallbacks (Photon) | Nothing |
-| `places` | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A small cache file |
-| `routing` | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing |
-| `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | A daily counter for Transitous |
-| `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) |
-| `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing |
-| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` |
-| `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing |
+| `search` | Implemented | `/search`, `/search/suggest`, `/search/categories`, `/reverse` | `Geocoder` fallbacks (Photon) | Nothing |
+| `places` | Implemented | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A small cache file |
+| `routing` | Implemented | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing |
+| `transit` | Planned | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | A daily counter for Transitous |
+| `live` | Planned | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) |
+| `packs` | Planned | `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing |
+| `accounts` | Implemented | `/api/account/*` compatibility routes; v1 account endpoints and sync are planned | Nothing | `accounts.sqlite` |
+| `context` | Implemented | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing |
 
 ## Engines and upstream services behind traits
 

@@ -4,6 +4,10 @@
 
 Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTIS, Valhalla and prebuilt files read by the browser) to one Rust program, `wayline-server`, with one versioned API that the web app, the Android app, the iOS app and, much later, desktop apps all use. The goals are the same three for every decision on these pages: **fast, stable and extendable**.
 
+## What is implemented today
+
+The repository has a runnable Rust server with five feature modules: context, routing, accounts, search and places. It also serves health, readiness, metadata, OpenAPI and metrics routes. See the [operator guide](../../server/RUNNING.md) to run it. This is still a partial implementation of the plan: transit, live updates, packs, account sync, `wayline-core` and `wayline-ffi` are not yet in the workspace. The architecture pages below describe the target for these features; the [port plan](port-plan.md) tracks the work.
+
 ## Reading order
 
 | Page | What it answers |
