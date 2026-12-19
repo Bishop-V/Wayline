@@ -35,6 +35,7 @@ For a production build, run `npm run build` and then `npm start`. Before a pull 
 ## Documentation
 
 - [Vision](docs/vision.md): what Wayline is for and the principles behind it.
+- [Using the web app](docs/web-app.md): saved places, Recents, and keyboard shortcuts.
 - [Architecture](docs/architecture.md): how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
 - [Preparing map and place data](docs/data.md): place overviews, area outlines, traffic lights and parking, and search filters.
 - [Place contributions](docs/contributions.md): suggesting edits, adding places, and the full map editor.
