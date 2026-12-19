@@ -4,6 +4,8 @@ This guide is for anyone who wants to run their own Wayline server: for a city, 
 
 Everything is one program, `wayline`. It writes its settings file, checks it, says what to fix before going public, and serves.
 
+For now, `wayline` serves the Rust API, not the web app. Build and serve the web app separately as static files. OpenStreetMap account sign-in still uses the Node accounts service in [`scripts/accounts.mjs`](../scripts/accounts.mjs), run with `npm run accounts` on Node.js 22.13 or newer; route `/api/account/*` to it. See [Wayline accounts](../docs/accounts.md) for its setup.
+
 | Command | What it does |
 | --- | --- |
 | `wayline init` | Writes a short `wayline.toml`, asking for anything not given as an option |
