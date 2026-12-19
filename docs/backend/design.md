@@ -68,7 +68,6 @@ flowchart LR
 ```text
 server/
   Cargo.toml              workspace: shared versions, lints, profiles
-  AGENTS.md               rules and commands for the server (see agent-workflow.md)
   openapi.json            the API contract, generated and committed
   config/
     wayline.example.toml  every setting, with comments

@@ -62,7 +62,7 @@ Example: `GET /places/{id}/hours`, returning a place's opening hours for the nex
 1. `cargo xtask new-module <name>` creates `server/crates/wayline-<name>/` with `Cargo.toml`, `lib.rs` implementing `Module`, `config.rs`, `routes.rs`, `service.rs`, `README.md` from the guide template, and tests. It also does the wiring: the crate's layer in `xtask/src/boundaries.rs`, its line in `build_modules` in `wayline-server/src/modules.rs` (the one place where modules are built and the traits they need are passed in), its API description merged in `wayline-server/src/lib.rs`, the workspace and server `Cargo.toml` lines, and a commented section in `server/config/wayline.example.toml`, so it stays switched off until a server turns it on. The new crate passes `cargo xtask check` as generated.
 2. Fill in its `README.md` and settings, then add endpoints with `cargo xtask new-endpoint`.
 3. If it needs another module's data, add a trait in `wayline-kit` and have `wayline-server` pass the implementation in. Never depend on the other module's crate.
-4. Add it to the module table in [the finished system](design.md#modules) and to `server/AGENTS.md`.
+4. Add it to the module table in [the finished system](design.md#modules).
 
 ## Add a data source
 
