@@ -65,7 +65,7 @@ Everything later phases build on. No feature moves yet.
 2. `Module` trait, configuration loading and validation, the middleware stack, `/meta`, `/healthz`, `/readyz`, the privacy wrapper types and the logging and metrics setup ([operations](operations.md)).
 3. OpenAPI generation, `server/openapi.json`, the breaking-change check, and `clients/typescript` with a typed fetch wrapper in the web app. The types already carry what [federation](community-servers.md#what-the-port-builds-phase-by-phase) needs: the server document in `/meta` and at `/.well-known/wayline-server`, a `source` on every answer, namespaced ids with domain server ids, open CORS on public reads, and the `overlay` kind.
 4. The `wayline` command for operators (`init`, `check`, `doctor`, `serve`), a container image and an operator guide, so others can run a server ([federation](federation.md#running-your-own-server)).
-5. CI workflow for the server, `cargo xtask check`, and the docs skeleton: `server/AGENTS.md`, a guide per crate, and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
+5. CI workflow for the server, `cargo xtask check`, and the docs skeleton: a guide per crate and the `new-module` and `new-endpoint` generators ([agent workflow](agent-workflow.md)).
 6. Nix package and `services.wayline` NixOS module, a Caddy route for `/api/wayline/`, and the server running on the live host beside today's services. The module takes a list of roles per host and every engine address as a setting, so later hosts need no change to it ([many small servers](many-servers.md#what-this-changes-in-the-port-plan)).
 
 Done when the server runs on the live host, `/api/wayline/v1/meta` answers through Caddy, and CI checks the spec and the crate boundaries.
