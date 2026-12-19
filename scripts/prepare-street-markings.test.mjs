@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   NodeTable, arrowShape, countArms, drawnWidth, laneArrow, laneCentre, laneLayout, markingCells, oplWay,
-  prepareStreetMarkings, wayMarkings,
+  prepareStreetMarkings, wayMarkings, writeNodeIds,
 } from './prepare-street-markings.mjs';
 
 const metresPerDegree = 111_195;
@@ -165,5 +165,18 @@ test('builds markings from an OpenStreetMap extract with Osmium', { skip: !hasOs
     assert.equal(cell.features.length, 5);
   } finally {
     await rm(dir, { force: true, recursive: true });
+  }
+});
+
+test('node ids go to osmium one per line, written in blocks so a continent fits', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'node-ids-'));
+  try {
+    const ids = Float64Array.from({ length: 10 }, (_, i) => 12_000_000_000 + i);
+    await writeNodeIds(join(dir, 'ids.txt'), ids, 3);
+    assert.equal(await readFile(join(dir, 'ids.txt'), 'utf8'), Array.from(ids, (id) => 'n' + id).join('\n') + '\n');
+    await writeNodeIds(join(dir, 'none.txt'), new Float64Array(0));
+    assert.equal(await readFile(join(dir, 'none.txt'), 'utf8'), '\n');
+  } finally {
+    await rm(dir, { recursive: true });
   }
 });
