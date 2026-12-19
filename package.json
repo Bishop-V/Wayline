@@ -8,6 +8,7 @@
     "start": "node scripts/start.mjs",
     "build": "vite build && node scripts/offline-assets.mjs",
     "preview": "vite preview",
+    "test:visual": "playwright test --project=visual",
     "tools:install": "node scripts/install-tools.mjs",
     "data:prepare": "node scripts/prepare-data.mjs",
     "data:fonts": "node scripts/prepare-fonts.mjs",
@@ -36,6 +37,7 @@
   "devDependencies": {
     "@mapbox/vector-tile": "2.0.4",
     "@openstreetmap/id-tagging-schema": "7.4.0",
+    "@playwright/test": "1.66.1",
     "@types/leaflet": "1.9.23",
     "happy-dom": "21.0.4",
     "openapi-typescript": "7.13.0",

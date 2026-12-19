@@ -1,0 +1,29 @@
+name: Live visual checks
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      WAYLINE_URL: https://phobos-station.uk/wayline/
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm ci
+      - run: npm run test:visual
+      - name: Keep visual report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: live-visual-report
+          path: playwright-report/
+          if-no-files-found: ignore
