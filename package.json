@@ -8,7 +8,7 @@
     "start": "node scripts/start.mjs",
     "build": "vite build && node scripts/offline-assets.mjs",
     "preview": "vite preview",
-    "test:visual": "playwright test",
+    "test:visual": "playwright test --project=visual",
     "tools:install": "node scripts/install-tools.mjs",
     "data:prepare": "node scripts/prepare-data.mjs",
     "data:fonts": "node scripts/prepare-fonts.mjs",

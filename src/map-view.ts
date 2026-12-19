@@ -749,6 +749,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (map.loaded()) callback();
       else map.once('load', callback);
     },
+    waitUntilIdle() {
+      if (map.isStyleLoaded() && map.areTilesLoaded()) return Promise.resolve();
+      return new Promise<void>((resolve) => map.once('idle', () => resolve()));
+    },
     onMoveEnd(callback) { map.on('moveend', callback); },
     pointAt(x, y) { return map.unproject([x, y]).wrap().toArray(); },
     placeAt(x, y) {

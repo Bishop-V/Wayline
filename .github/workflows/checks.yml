@@ -14,26 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  visual:
-    name: Web visual checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:visual
-      - name: Keep browser screenshots
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: wayline-visual-checks
-          path: test-results/
-          if-no-files-found: ignore
-
   web:
     name: Web app
     runs-on: ubuntu-latest

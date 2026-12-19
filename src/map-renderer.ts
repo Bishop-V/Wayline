@@ -39,6 +39,7 @@ export type MeasureOptions = { closed?: boolean; label?: string };
 
 export interface MapView {
   center(): Point;
+  waitUntilIdle?(): Promise<void>;
   /**
    * What the person can see: the centre and bounds of the part the side panels leave uncovered, and
    * mapBounds, the whole map including what sits behind the panels.
