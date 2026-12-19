@@ -1,6 +1,6 @@
 # Wayline
 
-Wayline is a privacy-first, open-source web map built on [OpenStreetMap](https://www.openstreetmap.org/). It works anywhere on the map, and one configured region adds full place search, local transit and an offline download.
+Wayline is a privacy-first, open-source map built on [OpenStreetMap](https://www.openstreetmap.org/). It helps people explore places, plan trips and contribute to the map. The map works worldwide; one configured region adds full place search, local transit and offline downloads. Read [our vision](docs/vision.md).
 
 The demo is available here: [Wayline](https://phobos-station.uk/wayline/)
 
@@ -32,6 +32,7 @@ For a production build, run `npm run build` and then `npm start`. Before a pull 
 
 ## Documentation
 
+- [Vision](docs/vision.md): what Wayline is working toward and the principles behind it.
 - [Architecture](docs/architecture.md): how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
 - [Preparing map and place data](docs/data.md): place overviews, area outlines, traffic lights and parking, and search filters.
 - [Place contributions](docs/contributions.md): suggesting edits, adding places, and the full map editor.
