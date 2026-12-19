@@ -61,6 +61,12 @@ test('gives open or closed alone when it doesn\'t change in the next week', () =
   assert.deepEqual(hours.serverHoursStatus({ status: 'closed' }, now), { open: false, temporarilyClosed: false, transition: '', schedule: [] });
 });
 
+test('prefers the server opening status and falls back to readable local hours', () => {
+  assert.equal(hours.placeHoursWithServer('Mo-Su 09:00-23:00', { status: 'closed' }, now, false, 'Etc/UTC')?.open, false);
+  assert.equal(hours.placeHoursWithServer('Mo-Su 09:00-23:00', { status: 'unknown' }, now, false, 'Etc/UTC')?.open, true);
+  assert.equal(hours.placeHoursWithServer(undefined, { status: 'open' }, now)?.open, true);
+});
+
 test('asks this site\'s server whether a place is open', async () => {
   const seen: string[] = [];
   const state = await places.serverOpenState({ id: 'cafe', osm: 'node/42' }, {
