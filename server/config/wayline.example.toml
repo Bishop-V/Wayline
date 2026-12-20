@@ -58,6 +58,23 @@ coverage = []
 # True when the operator promises to follow Wayline's privacy rules (docs/backend/api.md).
 follows_wayline_privacy_rules = false
 
+[data]
+# What `wayline data sync` builds from and where it writes. Sync is its own run of the program
+# and never part of a running server: it rebuilds only what changed into a new release folder,
+# then points `current` at it in one step. Point the search and places modules at
+# "<folder>/current/search" and "<folder>/current/places.sqlite".
+#
+# The data folder. Empty means `data sync` can't run.
+folder = ""
+# The OpenStreetMap extract: a .osm.pbf file on this machine, or an https:// address to
+# download it from (again only when it changed). Set one of the two.
+extract = ""
+extract_url = ""
+# Releases to keep, the current one included, so the one before can be put back.
+keep_releases = 2
+# Build only these stages, in the build's order. Empty means every stage.
+stages = []
+
 [web]
 # The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),
 # served on the same port as the API so the host needs no other web server for it. The server
@@ -121,7 +138,7 @@ base_path = "/"
 #
 # [modules.search]
 # enabled = true
-# index = ""                     # e.g. "/var/lib/wayline/build/work/search"; empty: no index
+# index = ""                     # e.g. "/var/lib/wayline/data/current/search"; empty: no index
 # photon_url = "https://photon.komoot.io/api/"
 # photon_spacing_ms = 1000       # unset: 1000 for the public server, 0 for any other
 # photon_max_waiting = 4         # searches that may wait for their turn; more get 429
@@ -147,7 +164,7 @@ base_path = "/"
 # Neither passes on anything of the visitor's. The rest are its defaults.
 # [modules.places]
 # enabled = true
-# store = "/var/lib/wayline/build/work/places.sqlite"
+# store = "/var/lib/wayline/data/current/places.sqlite"
 # wikidata_url = "https://www.wikidata.org/w/api.php"
 # commons_url = "https://commons.wikimedia.org/w/api.php"
 # mangrove_url = "https://api.mangrove.reviews/reviews"

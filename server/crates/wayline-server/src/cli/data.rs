@@ -1,0 +1,162 @@
+//! `wayline data sync`: builds the server's data from the `[data]` settings and points
+//! `current` at the new release. The work itself is in `wayline_build::sync`.
+
+use std::{path::PathBuf, process::ExitCode};
+
+use wayline_build::{
+    stage::{Outcome, Stage},
+    stages,
+    sync::{Extract, Plan, Report, sync},
+};
+use wayline_kit::DataSettings;
+
+use crate::cli::say;
+
+/// Options for `wayline data sync`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SyncArgs {
+    /// Run every stage even if it is up to date, and make a new release.
+    #[arg(long)]
+    pub(crate) force: bool,
+}
+
+/// The plan for a sync, or why the settings can't make one.
+fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
+    if data.folder.is_empty() {
+        return Err(
+            "data.folder isn't set; it names the folder sync writes into, such as /var/lib/wayline/data"
+                .into(),
+        );
+    }
+    let extract = match (data.extract.is_empty(), data.extract_url.is_empty()) {
+        (false, _) => Extract::File(PathBuf::from(&data.extract)),
+        (true, false) => Extract::Url(data.extract_url.clone()),
+        (true, true) => {
+            return Err(
+                "set data.extract to a .osm.pbf file, or data.extract_url to download one".into(),
+            );
+        }
+    };
+    Ok(Plan {
+        folder: PathBuf::from(&data.folder),
+        extract,
+        keep_releases: usize::try_from(data.keep_releases).unwrap_or(usize::MAX),
+        force,
+    })
+}
+
+/// The stages named in the settings, in the build's order, or every stage.
+fn chosen_stages(names: &[String]) -> Result<Vec<&'static dyn Stage>, String> {
+    let all = stages::all();
+    for name in names {
+        if !all.iter().any(|stage| stage.name() == name) {
+            let known: Vec<_> = all.iter().map(|stage| stage.name()).collect();
+            return Err(format!(
+                "data.stages: there is no stage called {name}; the stages are {}",
+                known.join(", ")
+            ));
+        }
+    }
+    Ok(all
+        .into_iter()
+        .filter(|stage| names.is_empty() || names.iter().any(|name| name == stage.name()))
+        .collect())
+}
+
+/// Runs `wayline data sync`.
+pub(crate) fn run(data: &DataSettings, args: &SyncArgs) -> ExitCode {
+    let (plan, chosen) = match plan(data, args.force).and_then(|plan| {
+        let chosen = chosen_stages(&data.stages)?;
+        Ok((plan, chosen))
+    }) {
+        Ok(found) => found,
+        Err(message) => {
+            say(&message);
+            return ExitCode::from(2);
+        }
+    };
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
+
+    // The stages start async runtimes of their own, so the sync runs on a plain thread.
+    let result = std::thread::spawn(move || sync(&plan, &chosen))
+        .join()
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("the sync stopped unexpectedly")));
+    match result {
+        Ok(report) => {
+            say(&summary(&report));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            say(&format!("data sync failed: {error:#}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// One line on what the sync did.
+fn summary(report: &Report) -> String {
+    let ran = report
+        .stages
+        .iter()
+        .filter(|(_, outcome)| *outcome == Outcome::Ran)
+        .count();
+    let stages = format!("{ran} of {} stages ran", report.stages.len());
+    if report.published {
+        format!(
+            "{stages}; current now points at releases/{}",
+            report.release
+        )
+    } else {
+        format!(
+            "{stages}; the data is unchanged, so current still points at releases/{}",
+            report.release
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wayline_kit::DataSettings;
+
+    use super::{chosen_stages, plan};
+
+    #[test]
+    fn needs_a_folder_and_an_extract() {
+        let mut data = DataSettings::default();
+        assert!(
+            plan(&data, false)
+                .expect_err("refused")
+                .contains("data.folder")
+        );
+        data.folder = "/tmp/data".into();
+        assert!(
+            plan(&data, false)
+                .expect_err("refused")
+                .contains("data.extract")
+        );
+        data.extract_url = "https://example.org/region.osm.pbf".into();
+        let found = plan(&data, true).expect("a plan");
+        assert!(found.force);
+        assert_eq!(found.keep_releases, 2);
+    }
+
+    #[test]
+    fn stages_are_chosen_by_name_in_build_order() {
+        let every = chosen_stages(&[]).expect("every stage");
+        assert!(every.len() >= 5);
+        let some =
+            chosen_stages(&["place-store".into(), "places".into()]).expect("known stage names");
+        let names: Vec<_> = some.iter().map(|stage| stage.name()).collect();
+        assert_eq!(names, ["places", "place-store"]);
+        let error = chosen_stages(&["roads".into()])
+            .map(|_| ())
+            .expect_err("an unknown stage");
+        assert!(error.contains("roads"), "{error}");
+    }
+}

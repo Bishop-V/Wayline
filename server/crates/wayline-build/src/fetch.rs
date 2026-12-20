@@ -1,0 +1,181 @@
+//! Downloads the OpenStreetMap extract, again only when the server says it changed.
+//!
+//! The extract is the one thing `wayline data sync` downloads. It asks with the `ETag` and
+//! `Last-Modified` of the copy it has, so an unchanged extract costs one small request, and it
+//! writes a new copy under a temporary name, so a cut-short download never replaces a whole one.
+
+use std::{
+    fs,
+    io::Write as _,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use anyhow::Context as _;
+use serde::{Deserialize, Serialize};
+
+use crate::stage::write_atomically;
+
+/// The downloaded extract, in the folder given to [`download_extract`].
+pub const EXTRACT_FILE: &str = "extract.osm.pbf";
+/// What the server said about the copy on disk, beside it.
+const RECORD_FILE: &str = "extract.json";
+
+/// The `User-Agent` sent with the download.
+const USER_AGENT: &str = concat!(
+    "Wayline/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/Bishop-V/Wayline)"
+);
+
+/// What happened to the extract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fetched {
+    /// A new copy was downloaded.
+    Downloaded,
+    /// The server said the copy on disk is current.
+    Unchanged,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Record {
+    url: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    size: u64,
+}
+
+/// Downloads the extract at `url` into `folder` as [`EXTRACT_FILE`], unless the copy there is
+/// current. Gives the file's path and whether it changed.
+pub fn download_extract(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(download(url, folder))
+}
+
+async fn download(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)> {
+    fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    let path = folder.join(EXTRACT_FILE);
+    let record_path = folder.join(RECORD_FILE);
+    let known: Option<Record> = fs::read(&record_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .filter(|record: &Record| {
+            record.url == url && fs::metadata(&path).is_ok_and(|meta| meta.len() == record.size)
+        });
+
+    install_tls_provider();
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(30))
+        .redirect(https_redirects())
+        .build()
+        .context("setting up the download")?;
+    let mut request = client.get(url);
+    if let Some(known) = &known {
+        if let Some(etag) = &known.etag {
+            request = request.header(reqwest::header::IF_NONE_MATCH, etag);
+        }
+        if let Some(modified) = &known.last_modified {
+            request = request.header(reqwest::header::IF_MODIFIED_SINCE, modified);
+        }
+    }
+    let mut response = request
+        .send()
+        .await
+        .with_context(|| format!("downloading {url}"))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_MODIFIED && known.is_some() {
+        tracing::info!(url, "the extract hasn't changed");
+        return Ok((path, Fetched::Unchanged));
+    }
+    if !status.is_success() {
+        anyhow::bail!("downloading {url}: the server answered {status}");
+    }
+
+    let header = |name| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value: &reqwest::header::HeaderValue| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    let etag = header(reqwest::header::ETAG);
+    let last_modified = header(reqwest::header::LAST_MODIFIED);
+    let expected = response.content_length();
+    tracing::info!(url, bytes = expected, "downloading the extract");
+    let started = Instant::now();
+
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let mut file =
+        fs::File::create(&part).with_context(|| format!("creating {}", part.display()))?;
+    let mut size = 0_u64;
+    let mut reported = Instant::now();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .with_context(|| format!("downloading {url}"))?
+    {
+        file.write_all(&chunk)
+            .with_context(|| format!("writing {}", part.display()))?;
+        size += chunk.len() as u64;
+        if reported.elapsed() > Duration::from_secs(30) {
+            tracing::info!(bytes = size, of = expected, "still downloading");
+            reported = Instant::now();
+        }
+    }
+    if let Some(expected) = expected
+        && expected != size
+    {
+        let _ = fs::remove_file(&part);
+        anyhow::bail!("downloading {url}: got {size} bytes of {expected}");
+    }
+    file.sync_all()
+        .with_context(|| format!("flushing {}", part.display()))?;
+    drop(file);
+    fs::rename(&part, &path).with_context(|| format!("moving {} into place", path.display()))?;
+    tracing::info!(
+        bytes = size,
+        seconds = started.elapsed().as_secs_f64(),
+        "downloaded the extract"
+    );
+
+    let record = Record {
+        url: url.to_owned(),
+        etag,
+        last_modified,
+        size,
+    };
+    write_atomically(&record_path, |part| {
+        fs::write(part, serde_json::to_vec_pretty(&record)?)?;
+        Ok(())
+    })?;
+    Ok((path, Fetched::Downloaded))
+}
+
+/// Puts rustls's *ring* provider in place, if none is yet. The server's HTTP client explains
+/// why it is *ring*.
+#[allow(deprecated)]
+fn install_tls_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// Follows up to five redirects, never from `https` to anything else.
+fn https_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let secure_start = attempt
+            .previous()
+            .first()
+            .is_some_and(|url| url.scheme() == "https");
+        if attempt.previous().len() > 5 {
+            attempt.error("more than five redirects")
+        } else if secure_start && attempt.url().scheme() != "https" {
+            attempt.error("a redirect away from https")
+        } else {
+            attempt.follow()
+        }
+    })
+}

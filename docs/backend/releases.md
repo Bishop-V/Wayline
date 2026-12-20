@@ -11,7 +11,7 @@ Four things change on their own schedules, so each keeps its own version. Only t
 | The server program, `wayline` | Semantic version, such as `0.2.1` | `version` in [server/Cargo.toml](../../server/Cargo.toml) | A Git tag `v0.2.1`, a GitHub release, a container image and two Linux downloads |
 | The API | A path version, `v1` | `API_VERSION` in `wayline-server` | Nothing of its own. A server release says which API versions it serves (`wayline version`, `GET /meta`) |
 | Data | Date and sources, such as `2027-01-08-planet-3f2a` | The data build ([data releases](data.md#data-releases)) | A data release, separate from program releases. Each program release says which place store schema it reads |
-| The web and Android apps | The web app has none yet; Android has `versionName` | `package.json`, `android/app/build.gradle.kts` | Not yet. The web app is built from `main` on each site until the server serves it |
+| The web and Android apps | The web app has no version field in [`package.json`](../../package.json); Android has `versionName` | `package.json`, `android/app/build.gradle.kts` | The web app is not included in the server release workflow and is deployed separately; Android is not released here |
 
 ### What the server's numbers mean
 

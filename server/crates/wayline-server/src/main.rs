@@ -1,8 +1,8 @@
 //! The `wayline` command: sets up, checks and runs a Wayline server.
 //!
-//! `wayline init` writes a settings file, `wayline check` checks it, `wayline doctor` says what
-//! to fix before a server goes public, and `wayline serve` (the default) starts it. Run
-//! `wayline --help` for the rest.
+//! `wayline init` writes a settings file, `wayline check` checks it, `wayline data sync` builds
+//! the data the server reads, `wayline doctor` says what to fix before a server goes public, and
+//! `wayline serve` (the default) starts it. Run `wayline --help` for the rest.
 
 mod cli;
 
@@ -13,7 +13,7 @@ use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Settings, Shared};
 use wayline_server::{App, build_modules, logging, metrics_router, router, with_site};
 
-use crate::cli::{doctor, init, say, show, update};
+use crate::cli::{data, doctor, init, say, show, update};
 
 /// Sets up, checks and runs a Wayline server.
 #[derive(Debug, Parser)]
@@ -40,6 +40,9 @@ enum Command {
     Init(Box<init::InitArgs>),
     /// Checks the settings file and stops.
     Check,
+    /// Builds the data the server reads, from the `[data]` settings.
+    #[command(subcommand)]
+    Data(DataCommand),
     /// Checks the settings and the running server, and says what to fix before going public.
     Doctor,
     /// Starts the server, with the built web app too when `[web]` names it. This is what
@@ -49,6 +52,13 @@ enum Command {
     Spec,
     /// Prints the program's version and the API version it serves.
     Version(VersionArgs),
+}
+
+#[derive(Debug, Subcommand)]
+enum DataCommand {
+    /// Gets the map extract, rebuilds what changed into a new release folder, and points the
+    /// data folder's `current` at it in one step. Runs in the foreground and never serves.
+    Sync(data::SyncArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -128,6 +138,7 @@ async fn main() -> ExitCode {
             }
         },
         Command::Doctor => doctor::run(settings, path.as_deref()).await,
+        Command::Data(DataCommand::Sync(sync)) => data::run(&settings.data, &sync),
         _ => serve(settings, path).await,
     }
 }
@@ -274,6 +285,19 @@ mod tests {
             assert_eq!(args.config.as_deref(), Some("a.toml".as_ref()));
             assert!(matches!(args.command, Some(Command::Check)));
         }
+    }
+
+    #[test]
+    fn data_sync_takes_force() {
+        let args =
+            Args::try_parse_from(["wayline", "data", "sync", "--force"]).expect("valid arguments");
+        assert!(matches!(
+            args.command,
+            Some(Command::Data(super::DataCommand::Sync(
+                super::data::SyncArgs { force: true }
+            )))
+        ));
+        assert!(Args::try_parse_from(["wayline", "data"]).is_err());
     }
 
     #[test]

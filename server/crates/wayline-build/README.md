@@ -1,6 +1,6 @@
 # wayline-build
 
-Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a program of its own that never runs inside the server. The plan for the whole build is in [data](../../../docs/backend/data.md).
+Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a library under the `wayline` program, which runs it as `wayline data sync`, and the older `wayline-build` program. Neither runs inside a serving server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
 It has five stages so far:
 
@@ -12,9 +12,46 @@ It has five stages so far:
 | `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `search/`: the search index, with every place, area and address and the names of the areas each is in |
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 
-The release folder comes next, then street interpolation (`addr:interpolation` lines) for streets where only some houses are numbered.
+Street interpolation comes next (`addr:interpolation` lines) for streets where only some houses are numbered.
 
-## Running it
+## Data sync
+
+Operators run the build with `wayline data sync`, which reads the `[data]` section of `wayline.toml`:
+
+```toml
+[data]
+folder = "/var/lib/wayline/data"
+extract_url = "https://download.example.org/region-latest.osm.pbf"   # or extract = "/path/to/region.osm.pbf"
+keep_releases = 2
+```
+
+A sync gets the extract, runs the stages that are out of date in `work/`, and publishes what the server reads as a release:
+
+```text
+/var/lib/wayline/data/
+  current -> releases/2027-01-08T031500.123Z-3f2a9c01
+  releases/2027-01-08T031500.123Z-3f2a9c01/
+    release.json        id, time, program version, stage fingerprint, every file with size and SHA-256
+    search/
+    places.sqlite
+  work/                 every stage's output and stages.json, kept between runs
+  inputs/               extract.osm.pbf and what its server said about it (extract.json)
+```
+
+- **The extract** is downloaded only when `extract_url` is set, and again only when its server says it changed (`If-None-Match` and `If-Modified-Since`). It's the only download. A new copy is written as `extract.osm.pbf.part` and renamed when complete.
+- **Outside programs.** A stage that runs one, such as `osmium`, names it in `tools()`. Sync stops before any stage runs when one isn't on `PATH`, naming it, and never downloads it.
+- **Releases.** Each stage names the outputs the server reads in `release_files()`. They go into a new folder as hard links (copies across file systems), so a release costs almost no extra space. That is safe because stages replace an output by renaming a new one into place and never change a written file. The folder is written as `<id>.part`, the manifest goes in last, and then it's renamed.
+- **The swap.** `current` is a relative link, replaced by renaming a new link over it, so a reader always finds a whole release. Point the server at `current/search` and `current/places.sqlite`; the server opens them when it starts.
+- **Unchanged data.** When every stage's version and input hashes match the current release's fingerprint, no release is made and `current` stays. `--force` reruns every stage and makes a new release anyway.
+- **Old releases.** All but the newest `keep_releases` (the current one always kept) are removed after a swap, with any `.part` folder a stopped sync left. To go back, point `current` at the older release and restart the server.
+- **Copying to another machine.** A release holds everything the server reads and nothing outside it, and `current` is relative, so a sync can run on a bigger machine and the result be copied: copy the new release folder first, then `current`, for example `rsync -a data/releases/ host:/var/lib/wayline/data/releases/ && rsync -a data/current host:/var/lib/wayline/data/`.
+- **One at a time.** A sync holds `.sync.lock` in the data folder; a second one stops with a message. A lock left by a sync that stopped is taken over on Linux.
+
+`wayline data sync` runs in the foreground and exits; a systemd timer or cron runs it on a schedule. On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline data sync`.
+
+## Running the stages alone
+
+`wayline-build` runs the stages in a work folder without making a release, as before `data sync`:
 
 ```sh
 cargo run --release -p wayline-build -- --extract north-america-latest.osm.pbf --work .data/build
@@ -75,7 +112,9 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 ## Where things are
 
 - `main.rs`: the command
-- `stage.rs`: the `Stage` trait and the runner that skips stages that are up to date
+- `stage.rs`: the `Stage` trait, the runner that skips stages that are up to date, and the fingerprint of a finished build
+- `sync.rs`: `wayline data sync`: the data folder, releases, the `current` swap and removing old releases
+- `fetch.rs`: downloads the extract when it changed
 - `stages/`: one file per stage, and `stages::all()`, the order they run in. `area_set.rs` reads the areas back for the stages that need to know which areas a point is in
 - `osm.rs`: reads named objects and assembles their outlines
 - `place.rs`: the place record and its rules
@@ -86,14 +125,14 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 
 ## Depends on
 
-osmpbf, sqlx (SQLite), sha2, serde_json, clap and tokio, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
+osmpbf, sqlx (SQLite), sha2, serde_json, clap, tokio, chrono for release names, reqwest with rustls for the extract download, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
 
 ## Tests
 
-`cargo test -p wayline-build`. `tests/build.rs` writes a small extract with places on four continents, in several scripts, runs the stages and checks what they wrote. `tests/support` writes PBF files, so the tests need no downloads.
+`cargo test -p wayline-build`. `tests/build.rs` writes a small extract with places on four continents, in several scripts, runs the stages and checks what they wrote. `tests/sync.rs` checks releases, the `current` swap, skipping unchanged data, removing old releases, missing tools, the lock, and downloading the extract again only when it changed, from a small server in the test. `tests/support` writes PBF files, so the tests need no downloads.
 
 ## Common changes
 
-- **A new data source:** a new stage in `stages/`, added to `stages::all()` after the stages it reads.
+- **A new data source:** a new stage in `stages/`, added to `stages::all()` after the stages it reads. If the server reads its output, return it from `release_files()`; if it runs an outside program, name it in `tools()`.
 - **A change to a stage's output:** bump its `version()`, so the next build reruns it and the stages after it.
 - **A new place field:** add it to `Place` and to the place store's table, and bump both stages' versions and `PLACE_STORE_SCHEMA_VERSION`.

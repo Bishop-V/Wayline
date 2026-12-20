@@ -27,13 +27,15 @@
 | `coverage` | Everything above | The coverage manifest |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
 
-The `places`, `admin-areas`, `addresses`, `search-index` and `place-store` stages are built; street interpolation in `addresses` comes later. How to run them is in [wayline-build](../../server/crates/wayline-build/README.md).
+The `places`, `admin-areas`, `addresses`, `search-index` and `place-store` stages are built; street interpolation in `addresses` comes later. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
+
+A stage that needs an outside program, such as `osmium`, names it, and `data sync` stops before any stage runs when one isn't on `PATH`. Nothing is downloaded or installed but the extract.
 
 Today's Node scripts in `scripts/prepare-*.mjs` keep working during the port. Each stage that replaces one is checked to give the same output on the test area before the script is removed ([port plan](port-plan.md)).
 
 ## Data releases
 
-A release is a folder with a manifest:
+`wayline data sync` writes this layout in its data folder today, with `search/` and `places.sqlite` and a manifest of every file's size and SHA-256; the coverage file, packs, sources and signatures come with their stages. A release is a folder with a manifest:
 
 ```text
 releases/2027-01-08-planet-3f2a/

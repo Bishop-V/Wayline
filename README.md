@@ -32,6 +32,8 @@ On other platforms, install the [PMTiles](https://github.com/protomaps/go-pmtile
 
 For a production build, run `npm run build` and then `npm start`. Before a pull request, run `npm run check`, `npm test` and `npm run build`.
 
+The [live visual checks](.github/workflows/live-visual.yml) run against the deployed site; run them locally with `npm run test:visual`.
+
 ## Documentation
 
 - [Vision](docs/vision.md): what Wayline is for and the principles behind it.

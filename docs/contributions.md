@@ -62,7 +62,7 @@ These questions are on for the live map (`placeQuestions: true`).
   - problems that stop the save: a new point with no kind, a line or area with too few corners, a line or area with no kind;
   - warnings: very small features, a new road that doesn't join any other road, roads that cross without sharing a point (unless one is a bridge or tunnel or on another layer), a name that is only the kind of thing, and deleting something with a name.
 
-  Selecting a change or a warning shows it on the map. A suggested change description is filled in and can be edited; "I saw these in person" adds `source=survey`. Signed-in people save all of it in one changeset of their own, with `created_by=Wayline editor`.
+  Selecting a change or a warning shows it on the map. A suggested change description is filled in and can be edited; "I saw these in person" adds `source=survey`. On the test server, signed-in people save all of it in one changeset of their own, with `created_by=Wayline editor`.
 
 If someone else changed the same feature in the meantime, OpenStreetMap refuses the save and the editor says so, keeping the edits. As with adding places, every save is one person's own reviewed edit, so these are not automated edits.
 
