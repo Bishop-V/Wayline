@@ -19,7 +19,10 @@ use tokio::{
     net::TcpStream,
     time::timeout,
 };
-use wayline_build::{stage::Stage, sync::CURRENT_LINK, sync::missing_tools};
+use wayline_build::{
+    stage::Stage,
+    sync::{CURRENT_LINK, MANIFEST_FILE, missing_tools, read_manifest},
+};
 use wayline_kit::{DataSettings, Settings, Shared};
 use wayline_model::ServerKind;
 use wayline_server::build_modules;
@@ -69,6 +72,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
             "no settings file, so every setting is at its default; `wayline init` writes one",
         ),
     }];
+    findings.extend(review(&settings));
     match build_modules(&mut settings, &Shared::new(), true).await {
         Ok(modules) => {
             let names = modules.names();
@@ -83,7 +87,6 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         }
         Err(error) => findings.push(Finding::new(Level::Problem, error.to_string())),
     }
-    findings.extend(review(&settings));
     findings.extend(review_data(&settings.data));
     findings.push(check_running(settings.server.listen, &settings.server.identity.id).await);
     findings.push(newer_release().await);
@@ -311,6 +314,47 @@ pub(crate) fn review(settings: &Settings) -> Vec<Finding> {
     let server = &settings.server;
     let identity = &server.identity;
     let mut findings = Vec::new();
+    if !settings.data.folder.is_empty() {
+        let current = Path::new(&settings.data.folder).join("current");
+        if current.exists()
+            && let Err(error) = read_manifest(&current)
+        {
+            findings.push(Finding::new(
+                Level::Warning,
+                format!(
+                    "{} is missing or unreadable: {error}",
+                    current.join(MANIFEST_FILE).display()
+                ),
+            ));
+        }
+    }
+    for (module, setting) in [("search", "index"), ("places", "store")] {
+        if let Some(path) = settings
+            .modules
+            .get(module)
+            .and_then(|section| section.get(setting))
+            .and_then(toml::Value::as_str)
+            .filter(|path| !path.is_empty())
+            && !Path::new(path).exists()
+        {
+            findings.push(Finding::new(
+                Level::Problem,
+                format!("modules.{module}.{setting} points at a path that doesn't exist: {path}"),
+            ));
+        }
+    }
+    if !settings.web.root.is_empty() {
+        let root = Path::new(&settings.web.root);
+        if !root.join("index.html").is_file() {
+            findings.push(Finding::new(
+                Level::Problem,
+                format!(
+                    "web.root {} has no index.html; build the web app and point web.root at its dist folder",
+                    root.display()
+                ),
+            ));
+        }
+    }
     if is_test_id(&identity.id) {
         findings.push(Finding::new(
             Level::Warning,
@@ -525,12 +569,14 @@ fn unchunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use std::{
+        fs,
         net::SocketAddr,
         path::PathBuf,
         sync::{
             Arc,
             atomic::{AtomicU64, Ordering},
         },
+        time::{SystemTime, UNIX_EPOCH},
     };
 
     use tokio::net::TcpListener;
@@ -553,6 +599,31 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("the clock is after 1970")
+                .as_nanos();
+            let path =
+                std::env::temp_dir().join(format!("wayline-doctor-{}-{nanos}", std::process::id()));
+            fs::create_dir_all(&path).expect("a temporary folder");
+            Self(path)
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     fn settings(text: &str) -> Settings {
@@ -751,6 +822,84 @@ privacy_policy_url = "https://maps.example.org/privacy"
 
         let found = check_sync_tools(&stages::all());
         assert_eq!(found.level, Level::Ok, "{}", found.message);
+    }
+
+    #[test]
+    fn checks_the_current_release_manifest() {
+        let folder = TempDir::new();
+        let current = folder.path().join("current");
+        fs::create_dir_all(&current).expect("a current release");
+        let mut settings = Settings::default();
+        settings.data.folder = folder.path().display().to_string();
+
+        let findings = review(&settings);
+        assert!(findings.iter().any(|finding| {
+            finding.level == Level::Warning
+                && finding.message.contains("current/release.json")
+                && finding.message.contains("missing or unreadable")
+        }));
+
+        fs::write(
+            current.join("release.json"),
+            r#"{"id":"release","created":"2026-01-01T00:00:00Z","builder":"test","fingerprint":"abc","stages":[],"files":[]}"#,
+        )
+        .expect("a manifest");
+        assert!(
+            review(&settings)
+                .iter()
+                .all(|finding| !finding.message.contains("current/release.json"))
+        );
+    }
+
+    #[test]
+    fn missing_module_paths_are_problems_named_by_setting() {
+        let folder = TempDir::new();
+        let search = folder.path().join("index");
+        let places = folder.path().join("places.sqlite");
+        let mut settings = Settings::default();
+        settings.modules.insert(
+            "search".to_owned(),
+            toml::Table::from_iter([(
+                "index".to_owned(),
+                toml::Value::String(search.display().to_string()),
+            )]),
+        );
+        settings.modules.insert(
+            "places".to_owned(),
+            toml::Table::from_iter([(
+                "store".to_owned(),
+                toml::Value::String(places.display().to_string()),
+            )]),
+        );
+
+        let findings = review(&settings);
+        for setting in ["modules.search.index", "modules.places.store"] {
+            assert!(findings.iter().any(|finding| {
+                finding.level == Level::Problem && finding.message.contains(setting)
+            }));
+        }
+    }
+
+    #[test]
+    fn a_web_root_without_index_is_a_problem() {
+        let folder = TempDir::new();
+        let mut settings = Settings::default();
+        settings.web.root = folder.path().display().to_string();
+
+        assert!(review(&settings).iter().any(|finding| {
+            finding.level == Level::Problem
+                && finding.message.contains("web.root")
+                && finding
+                    .message
+                    .contains(&folder.path().display().to_string())
+        }));
+
+        fs::write(folder.path().join("index.html"), "<!doctype html>").expect("an index");
+        assert!(
+            review(&settings)
+                .iter()
+                .all(|finding| !finding.message.contains("web.root"))
+        );
     }
 
     #[test]
