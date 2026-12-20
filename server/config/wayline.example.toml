@@ -75,6 +75,16 @@ keep_releases = 2
 # Build only these stages, in the build's order. Empty means every stage.
 stages = []
 
+[web]
+# The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),
+# served on the same port as the API so the host needs no other web server for it. The server
+# only reads the files. Map archives answer range requests, hashed files are cached for a year
+# and pages are checked again on each visit; a link into the app with no file gets index.html.
+# Empty serves only the API.
+root = ""
+# The path the web app is served under, starting and ending with /. The API keeps its own paths.
+base_path = "/"
+
 # One section per module, by name. A module with no section, or with `enabled = false`, is
 # switched off. Each module's crate README lists its settings. Any module may also set
 # `coverage`, in the same form as above, when it answers for a smaller area than the server.

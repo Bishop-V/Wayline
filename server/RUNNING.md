@@ -150,6 +150,20 @@ After `wayline data sync` publishes a release, send SIGHUP to the running server
 
 Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
 
+## Serving the web app too
+
+`wayline serve` can serve the built Wayline web app on the same port as the API, so a host runs only `wayline` behind Caddy. Build the app where you build releases, never on the server (`npm ci && npm run build` writes `dist/`), copy `dist/` to the server, and name it in the settings:
+
+```toml
+[web]
+root = "/var/lib/wayline/web"
+base_path = "/"    # or "/maps/" to serve it under a path
+```
+
+The server checks at start that the folder has `index.html`. The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
+
+The web app also calls routes this server doesn't answer yet: transit (`/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
+
 ## Kinds of server
 
 - **region** answers everything for its area: the map, search, places and routing, as its modules allow.

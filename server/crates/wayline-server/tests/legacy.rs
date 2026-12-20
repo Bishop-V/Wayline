@@ -30,12 +30,19 @@ async fn server_with_accounts(folder: &std::path::Path) -> Router {
     router(app)
 }
 
+/// A folder of its own for each test. The tests run at once, and two can read the same clock
+/// time, so a counter keeps their folders apart: one test removing its folder never takes
+/// another's database with it.
 fn temporary_folder() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
-    let folder =
-        std::env::temp_dir().join(format!("wayline-legacy-{}-{nanos}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!(
+        "wayline-legacy-{}-{nanos}-{count}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&folder).expect("a temporary folder");
     folder
 }

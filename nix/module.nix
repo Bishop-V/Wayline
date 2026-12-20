@@ -150,6 +150,8 @@ in
 
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} serve --config /etc/wayline/wayline.toml";
+        # `systemctl reload wayline` loads the newest data release without a restart.
+        ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
         Restart = "on-failure";
         DynamicUser = true;
         NoNewPrivileges = true;
