@@ -232,7 +232,8 @@ async fn an_extract_becomes_places_and_a_place_store() {
             ("addresses", Outcome::Ran),
             ("search-index", Outcome::Ran),
             ("place-store", Outcome::Ran),
-            ("main-roads", Outcome::Ran)
+            ("main-roads", Outcome::Ran),
+            ("street-markings", Outcome::Ran)
         ]
     );
 
@@ -483,7 +484,8 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("addresses", Outcome::Skipped),
             ("search-index", Outcome::Skipped),
             ("place-store", Outcome::Skipped),
-            ("main-roads", Outcome::Skipped)
+            ("main-roads", Outcome::Skipped),
+            ("street-markings", Outcome::Skipped)
         ]
     );
 
@@ -498,7 +500,8 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("addresses", Outcome::Skipped),
             ("search-index", Outcome::Skipped),
             ("place-store", Outcome::Ran),
-            ("main-roads", Outcome::Skipped)
+            ("main-roads", Outcome::Skipped),
+            ("street-markings", Outcome::Skipped)
         ]
     );
 
@@ -513,7 +516,8 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("addresses", Outcome::Skipped),
             ("search-index", Outcome::Ran),
             ("place-store", Outcome::Skipped),
-            ("main-roads", Outcome::Skipped)
+            ("main-roads", Outcome::Skipped),
+            ("street-markings", Outcome::Skipped)
         ]
     );
     assert!(!context.work.join("search.part").exists());
@@ -537,7 +541,8 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("addresses", Outcome::Ran),
             ("search-index", Outcome::Ran),
             ("place-store", Outcome::Ran),
-            ("main-roads", Outcome::Ran)
+            ("main-roads", Outcome::Ran),
+            ("street-markings", Outcome::Ran)
         ]
     );
     assert_eq!(read_places(&context.work).len(), 1);
@@ -567,7 +572,8 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("addresses", Outcome::Ran),
             ("search-index", Outcome::Ran),
             ("place-store", Outcome::Ran),
-            ("main-roads", Outcome::Ran)
+            ("main-roads", Outcome::Ran),
+            ("street-markings", Outcome::Ran)
         ]
     );
 }
