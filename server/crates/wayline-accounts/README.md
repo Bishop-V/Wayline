@@ -2,7 +2,7 @@
 
 Wayline accounts: a username and password, an OpenStreetMap sign-in, or both on one account, with web sessions kept in an HttpOnly cookie. Layer 2: depends on `wayline-kit` only. What people see is in [accounts](../../../docs/accounts.md).
 
-This first part moves the Node accounts service ([scripts/accounts.mjs](../../../scripts/accounts.mjs)) as it is. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. Two things come next: finishing OpenStreetMap sign-ins on the server, once the server has its shared outbound HTTP client, and the v1 account endpoints in [api.md](../../../docs/backend/api.md).
+The module moves the Node accounts service ([scripts/accounts.mjs](../../../scripts/accounts.mjs)) as it is. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. It finishes OpenStreetMap sign-ins through the shared outbound HTTP client when `osm_client_id` is set. The v1 account endpoints in [api.md](../../../docs/backend/api.md) are still to come.
 
 ## Endpoints
 
@@ -30,7 +30,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 - `store.rs`: the `AccountStore` trait and `SqliteStore`
 - `password.rs`: scrypt hashes in the Node service's format
 - `attempts.rs`: sign-in and sign-up limits
-- `osm.rs`: the `OsmServer` trait that finishes OpenStreetMap sign-ins, and `BrowserOnly`, which leaves them to the browser
+- `osm.rs`: the `OsmServer` trait and its shared-HTTP adapter for OpenStreetMap sign-ins
 - `time.rs`: times as JavaScript writes them
 
 ## Storage
@@ -59,10 +59,11 @@ The same limits as the Node service: 30 failed sign-ins per visitor and 10 per u
 | `osm_api` | `https://api.openstreetmap.org` | The OpenStreetMap API that says who signed in. Sign-ins on any other OpenStreetMap server are left to the browser. |
 | `osm_client_id` | empty | This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser. |
 | `secure_cookies` | `true` | Sends the cookie only over HTTPS. Browsers keep such cookies on `http://localhost` too, so turn it off only for plain HTTP elsewhere. |
+| `http` | shared defaults | Timeout, concurrency, circuit-breaker and response-size limits for OpenStreetMap calls. |
 
 ## Tests
 
-`cargo test -p wayline-accounts`. `tests/web.rs` holds the Node service's own tests, run through `/api/account/*`, and opens a file the Node service made (`tests/fixtures`, described in its README).
+`cargo test -p wayline-accounts`. `src/osm.rs` tests the shared-HTTP adapter against a local fake OpenStreetMap service. `tests/web.rs` holds the Node service's own tests, run through `/api/account/*`, and opens a file the Node service made (`tests/fixtures`, described in its README).
 
 ## Common changes
 

@@ -12,7 +12,7 @@ None.
 - `module.rs`: the `Module` trait every feature area implements, with `Readiness`, `BackgroundTask`, `Release` and `Shared`
 - `settings.rs`: `Settings`, the whole `wayline.toml`, which refuses unknown keys and invalid values; `take_module` gives a module its own section
 - `problem.rs`: `ApiProblem`, a catalogue problem as an HTTP response
-- `rate_limit.rs`: per-visitor limits over one-minute windows, keyed by a keyed hash that is replaced daily
+- `rate_limit.rs`: per-visitor limits over one-minute windows, grouped by IPv6 /64 network and keyed by a keyed hash that is replaced daily
 - `http.rs`: the shared outbound HTTP client: `Upstream`, one per outside service, with its own timeout, concurrency limit, circuit breaker and body size limit from `UpstreamSettings`
 - `cache.rs`: `Cache`, a small in-memory cache with an expiry per entry and a cap on entries, for answers from outside services
 - `metrics.rs`: request counts and durations by route template and status class, and outbound calls by upstream and outcome, as Prometheus text

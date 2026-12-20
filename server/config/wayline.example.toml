@@ -76,6 +76,8 @@ follows_wayline_privacy_rules = false
 # # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
 # osm_client_id = ""
 # secure_cookies = true
+# # Optional limits for OpenStreetMap requests; defaults are in the shared [modules.search.http] example.
+# [modules.accounts.http]
 #
 # A module that calls an outside service has an `http` table with that service's limits. These
 # are the defaults; set only what you change.

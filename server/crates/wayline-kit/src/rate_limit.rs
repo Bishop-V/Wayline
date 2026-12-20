@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     hash::{BuildHasher, RandomState},
-    net::IpAddr,
+    net::{IpAddr, Ipv6Addr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -11,10 +11,24 @@ const WINDOW: Duration = Duration::from_secs(60);
 /// from one day to the next.
 const ROTATE: Duration = Duration::from_secs(24 * 60 * 60);
 
+fn visitor_key(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V4(_) => address,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let network = u128::from(v6) & !((1_u128 << 64) - 1);
+                IpAddr::V6(Ipv6Addr::from(network))
+            }
+        },
+    }
+}
+
 /// A per-visitor request limit over one-minute windows.
 ///
-/// Visitors are counted by a keyed hash of their address, never the address itself. The key
-/// lives only in memory and is replaced daily, and counts are dropped as each window ends.
+/// Visitors are counted by a keyed hash of their address or IPv6 /64 network, never the address
+/// itself. The key lives only in memory and is replaced daily, and counts are dropped as each
+/// window ends.
 #[derive(Debug)]
 pub struct RateLimiter {
     per_minute: u32,
@@ -88,7 +102,7 @@ impl RateLimiter {
             .saturating_sub(now.duration_since(state.window_start))
             .as_secs()
             .max(1);
-        let key = state.hasher.hash_one(visitor);
+        let key = state.hasher.hash_one(visitor_key(visitor));
         let count = state.counts.entry(key).or_insert(0);
         if *count >= self.per_minute {
             return Decision::Limited {
@@ -108,7 +122,7 @@ impl RateLimiter {
 #[cfg(test)]
 mod tests {
     use std::{
-        net::{IpAddr, Ipv4Addr},
+        net::{IpAddr, Ipv4Addr, Ipv6Addr},
         time::{Duration, Instant},
     };
 
@@ -116,6 +130,10 @@ mod tests {
 
     const ONE: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
     const TWO: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2));
+    const IPV6_ONE: IpAddr = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0xaaaa, 0, 0, 1));
+    const IPV6_SAME_NETWORK: IpAddr =
+        IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0xbbbb, 0, 0, 9));
+    const IPV6_OTHER_NETWORK: IpAddr = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 3, 0, 0, 0, 1));
 
     #[test]
     fn limits_each_visitor_separately_and_resets() {
@@ -141,6 +159,43 @@ mod tests {
         assert!(matches!(
             limiter.check_at(ONE, later),
             Decision::Allowed { remaining: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn limits_ipv6_visitors_by_their_network() {
+        let limiter = RateLimiter::new(1);
+        let start = Instant::now();
+
+        assert!(matches!(
+            limiter.check_at(IPV6_ONE, start),
+            Decision::Allowed { .. }
+        ));
+        assert!(matches!(
+            limiter.check_at(IPV6_SAME_NETWORK, start),
+            Decision::Limited { .. }
+        ));
+        assert!(matches!(
+            limiter.check_at(IPV6_OTHER_NETWORK, start),
+            Decision::Allowed { .. }
+        ));
+    }
+
+    #[test]
+    fn counts_ipv4_mapped_ipv6_as_ipv4() {
+        let limiter = RateLimiter::new(1);
+        let start = Instant::now();
+        let mapped = "::ffff:192.0.2.1"
+            .parse()
+            .expect("an IPv4-mapped IPv6 address");
+
+        assert!(matches!(
+            limiter.check_at(mapped, start),
+            Decision::Allowed { .. }
+        ));
+        assert!(matches!(
+            limiter.check_at(ONE, start),
+            Decision::Limited { .. }
         ));
     }
 }

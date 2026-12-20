@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use wayline_kit::Validate;
+use wayline_kit::{UpstreamSettings, Validate};
 
 /// The `[modules.accounts]` section of `wayline.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -21,6 +21,8 @@ pub struct Config {
     /// Sends the session cookie only over HTTPS. Browsers keep such cookies on
     /// `http://localhost` too, so turn this off only for a plain-HTTP address.
     pub secure_cookies: bool,
+    /// Limits for calls to OpenStreetMap.
+    pub http: UpstreamSettings,
 }
 
 impl Default for Config {
@@ -31,6 +33,7 @@ impl Default for Config {
             osm_api: String::from("https://api.openstreetmap.org"),
             osm_client_id: String::new(),
             secure_cookies: true,
+            http: UpstreamSettings::default(),
         }
     }
 }
@@ -58,7 +61,7 @@ impl Validate for Config {
         if self.osm_client_id.chars().any(char::is_whitespace) {
             return Err(String::from("osm_client_id can't contain spaces"));
         }
-        Ok(())
+        self.http.validate()
     }
 }
 
