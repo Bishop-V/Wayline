@@ -86,8 +86,8 @@ server/
     wayline-server/       the binary: loads config, builds enabled modules, serves
     wayline-build/        the data build binary
     wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core
-  fixtures/               small test area data, recorded engine answers, search quality cases
-  xtask/                  cargo xtask: check, spec, clients, bench, new-module, new-endpoint
+  fixtures/               small test area data, recorded engine answers, search quality cases (planned)
+  xtask/                  cargo xtask: check, boundaries, spec, new-module, new-endpoint, release, release-notes
 clients/
   typescript/             present today: generated API types in schema.d.ts
   kotlin/                 generator settings for android/core
@@ -155,7 +155,7 @@ pub trait Module: Send + Sync + 'static {
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | A daily counter for Transitous | Planned |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) | Planned |
 | `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing | Planned |
-| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present |
+| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: the `/api/account/*` routes the web app uses today; the v1 account endpoints and `/sync/*` are planned |
 | `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing | Present |
 
 ## Engines and upstream services behind traits
