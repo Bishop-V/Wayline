@@ -423,7 +423,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/j
 
 ## The full map editor
 
-"Edit the map" (in the menu and on right-click) opens a full map editor for roads, paths, buildings, parks and points, in any city. It talks to OpenStreetMap straight from the browser with the sign-in that's already set up (step 4), so almaz has nothing new to run. Pull main and rebuild:
+"Edit the map" (in the menu and on right-click) opens a full map editor for roads, paths, buildings, parks and points, in any city. It reads OpenStreetMap from the browser with the sign-in that's already set up (step 4), so almaz has nothing new to run. Saving is currently restricted to OpenStreetMap's test server with `?osm=test`; the live map won't accept saves from the full editor. Pull main and rebuild:
 
 ```sh
 cd /srv/data/wayline
@@ -433,7 +433,7 @@ npm run build
 
 No new packages, services or Caddy routes. It is on with `fullEditor: true` in `config/contributions.json`; set it to `false` and rebuild to hide it.
 
-**Check:** open the site, zoom in on any street, open the menu and choose Edit the map. Roads and buildings should be drawn over the map after a moment, and clicking a road should open it in the side panel. To try a save without touching the real map, open the site with `?osm=test` first (see [contributions](contributions.md#trying-edits-on-the-test-server)).
+**Check:** open the site, zoom in on any street, open the menu and choose Edit the map. Roads and buildings should be drawn over the map after a moment, and clicking a road should open it in the side panel. To try saving, open the site with `?osm=test` first (see [contributions](contributions.md#trying-edits-on-the-test-server)).
 
 ## Phone numbers in the local format
 

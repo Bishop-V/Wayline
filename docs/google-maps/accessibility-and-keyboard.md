@@ -6,7 +6,7 @@ How Google Maps works with screen readers and the keyboard, and what it tells pe
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: Google supports ChromeVox with Chrome on Chromebooks, NVDA or JAWS with Firefox on Windows, and VoiceOver with Safari on Mac. | [Accessibility help (computer)][hc-a11y] | **Partly.** Buttons and panels carry labels and roles throughout ([index.html](../../index.html), [main.ts](../../src/main.ts)). Not formally tested with each screen reader. Not yet tested with each screen reader. |
+| Web: Google supports ChromeVox with Chrome on Chromebooks, NVDA or JAWS with Firefox on Windows, and VoiceOver with Safari on Mac. | [Accessibility help (computer)][hc-a11y] | **Partly.** Buttons and panels carry labels and roles throughout ([index.html](../../index.html), [main.ts](../../src/main.ts)). Not formally tested with each screen reader. |
 | Android supports TalkBack. Lens in Maps works with a screen reader and describes nearby places with category chips (not on tablets). | [Accessibility help (Android)][hc-a11y-android] | **Not checked.** The Android app's screen-reader support hasn't been compared. There is no Lens. |
 | To make the map bigger on a computer, Google points people to browser zoom (Ctrl or ⌘ with +, − or 0). | [Accessibility help (computer)][hc-a11y] | **Matches.** Works; panels reflow as the window narrows. |
 | One-handed zoom on Android: double-tap, then drag. | [Accessibility help (Android)][hc-a11y-android] | **Matches.** MapLibre supports the same gesture. |
