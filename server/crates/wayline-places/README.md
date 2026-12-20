@@ -41,7 +41,7 @@ Off unless `wayline.toml` has a `[modules.places]` section. See [`server/config/
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `store` | none, needed | The place store (`work/places.sqlite` in the build's work folder). Opened read-only when the server starts, which fails if it is missing or has another version. A new build takes effect when the server restarts |
+| `store` | none, needed | The place store (`work/places.sqlite` in the build's work folder). Opened read-only when the server starts, which fails if it is missing or has another version. A new build takes effect after SIGHUP |
 | `wikidata_url` | `https://www.wikidata.org/w/api.php` | Wikidata's Action API, or a mirror of it |
 | `commons_url` | `https://commons.wikimedia.org/w/api.php` | Wikimedia Commons' Action API, or a mirror of it |
 | `mangrove_url` | `https://api.mangrove.reviews/reviews` | Mangrove's reviews address, or a mirror of it |

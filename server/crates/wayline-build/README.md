@@ -43,13 +43,13 @@ A sync gets the extract, runs the stages that are out of date in `work/`, and pu
 - **The extract** is downloaded only when `extract_url` is set, and again only when its server says it changed (`If-None-Match` and `If-Modified-Since`). It's the only download. A new copy is written as `extract.osm.pbf.part` and renamed when complete.
 - **Outside programs.** A stage that runs one, such as `osmium`, names it in `tools()`. Sync stops before any stage runs when one isn't on `PATH`, naming it, and never downloads it.
 - **Releases.** Each stage names the outputs the server reads in `release_files()`. They go into a new folder as hard links (copies across file systems), so a release costs almost no extra space. That is safe because stages replace an output by renaming a new one into place and never change a written file. The folder is written as `<id>.part`, the manifest goes in last, and then it's renamed.
-- **The swap.** `current` is a relative link, replaced by renaming a new link over it, so a reader always finds a whole release. Point the server at `current/search` and `current/places.sqlite`; the server opens them when it starts.
+- **The swap.** `current` is a relative link, replaced by renaming a new link over it, so a reader always finds a whole release. Point the server at `current/search` and `current/places.sqlite`; the server opens them when it starts and reloads them on SIGHUP.
 - **Unchanged data.** When every stage's version and input hashes match the current release's fingerprint, no release is made and `current` stays. `--force` reruns every stage and makes a new release anyway.
 - **Old releases.** All but the newest `keep_releases` (the current one always kept) are removed after a swap, with any `.part` folder a stopped sync left. To go back, point `current` at the older release and restart the server.
 - **Copying to another machine.** A release holds everything the server reads and nothing outside it, and `current` is relative, so a sync can run on a bigger machine and the result be copied: copy the new release folder first, then `current`, for example `rsync -a data/releases/ host:/var/lib/wayline/data/releases/ && rsync -a data/current host:/var/lib/wayline/data/`.
 - **One at a time.** A sync holds `.sync.lock` in the data folder; a second one stops with a message. A lock left by a sync that stopped is taken over on Linux.
 
-`wayline data sync` runs in the foreground and exits; a systemd timer or cron runs it on a schedule. On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline data sync`.
+`wayline data sync` runs in the foreground and exits; a systemd timer or cron runs it on a schedule. After it publishes a release, send SIGHUP to the running server (for example, `sudo systemctl kill --signal=HUP wayline`) to load it without interrupting service. On a host that also serves the site, run sync at low priority, for example `nice -n 19 ionice -c 3 wayline data sync`.
 
 ## Running the stages alone
 

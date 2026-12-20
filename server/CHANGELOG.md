@@ -13,6 +13,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 - A `street-markings` stage in `wayline data sync` builds the lane lines, lane arrows and crosswalks the web map loads in grid cells near street level, as `scripts/prepare-street-markings.mjs` did, with no Osmium.
 - A `main-roads` stage in `wayline data sync` builds the zoomed-out highways archive that `scripts/prepare-main-roads.mjs` built, with no Osmium, and `wayline serve` serves files a data release makes for the web app (under `site/` in `current`) in front of the web app's own. Build the web app with `WAYLINE_MAIN_ROADS=server` to use it.
 - `wayline serve` serves the built web app beside the API on the same port when the new `[web]` settings name its folder (`root`) and, optionally, a `base_path`: map archives answer range requests, hashed files are cached for a year, and links into the app get `index.html`. The server never builds the app.
+- `SIGHUP` makes `wayline serve` load the release that `current` in the data folder points at, without a restart or dropped connections; if the new data won't open, the server keeps the old data and logs why. On NixOS, `systemctl reload wayline` sends it.
 
 ## 0.2.0 - 2026-12-18
 

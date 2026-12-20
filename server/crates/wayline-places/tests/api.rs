@@ -24,7 +24,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection},
 };
 use tower::ServiceExt as _;
-use wayline_kit::{Module as _, Shared};
+use wayline_kit::{Module as _, Release, Shared};
 use wayline_places::{Config, PlaceStore, Places, STORE_SCHEMA, STORE_SCHEMA_VERSION};
 
 const PORTUGAL: &str = "[[[[-9.5,36.9],[-6.2,36.9],[-6.2,42.2],[-9.5,42.2],[-9.5,36.9]]]]";
@@ -296,6 +296,73 @@ async fn unknown_places_and_areas_are_not_found() {
     }
     let long = format!("/places/osm:node:{}", "1".repeat(100));
     assert_eq!(get(&app, &long).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn reloads_the_place_store_from_a_new_release() {
+    let old_store = write_store("reload-old", STORE_SCHEMA_VERSION).await;
+    let config = Config {
+        store: old_store.display().to_string(),
+        ..Config::default()
+    };
+    let module = Arc::new(
+        Places::build(config, &Shared::new())
+            .await
+            .expect("the module builds"),
+    );
+    let app = module.routes();
+    assert_eq!(
+        get(&app, "/places/osm:node:10").await.2["name"],
+        "Café Estrela"
+    );
+
+    let replacement = write_store("reload-new", STORE_SCHEMA_VERSION).await;
+    let mut store =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&replacement))
+            .await
+            .expect("open replacement");
+    sqlx::query("UPDATE places SET name = ? WHERE id = ?")
+        .bind("New Cafe")
+        .bind("osm:node:10")
+        .execute(&mut store)
+        .await
+        .expect("change replacement");
+    store.close().await.expect("close replacement");
+
+    let release_path = std::env::temp_dir().join(format!(
+        "wayline-places-release-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time after epoch")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&release_path).expect("release folder");
+    std::fs::copy(&replacement, release_path.join("places.sqlite")).expect("copy store");
+    module
+        .on_release(&Release {
+            id: "new".to_owned(),
+            path: release_path.clone(),
+        })
+        .await
+        .expect("reload place store");
+    assert_eq!(get(&app, "/places/osm:node:10").await.2["name"], "New Cafe");
+    let invalid_release = release_path.join("invalid");
+    std::fs::create_dir(&invalid_release).expect("invalid release folder");
+    assert!(
+        module
+            .on_release(&Release {
+                id: "invalid".to_owned(),
+                path: invalid_release,
+            })
+            .await
+            .is_err()
+    );
+    assert_eq!(get(&app, "/places/osm:node:10").await.2["name"], "New Cafe");
+
+    std::fs::remove_dir_all(release_path).expect("remove release");
+    std::fs::remove_file(old_store).expect("remove old store");
+    std::fs::remove_file(replacement).expect("remove replacement store");
 }
 
 #[tokio::test]

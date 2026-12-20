@@ -22,7 +22,7 @@ Off unless `wayline.toml` has a `[modules.search]` section. Every key has a defa
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `index` | empty | The search index folder (`work/search` in the build's work folder). Opened when the server starts, which fails if it can't be read or has another schema version. Empty means no index |
+| `index` | empty | The search index folder (`work/search` in the build's work folder). Opened when the server starts, which fails if it can't be read or has another schema version. A new build takes effect after SIGHUP. Empty means no index |
 | `photon_url` | Photon's public server | A Photon-compatible geocoder's `/api/` address. Empty turns the fallback off, and `/api/geocode` is then not served |
 | `photon_spacing_ms` | 1000 for the public server, 0 for any other | The least time between two calls to the geocoder |
 | `photon_max_waiting` | 4 | Searches that may wait for their turn; more are answered 429 |

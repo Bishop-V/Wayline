@@ -6,11 +6,17 @@
 
 mod cli;
 
-use std::{future::IntoFuture, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{
+    future::IntoFuture,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+};
 
 use clap::{Parser, Subcommand};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet};
-use wayline_kit::{Metrics, Settings, Shared};
+use wayline_kit::{Metrics, Release, Settings, Shared};
 use wayline_server::{App, build_modules, logging, metrics_router, router, with_site};
 
 use crate::cli::{data, doctor, init, say, show, update};
@@ -178,17 +184,25 @@ async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
 
 async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Result<()> {
     let server = settings.server;
+    let data_folder = PathBuf::from(&settings.data.folder);
     let tasks = modules.take_tasks();
     let metrics = Arc::new(Metrics::default());
     let app = Arc::new(App::new(server.clone(), modules, Arc::clone(&metrics)));
     let names = app.modules().names();
+    let mut active_release = match current_data_release(&data_folder) {
+        Ok(release) => release.map(|release| release.id),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't identify the current data release");
+            None
+        }
+    };
     let routes = if settings.web.root.is_empty() {
-        router(app)
+        router(Arc::clone(&app))
     } else {
         tracing::info!(base_path = %settings.web.base_path, "serving the web app");
         let data = (!settings.data.folder.is_empty())
             .then(|| std::path::PathBuf::from(&settings.data.folder));
-        with_site(router(app), &settings.web, data.as_deref())?
+        with_site(router(Arc::clone(&app)), &settings.web, data.as_deref())?
     };
 
     let api = TcpListener::bind(server.listen)
@@ -205,9 +219,38 @@ async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Re
     }
 
     let (stop, stopped) = watch::channel(false);
+    let (reload, mut reloads) = watch::channel(0_u64);
     tokio::spawn(async move {
-        shutdown_signal().await;
-        let _ = stop.send(true);
+        signal_loop(stop, reload).await;
+    });
+    let reload_app = Arc::clone(&app);
+    tokio::spawn(async move {
+        while reloads.changed().await.is_ok() {
+            let release = match current_data_release(&data_folder) {
+                Ok(Some(release)) => release,
+                Ok(None) => {
+                    tracing::warn!("can't reload data: there is no current release");
+                    continue;
+                }
+                Err(error) => {
+                    tracing::error!(%error, "couldn't read the current data release");
+                    continue;
+                }
+            };
+            if active_release.as_deref() == Some(&release.id) {
+                tracing::info!(release = release.id, "data is already current");
+                continue;
+            }
+            match reload_app.modules().on_release(&release).await {
+                Ok(()) => {
+                    tracing::info!(release = release.id, "loaded the current data release");
+                    active_release = Some(release.id);
+                }
+                Err(error) => {
+                    tracing::error!(%error, release = release.id, "couldn't load the current data release");
+                }
+            }
+        }
     });
 
     tracing::info!(
@@ -237,25 +280,88 @@ async fn wait_for_stop(mut stopped: watch::Receiver<bool>) {
     let _ = stopped.wait_for(|stop| *stop).await;
 }
 
-/// Finishes open requests and stops on Ctrl-C or SIGTERM (what systemd sends).
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
+fn current_data_release(folder: &Path) -> anyhow::Result<Option<Release>> {
+    if folder.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    let current = folder.join(wayline_build::sync::CURRENT_LINK);
+    let path = match std::fs::canonicalize(&current) {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
     };
+    let releases = std::fs::canonicalize(folder.join(wayline_build::sync::RELEASES_FOLDER))?;
+    anyhow::ensure!(
+        path.starts_with(&releases),
+        "the current data link doesn't point into the releases folder"
+    );
+    let manifest = wayline_build::sync::read_manifest(&path)?;
+    let id = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| anyhow::anyhow!("the current release has no valid name"))?;
+    anyhow::ensure!(
+        manifest.id == id,
+        "the current data release's manifest doesn't match its folder"
+    );
+    Ok(Some(Release {
+        id: manifest.id,
+        path,
+    }))
+}
+
+/// Keeps serving on SIGHUP and reloads the published data; Ctrl-C and SIGTERM stop cleanly.
+async fn signal_loop(stop: watch::Sender<bool>, reload: watch::Sender<u64>) {
     #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(_) => std::future::pending::<()>().await,
+    let mut hangup = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+        Ok(signal) => Some(signal),
+        Err(error) => {
+            tracing::error!(%error, "couldn't listen for SIGHUP");
+            None
         }
     };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-    tokio::select! {
-        () = ctrl_c => {},
-        () = terminate => {},
+    #[cfg(unix)]
+    let mut terminate =
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(signal) => Some(signal),
+            Err(error) => {
+                tracing::error!(%error, "couldn't listen for SIGTERM");
+                None
+            }
+        };
+
+    loop {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {
+                let _ = stop.send(true);
+                return;
+            }
+            _ = receive_unix_signal(&mut terminate) => {
+                let _ = stop.send(true);
+                return;
+            }
+            _ = receive_unix_signal(&mut hangup) => {
+                tracing::info!("received SIGHUP; reloading the current data release");
+                reload.send_modify(|generation| *generation = generation.wrapping_add(1));
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+            let _ = stop.send(true);
+            return;
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn receive_unix_signal(signal: &mut Option<tokio::signal::unix::Signal>) {
+    match signal {
+        Some(signal) => {
+            let _ = signal.recv().await;
+        }
+        None => std::future::pending().await,
     }
 }
 
@@ -263,7 +369,7 @@ async fn shutdown_signal() {
 mod tests {
     use clap::{CommandFactory, Parser};
 
-    use super::{Args, Command};
+    use super::{Args, Command, current_data_release};
 
     #[test]
     fn the_command_line_is_well_formed() {
@@ -307,5 +413,45 @@ mod tests {
         assert!(Args::try_parse_from(["wayline", "--listen", "127.0.0.1:1"]).is_err());
         assert!(Args::try_parse_from(["wayline", "--config"]).is_err());
         assert!(Args::try_parse_from(["wayline", "launch"]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_only_a_valid_current_release() {
+        let folder = std::env::temp_dir().join(format!(
+            "wayline-current-release-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("time after epoch")
+                .as_nanos()
+        ));
+        let release = folder.join("releases").join("release-one");
+        std::fs::create_dir_all(&release).expect("release folder");
+        std::fs::write(
+            release.join(wayline_build::sync::MANIFEST_FILE),
+            serde_json::to_vec(&wayline_build::sync::Manifest {
+                id: "release-one".to_owned(),
+                created: "2026-12-20T00:00:00Z".to_owned(),
+                builder: "wayline test".to_owned(),
+                fingerprint: "test".to_owned(),
+                stages: Vec::new(),
+                files: Vec::new(),
+            })
+            .expect("manifest JSON"),
+        )
+        .expect("manifest");
+        std::os::unix::fs::symlink("releases/release-one", folder.join("current"))
+            .expect("current link");
+
+        assert_eq!(
+            current_data_release(&folder)
+                .expect("valid release")
+                .expect("release")
+                .id,
+            "release-one"
+        );
+
+        std::fs::remove_dir_all(folder).expect("remove test folder");
     }
 }

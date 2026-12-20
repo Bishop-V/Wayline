@@ -17,7 +17,7 @@ Every error answer is a problem body from the catalogue in `wayline-model`, with
 
 ## Where things are
 
-- `main.rs`: the `wayline` command and its arguments, then for `serve`: logging, listening on the API and metrics addresses, background tasks, stopping cleanly on Ctrl-C or SIGTERM
+- `main.rs`: the `wayline` command and its arguments, then for `serve`: logging, listening on the API and metrics addresses, background tasks, reloading data on SIGHUP, and stopping cleanly on Ctrl-C or SIGTERM
 - `site.rs`: serves the built web app from `[web] root` beside the API, outside the API's middleware: range requests, cache headers, `index.html` for links into the app
 - `cli/`: `wayline init`, which writes a settings file, `wayline data sync`, which builds the data from the `[data]` settings, and `wayline doctor`, which says what to fix before going public
 - `lib.rs`: the routes and the middleware stack, in order, and `openapi()`, which lists every path in the OpenAPI description

@@ -148,7 +148,7 @@ pub(crate) async fn place(
         ),
     };
     let place = places
-        .store
+        .store()
         .place(&id)
         .await
         .map_err(|error| failed(&error))?
@@ -224,7 +224,7 @@ pub(crate) async fn photos(
     Path(id): Path<String>,
 ) -> Result<Response, ApiProblem> {
     let place = places
-        .store
+        .store()
         .place(&id)
         .await
         .map_err(|error| failed(&error))?
@@ -277,7 +277,7 @@ pub(crate) async fn reviews(
     Path(id): Path<String>,
 ) -> Result<Response, ApiProblem> {
     let place = places
-        .store
+        .store()
         .place(&id)
         .await
         .map_err(|error| failed(&error))?
@@ -347,7 +347,7 @@ pub(crate) async fn area(
         }
     };
     let area = places
-        .store
+        .store()
         .area(&id, outline)
         .await
         .map_err(|error| failed(&error))?
