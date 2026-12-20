@@ -4,7 +4,7 @@ This guide is for anyone who wants to run their own Wayline server: for a city, 
 
 Everything is one program, `wayline`. It writes its settings file, checks it, says what to fix before going public, and serves.
 
-For now, `wayline` serves the Rust API, not the web app. Build and serve the web app separately as static files. The `accounts` module answers `/api/account/*` and finishes OpenStreetMap sign-ins when `osm_client_id` is set; the older Node accounts service ([`scripts/accounts.mjs`](../scripts/accounts.mjs)) does the same job on the same file, and only one of them should answer `/api/account/*`. See [Wayline accounts](../docs/accounts.md) and [moving a server](../docs/migration.md#accounts-in-the-rust-server).
+`wayline serve` serves the Rust API and, when `[web].root` names a built app, can serve the web app beside it. Build the web app separately; the server never builds it. The `accounts` module answers `/api/account/*` and finishes OpenStreetMap sign-ins when `osm_client_id` is set; the older Node accounts service ([`scripts/accounts.mjs`](../scripts/accounts.mjs)) does the same job on the same file, and only one of them should answer `/api/account/*`. See [Wayline accounts](../docs/accounts.md) and [moving a server](../docs/migration.md#accounts-in-the-rust-server).
 
 | Command | What it does |
 | --- | --- |
@@ -39,7 +39,7 @@ docker compose up -d
 docker compose exec wayline wayline doctor
 ```
 
-`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, and writes `settings/wayline.toml`. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
+`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, then asks where to store data and which map extract to use. It can also ask for the built web app folder and the path it should use. `--data-folder`, `--extract`, `--web-root` and `--web-base-path` can provide these answers without prompts; `--extract` accepts a local `.osm.pbf` path or an `https://` address. The command writes `settings/wayline.toml`, including the `[data]` and optional `[web]` settings. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
 
 Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
 

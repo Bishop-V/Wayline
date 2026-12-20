@@ -8,7 +8,7 @@ use std::{
     process::ExitCode,
 };
 
-use wayline_kit::Settings;
+use wayline_kit::{DataSettings, Settings, Validate, WebSettings};
 
 use super::{say, show};
 
@@ -44,6 +44,18 @@ pub(crate) struct InitArgs {
     /// machine, including the compose setup.
     #[arg(long)]
     listen: Option<SocketAddr>,
+    /// Where `wayline data sync` writes its data.
+    #[arg(long)]
+    data_folder: Option<String>,
+    /// A local .osm.pbf file or an https:// address to a map extract.
+    #[arg(long)]
+    extract: Option<String>,
+    /// The folder containing the built web app.
+    #[arg(long)]
+    web_root: Option<String>,
+    /// The path under which to serve the web app.
+    #[arg(long)]
+    web_base_path: Option<String>,
     /// Ask nothing, and use the defaults for anything not given.
     #[arg(long, short)]
     yes: bool,
@@ -59,6 +71,11 @@ pub(crate) struct Answers {
     pub(crate) kind: String,
     pub(crate) coverage: Option<[f64; 4]>,
     pub(crate) listen: SocketAddr,
+    pub(crate) data_folder: String,
+    pub(crate) extract: String,
+    pub(crate) extract_url: String,
+    pub(crate) web_root: String,
+    pub(crate) web_base_path: String,
 }
 
 impl Default for Answers {
@@ -72,6 +89,11 @@ impl Default for Answers {
             kind: "region".to_owned(),
             coverage: None,
             listen: defaults.listen,
+            data_folder: "/var/lib/wayline/data".to_owned(),
+            extract: String::new(),
+            extract_url: String::new(),
+            web_root: String::new(),
+            web_base_path: "/".to_owned(),
         }
     }
 }
@@ -127,9 +149,26 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
         kind: args.kind.clone().unwrap_or(defaults.kind.clone()),
         coverage: args.coverage_bbox.as_deref().map(parse_bbox).transpose()?,
         listen: args.listen.unwrap_or(defaults.listen),
+        data_folder: args
+            .data_folder
+            .clone()
+            .unwrap_or_else(|| defaults.data_folder.clone()),
+        extract: String::new(),
+        extract_url: String::new(),
+        web_root: args.web_root.clone().unwrap_or_default(),
+        web_base_path: args
+            .web_base_path
+            .clone()
+            .unwrap_or_else(|| defaults.web_base_path.clone()),
     };
+    if let Some(extract) = &args.extract {
+        set_extract(&mut answers, extract)?;
+    }
     if !ask {
-        return Ok(answers);
+        if answers.web_root.is_empty() && args.web_base_path.is_some() {
+            return Err("--web-base-path requires --web-root".to_owned());
+        }
+        return validate_answers(answers);
     }
     let mut input = std::io::stdin().lock();
     if args.id.is_none() {
@@ -185,6 +224,72 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
             },
         )?;
         answers.coverage = (!bbox.is_empty()).then(|| parse_bbox(&bbox)).transpose()?;
+    }
+    if args.data_folder.is_none() {
+        answers.data_folder = prompt(&mut input, "Data folder", &defaults.data_folder, |_| Ok(()))?;
+    }
+    if args.extract.is_none() {
+        let extract = prompt(
+            &mut input,
+            "Map extract (.osm.pbf path or https:// address)",
+            "",
+            |value| {
+                validate_extract(value)
+                    .map(|_| ())
+                    .map_err(|_| "use a local path or an https:// address")
+            },
+        )?;
+        set_extract(&mut answers, &extract)?;
+    }
+    if args.web_root.is_none() {
+        answers.web_root = prompt(&mut input, "Built web app folder", "", |_| Ok(()))?;
+    }
+    if !answers.web_root.is_empty() && args.web_base_path.is_none() {
+        answers.web_base_path = prompt(&mut input, "Web app path", "/", |value| {
+            WebSettings {
+                root: answers.web_root.clone(),
+                base_path: value.to_owned(),
+            }
+            .validate()
+            .map_err(|_| "use a path starting and ending with /, like /maps/")
+        })?;
+    }
+    if answers.web_root.is_empty() && args.web_base_path.is_some() {
+        return Err("--web-base-path requires --web-root".to_owned());
+    }
+    validate_answers(answers)
+}
+
+fn validate_extract(value: &str) -> Result<(String, String), String> {
+    if value.starts_with("http://") {
+        return Err("data.extract_url must start with https://".to_owned());
+    }
+    if value.starts_with("https://") {
+        Ok((String::new(), value.to_owned()))
+    } else {
+        Ok((value.to_owned(), String::new()))
+    }
+}
+
+fn set_extract(answers: &mut Answers, value: &str) -> Result<(), String> {
+    (answers.extract, answers.extract_url) = validate_extract(value)?;
+    Ok(())
+}
+
+fn validate_answers(answers: Answers) -> Result<Answers, String> {
+    DataSettings {
+        folder: answers.data_folder.clone(),
+        extract: answers.extract.clone(),
+        extract_url: answers.extract_url.clone(),
+        ..DataSettings::default()
+    }
+    .validate()?;
+    if !answers.web_root.is_empty() {
+        WebSettings {
+            root: answers.web_root.clone(),
+            base_path: answers.web_base_path.clone(),
+        }
+        .validate()?;
     }
     Ok(answers)
 }
@@ -258,6 +363,32 @@ pub(crate) fn render(answers: &Answers) -> String {
         ),
         None => "[]".to_owned(),
     };
+    let data = format!(
+        "[data]\nfolder = {}\n{}",
+        quoted(&answers.data_folder),
+        if !answers.extract.is_empty() {
+            format!("extract = {}\n", quoted(&answers.extract))
+        } else if !answers.extract_url.is_empty() {
+            format!("extract_url = {}\n", quoted(&answers.extract_url))
+        } else {
+            String::new()
+        }
+    );
+    let web = if answers.web_root.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n[web]\nroot = {}\nbase_path = {}\n",
+            quoted(&answers.web_root),
+            quoted(&answers.web_base_path)
+        )
+    };
+    let search_index = std::path::Path::new(&answers.data_folder)
+        .join("current")
+        .join("search");
+    let places_store = std::path::Path::new(&answers.data_folder)
+        .join("current")
+        .join("places.sqlite");
     format!(
         "# Settings for this Wayline server, written by `wayline init`. Any setting not here is at\n\
          # its default; server/config/wayline.example.toml lists them all.\n\
@@ -276,15 +407,26 @@ pub(crate) fn render(answers: &Answers) -> String {
          coverage = {coverage}\n\
          # privacy_policy_url = \"https://maps.example.org/privacy\"\n\
          \n\
+         {data}\n\
+         {web}\n\
          # Switch modules on here, one section each. Each module's README lists its settings.\n\
          # [modules.search]\n\
-         # enabled = true\n",
+         # enabled = true\n\
+         # index = {search_index}\n\
+         #\n\
+         # [modules.places]\n\
+         # enabled = true\n\
+         # store = {places_store}\n",
         listen = quoted(&answers.listen.to_string()),
         id = quoted(&answers.id),
         name = quoted(&answers.name),
         operator = quoted(&answers.operator),
         contact = quoted(&answers.contact),
         kind = quoted(&answers.kind),
+        data = data,
+        web = web,
+        search_index = quoted(&search_index.to_string_lossy()),
+        places_store = quoted(&places_store.to_string_lossy()),
     )
 }
 
@@ -295,13 +437,15 @@ mod tests {
     use wayline_kit::Settings;
     use wayline_model::ServerKind;
 
-    use super::{Answers, parse_bbox, prompt, render};
+    use super::{Answers, InitArgs, gather, parse_bbox, prompt, render};
 
     #[test]
     fn the_default_file_is_valid() {
         let settings = Settings::from_toml(&render(&Answers::default())).expect("valid settings");
         assert_eq!(settings.server, Settings::default().server);
         assert!(settings.modules.is_empty());
+        assert_eq!(settings.data.folder, "/var/lib/wayline/data");
+        assert!(settings.web.root.is_empty());
     }
 
     #[test]
@@ -314,6 +458,11 @@ mod tests {
             kind: "overlay".to_owned(),
             coverage: Some([-1.5, 50.25, -1.25, 50.5]),
             listen: "0.0.0.0:8100".parse().expect("an address"),
+            data_folder: "/var/lib/wayline/data".to_owned(),
+            extract: String::new(),
+            extract_url: "https://example.org/region.osm.pbf".to_owned(),
+            web_root: "dist".to_owned(),
+            web_base_path: "/maps/".to_owned(),
         };
         let settings = Settings::from_toml(&render(&answers)).expect("valid settings");
         let identity = settings.server.identity;
@@ -333,6 +482,73 @@ mod tests {
             ]]
         );
         assert_eq!(settings.server.listen, answers.listen);
+        assert_eq!(settings.data.folder, answers.data_folder);
+        assert_eq!(settings.data.extract_url, answers.extract_url);
+        assert_eq!(settings.web.root, answers.web_root);
+        assert_eq!(settings.web.base_path, answers.web_base_path);
+    }
+
+    fn init_args(extract: Option<&str>, web_root: Option<&str>) -> InitArgs {
+        InitArgs {
+            output: "wayline.toml".into(),
+            force: false,
+            id: None,
+            name: None,
+            operator: None,
+            contact: None,
+            kind: None,
+            coverage_bbox: None,
+            listen: None,
+            data_folder: Some("/var/lib/wayline/data".to_owned()),
+            extract: extract.map(str::to_owned),
+            web_root: web_root.map(str::to_owned),
+            web_base_path: None,
+            yes: true,
+        }
+    }
+
+    #[test]
+    fn an_https_extract_and_web_folder_are_written() {
+        let answers = gather(
+            &init_args(Some("https://example.org/region.osm.pbf"), Some("dist")),
+            false,
+        )
+        .expect("valid answers");
+        let text = render(&answers);
+        let settings = Settings::from_toml(&text).expect("valid settings");
+        assert_eq!(
+            settings.data.extract_url,
+            "https://example.org/region.osm.pbf"
+        );
+        assert!(settings.data.extract.is_empty());
+        assert_eq!(settings.web.root, "dist");
+        assert_eq!(settings.web.base_path, "/");
+        assert!(text.contains("# index = \"/var/lib/wayline/data/current/search\""));
+        assert!(text.contains("# store = \"/var/lib/wayline/data/current/places.sqlite\""));
+    }
+
+    #[test]
+    fn a_local_extract_is_written_to_extract() {
+        let answers =
+            gather(&init_args(Some("region.osm.pbf"), None), false).expect("valid answers");
+        let settings = Settings::from_toml(&render(&answers)).expect("valid settings");
+        assert_eq!(settings.data.extract, "region.osm.pbf");
+        assert!(settings.data.extract_url.is_empty());
+    }
+
+    #[test]
+    fn refuses_http_extracts_and_omits_web_without_a_folder() {
+        assert!(
+            gather(
+                &init_args(Some("http://example.org/map.osm.pbf"), None),
+                false
+            )
+            .is_err()
+        );
+        let answers = gather(&init_args(None, None), false).expect("valid answers");
+        let text = render(&answers);
+        assert!(!text.contains("[web]"));
+        Settings::from_toml(&text).expect("valid settings");
     }
 
     #[test]
