@@ -409,6 +409,25 @@ mod tests {
     }
 
     #[test]
+    fn init_takes_data_and_web_settings() {
+        let args = Args::try_parse_from([
+            "wayline",
+            "init",
+            "--yes",
+            "--data-folder",
+            "/var/lib/wayline/data",
+            "--extract",
+            "https://example.org/region.osm.pbf",
+            "--web-root",
+            "dist",
+            "--web-base-path",
+            "/maps/",
+        ])
+        .expect("valid arguments");
+        assert!(matches!(args.command, Some(Command::Init(_))));
+    }
+
+    #[test]
     fn refuses_unknown_arguments() {
         assert!(Args::try_parse_from(["wayline", "--listen", "127.0.0.1:1"]).is_err());
         assert!(Args::try_parse_from(["wayline", "--config"]).is_err());
