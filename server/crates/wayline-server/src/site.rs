@@ -5,6 +5,10 @@
 //! range requests, files with a content hash in their name are cached for a year, and the
 //! pages are checked again on every visit. A path with no file and no extension, such as a
 //! link into the app, gets `index.html`.
+//!
+//! When `wayline data sync` has a data folder, files its stages make for the web app, such as
+//! the main roads archive, are served from `current/site/` in front of the web app's own, so a
+//! new release reaches visitors as soon as `current` points at it.
 
 use std::{
     convert::Infallible,
@@ -43,7 +47,11 @@ fn is_server_path(path: &str) -> bool {
 
 /// Puts the web app in front of `api`, the router `crate::router` builds. Fails when the web
 /// app's folder has no `index.html`, so a wrong path is found at start, not by visitors.
-pub fn with_site(api: Router, web: &WebSettings) -> anyhow::Result<Router> {
+pub fn with_site(
+    api: Router,
+    web: &WebSettings,
+    data_folder: Option<&Path>,
+) -> anyhow::Result<Router> {
     let root = PathBuf::from(&web.root);
     let index = root.join("index.html");
     if !index.is_file() {
@@ -56,6 +64,7 @@ pub fn with_site(api: Router, web: &WebSettings) -> anyhow::Result<Router> {
     let files = ServeDir::new(&root).append_index_html_on_directories(true);
     let site = Site {
         files,
+        data: data_folder.map(|folder| ServeDir::new(folder.join("current").join("site"))),
         index: ServeFile::new(index),
     };
     // Text compresses well; map archives are already compressed and are read in ranges.
@@ -120,7 +129,18 @@ fn with_path(mut request: Request, path: &str) -> Request {
 #[derive(Debug, Clone)]
 struct Site {
     files: ServeDir,
+    /// The current data release's files for the web app, tried first.
+    data: Option<ServeDir>,
     index: ServeFile,
+}
+
+/// A copy of a request with no body, which is all a file request needs.
+fn copy_of(request: &Request) -> Request {
+    let mut copy = Request::new(Body::empty());
+    *copy.method_mut() = request.method().clone();
+    *copy.uri_mut() = request.uri().clone();
+    *copy.headers_mut() = request.headers().clone();
+    copy
 }
 
 impl Site {
@@ -132,13 +152,23 @@ impl Site {
             .is_some_and(|query| query.split('&').any(|pair| pair.starts_with("v=")));
         let app_link = Path::new(&path).extension().is_none();
         // The same request, kept for index.html in case there is no such file.
-        let mut copy = Request::new(Body::empty());
-        *copy.method_mut() = request.method().clone();
-        *copy.uri_mut() = request.uri().clone();
-        *copy.headers_mut() = request.headers().clone();
-        let found = match self.files.clone().oneshot(request).await {
-            Ok(response) => response.map(Body::new),
-            Err(never) => match never {},
+        let copy = copy_of(&request);
+        let mut from_data = None;
+        if let Some(data) = &self.data {
+            let response = match data.clone().oneshot(copy_of(&request)).await {
+                Ok(response) => response.map(Body::new),
+                Err(never) => match never {},
+            };
+            if response.status() != StatusCode::NOT_FOUND {
+                from_data = Some(response);
+            }
+        }
+        let found = match from_data {
+            Some(response) => response,
+            None => match self.files.clone().oneshot(request).await {
+                Ok(response) => response.map(Body::new),
+                Err(never) => match never {},
+            },
         };
         let (mut response, page) = if found.status() == StatusCode::NOT_FOUND && app_link {
             let page = match self.index.clone().oneshot(copy).await {

@@ -55,7 +55,7 @@ async fn site(name: &str, base_path: &str) -> Router {
         root: built_app(name).display().to_string(),
         base_path: base_path.to_owned(),
     };
-    with_site(api, &web).expect("a built app")
+    with_site(api, &web, None).expect("a built app")
 }
 
 async fn body(response: Response) -> Vec<u8> {
@@ -193,6 +193,35 @@ async fn the_site_can_live_under_a_base_path() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn files_from_the_current_data_release_come_first() {
+    let (api, _) = server("").await;
+    let root = built_app("data");
+    let data = root.with_file_name(format!("{}-folder", root.display()));
+    let _ = fs::remove_dir_all(&data);
+    let release = data.join("releases").join("one").join("site").join("maps");
+    fs::create_dir_all(&release).expect("a release");
+    fs::write(release.join("main-roads.pmtiles"), b"from the data release").expect("a file");
+    std::os::unix::fs::symlink("releases/one", data.join("current")).expect("current");
+    let web = WebSettings {
+        root: root.display().to_string(),
+        base_path: "/".to_owned(),
+    };
+    let router = with_site(api, &web, Some(&data)).expect("a built app");
+    let roads = get_path(&router, "/maps/main-roads.pmtiles").await;
+    assert_eq!(body(roads).await, b"from the data release");
+    // Anything the release doesn't have comes from the web app.
+    let script = get_path(&router, "/assets/index-B4x9kQ2a.js").await;
+    assert_eq!(script.status(), StatusCode::OK);
+    let page = get_path(&router, "/").await;
+    assert!(
+        String::from_utf8(body(page).await)
+            .expect("text")
+            .contains("<title>Wayline")
+    );
+}
+
 #[tokio::test]
 async fn a_folder_without_the_app_is_refused_at_start() {
     let (api, _) = server("").await;
@@ -203,6 +232,8 @@ async fn a_folder_without_the_app_is_refused_at_start() {
             .to_string(),
         base_path: "/".to_owned(),
     };
-    let error = with_site(api, &web).map(|_| ()).expect_err("no index.html");
+    let error = with_site(api, &web, None)
+        .map(|_| ())
+        .expect_err("no index.html");
     assert!(error.to_string().contains("index.html"), "{error}");
 }

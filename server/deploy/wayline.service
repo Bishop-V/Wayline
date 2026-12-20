@@ -10,6 +10,7 @@ After=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/wayline serve --config /etc/wayline/wayline.toml
+ExecReload=/bin/kill -HUP $MAINPID
 Environment=WAYLINE_LOG=info
 Restart=on-failure
 DynamicUser=yes

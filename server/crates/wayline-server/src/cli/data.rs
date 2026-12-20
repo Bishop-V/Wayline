@@ -46,7 +46,7 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
 }
 
 /// The stages named in the settings, in the build's order, or every stage.
-fn chosen_stages(names: &[String]) -> Result<Vec<&'static dyn Stage>, String> {
+pub(crate) fn chosen_stages(names: &[String]) -> Result<Vec<&'static dyn Stage>, String> {
     let all = stages::all();
     for name in names {
         if !all.iter().any(|stage| stage.name() == name) {

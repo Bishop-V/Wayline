@@ -2,7 +2,7 @@
 
 Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a library under the `wayline` program, which runs it as `wayline data sync`, and the older `wayline-build` program. Neither runs inside a serving server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
-It has five stages so far:
+It has seven stages so far:
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
@@ -11,6 +11,8 @@ It has five stages so far:
 | `addresses` | The extract | `addresses.jsonl`: every house number with its street or place, one JSON object a line |
 | `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `search/`: the search index, with every place, area and address and the names of the areas each is in |
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
+| `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
+| `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows and crosswalk points in 0.05° grid cells, with `cells.json` |
 
 Street interpolation comes next (`addr:interpolation` lines) for streets where only some houses are numbered.
 
@@ -41,13 +43,13 @@ A sync gets the extract, runs the stages that are out of date in `work/`, and pu
 - **The extract** is downloaded only when `extract_url` is set, and again only when its server says it changed (`If-None-Match` and `If-Modified-Since`). It's the only download. A new copy is written as `extract.osm.pbf.part` and renamed when complete.
 - **Outside programs.** A stage that runs one, such as `osmium`, names it in `tools()`. Sync stops before any stage runs when one isn't on `PATH`, naming it, and never downloads it.
 - **Releases.** Each stage names the outputs the server reads in `release_files()`. They go into a new folder as hard links (copies across file systems), so a release costs almost no extra space. That is safe because stages replace an output by renaming a new one into place and never change a written file. The folder is written as `<id>.part`, the manifest goes in last, and then it's renamed.
-- **The swap.** `current` is a relative link, replaced by renaming a new link over it, so a reader always finds a whole release. Point the server at `current/search` and `current/places.sqlite`; the server opens them when it starts.
+- **The swap.** `current` is a relative link, replaced by renaming a new link over it, so a reader always finds a whole release. Point the server at `current/search` and `current/places.sqlite`; the server opens them when it starts and reloads them on SIGHUP.
 - **Unchanged data.** When every stage's version and input hashes match the current release's fingerprint, no release is made and `current` stays. `--force` reruns every stage and makes a new release anyway.
 - **Old releases.** All but the newest `keep_releases` (the current one always kept) are removed after a swap, with any `.part` folder a stopped sync left. To go back, point `current` at the older release and restart the server.
 - **Copying to another machine.** A release holds everything the server reads and nothing outside it, and `current` is relative, so a sync can run on a bigger machine and the result be copied: copy the new release folder first, then `current`, for example `rsync -a data/releases/ host:/var/lib/wayline/data/releases/ && rsync -a data/current host:/var/lib/wayline/data/`.
 - **One at a time.** A sync holds `.sync.lock` in the data folder; a second one stops with a message. A lock left by a sync that stopped is taken over on Linux.
 
-`wayline data sync` runs in the foreground and exits; a systemd timer or cron runs it on a schedule. On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline data sync`.
+`wayline data sync` runs in the foreground and exits; a systemd timer or cron runs it on a schedule. After it publishes a release, send SIGHUP to the running server (for example, `sudo systemctl kill --signal=HUP wayline`) to load it without interrupting service. On a host that also serves the site, run sync at low priority, for example `nice -n 19 ionice -c 3 wayline data sync`.
 
 ## Running the stages alone
 
@@ -69,6 +71,14 @@ A stage reruns only when its inputs (by SHA-256, read again only when a file's s
 The `places` stage keeps every named place in memory, with all its tags, and the OSM reader keeps the node positions of every named way and relation, and of every addressed building for the `addresses` stage. The `search-index` and `place-store` stages keep every administrative outline in memory. That suits a country or a continent on a host with as much memory as the server has; the planet would need tens of gigabytes. Writing places in batches and sorting on disk is the change that lifts this limit, and it's planned before the builder takes over from the Node scripts.
 
 On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
+
+## Main roads
+
+The `main-roads` stage replaces `scripts/prepare-main-roads.mjs` and writes the same tiles: motorways and trunk roads from zoom 3 and primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's `kind` and `kind_detail`, as a PMTiles archive. Ways of one class that share an end are joined before they're simplified, and the result was checked tile by tile against the Node script's. It reads the extract itself, so it needs no Osmium. Files under `site/` in a release are served by `wayline serve` beside the web app at the same path, so this one is `/maps/main-roads.pmtiles`; build the web app with `WAYLINE_MAIN_ROADS=server` so it asks for it. `tiles.rs` holds the vector tile and PMTiles writers the map stages share.
+
+## Street markings
+
+The `street-markings` stage replaces the grid cells of `scripts/prepare-street-markings.mjs` and writes the same features, checked line for line against the script on thousands of generated roads in eight countries: lane lines that stop short of junctions and crosswalks, an arrow in each turn lane before the junction it leads to, and crosswalks mapped only as a point. It reads the extract three times (roads with lane tags and crossing footways; then nodes and every road that meets them) and keeps only those roads, their nodes and the junction counts in memory. Which side people drive on comes from `data/left-driving.json`, the outlines that `@rapideditor/country-coder` (ISC, notice in `licenses/`) marks as driving on the left. The regional `street-markings.geojson` that the Android app and offline packs read still comes from the script, until packs are built here.
 
 ## Places
 
@@ -115,6 +125,7 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 - `stage.rs`: the `Stage` trait, the runner that skips stages that are up to date, and the fingerprint of a finished build
 - `sync.rs`: `wayline data sync`: the data folder, releases, the `current` swap and removing old releases
 - `fetch.rs`: downloads the extract when it changed
+- `tiles.rs`: vector tiles and PMTiles archives for the map stages
 - `stages/`: one file per stage, and `stages::all()`, the order they run in. `area_set.rs` reads the areas back for the stages that need to know which areas a point is in
 - `osm.rs`: reads named objects and assembles their outlines
 - `place.rs`: the place record and its rules
@@ -125,7 +136,7 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 
 ## Depends on
 
-osmpbf, sqlx (SQLite), sha2, serde_json, clap, tokio, chrono for release names, reqwest with rustls for the extract download, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
+osmpbf, sqlx (SQLite), sha2, serde_json, clap, tokio, chrono for release names, flate2 for gzip, reqwest with rustls for the extract download, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
 
 ## Tests
 

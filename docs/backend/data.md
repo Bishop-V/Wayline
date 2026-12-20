@@ -27,7 +27,7 @@
 | `coverage` | Everything above | The coverage manifest |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
 
-The `places`, `admin-areas`, `addresses`, `search-index` and `place-store` stages are built; street interpolation in `addresses` comes later. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
+The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads` and `street-markings` stages are built (the last two are the first parts of `map-details`); street interpolation in `addresses` comes later. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
 
 A stage that needs an outside program, such as `osmium`, names it, and `data sync` stops before any stage runs when one isn't on `PATH`. Nothing is downloaded or installed but the extract.
 
