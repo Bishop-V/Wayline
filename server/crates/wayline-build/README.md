@@ -2,7 +2,7 @@
 
 Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a library under the `wayline` program, which runs it as `wayline data sync`, and the older `wayline-build` program. Neither runs inside a serving server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
-It has seven stages so far:
+It has seven stages so far, and an eighth, `basemap`, when its settings name a source:
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ It has seven stages so far:
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 | `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows and crosswalk points in 0.05° grid cells, with `cells.json` |
+| `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
 
 Street interpolation comes next (`addr:interpolation` lines) for streets where only some houses are numbered.
 
@@ -79,6 +80,10 @@ The `main-roads` stage replaces `scripts/prepare-main-roads.mjs` and writes the 
 ## Street markings
 
 The `street-markings` stage replaces the grid cells of `scripts/prepare-street-markings.mjs` and writes the same features, checked line for line against the script on thousands of generated roads in eight countries: lane lines that stop short of junctions and crosswalks, an arrow in each turn lane before the junction it leads to, and crosswalks mapped only as a point. It reads the extract three times (roads with lane tags and crossing footways; then nodes and every road that meets them) and keeps only those roads, their nodes and the junction counts in memory. Which side people drive on comes from `data/left-driving.json`, the outlines that `@rapideditor/country-coder` (ISC, notice in `licenses/`) marks as driving on the left. The regional `street-markings.geojson` that the Android app and offline packs read still comes from the script, until packs are built here.
+
+## Basemap
+
+The `basemap` stage replaces `scripts/prepare-basemap.mjs`. With `[data.basemap] source` set, `wayline data sync` runs `pmtiles extract` and `pmtiles verify` from `PATH` (and stops before any stage if `pmtiles` isn't there): from the source, an `https://` archive such as Protomaps' daily world build or a file, it keeps the union of the `boundaries` outlines (downloaded as GeoJSON), or the `bbox`, up to `max_zoom`. Its one input is `basemap.json` in the work folder, which `prepare()` writes from the settings only when they change, so the stage reruns only then, not on every new extract. It owns `site/maps/basemap/` and empties it before each cut; a release keeps its own link to the archive it was made with.
 
 ## Places
 

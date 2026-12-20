@@ -49,6 +49,11 @@ pub trait Stage: Send + Sync {
     fn release_files(&self, _context: &Context) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// Writes anything `inputs` names that comes from settings rather than from another
+    /// stage, such as a file recording what to download, before the runner hashes the inputs.
+    fn prepare(&self, _context: &Context) -> anyhow::Result<()> {
+        Ok(())
+    }
     /// Programs the stage runs, such as `osmium`, found on `PATH`. Nothing is downloaded or
     /// installed; a build stops before it starts when one is missing.
     fn tools(&self) -> &'static [&'static str] {
@@ -111,6 +116,9 @@ pub fn run_all(
 
     let mut outcomes = Vec::new();
     for stage in stages {
+        stage
+            .prepare(context)
+            .with_context(|| format!("stage {}", stage.name()))?;
         let mut inputs = BTreeMap::new();
         for input in stage.inputs(context) {
             let digest = cached_hash(&mut state.hashes, &input)

@@ -28,7 +28,7 @@ pub use private::Private;
 pub use problem::{ApiProblem, PROBLEM_CONTENT_TYPE};
 pub use rate_limit::{Decision, RateLimiter};
 pub use settings::{
-    CorsSettings, DataSettings, IdentitySettings, ModuleSection, RateLimitSettings, ServerSettings,
-    Settings, SettingsError, Validate, WebSettings, check_rings,
+    BasemapSettings, CorsSettings, DataSettings, IdentitySettings, ModuleSection,
+    RateLimitSettings, ServerSettings, Settings, SettingsError, Validate, WebSettings, check_rings,
 };
 pub use visitor::Visitor;

@@ -3,6 +3,7 @@
 mod addresses;
 mod admin_areas;
 mod area_set;
+pub mod basemap;
 pub mod main_roads;
 mod place_store;
 mod places;
@@ -11,6 +12,7 @@ pub mod street_markings;
 
 pub use addresses::{ADDRESSES_FILE, Addresses};
 pub use admin_areas::{AREAS_FILE, AdminAreas};
+pub use basemap::{BASEMAP_FOLDER, Basemap, BasemapPlan};
 pub use main_roads::{MAIN_ROADS_FILE, MainRoads};
 pub use place_store::{PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PlaceStore};
 pub use places::{PLACES_FILE, Places};
