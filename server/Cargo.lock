@@ -3427,6 +3427,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "flate2",
  "osmpbf",
  "reqwest",
  "rustls",

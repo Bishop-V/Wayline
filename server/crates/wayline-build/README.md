@@ -2,7 +2,7 @@
 
 Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a library under the `wayline` program, which runs it as `wayline data sync`, and the older `wayline-build` program. Neither runs inside a serving server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
-It has five stages so far:
+It has six stages so far:
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ It has five stages so far:
 | `addresses` | The extract | `addresses.jsonl`: every house number with its street or place, one JSON object a line |
 | `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `search/`: the search index, with every place, area and address and the names of the areas each is in |
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
+| `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 
 Street interpolation comes next (`addr:interpolation` lines) for streets where only some houses are numbered.
 
@@ -70,6 +71,10 @@ The `places` stage keeps every named place in memory, with all its tags, and the
 
 On a host that also serves the site, run it at low priority, for example `nice -n 19 ionice -c 3 wayline-build ...`.
 
+## Main roads
+
+The `main-roads` stage replaces `scripts/prepare-main-roads.mjs` and writes the same tiles: motorways and trunk roads from zoom 3 and primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's `kind` and `kind_detail`, as a PMTiles archive. Ways of one class that share an end are joined before they're simplified, and the result was checked tile by tile against the Node script's. It reads the extract itself, so it needs no Osmium. Files under `site/` in a release are served by `wayline serve` beside the web app at the same path, so this one is `/maps/main-roads.pmtiles`; build the web app with `WAYLINE_MAIN_ROADS=server` so it asks for it. `tiles.rs` holds the vector tile and PMTiles writers the map stages share.
+
 ## Places
 
 The `places` stage keeps the same objects and fields as the web app's place catalog (`scripts/prepare-places.mjs`), so the two agree:
@@ -115,6 +120,7 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 - `stage.rs`: the `Stage` trait, the runner that skips stages that are up to date, and the fingerprint of a finished build
 - `sync.rs`: `wayline data sync`: the data folder, releases, the `current` swap and removing old releases
 - `fetch.rs`: downloads the extract when it changed
+- `tiles.rs`: vector tiles and PMTiles archives for the map stages
 - `stages/`: one file per stage, and `stages::all()`, the order they run in. `area_set.rs` reads the areas back for the stages that need to know which areas a point is in
 - `osm.rs`: reads named objects and assembles their outlines
 - `place.rs`: the place record and its rules
@@ -125,7 +131,7 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 
 ## Depends on
 
-osmpbf, sqlx (SQLite), sha2, serde_json, clap, tokio, chrono for release names, reqwest with rustls for the extract download, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
+osmpbf, sqlx (SQLite), sha2, serde_json, clap, tokio, chrono for release names, flate2 for gzip, reqwest with rustls for the extract download, `tzf-rs` for time zones (its bundled outlines come from timezone-boundary-builder, under the ODbL), and `wayline-search` for the search index. The text rules shared with the apps will come from `wayline-core`.
 
 ## Tests
 
