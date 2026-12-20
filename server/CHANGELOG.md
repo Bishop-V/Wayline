@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Added
+
+- `wayline serve` serves the built web app beside the API on the same port when the new `[web]` settings name its folder (`root`) and, optionally, a `base_path`: map archives answer range requests, hashed files are cached for a year, and links into the app get `index.html`. The server never builds the app.
+
 ## 0.2.0 - 2026-12-18
 
 ### Upgrade steps

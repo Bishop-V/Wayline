@@ -11,7 +11,7 @@ use std::{future::IntoFuture, net::SocketAddr, path::PathBuf, process::ExitCode,
 use clap::{Parser, Subcommand};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Settings, Shared};
-use wayline_server::{App, build_modules, logging, metrics_router, router};
+use wayline_server::{App, build_modules, logging, metrics_router, router, with_site};
 
 use crate::cli::{doctor, init, say, show, update};
 
@@ -42,7 +42,8 @@ enum Command {
     Check,
     /// Checks the settings and the running server, and says what to fix before going public.
     Doctor,
-    /// Starts the server. This is what `wayline` does with no command.
+    /// Starts the server, with the built web app too when `[web]` names it. This is what
+    /// `wayline` does with no command.
     Serve,
     /// Prints the API's OpenAPI description.
     Spec,
@@ -170,6 +171,12 @@ async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Re
     let metrics = Arc::new(Metrics::default());
     let app = Arc::new(App::new(server.clone(), modules, Arc::clone(&metrics)));
     let names = app.modules().names();
+    let routes = if settings.web.root.is_empty() {
+        router(app)
+    } else {
+        tracing::info!(base_path = %settings.web.base_path, "serving the web app");
+        with_site(router(app), &settings.web)?
+    };
 
     let api = TcpListener::bind(server.listen)
         .await
@@ -198,7 +205,7 @@ async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Re
     );
     let api_server = axum::serve(
         api,
-        router(app).into_make_service_with_connect_info::<SocketAddr>(),
+        routes.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(wait_for_stop(stopped.clone()))
     .into_future();

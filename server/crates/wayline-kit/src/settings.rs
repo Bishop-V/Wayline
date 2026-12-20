@@ -23,6 +23,54 @@ pub struct Settings {
     /// over is an unknown module and refused.
     #[serde(default)]
     pub modules: BTreeMap<String, toml::Table>,
+    /// The built web app, when this server serves it too.
+    #[serde(default)]
+    pub web: WebSettings,
+}
+
+/// The `[web]` section: the built web app (`dist/`), served beside the API on the same port so
+/// a host needs no other web server for it. The server only reads the files; CI or Nix builds
+/// them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebSettings {
+    /// The folder of the built web app, holding `index.html`. Empty means the server serves
+    /// only the API.
+    pub root: String,
+    /// The path the web app is served under, starting and ending with `/`. The API keeps its
+    /// own paths.
+    pub base_path: String,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self {
+            root: String::new(),
+            base_path: "/".to_owned(),
+        }
+    }
+}
+
+impl Validate for WebSettings {
+    fn validate(&self) -> Result<(), String> {
+        let path = &self.base_path;
+        let plain = path.starts_with('/')
+            && path.ends_with('/')
+            && !path.contains(['?', '#', ' ', '\\', '%'])
+            && !path.split('/').any(|part| part == "." || part == "..")
+            && !path.contains("//");
+        if !plain {
+            return Err(format!(
+                "web.base_path: {path} must be a path that starts and ends with /, like /maps/"
+            ));
+        }
+        if path.starts_with("/api/") || path.starts_with("/.well-known/") {
+            return Err(format!(
+                "web.base_path: {path} is used by the API; pick another path"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// The `[server]` section.
@@ -255,6 +303,7 @@ impl Settings {
         let settings: Self =
             toml::from_str(text).map_err(|error| SettingsError::Invalid(error.to_string()))?;
         settings.server.validate().map_err(SettingsError::Invalid)?;
+        settings.web.validate().map_err(SettingsError::Invalid)?;
         Ok(settings)
     }
 
@@ -402,6 +451,27 @@ mod tests {
                 "{bad} should be refused"
             );
         }
+    }
+
+    #[test]
+    fn checks_the_web_section() {
+        let settings = Settings::from_toml("").expect("no web section");
+        assert!(settings.web.root.is_empty());
+        assert_eq!(settings.web.base_path, "/");
+        for good in ["/", "/maps/", "/a/b/"] {
+            let text = format!("[web]\nroot = \"dist\"\nbase_path = \"{good}\"\n");
+            assert!(Settings::from_toml(&text).is_ok(), "{good} should be valid");
+        }
+        for bad in [
+            "maps/", "/maps", "/a//b/", "/../", "/api/", "/a b/", "/x?y/",
+        ] {
+            let text = format!("[web]\nbase_path = \"{bad}\"\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
+        assert!(Settings::from_toml("[web]\nfolder = \"dist\"\n").is_err());
     }
 
     #[test]

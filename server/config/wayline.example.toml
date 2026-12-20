@@ -58,6 +58,16 @@ coverage = []
 # True when the operator promises to follow Wayline's privacy rules (docs/backend/api.md).
 follows_wayline_privacy_rules = false
 
+[web]
+# The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),
+# served on the same port as the API so the host needs no other web server for it. The server
+# only reads the files. Map archives answer range requests, hashed files are cached for a year
+# and pages are checked again on each visit; a link into the app with no file gets index.html.
+# Empty serves only the API.
+root = ""
+# The path the web app is served under, starting and ending with /. The API keeps its own paths.
+base_path = "/"
+
 # One section per module, by name. A module with no section, or with `enabled = false`, is
 # switched off. Each module's crate README lists its settings. Any module may also set
 # `coverage`, in the same form as above, when it answers for a smaller area than the server.
