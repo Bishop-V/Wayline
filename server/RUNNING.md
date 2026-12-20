@@ -143,6 +143,9 @@ The server updates its own database files when it starts, and refuses to start w
 - **The area**, so apps only ask your server about places it knows. An overlay must set it.
 - **A privacy policy**, linked in `privacy_policy_url`.
 - **Metrics** stay on a private address. They are never passed on by Caddy.
+- **The data release**, when `data.folder/current` exists, has a readable `release.json`.
+- **Configured module paths** for `modules.search.index` and `modules.places.store` exist.
+- **The web app**, when `web.root` is set, has an `index.html` in that folder.
 
 Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
 
