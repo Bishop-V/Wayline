@@ -241,10 +241,16 @@ fn write_release(
     fs::create_dir_all(&part).with_context(|| format!("creating {}", part.display()))?;
     for stage in stages {
         for source in stage.release_files(context) {
-            let name = source
-                .file_name()
-                .with_context(|| format!("{} has no file name", source.display()))?;
-            link_or_copy(&source, &part.join(name))?;
+            // A file keeps its path inside the work folder, so `site/maps/...` stays together.
+            let inside = source
+                .strip_prefix(&context.work)
+                .with_context(|| format!("{} isn't in the work folder", source.display()))?;
+            let target = part.join(inside);
+            if let Some(folder) = target.parent() {
+                fs::create_dir_all(folder)
+                    .with_context(|| format!("creating {}", folder.display()))?;
+            }
+            link_or_copy(&source, &target)?;
         }
     }
     let mut files = Vec::new();

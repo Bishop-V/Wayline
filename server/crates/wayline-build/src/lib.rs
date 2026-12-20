@@ -13,3 +13,4 @@ pub mod place;
 pub mod stage;
 pub mod stages;
 pub mod sync;
+pub mod tiles;

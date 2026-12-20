@@ -147,6 +147,9 @@ After `wayline data sync` publishes a release, send SIGHUP to the running server
 - **The area**, so apps only ask your server about places it knows. An overlay must set it.
 - **A privacy policy**, linked in `privacy_policy_url`.
 - **Metrics** stay on a private address. They are never passed on by Caddy.
+- **The data release**, when `data.folder/current` exists, has a readable `release.json`.
+- **Configured module paths** for `modules.search.index` and `modules.places.store` exist.
+- **The web app**, when `web.root` is set, has an `index.html` in that folder.
 
 Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
 
@@ -160,7 +163,7 @@ root = "/var/lib/wayline/web"
 base_path = "/"    # or "/maps/" to serve it under a path
 ```
 
-The server checks at start that the folder has `index.html`. The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
+The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles`) are served first, so a new release reaches visitors without a restart; build the app with `WAYLINE_MAIN_ROADS=server` so it asks for the main roads. The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
 
 The web app also calls routes this server doesn't answer yet: transit (`/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
 

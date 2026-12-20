@@ -200,7 +200,9 @@ async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Re
         router(Arc::clone(&app))
     } else {
         tracing::info!(base_path = %settings.web.base_path, "serving the web app");
-        with_site(router(Arc::clone(&app)), &settings.web)?
+        let data = (!settings.data.folder.is_empty())
+            .then(|| std::path::PathBuf::from(&settings.data.folder));
+        with_site(router(Arc::clone(&app)), &settings.web, data.as_deref())?
     };
 
     let api = TcpListener::bind(server.listen)
