@@ -3,19 +3,31 @@
 mod addresses;
 mod admin_areas;
 mod area_set;
+pub mod main_roads;
 mod place_store;
 mod places;
 mod search_index;
+pub mod street_markings;
 
 pub use addresses::{ADDRESSES_FILE, Addresses};
 pub use admin_areas::{AREAS_FILE, AdminAreas};
+pub use main_roads::{MAIN_ROADS_FILE, MainRoads};
 pub use place_store::{PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PlaceStore};
 pub use places::{PLACES_FILE, Places};
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
+pub use street_markings::{STREET_MARKINGS_FOLDER, StreetMarkings};
 
 use crate::stage::Stage;
 
 /// Every stage, in order.
 pub fn all() -> Vec<&'static dyn Stage> {
-    vec![&Places, &AdminAreas, &Addresses, &SearchIndex, &PlaceStore]
+    vec![
+        &Places,
+        &AdminAreas,
+        &Addresses,
+        &SearchIndex,
+        &PlaceStore,
+        &MainRoads,
+        &StreetMarkings,
+    ]
 }
