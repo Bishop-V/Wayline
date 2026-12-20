@@ -3398,8 +3398,11 @@ name = "wayline-build"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
  "osmpbf",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3525,6 +3528,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "wayline-accounts",
+ "wayline-build",
  "wayline-context",
  "wayline-kit",
  "wayline-model",

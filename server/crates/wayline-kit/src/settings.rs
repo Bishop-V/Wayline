@@ -23,6 +23,57 @@ pub struct Settings {
     /// over is an unknown module and refused.
     #[serde(default)]
     pub modules: BTreeMap<String, toml::Table>,
+    /// Where `wayline data sync` reads its map extract and writes the data it builds.
+    #[serde(default)]
+    pub data: DataSettings,
+}
+
+/// The `[data]` section: what `wayline data sync` builds from, and where it writes.
+///
+/// Sync never runs inside the server. It is its own run of the `wayline` program, which builds
+/// a new release folder and then points `current` at it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DataSettings {
+    /// The folder sync writes into: `current`, a link to the newest release, the releases
+    /// themselves, and the work the build keeps between runs. Empty means sync can't run.
+    pub folder: String,
+    /// An OpenStreetMap extract on this machine, a `.osm.pbf` file. Set this or `extract_url`.
+    pub extract: String,
+    /// Where to download the extract from, an `https://` address. Sync downloads it again only
+    /// when the server says it changed. Set this or `extract`.
+    pub extract_url: String,
+    /// How many releases to keep, the current one included, so an older one can be put back.
+    pub keep_releases: u32,
+    /// Build only these stages. Empty means every stage.
+    pub stages: Vec<String>,
+}
+
+impl Default for DataSettings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            extract: String::new(),
+            extract_url: String::new(),
+            keep_releases: 2,
+            stages: Vec::new(),
+        }
+    }
+}
+
+impl Validate for DataSettings {
+    fn validate(&self) -> Result<(), String> {
+        if !self.extract.is_empty() && !self.extract_url.is_empty() {
+            return Err("data: set extract or extract_url, not both".into());
+        }
+        if !self.extract_url.is_empty() && !self.extract_url.starts_with("https://") {
+            return Err("data.extract_url must start with https://".into());
+        }
+        if self.keep_releases == 0 {
+            return Err("data.keep_releases must be at least 1".into());
+        }
+        Ok(())
+    }
 }
 
 /// The `[server]` section.
@@ -255,6 +306,7 @@ impl Settings {
         let settings: Self =
             toml::from_str(text).map_err(|error| SettingsError::Invalid(error.to_string()))?;
         settings.server.validate().map_err(SettingsError::Invalid)?;
+        settings.data.validate().map_err(SettingsError::Invalid)?;
         Ok(settings)
     }
 
@@ -397,6 +449,28 @@ mod tests {
             "sign_in_url = \"http://example.org\"",
         ] {
             let text = format!("[server.identity]\n{bad}\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_the_data_section() {
+        let settings = Settings::from_toml(
+            "[data]\nfolder = \"/var/lib/wayline/data\"\nextract_url = \"https://example.org/a.osm.pbf\"\n",
+        )
+        .expect("valid data section");
+        assert_eq!(settings.data.keep_releases, 2);
+        assert!(settings.data.stages.is_empty());
+        for bad in [
+            "extract = \"a.osm.pbf\"\nextract_url = \"https://example.org/a.osm.pbf\"",
+            "extract_url = \"http://example.org/a.osm.pbf\"",
+            "keep_releases = 0",
+            "folders = \"/tmp\"",
+        ] {
+            let text = format!("[data]\n{bad}\n");
             assert!(
                 Settings::from_toml(&text).is_err(),
                 "{bad} should be refused"

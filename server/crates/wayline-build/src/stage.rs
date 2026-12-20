@@ -34,7 +34,8 @@ impl Context {
 }
 
 /// One step of the build.
-pub trait Stage {
+/// Stages are shared with the thread a sync runs on, so they hold no unshared state.
+pub trait Stage: Send + Sync {
     /// The stage's name, as `--stage` takes it.
     fn name(&self) -> &'static str;
     /// Bumped whenever the stage's output would change for the same inputs.
@@ -43,6 +44,16 @@ pub trait Stage {
     fn inputs(&self, context: &Context) -> Vec<PathBuf>;
     /// The files the stage writes.
     fn outputs(&self, context: &Context) -> Vec<PathBuf>;
+    /// The outputs the server reads, which go into each release. The rest stay in the work
+    /// folder for the stages after this one.
+    fn release_files(&self, _context: &Context) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    /// Programs the stage runs, such as `osmium`, found on `PATH`. Nothing is downloaded or
+    /// installed; a build stops before it starts when one is missing.
+    fn tools(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Does the work. A stage writes each output under a temporary name and renames it when
     /// done, so a stopped build never leaves a half-written file that looks finished.
     fn run(&self, context: &Context) -> anyhow::Result<()>;
@@ -137,6 +148,33 @@ pub fn run_all(
     Ok(outcomes)
 }
 
+/// A hash of the last successful run of each stage: their versions and the hashes of their
+/// inputs. Two builds with the same fingerprint wrote the same data, so a release needn't be
+/// made again. Fails when a stage has no finished run.
+pub fn fingerprint(stages: &[&dyn Stage], context: &Context) -> anyhow::Result<String> {
+    let state_path = context.work_file(STATE_FILE);
+    let state: State = serde_json::from_slice(
+        &fs::read(&state_path).with_context(|| format!("reading {}", state_path.display()))?,
+    )
+    .with_context(|| format!("reading {}", state_path.display()))?;
+    let mut hasher = Sha256::new();
+    for stage in stages {
+        let record = state
+            .stages
+            .get(stage.name())
+            .with_context(|| format!("stage {} hasn't finished", stage.name()))?;
+        hasher.update(stage.name().as_bytes());
+        hasher.update([0]);
+        hasher.update(serde_json::to_vec(record)?);
+        hasher.update([0]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn write_state(path: &Path, state: &State) -> anyhow::Result<()> {
     write_atomically(path, |part| {
         fs::write(part, serde_json::to_vec_pretty(state)?)?;
@@ -190,11 +228,7 @@ pub fn hash_file(path: &Path) -> anyhow::Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(hex(&hasher.finalize()))
 }
 
 /// Writes a file under a temporary name, flushes it to disk, then renames it into place, so a
