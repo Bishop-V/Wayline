@@ -268,7 +268,7 @@ Other settings are in [transit](transit.md#trip-planning).
 
 ### Accounts in the Rust server
 
-The Rust server has its own accounts module, which reads the same `.data/accounts.db`. It stays off until a `[modules.accounts]` section is added to `wayline.toml`. Leave that section out while the Node accounts service above still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site. When moving over, stop the Node service, add the section with `database` pointing at the same file, restart `wayline`, and point Caddy's `/api/account/*` route at the Rust server.
+The Rust server has its own accounts module, which reads the same `.data/accounts.db`. It stays off until a `[modules.accounts]` section is added to `wayline.toml`. Leave that section out while the Node accounts service above still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site. When moving over, stop the Node service, add the section with `database` pointing at the same file, restart `wayline`, and point Caddy's `/api/account/*` route at the Rust server. To have OpenStreetMap sign-in create or link a Wayline account, also set `osm_client_id` to the same registered app used by the web build; leaving it empty keeps the browser-only sign-in for editing, without a Wayline account.
 
 ## Adding traffic lights and parking
 

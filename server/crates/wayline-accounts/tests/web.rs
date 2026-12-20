@@ -6,16 +6,18 @@ use std::{
 };
 
 use axum::{
-    Extension, Router,
+    Extension, Json, Router,
     body::{Body, to_bytes},
     http::{Request, header},
+    routing::{get, post},
 };
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use wayline_accounts::{
-    CodeExchange, Config, OsmFailure, OsmServer, OsmUser, Service, SqliteStore, legacy_router,
+    Accounts, CodeExchange, Config, OsmFailure, OsmServer, OsmUser, Service, SqliteStore,
+    legacy_router,
 };
-use wayline_kit::{Private, Visitor};
+use wayline_kit::{Module, Private, Shared as ServerShared, Visitor};
 
 const OSM_API: &str = "https://api.osm.example";
 
@@ -633,6 +635,62 @@ async fn guesses_sent_at_once_still_stop_at_the_limit() {
     let refused = statuses.iter().filter(|status| **status == 429).count();
     assert_eq!(checked, 10, "{statuses:?}");
     assert_eq!(refused, 5, "{statuses:?}");
+}
+
+async fn mock_osm_token() -> Json<Value> {
+    Json(json!({ "access_token": "module-test-token" }))
+}
+
+async fn mock_osm_user() -> Json<Value> {
+    Json(json!({ "user": { "id": 808, "display_name": "Wayline mapper" } }))
+}
+
+#[tokio::test]
+async fn accounts_module_finishes_osm_sign_in_through_the_shared_client() {
+    let app = Router::new()
+        .route("/oauth2/token", post(mock_osm_token))
+        .route("/api/0.6/user/details.json", get(mock_osm_user));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listener");
+    let address = listener.local_addr().expect("address");
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("server");
+    });
+    let base = format!("http://{address}");
+    let config = Config {
+        database: copy_of_node_file(),
+        osm_website: base.clone(),
+        osm_api: base.clone(),
+        osm_client_id: String::from("wayline-client"),
+        secure_cookies: false,
+        ..Config::default()
+    };
+    let shared = ServerShared::new();
+    let accounts = Accounts::build(config, &shared)
+        .await
+        .expect("accounts module");
+    let site = Site::over(accounts.legacy_routes(), Arc::new(FakeOsm::default()));
+    let mut browser = site.browser();
+    let answer = browser
+        .post(
+            "osm",
+            json!({
+                "server": base,
+                "code": "module-code",
+                "verifier": "module-verifier",
+                "redirectUri": "https://wayline.example/osm-login.html",
+            }),
+        )
+        .await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.body["token"], "module-test-token");
+    assert_eq!(
+        answer.body["user"],
+        json!({ "id": 808, "name": "Wayline mapper" })
+    );
+    assert_eq!(answer.body["account"]["osm"]["id"], 808);
+    task.abort();
 }
 
 /// A copy of an accounts file made by the Node service (see `fixtures/README.md`), in a fresh

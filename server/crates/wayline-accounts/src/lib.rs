@@ -20,6 +20,7 @@ use axum::Router;
 use wayline_kit::{Module, Readiness, Shared};
 
 pub use config::Config;
+use osm::HttpOsmServer;
 pub use osm::{BrowserOnly, CodeExchange, OsmFailure, OsmServer, OsmUser};
 pub use service::{AccountView, OsmView, Refusal, Service};
 pub use store::{
@@ -30,7 +31,7 @@ pub use store::{
 /// The accounts module.
 #[derive(Debug)]
 pub struct Accounts {
-    service: Arc<Service<SqliteStore, BrowserOnly>>,
+    service: Arc<Service<SqliteStore, HttpOsmServer>>,
 }
 
 impl Accounts {
@@ -45,9 +46,14 @@ impl Module for Accounts {
     const NAME: &'static str = "accounts";
     type Config = Config;
 
-    async fn build(config: Config, _shared: &Shared) -> anyhow::Result<Self> {
+    async fn build(config: Config, shared: &Shared) -> anyhow::Result<Self> {
         let store = SqliteStore::open(&config.database).await?;
-        let service = Service::new(store, BrowserOnly, config).await?;
+        let osm = HttpOsmServer::new(
+            shared.upstream("osm", &config.http)?,
+            config.osm_website.clone(),
+            config.osm_api.clone(),
+        );
+        let service = Service::new(store, osm, config).await?;
         Ok(Self {
             service: Arc::new(service),
         })
