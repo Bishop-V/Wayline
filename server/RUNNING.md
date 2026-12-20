@@ -134,6 +134,10 @@ The server updates its own database files when it starts, and refuses to start w
 
 `wayline version --check` and `wayline doctor` say when a newer release is out. The server never checks by itself.
 
+## Updating map data
+
+After `wayline data sync` publishes a release, send SIGHUP to the running server, for example `sudo systemctl kill --signal=HUP wayline`. It loads the new search index and place store without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
+
 ## Before going public
 
 `wayline doctor` lists each problem and warning. Fix every problem, and every warning you can:
