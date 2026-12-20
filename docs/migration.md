@@ -704,6 +704,34 @@ curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>/photos' | head -c 300
 
 The search answers with results `"found_in": "index"`, the place page has its `areas` and, when it has opening hours, `open`, and the photos answer a list (empty for a place with no Wikidata item or Commons category). On the site, a place's **Reviews** tab shows the same reviews as `/api/wayline/v1/places/<id>/reviews`, and the browser's network panel shows its photos coming from `/api/wayline/v1/places/<id>/photos`, not from the browser asking Wikidata and Commons.
 
+## Building the data with `wayline data sync`
+
+From the release after 0.2.0, `wayline data sync` replaces running `wayline-build` by hand. It reads the extract and the data folder from the settings, rebuilds only what changed, and points `current` at a finished release folder, so the server never reads a half-built index. These steps follow [Search and place pages from the Wayline server](#search-and-place-pages-from-the-wayline-server).
+
+1. **Add the data settings** in the host's configuration, and point the modules at `current`:
+
+   ```nix
+   services.wayline.settings = {
+     data.folder = "/var/lib/wayline-data";
+     data.extract = "/srv/data/wayline/.data/<region id>.osm.pbf";   # or data.extract_url = "https://...";
+     modules.search.index = "/var/lib/wayline-data/current/search";
+     modules.places.store = "/var/lib/wayline-data/current/places.sqlite";
+   };
+   ```
+
+   Don't `nixos-rebuild switch` yet: the server won't start until `current` exists.
+2. **Run the first sync.** The stages already built in `/var/lib/wayline-data` by `wayline-build` sit beside the new `work/` folder and aren't reused, so this one builds everything once. Once it finishes, the old `search/`, `places.sqlite`, `*.jsonl` and `stages.json` at the top of the folder can be removed.
+
+   ```sh
+   sudo nice -n 19 ionice -c 3 wayline data sync --config /etc/wayline/wayline.toml
+   ```
+
+   Run it with the new settings file: build the system first with `nixos-rebuild build` and pass `--config ./result/etc/wayline/wayline.toml`, or switch and accept that the server restarts on the old paths until the sync finishes.
+3. **Switch and restart:** `nixos-rebuild switch`, then `sudo systemctl restart wayline`.
+4. **After each later sync** that says `current now points at` a new release, restart the server. A sync that says the data is unchanged needs no restart. To go back, point `current` at the older folder in `releases/` and restart.
+
+**Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches in the section above still answer `"found_in": "index"`.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

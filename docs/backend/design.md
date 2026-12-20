@@ -41,7 +41,7 @@ flowchart LR
 
 - **One process, many modules.** `wayline-server` is one Rust program. Each feature area is a module that can be switched off in configuration, so a map-only host runs without routing or accounts. A large host can later run several copies with different modules switched on, with no code changes.
 - **Clients talk only to the Wayline API.** They never see Valhalla's or MOTIS's own formats. The one exception is turn-by-turn guidance, which keeps the OSRM route shape that Ferrostar reads ([API](api.md#routing-and-navigation)).
-- **Data is built as a separate job and served read-only.** The server never builds data itself. `wayline-build` runs as its own low-priority job (on the live host today, on a build machine once there is one), and the server loads a complete data release and swaps to it in one step.
+- **Data is built as a separate job and served read-only.** The server never builds data itself. `wayline data sync` (or the older `wayline-build` program) runs as its own low-priority job, a separate run of the program that never serves (on the live host today, on a build machine once there is one). It writes a complete release folder and points `current` at it in one step, and the server reads `current`.
 - **Tiles stay static.** Caddy or a CDN serves PMTiles archives and pack files. The server only tells clients where they are.
 - **The web app is static files.** Vite builds it, and Caddy serves it. It no longer needs `vite preview` on the live host.
 
@@ -84,7 +84,7 @@ server/
     wayline-accounts/     accounts, sessions, devices, sync module
     wayline-context/      weather, air quality and sign-in helper proxies
     wayline-server/       the binary: loads config, builds enabled modules, serves
-    wayline-build/        the data build binary
+    wayline-build/        the data build: stages, releases and `data sync`
     wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core
   fixtures/               small test area data, recorded engine answers, search quality cases (planned)
   xtask/                  cargo xtask: check, boundaries, spec, new-module, new-endpoint, release, release-notes
@@ -111,7 +111,8 @@ Status says whether the crate or module exists in the repository; it does not me
 | 0. Types | `wayline-model` | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives | Present |
 | 1. Shared | `wayline-core`, `wayline-kit` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types | `wayline-core`: planned; `wayline-kit`: present |
 | 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters | Search, places, routing, accounts and context: present; transit, live and packs: planned |
-| 3. Programs | `wayline-server`, `wayline-build`, `wayline-ffi` | any lower layer | Wiring only. No feature logic | Server and build: present; FFI: planned |
+| 3. Builders and bindings | `wayline-build`, `wayline-ffi` | any lower layer | `build`: the data build's stages, the release folder and `data sync`, and the `wayline-build` program. `ffi`: bindings for the apps | Build: present; FFI: planned |
+| 4. The program | `wayline-server` | any lower layer | The `wayline` command: `serve`, `data sync`, `init`, `check`, `doctor`. Wiring only. No feature logic | Present |
 
 Rules that keep this extendable:
 

@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Added
+
+- `wayline data sync` builds the search index and place store from the new `[data]` settings: it downloads the extract when `extract_url` is set (again only when it changed), reruns only the stages whose inputs changed, writes a release folder with a `release.json` of every file's size and hash, and points `current` at it in one step. Point `modules.search.index` and `modules.places.store` at `current/search` and `current/places.sqlite` in the data folder. `wayline-build` still works as before.
+
 ## 0.2.0 - 2026-12-18
 
 ### Upgrade steps
