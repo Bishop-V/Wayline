@@ -9,6 +9,7 @@ pub mod logging;
 mod middleware;
 mod modules;
 mod routes;
+mod site;
 
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use wayline_kit::Metrics;
 pub use app::App;
 pub use middleware::RequestId;
 pub use modules::{Modules, build_modules};
+pub use site::with_site;
 
 /// Every API path starts with this.
 pub const API_BASE: &str = "/api/wayline/v1";

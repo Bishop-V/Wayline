@@ -732,6 +732,17 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 
 **Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches in the section above still answer `"found_in": "index"`.
 
+## Serving the site from the Wayline server (optional)
+
+From the release after 0.2.0, `wayline serve` can serve the built site itself, which can replace `wayline-web.service` (`vite preview`) once the server answers everything the site asks it. This is an option; nothing here changes the steps above.
+
+1. **Build the site off the server**, or on it once as today, and copy `dist/` to a folder the service can read, outside `/home`, such as `/var/lib/wayline-web`.
+2. **Name it in the settings:** `services.wayline.settings.web.root = "/var/lib/wayline-web";`, then `nixos-rebuild switch`. The server won't start if the folder has no `index.html`.
+3. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet (Valhalla's `/api/valhalla/*` and the transit routes `/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`), and send everything else to `reverse_proxy 127.0.0.1:8100` in place of `root * dist` and the old Node routes.
+4. **Stop the old service** once the site works through the server: `sudo systemctl disable --now wayline-web`.
+
+**Check:** the site loads, the map draws (the browser's network panel shows `206` answers for the `.pmtiles` file), a search works, and reloading a place's link opens the app. Going back is starting `wayline-web` again and restoring the Caddy block.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.

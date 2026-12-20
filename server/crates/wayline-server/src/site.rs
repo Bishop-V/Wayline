@@ -1,0 +1,220 @@
+//! Serves the built web app (`dist/`) and its map files beside the API, on the same port.
+//!
+//! The API, the health checks and the server document keep their paths and their middleware.
+//! Every other request under `web.base_path` is a file from `web.root`: map archives answer
+//! range requests, files with a content hash in their name are cached for a year, and the
+//! pages are checked again on every visit. A path with no file and no extension, such as a
+//! link into the app, gets `index.html`.
+
+use std::{
+    convert::Infallible,
+    path::{Path, PathBuf},
+};
+
+use axum::{
+    Router,
+    body::Body,
+    extract::Request,
+    http::{HeaderValue, StatusCode, Uri, header},
+    response::{IntoResponse as _, Response},
+};
+use tower::{ServiceBuilder, ServiceExt as _};
+use tower_http::{
+    compression::{
+        CompressionLayer,
+        predicate::{DefaultPredicate, NotForContentType, Predicate as _},
+    },
+    services::{ServeDir, ServeFile},
+};
+use wayline_kit::WebSettings;
+
+/// A year, for files whose names change whenever their contents do.
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+/// Pages and files with fixed names: the browser may keep them but asks again each time.
+const REVALIDATE: &str = "no-cache";
+
+/// Paths that belong to the server, whatever the base path.
+fn is_server_path(path: &str) -> bool {
+    path.starts_with("/api/")
+        || path.starts_with("/.well-known/")
+        || path == "/healthz"
+        || path == "/readyz"
+}
+
+/// Puts the web app in front of `api`, the router `crate::router` builds. Fails when the web
+/// app's folder has no `index.html`, so a wrong path is found at start, not by visitors.
+pub fn with_site(api: Router, web: &WebSettings) -> anyhow::Result<Router> {
+    let root = PathBuf::from(&web.root);
+    let index = root.join("index.html");
+    if !index.is_file() {
+        anyhow::bail!(
+            "web.root: {} has no index.html; build the web app (npm run build) and point web.root at its dist folder",
+            root.display()
+        );
+    }
+    let base = web.base_path.clone();
+    let files = ServeDir::new(&root).append_index_html_on_directories(true);
+    let site = Site {
+        files,
+        index: ServeFile::new(index),
+    };
+    // Text compresses well; map archives are already compressed and are read in ranges.
+    let compression = CompressionLayer::new().compress_when(
+        DefaultPredicate::new().and(NotForContentType::const_new("application/octet-stream")),
+    );
+    let site = ServiceBuilder::new()
+        .layer(compression)
+        .service_fn(move |request| {
+            let site = site.clone();
+            async move { Ok::<_, Infallible>(site.serve(request).await) }
+        });
+
+    Ok(Router::new().fallback(move |request: Request| {
+        let api = api.clone();
+        let site = site.clone();
+        let base = base.clone();
+        async move {
+            let path = request.uri().path().to_owned();
+            match site_path(&path, &base) {
+                Some(inside) if !is_server_path(&path) => {
+                    let request = with_path(request, &inside);
+                    match site.oneshot(request).await {
+                        Ok(response) => response.map(Body::new),
+                        Err(never) => match never {},
+                    }
+                }
+                _ => match api.oneshot(request).await {
+                    Ok(response) => response,
+                    Err(never) => match never {},
+                },
+            }
+        }
+    }))
+}
+
+/// The path inside the web app for a request path, when it is under the base path.
+fn site_path(path: &str, base: &str) -> Option<String> {
+    if base == "/" {
+        return Some(path.to_owned());
+    }
+    if path == base.trim_end_matches('/') {
+        return Some("/".to_owned());
+    }
+    path.strip_prefix(base.trim_end_matches('/'))
+        .filter(|rest| rest.starts_with('/'))
+        .map(str::to_owned)
+}
+
+/// The request with its path replaced, keeping the query.
+fn with_path(mut request: Request, path: &str) -> Request {
+    let target = match request.uri().query() {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_owned(),
+    };
+    if let Ok(uri) = target.parse::<Uri>() {
+        *request.uri_mut() = uri;
+    }
+    request
+}
+
+#[derive(Debug, Clone)]
+struct Site {
+    files: ServeDir,
+    index: ServeFile,
+}
+
+impl Site {
+    async fn serve(&self, request: Request) -> Response {
+        let path = request.uri().path().to_owned();
+        let versioned = request
+            .uri()
+            .query()
+            .is_some_and(|query| query.split('&').any(|pair| pair.starts_with("v=")));
+        let app_link = Path::new(&path).extension().is_none();
+        // The same request, kept for index.html in case there is no such file.
+        let mut copy = Request::new(Body::empty());
+        *copy.method_mut() = request.method().clone();
+        *copy.uri_mut() = request.uri().clone();
+        *copy.headers_mut() = request.headers().clone();
+        let found = match self.files.clone().oneshot(request).await {
+            Ok(response) => response.map(Body::new),
+            Err(never) => match never {},
+        };
+        let (mut response, page) = if found.status() == StatusCode::NOT_FOUND && app_link {
+            let page = match self.index.clone().oneshot(copy).await {
+                Ok(response) => response.map(Body::new),
+                Err(never) => match never {},
+            };
+            (page, true)
+        } else {
+            (found, path.ends_with('/') || path.ends_with(".html"))
+        };
+        let status = response.status();
+        let headers = response.headers_mut();
+        headers.insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        );
+        headers.insert(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        );
+        if status.is_success() || status == StatusCode::NOT_MODIFIED {
+            let cache = if !page && (versioned || hashed_name(&path)) {
+                IMMUTABLE
+            } else {
+                REVALIDATE
+            };
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+        }
+        if status == StatusCode::NOT_FOUND {
+            return (StatusCode::NOT_FOUND, "not found").into_response();
+        }
+        response
+    }
+}
+
+/// True for a file whose name changes with its contents: anything under `assets/`, where the
+/// web app's build puts hashed files, or a name with a run of at least 8 hex digits or
+/// letters-and-digits after a `-` or `.`, as in `index-B4x9kQ2a.js` or `region.3f2a…pmtiles`.
+fn hashed_name(path: &str) -> bool {
+    if path.starts_with("/assets/") {
+        return true;
+    }
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    stem.split(['-', '.']).skip(1).any(|part| {
+        part.len() >= 8
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && part.chars().any(|c| c.is_ascii_digit())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hashed_name, is_server_path, site_path};
+
+    #[test]
+    fn finds_names_that_carry_a_hash() {
+        assert!(hashed_name("/assets/index.js"));
+        assert!(hashed_name("/index-B4x9kQ2a.js"));
+        assert!(hashed_name(
+            "/maps/region.3f2a9c01d4e5f6a7b8c9d0e1f2a3b4c5.pmtiles"
+        ));
+        assert!(!hashed_name("/index.html"));
+        assert!(!hashed_name("/maps/main-roads.pmtiles"));
+        assert!(!hashed_name("/fonts/Noto-Sans-Regular.pbf"));
+    }
+
+    #[test]
+    fn the_base_path_holds_the_site() {
+        assert_eq!(site_path("/a.js", "/").as_deref(), Some("/a.js"));
+        assert_eq!(site_path("/maps/a.js", "/maps/").as_deref(), Some("/a.js"));
+        assert_eq!(site_path("/maps", "/maps/").as_deref(), Some("/"));
+        assert_eq!(site_path("/mapsx/a.js", "/maps/"), None);
+        assert_eq!(site_path("/a.js", "/maps/"), None);
+        assert!(is_server_path("/api/wayline/v1/meta"));
+        assert!(is_server_path("/api/geocode"));
+        assert!(!is_server_path("/apiary.html"));
+    }
+}

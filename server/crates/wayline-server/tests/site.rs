@@ -1,0 +1,208 @@
+//! The built web app served beside the API: files, map archives read in ranges, links into the
+//! app, cache headers, the base path, and the API keeping its own paths.
+
+mod common;
+
+use std::{fs, path::PathBuf};
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header},
+    response::Response,
+};
+use common::{get_path, send, server};
+use wayline_kit::WebSettings;
+use wayline_server::with_site;
+
+/// A small built web app: pages, a hashed script, a map archive and a font.
+fn built_app(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("wayline-site-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for folder in ["assets", "maps", "fonts"] {
+        fs::create_dir_all(root.join(folder)).expect("a folder");
+    }
+    fs::write(
+        root.join("index.html"),
+        "<!doctype html><title>Wayline</title>",
+    )
+    .expect("a page");
+    fs::write(
+        root.join("embed.html"),
+        "<!doctype html><title>Embed</title>",
+    )
+    .expect("a page");
+    fs::write(
+        root.join("assets").join("index-B4x9kQ2a.js"),
+        "console.log('wayline');".repeat(20),
+    )
+    .expect("a script");
+    let archive: Vec<u8> = (0..=255).cycle().take(4096).collect();
+    fs::write(
+        root.join("maps")
+            .join("region.3f2a9c01d4e5f6a7b8c9d0e1f2a3b4c5.pmtiles"),
+        &archive,
+    )
+    .expect("an archive");
+    fs::write(root.join("maps").join("main-roads.pmtiles"), &archive).expect("an archive");
+    fs::write(root.join("fonts").join("0-255.pbf"), [1, 2, 3]).expect("a font");
+    root
+}
+
+async fn site(name: &str, base_path: &str) -> Router {
+    let (api, _) = server("[modules.probe]\n").await;
+    let web = WebSettings {
+        root: built_app(name).display().to_string(),
+        base_path: base_path.to_owned(),
+    };
+    with_site(api, &web).expect("a built app")
+}
+
+async fn body(response: Response) -> Vec<u8> {
+    to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("the body reads")
+        .to_vec()
+}
+
+fn header_of(response: &Response, name: header::HeaderName) -> &str {
+    response
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn serves_the_pages_and_files() {
+    let router = site("files", "/").await;
+    let page = get_path(&router, "/").await;
+    assert_eq!(page.status(), StatusCode::OK);
+    assert_eq!(header_of(&page, header::CACHE_CONTROL), "no-cache");
+    assert_eq!(header_of(&page, header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+    assert_eq!(header_of(&page, header::REFERRER_POLICY), "no-referrer");
+    assert!(header_of(&page, header::CONTENT_TYPE).starts_with("text/html"));
+    assert!(
+        String::from_utf8(body(page).await)
+            .expect("text")
+            .contains("<title>Wayline")
+    );
+
+    let embed = get_path(&router, "/embed.html").await;
+    assert_eq!(embed.status(), StatusCode::OK);
+    assert!(
+        String::from_utf8(body(embed).await)
+            .expect("text")
+            .contains("Embed")
+    );
+
+    // A hashed file is kept for a year.
+    let script = get_path(&router, "/assets/index-B4x9kQ2a.js").await;
+    assert_eq!(script.status(), StatusCode::OK);
+    assert!(header_of(&script, header::CACHE_CONTROL).contains("immutable"));
+
+    // A file with a fixed name is asked for again, unless its address carries a version.
+    let roads = get_path(&router, "/maps/main-roads.pmtiles").await;
+    assert_eq!(header_of(&roads, header::CACHE_CONTROL), "no-cache");
+    let roads = get_path(&router, "/maps/main-roads.pmtiles?v=abc123").await;
+    assert_eq!(roads.status(), StatusCode::OK);
+    assert!(header_of(&roads, header::CACHE_CONTROL).contains("immutable"));
+}
+
+#[tokio::test]
+async fn map_archives_answer_range_requests() {
+    let router = site("ranges", "/").await;
+    let request = Request::get("/maps/region.3f2a9c01d4e5f6a7b8c9d0e1f2a3b4c5.pmtiles")
+        .header(header::RANGE, "bytes=100-163")
+        .header(header::ACCEPT_ENCODING, "gzip, br")
+        .body(Body::empty())
+        .expect("a valid request");
+    let response = send(&router, request).await;
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        header_of(&response, header::CONTENT_RANGE),
+        "bytes 100-163/4096"
+    );
+    assert!(header_of(&response, header::CACHE_CONTROL).contains("immutable"));
+    // Archives are never compressed, which would break the byte range.
+    assert!(response.headers().get(header::CONTENT_ENCODING).is_none());
+    let bytes = body(response).await;
+    let expected: Vec<u8> = (100..164).map(|byte: u32| (byte % 256) as u8).collect();
+    assert_eq!(bytes, expected);
+}
+
+#[tokio::test]
+async fn links_into_the_app_get_the_page_and_missing_files_get_404() {
+    let router = site("fallback", "/").await;
+    let link = get_path(&router, "/place/osm:node:1").await;
+    assert_eq!(link.status(), StatusCode::OK);
+    assert_eq!(header_of(&link, header::CACHE_CONTROL), "no-cache");
+    assert!(
+        String::from_utf8(body(link).await)
+            .expect("text")
+            .contains("<title>Wayline")
+    );
+
+    let missing = get_path(&router, "/assets/missing-0123abcd.js").await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    // Nothing outside the folder is served.
+    let outside = get_path(&router, "/../Cargo.toml").await;
+    assert_ne!(outside.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_api_keeps_its_paths() {
+    let router = site("api", "/").await;
+    let meta = get_path(&router, "/api/wayline/v1/meta").await;
+    assert_eq!(meta.status(), StatusCode::OK);
+    assert!(header_of(&meta, header::CONTENT_TYPE).starts_with("application/json"));
+    assert_eq!(get_path(&router, "/healthz").await.status(), StatusCode::OK);
+    assert_eq!(
+        get_path(&router, "/.well-known/wayline-server")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        get_path(&router, "/api/wayline/v1/probe/abc")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    // An API path with no route is the API's own problem answer, not the web app's page.
+    let unknown = get_path(&router, "/api/wayline/v1/nowhere").await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    assert!(header_of(&unknown, header::CONTENT_TYPE).contains("problem+json"));
+}
+
+#[tokio::test]
+async fn the_site_can_live_under_a_base_path() {
+    let router = site("base", "/maps/").await;
+    for path in ["/maps/", "/maps", "/maps/place/abc"] {
+        let page = get_path(&router, path).await;
+        assert_eq!(page.status(), StatusCode::OK, "{path}");
+    }
+    let script = get_path(&router, "/maps/assets/index-B4x9kQ2a.js").await;
+    assert_eq!(script.status(), StatusCode::OK);
+    // Outside the base path is the API's, which answers 404 as a problem.
+    let outside = get_path(&router, "/assets/index-B4x9kQ2a.js").await;
+    assert_eq!(outside.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        get_path(&router, "/api/wayline/v1/meta").await.status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_folder_without_the_app_is_refused_at_start() {
+    let (api, _) = server("").await;
+    let web = WebSettings {
+        root: std::env::temp_dir()
+            .join("wayline-site-nowhere")
+            .display()
+            .to_string(),
+        base_path: "/".to_owned(),
+    };
+    let error = with_site(api, &web).map(|_| ()).expect_err("no index.html");
+    assert!(error.to_string().contains("index.html"), "{error}");
+}
