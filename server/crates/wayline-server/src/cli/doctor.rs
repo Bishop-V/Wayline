@@ -5,9 +5,12 @@
 //! which server it is. It can't see the server from outside; it prints the command that does.
 
 use std::{
+    fs::{self, OpenOptions},
+    io::ErrorKind,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::Path,
     process::ExitCode,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -16,11 +19,12 @@ use tokio::{
     net::TcpStream,
     time::timeout,
 };
-use wayline_kit::{Settings, Shared};
+use wayline_build::{stage::Stage, sync::CURRENT_LINK, sync::missing_tools};
+use wayline_kit::{DataSettings, Settings, Shared};
 use wayline_model::ServerKind;
 use wayline_server::build_modules;
 
-use super::{show, update};
+use super::{data, show, update};
 
 /// The path of the server document, which says which server answers.
 const SERVER_DOCUMENT: &str = "/.well-known/wayline-server";
@@ -80,6 +84,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         Err(error) => findings.push(Finding::new(Level::Problem, error.to_string())),
     }
     findings.extend(review(&settings));
+    findings.extend(review_data(&settings.data));
     findings.push(check_running(settings.server.listen, &settings.server.identity.id).await);
     findings.push(newer_release().await);
 
@@ -106,6 +111,180 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Checks that data sync can use its folder, extract and selected stages.
+fn review_data(settings: &DataSettings) -> Vec<Finding> {
+    if settings.folder.is_empty() {
+        return Vec::new();
+    }
+
+    let folder = Path::new(&settings.folder);
+    let mut findings = vec![check_data_folder(folder)];
+    findings.push(check_extract(settings));
+    match data::chosen_stages(&settings.stages) {
+        Ok(stages) => findings.push(check_sync_tools(&stages)),
+        Err(message) => findings.push(Finding::new(Level::Problem, message)),
+    }
+    if folder.is_dir() {
+        findings.push(check_built_data(folder));
+    }
+    findings
+}
+
+/// Checks the data folder, or the nearest existing parent when sync still needs to create it.
+fn check_data_folder(folder: &Path) -> Finding {
+    let mut candidate = folder;
+    loop {
+        match fs::metadata(candidate) {
+            Ok(metadata) if !metadata.is_dir() => {
+                return Finding::new(
+                    Level::Problem,
+                    format!("data folder {} is not a directory", candidate.display()),
+                );
+            }
+            Ok(_) => {
+                if let Err(error) = check_writable(candidate) {
+                    return Finding::new(
+                        Level::Problem,
+                        format!(
+                            "data folder {} can't be written: {error}",
+                            candidate.display()
+                        ),
+                    );
+                }
+                return if candidate == folder {
+                    Finding::new(
+                        Level::Ok,
+                        format!("data folder {} is writable", folder.display()),
+                    )
+                } else {
+                    Finding::new(
+                        Level::Warning,
+                        format!(
+                            "data folder {} doesn't exist yet; {} is writable and sync can create it",
+                            folder.display(),
+                            candidate.display()
+                        ),
+                    )
+                };
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if fs::symlink_metadata(candidate).is_ok() {
+                    return Finding::new(
+                        Level::Problem,
+                        format!("data folder {} can't be read: {error}", candidate.display()),
+                    );
+                }
+                candidate = candidate
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."));
+            }
+            Err(error) => {
+                return Finding::new(
+                    Level::Problem,
+                    format!("data folder {} can't be read: {error}", candidate.display()),
+                );
+            }
+        }
+    }
+}
+
+/// Proves that sync can create files in a directory, then removes the probe.
+fn check_writable(folder: &Path) -> std::io::Result<()> {
+    static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..3 {
+        let probe = folder.join(format!(
+            ".wayline-doctor-{}-{}",
+            std::process::id(),
+            NEXT_PROBE.fetch_add(1, Ordering::Relaxed)
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&probe) {
+            Ok(file) => {
+                drop(file);
+                return fs::remove_file(probe);
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        ErrorKind::AlreadyExists,
+        "couldn't make a temporary write check",
+    ))
+}
+
+/// Checks that a local extract exists, or that a URL is configured.
+fn check_extract(settings: &DataSettings) -> Finding {
+    if settings.extract.is_empty() && settings.extract_url.is_empty() {
+        return Finding::new(
+            Level::Problem,
+            "data sync has nothing to build from: set data.extract or data.extract_url",
+        );
+    }
+    if !settings.extract.is_empty() && !Path::new(&settings.extract).is_file() {
+        return Finding::new(
+            Level::Problem,
+            format!(
+                "data.extract file {} doesn't exist",
+                Path::new(&settings.extract).display()
+            ),
+        );
+    }
+    Finding::new(Level::Ok, "data sync has an extract source")
+}
+
+/// Checks whether the configured folder has a built-data link.
+fn check_built_data(folder: &Path) -> Finding {
+    let link = folder.join(CURRENT_LINK);
+    match fs::symlink_metadata(&link) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Finding::new(
+            Level::Warning,
+            "no data has been built yet; run `wayline data sync`",
+        ),
+        Err(error) => Finding::new(
+            Level::Problem,
+            format!("can't read {}: {error}", link.display()),
+        ),
+        Ok(_) => match fs::metadata(&link) {
+            Ok(metadata) if metadata.is_dir() => Finding::new(
+                Level::Ok,
+                format!("built data is available through {}", link.display()),
+            ),
+            Ok(_) => Finding::new(
+                Level::Problem,
+                format!("{} doesn't point to a data folder", link.display()),
+            ),
+            Err(error) if error.kind() == ErrorKind::NotFound => Finding::new(
+                Level::Problem,
+                format!("{} points to a folder that doesn't exist", link.display()),
+            ),
+            Err(error) => Finding::new(
+                Level::Problem,
+                format!("can't read {}: {error}", link.display()),
+            ),
+        },
+    }
+}
+
+/// Checks the external programs needed by the selected data stages.
+fn check_sync_tools(stages: &[&dyn Stage]) -> Finding {
+    let missing = missing_tools(stages);
+    if missing.is_empty() {
+        Finding::new(
+            Level::Ok,
+            "the selected data stages have all their required tools",
+        )
+    } else {
+        Finding::new(
+            Level::Problem,
+            format!(
+                "data sync needs these programs on PATH: {}; install them with the system's package manager",
+                missing.join(", ")
+            ),
+        )
     }
 }
 
@@ -345,13 +524,36 @@ fn unchunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::SocketAddr, sync::Arc};
+    use std::{
+        net::SocketAddr,
+        path::PathBuf,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
+    };
 
     use tokio::net::TcpListener;
-    use wayline_kit::{Metrics, Settings, Shared};
+    use wayline_build::{
+        stage::{Context, Stage},
+        stages,
+    };
+    use wayline_kit::{DataSettings, Metrics, Settings, Shared};
     use wayline_server::{App, build_modules, router};
 
-    use super::{Level, check_running, local_address, parse_response, review};
+    use super::{
+        Level, check_built_data, check_data_folder, check_extract, check_running, check_sync_tools,
+        local_address, parse_response, review, review_data,
+    };
+
+    fn temp_path(name: &str) -> PathBuf {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "wayline-doctor-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
 
     fn settings(text: &str) -> Settings {
         Settings::from_toml(text).expect("valid settings")
@@ -416,6 +618,139 @@ privacy_policy_url = "https://maps.example.org/privacy"
                 .any(|finding| finding.level == Level::Warning
                     && finding.message.contains("metrics"))
         );
+    }
+
+    #[test]
+    fn an_empty_data_folder_has_no_data_findings() {
+        let settings = DataSettings {
+            stages: vec!["unknown".into()],
+            ..DataSettings::default()
+        };
+        assert!(review_data(&settings).is_empty());
+    }
+
+    #[test]
+    fn checks_that_an_extract_source_is_configured() {
+        let found = check_extract(&DataSettings::default());
+        assert_eq!(found.level, Level::Problem);
+        assert_eq!(
+            found.message,
+            "data sync has nothing to build from: set data.extract or data.extract_url"
+        );
+
+        let from_url = DataSettings {
+            extract_url: "https://example.org/map.osm.pbf".into(),
+            ..DataSettings::default()
+        };
+        assert_eq!(check_extract(&from_url).level, Level::Ok);
+    }
+
+    #[test]
+    fn a_missing_local_extract_is_a_problem_naming_the_file() {
+        let extract = temp_path("missing-extract");
+        let settings = DataSettings {
+            extract: extract.display().to_string(),
+            ..DataSettings::default()
+        };
+        let found = check_extract(&settings);
+        assert_eq!(found.level, Level::Problem);
+        assert!(found.message.contains(&extract.display().to_string()));
+    }
+
+    #[test]
+    fn a_folder_without_current_has_not_been_built_yet() {
+        let folder = temp_path("no-current");
+        std::fs::create_dir_all(&folder).expect("a temporary data folder");
+        let found = check_built_data(&folder);
+        assert_eq!(found.level, Level::Warning);
+        assert_eq!(
+            found.message,
+            "no data has been built yet; run `wayline data sync`"
+        );
+        std::fs::remove_dir_all(folder).expect("remove temporary data folder");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_current_link_is_a_problem() {
+        use std::os::unix::fs::symlink;
+
+        let folder = temp_path("broken-current");
+        std::fs::create_dir_all(&folder).expect("a temporary data folder");
+        let missing_release = folder.join("gone");
+        symlink(
+            &missing_release,
+            folder.join(wayline_build::sync::CURRENT_LINK),
+        )
+        .expect("a broken current link");
+        let found = check_built_data(&folder);
+        assert_eq!(found.level, Level::Problem);
+        assert!(found.message.contains("current"));
+        assert!(found.message.contains("doesn't exist"));
+        std::fs::remove_dir_all(folder).expect("remove temporary data folder");
+    }
+
+    #[test]
+    fn checks_the_data_folder_without_creating_a_missing_one() {
+        let root = temp_path("folder");
+        let folder = root.join("data");
+        std::fs::create_dir_all(&root).expect("a temporary parent");
+        let found = check_data_folder(&folder);
+        assert_eq!(found.level, Level::Warning, "{}", found.message);
+        assert!(found.message.contains("sync can create it"));
+        assert!(!folder.exists());
+        std::fs::create_dir(&folder).expect("the data folder");
+        let found = check_data_folder(&folder);
+        assert_eq!(found.level, Level::Ok, "{}", found.message);
+        assert!(found.message.contains("is writable"));
+        assert_eq!(
+            std::fs::read_dir(&folder).expect("the data folder").count(),
+            0
+        );
+        std::fs::remove_dir_all(root).expect("remove temporary folders");
+    }
+
+    #[derive(Debug)]
+    struct NeedsMissingTool;
+
+    impl Stage for NeedsMissingTool {
+        fn name(&self) -> &'static str {
+            "doctor-test"
+        }
+
+        fn version(&self) -> u32 {
+            1
+        }
+
+        fn inputs(&self, _: &Context) -> Vec<PathBuf> {
+            Vec::new()
+        }
+
+        fn outputs(&self, _: &Context) -> Vec<PathBuf> {
+            Vec::new()
+        }
+
+        fn tools(&self) -> &'static [&'static str] {
+            &["wayline-doctor-test-tool-that-does-not-exist"]
+        }
+
+        fn run(&self, _: &Context) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn checks_the_tools_required_by_data_stages() {
+        let missing = check_sync_tools(&[&NeedsMissingTool]);
+        assert_eq!(missing.level, Level::Problem, "{}", missing.message);
+        assert!(
+            missing
+                .message
+                .contains("wayline-doctor-test-tool-that-does-not-exist")
+        );
+
+        let found = check_sync_tools(&stages::all());
+        assert_eq!(found.level, Level::Ok, "{}", found.message);
     }
 
     #[test]
