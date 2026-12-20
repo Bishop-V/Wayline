@@ -2,8 +2,11 @@
 
 mod common;
 
+use std::net::{IpAddr, SocketAddr};
+
 use axum::{
     body::Body,
+    extract::ConnectInfo,
     http::{Request, StatusCode, header},
 };
 use common::{get_path, json, send, server};
@@ -16,6 +19,20 @@ fn content_type(response: &axum::response::Response) -> &str {
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
+}
+
+async fn get_path_from(
+    router: &axum::Router,
+    path: &str,
+    address: IpAddr,
+) -> axum::response::Response {
+    let mut request = Request::get(path)
+        .body(Body::empty())
+        .expect("a valid request");
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::new(address, 40_000)));
+    send(router, request).await
 }
 
 #[tokio::test]
@@ -180,6 +197,44 @@ async fn api_requests_are_rate_limited_with_headers() {
 
     // Health checks are never limited.
     assert_eq!(get_path(&router, "/healthz").await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn api_rate_limits_ipv6_visitors_by_their_network() {
+    let (router, _) =
+        server("[server.rate_limit]\nrequests_per_minute = 1\n[modules.probe]\n").await;
+    let request = "/api/wayline/v1/probe/visitor";
+
+    assert_eq!(
+        get_path_from(
+            &router,
+            request,
+            "2001:db8:1:2:aaaa::1".parse().expect("an IPv6 address")
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        get_path_from(
+            &router,
+            request,
+            "2001:db8:1:2:bbbb::9".parse().expect("an IPv6 address")
+        )
+        .await
+        .status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        get_path_from(
+            &router,
+            request,
+            "2001:db8:1:3::1".parse().expect("an IPv6 address")
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
