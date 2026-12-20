@@ -5,9 +5,12 @@
 //! which server it is. It can't see the server from outside; it prints the command that does.
 
 use std::{
+    fs::{self, OpenOptions},
+    io::ErrorKind,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::Path,
     process::ExitCode,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -16,11 +19,12 @@ use tokio::{
     net::TcpStream,
     time::timeout,
 };
-use wayline_kit::{Settings, Shared};
+use wayline_build::{stage::Stage, sync::missing_tools};
+use wayline_kit::{DataSettings, Settings, Shared};
 use wayline_model::ServerKind;
 use wayline_server::build_modules;
 
-use super::{show, update};
+use super::{data, show, update};
 
 /// The path of the server document, which says which server answers.
 const SERVER_DOCUMENT: &str = "/.well-known/wayline-server";
@@ -80,6 +84,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         Err(error) => findings.push(Finding::new(Level::Problem, error.to_string())),
     }
     findings.extend(review(&settings));
+    findings.extend(review_data(&settings.data));
     findings.push(check_running(settings.server.listen, &settings.server.identity.id).await);
     findings.push(newer_release().await);
 
@@ -106,6 +111,125 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Checks that data sync can use its folder and the tools named by its selected stages.
+fn review_data(settings: &DataSettings) -> Vec<Finding> {
+    let mut findings = vec![check_data_folder(&settings.folder)];
+    match data::chosen_stages(&settings.stages) {
+        Ok(stages) => findings.push(check_sync_tools(&stages)),
+        Err(message) => findings.push(Finding::new(Level::Problem, message)),
+    }
+    findings
+}
+
+/// Checks the data folder, or the nearest existing parent when sync still needs to create it.
+fn check_data_folder(folder: &str) -> Finding {
+    if folder.is_empty() {
+        return Finding::new(
+            Level::Warning,
+            "data.folder isn't set; `wayline data sync` can't run",
+        );
+    }
+    let path = Path::new(folder);
+    let mut candidate = path;
+    loop {
+        match fs::metadata(candidate) {
+            Ok(metadata) if !metadata.is_dir() => {
+                return Finding::new(
+                    Level::Problem,
+                    format!("data folder {} is not a directory", candidate.display()),
+                );
+            }
+            Ok(_) => {
+                if let Err(error) = check_writable(candidate) {
+                    return Finding::new(
+                        Level::Problem,
+                        format!(
+                            "data folder {} can't be written: {error}",
+                            candidate.display()
+                        ),
+                    );
+                }
+                return if candidate == path {
+                    Finding::new(
+                        Level::Ok,
+                        format!("data folder {} is writable", path.display()),
+                    )
+                } else {
+                    Finding::new(
+                        Level::Warning,
+                        format!(
+                            "data folder {} doesn't exist yet; {} is writable and sync can create it",
+                            path.display(),
+                            candidate.display()
+                        ),
+                    )
+                };
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if fs::symlink_metadata(candidate).is_ok() {
+                    return Finding::new(
+                        Level::Problem,
+                        format!("data folder {} can't be read: {error}", candidate.display()),
+                    );
+                }
+                candidate = candidate
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."));
+            }
+            Err(error) => {
+                return Finding::new(
+                    Level::Problem,
+                    format!("data folder {} can't be read: {error}", candidate.display()),
+                );
+            }
+        }
+    }
+}
+
+/// Proves that sync can create files in a directory, then removes the probe.
+fn check_writable(folder: &Path) -> std::io::Result<()> {
+    static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..3 {
+        let probe = folder.join(format!(
+            ".wayline-doctor-{}-{}",
+            std::process::id(),
+            NEXT_PROBE.fetch_add(1, Ordering::Relaxed)
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&probe) {
+            Ok(file) => {
+                drop(file);
+                return fs::remove_file(probe);
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        ErrorKind::AlreadyExists,
+        "couldn't make a temporary write check",
+    ))
+}
+
+/// Checks the external programs needed by the selected data stages.
+fn check_sync_tools(stages: &[&dyn Stage]) -> Finding {
+    let missing = missing_tools(stages);
+    if missing.is_empty() {
+        Finding::new(
+            Level::Ok,
+            "the selected data stages have all their required tools",
+        )
+    } else {
+        Finding::new(
+            Level::Problem,
+            format!(
+                "data sync needs these programs on PATH: {}; install them with the system's package manager",
+                missing.join(", ")
+            ),
+        )
     }
 }
 
@@ -345,13 +469,36 @@ fn unchunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::SocketAddr, sync::Arc};
+    use std::{
+        net::SocketAddr,
+        path::PathBuf,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
+    };
 
     use tokio::net::TcpListener;
-    use wayline_kit::{Metrics, Settings, Shared};
+    use wayline_build::{
+        stage::{Context, Stage},
+        stages,
+    };
+    use wayline_kit::{DataSettings, Metrics, Settings, Shared};
     use wayline_server::{App, build_modules, router};
 
-    use super::{Level, check_running, local_address, parse_response, review};
+    use super::{
+        Level, check_data_folder, check_running, check_sync_tools, local_address, parse_response,
+        review, review_data,
+    };
+
+    fn temp_path(name: &str) -> PathBuf {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "wayline-doctor-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
 
     fn settings(text: &str) -> Settings {
         Settings::from_toml(text).expect("valid settings")
@@ -416,6 +563,105 @@ privacy_policy_url = "https://maps.example.org/privacy"
                 .any(|finding| finding.level == Level::Warning
                     && finding.message.contains("metrics"))
         );
+    }
+
+    #[test]
+    fn checks_the_data_folder_without_creating_a_missing_one() {
+        let root = temp_path("folder");
+        let folder = root.join("data");
+        std::fs::create_dir_all(&root).expect("a temporary parent");
+        let found = check_data_folder(folder.to_str().expect("UTF-8 path"));
+        assert_eq!(found.level, Level::Warning, "{}", found.message);
+        assert!(found.message.contains("sync can create it"));
+        assert!(!folder.exists());
+        std::fs::create_dir(&folder).expect("the data folder");
+        let found = check_data_folder(folder.to_str().expect("UTF-8 path"));
+        assert_eq!(found.level, Level::Ok, "{}", found.message);
+        assert!(found.message.contains("is writable"));
+        assert_eq!(
+            std::fs::read_dir(&folder).expect("the data folder").count(),
+            0
+        );
+        std::fs::remove_dir_all(root).expect("remove temporary folders");
+    }
+
+    #[test]
+    fn an_unset_or_non_directory_data_folder_needs_attention() {
+        assert_eq!(check_data_folder("").level, Level::Warning);
+        let file = temp_path("file");
+        std::fs::write(&file, "").expect("a temporary file");
+        let found = check_data_folder(file.to_str().expect("UTF-8 path"));
+        assert_eq!(found.level, Level::Problem, "{}", found.message);
+        assert!(found.message.contains("not a directory"));
+        std::fs::remove_file(file).expect("remove temporary file");
+    }
+
+    #[derive(Debug)]
+    struct NeedsMissingTool;
+
+    impl Stage for NeedsMissingTool {
+        fn name(&self) -> &'static str {
+            "doctor-test"
+        }
+
+        fn version(&self) -> u32 {
+            1
+        }
+
+        fn inputs(&self, _: &Context) -> Vec<PathBuf> {
+            Vec::new()
+        }
+
+        fn outputs(&self, _: &Context) -> Vec<PathBuf> {
+            Vec::new()
+        }
+
+        fn tools(&self) -> &'static [&'static str] {
+            &["wayline-doctor-test-tool-that-does-not-exist"]
+        }
+
+        fn run(&self, _: &Context) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn checks_the_tools_required_by_data_stages() {
+        let missing = check_sync_tools(&[&NeedsMissingTool]);
+        assert_eq!(missing.level, Level::Problem, "{}", missing.message);
+        assert!(
+            missing
+                .message
+                .contains("wayline-doctor-test-tool-that-does-not-exist")
+        );
+
+        let found = check_sync_tools(&stages::all());
+        assert_eq!(found.level, Level::Ok, "{}", found.message);
+    }
+
+    #[test]
+    fn checks_the_configured_data_stages() {
+        let configured = DataSettings {
+            folder: std::env::temp_dir().display().to_string(),
+            stages: vec!["places".into()],
+            ..DataSettings::default()
+        };
+        let findings = review_data(&configured);
+        assert_eq!(
+            findings
+                .iter()
+                .map(|finding| finding.level)
+                .collect::<Vec<_>>(),
+            [Level::Ok, Level::Ok]
+        );
+
+        let invalid = DataSettings {
+            stages: vec!["unknown".into()],
+            ..DataSettings::default()
+        };
+        let findings = review_data(&invalid);
+        assert_eq!(findings[1].level, Level::Problem);
+        assert!(findings[1].message.contains("unknown"));
     }
 
     #[test]

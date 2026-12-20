@@ -10,7 +10,7 @@ For now, `wayline` serves the Rust API, not the web app. Build and serve the web
 | --- | --- |
 | `wayline init` | Writes a short `wayline.toml`, asking for anything not given as an option |
 | `wayline check` | Checks the settings file and stops |
-| `wayline doctor` | Checks the settings and the running server, and lists what to fix before going public |
+| `wayline doctor` | Checks the settings, data-sync folder and required tools, and the running server |
 | `wayline serve` | Starts the server. This is what `wayline` does with no command |
 | `wayline spec` | Prints the API's OpenAPI description |
 | `wayline version` | Prints the program's version and the API version it serves. With `--check`, also says whether a newer release is out |
@@ -143,6 +143,7 @@ The server updates its own database files when it starts, and refuses to start w
 - **The area**, so apps only ask your server about places it knows. An overlay must set it.
 - **A privacy policy**, linked in `privacy_policy_url`.
 - **Metrics** stay on a private address. They are never passed on by Caddy.
+- **Data sync** needs a writable `data.folder` and the tools required by its selected stages. A folder that doesn't exist yet is created by `wayline data sync`.
 
 Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
 
