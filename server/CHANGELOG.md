@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `GET /api/wayline/v1/places?bbox=west,south,east,north` lists the places in a box from the place store, nearest its middle first, with their kind, opening hours and cuisine, optionally only some kinds (`kind=cafe,restaurant`) and up to `limit` (500), so the web app can browse places through the server.
 - `wayline init` now asks where to write map data and which extract to use, and can set the built web app folder and path in the generated settings file.
 - `wayline doctor` checks the data-sync folder, extract source, built data and required tools before a server goes public.
 - `wayline data sync` builds the search index and place store from the new `[data]` settings: it downloads the extract when `extract_url` is set (again only when it changed), reruns only the stages whose inputs changed, writes a release folder with a `release.json` of every file's size and hash, and points `current` at it in one step. Point `modules.search.index` and `modules.places.store` at `current/search` and `current/places.sqlite` in the data folder. `wayline-build` still works as before.

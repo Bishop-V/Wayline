@@ -264,6 +264,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Places in an area
+         * @description The places from this server's map data inside a box, nearest its middle first, with what a
+         *     map or a list needs to show and filter them: name, kind, position, opening hours, cuisine.
+         *     `kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says
+         *     whether it had others, farther from the middle. Ids open with `GET /places/{id}`.
+         */
+        get: operations["places_in_area"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/places/{id}": {
         parameters: {
             query?: never;
@@ -965,6 +988,45 @@ export interface components {
             summary: components["schemas"]["RatingSummary"];
             /** @description Where to write a review of it on Mangrove's site. */
             write_url: string;
+        };
+        /**
+         * @description A place in a list of places, with what a map or a list needs to show and filter it. The
+         *     full page is at `GET /api/wayline/v1/places/{id}`.
+         */
+        PlaceSummary: {
+            /** @description The food or drink it serves, such as `coffee_shop`. */
+            cuisine?: string[];
+            /** @description The place's id, such as `osm:node:123`. */
+            id: string;
+            /** @description What it is, as an OpenStreetMap value such as `cafe`. */
+            kind: string;
+            /**
+             * Format: double
+             * @description Where to show it.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Where to show it.
+             */
+            lon: number;
+            /** @description The name to show. */
+            name: string;
+            /** @description Its opening hours as the map data writes them, such as `Mo-Fr 08:00-19:00`. */
+            opening_hours?: string | null;
+            /** @description Its Wikidata item, such as `Q1000`. */
+            wikidata?: string | null;
+        };
+        /** @description The answer to `GET /api/wayline/v1/places`: the places in an area, nearest its middle first. */
+        PlacesInArea: {
+            /** @description Who made the data. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description Whether the area holds more places than the list, farther from its middle. */
+            more: boolean;
+            /** @description The places, nearest the middle of the area first. */
+            places: components["schemas"]["PlaceSummary"][];
+            /** @description The server that answered. */
+            source: components["schemas"]["Source"];
         };
         /** @description A server's privacy promise. */
         Privacy: {
@@ -2166,6 +2228,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    places_in_area: {
+        parameters: {
+            query: {
+                /** @description The box: west,south,east,north in degrees, at most 2 degrees on each side */
+                bbox: string;
+                /** @description Kinds to keep, separated by commas, such as `cafe,restaurant`; any kind when missing */
+                kind?: string;
+                /** @description Most places, 1 to 500; 200 when missing */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The places, nearest the middle of the box first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesInArea"];
+                };
+            };
+            /** @description A missing or invalid `bbox`, `kind` or `limit` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
