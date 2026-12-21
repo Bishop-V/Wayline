@@ -273,7 +273,7 @@ if (rebuildCatalog || refreshDetails) {
   // such as a province or north-america-latest.osm.pbf.
   const wider = process.argv.find((arg) => arg.startsWith('--details-extract='))?.slice('--details-extract='.length);
   let detailsExtract = extract;
-  if (rebuildCatalog && wider && /^https?:/.test(wider)) {
+  if ((rebuildCatalog || refreshDetails) && wider && /^https?:/.test(wider)) {
     detailsExtract = join(dataDir, basename(new URL(wider).pathname));
     await download(wider, detailsExtract, refresh);
   } else if (wider) detailsExtract = resolve(wider);
