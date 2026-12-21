@@ -78,10 +78,15 @@ fn temp_db() -> (std::path::PathBuf, std::path::PathBuf) {
 }
 
 async fn setup() -> (Router, Arc<FakeOsm>, std::path::PathBuf) {
+    setup_with_cookie_path("/").await
+}
+
+async fn setup_with_cookie_path(cookie_path: &str) -> (Router, Arc<FakeOsm>, std::path::PathBuf) {
     let (dir, db) = temp_db();
     let config = Config {
         database: db,
         osm_client_id: String::from("test-client"),
+        cookie_path: cookie_path.to_owned(),
         secure_cookies: false,
         ..Config::default()
     };
@@ -306,6 +311,43 @@ async fn v1_account_lifecycle_and_password_change() {
     assert_eq!(body["account"], Value::Null);
     assert!(set_cookie.expect("clear").contains("Max-Age=0"));
 
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn cookies_are_limited_to_the_configured_path() {
+    let (router, _osm, dir) = setup_with_cookie_path("/wayline/").await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "Gale", "password": "a long enough password" })),
+    )
+    .await;
+    let set_cookie = resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .expect("Set-Cookie header");
+    assert!(set_cookie.contains("Path=/wayline/"), "{set_cookie}");
+    let cookie = cookie_pair(&resp).expect("session cookie");
+
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account/sessions/current",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    let clear_cookie = resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .expect("cleared cookie");
+    assert!(clear_cookie.contains("Path=/wayline/"), "{clear_cookie}");
+    assert!(clear_cookie.contains("Max-Age=0"), "{clear_cookie}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

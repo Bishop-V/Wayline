@@ -2,8 +2,8 @@
 //!
 //! Shares the same [`Service`], store, scrypt hashes, limits and cookie name as the legacy
 //! `/api/account/*` routes, while using `snake_case` types from `wayline-model`, RFC 9457
-//! problem responses, and `Path=/` on cookies so endpoints under both `/account` and
-//! `/account/sessions` receive the session cookie.
+//! problem responses, and the configured public path on cookies so endpoints under both
+//! `/account` and `/account/sessions` receive the session cookie.
 
 use std::{
     net::{IpAddr, Ipv4Addr},
@@ -78,14 +78,15 @@ fn read_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-fn cookie_header(change: &CookieChange, secure: bool) -> Option<HeaderValue> {
+fn cookie_header(change: &CookieChange, secure: bool, cookie_path: &str) -> Option<HeaderValue> {
     let (token, max_age) = match change {
         CookieChange::Keep => return None,
         CookieChange::Set(token) => (token.as_str(), SESSION_DAYS * 86_400),
         CookieChange::Clear => ("", 0),
     };
-    let mut cookie =
-        format!("{COOKIE_NAME}={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax");
+    let mut cookie = format!(
+        "{COOKIE_NAME}={token}; Path={cookie_path}; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+    );
     if secure {
         cookie.push_str("; Secure");
     }
@@ -311,7 +312,7 @@ pub(crate) async fn get_account<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&extended, service.secure_cookies()),
+        cookie_header(&extended, service.secure_cookies(), service.cookie_path()),
     )
 }
 
@@ -357,7 +358,11 @@ pub(crate) async fn create_account<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::CREATED,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -402,7 +407,11 @@ pub(crate) async fn update_account<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -450,7 +459,11 @@ pub(crate) async fn delete_account<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -496,7 +509,11 @@ pub(crate) async fn create_session<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -530,7 +547,11 @@ pub(crate) async fn delete_current_session<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -576,7 +597,11 @@ pub(crate) async fn change_password<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -623,7 +648,11 @@ pub(crate) async fn osm_sign_in<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &response,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
 
@@ -659,6 +688,10 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
     send_json(
         StatusCode::OK,
         &state,
-        cookie_header(&answer.cookie, service.secure_cookies()),
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
     )
 }
