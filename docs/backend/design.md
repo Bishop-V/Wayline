@@ -156,7 +156,7 @@ pub trait Module: Send + Sync + 'static {
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | A daily counter for Transitous | Planned |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) | Planned |
 | `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing | Planned |
-| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: the `/api/account/*` routes the web app uses today; the v1 account endpoints and `/sync/*` are planned |
+| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: `/api/account/*` and the v1 `/account` endpoints; device tokens and `/sync/*` are planned |
 | `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing | Present |
 
 ## Engines and upstream services behind traits

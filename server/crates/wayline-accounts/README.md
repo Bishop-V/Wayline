@@ -2,11 +2,27 @@
 
 Wayline accounts: a username and password, an OpenStreetMap sign-in, or both on one account, with web sessions kept in an HttpOnly cookie. Layer 2: depends on `wayline-kit` only. What people see is in [accounts](../../../docs/accounts.md).
 
-The module moves the Node accounts service ([scripts/accounts.mjs](../../../scripts/accounts.mjs)) as it is. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. It finishes OpenStreetMap sign-ins through the shared outbound HTTP client when `osm_client_id` is set. The v1 account endpoints in [api.md](../../../docs/backend/api.md) are still to come.
+The module moves the Node accounts service ([scripts/accounts.mjs](../../../scripts/accounts.mjs)) as it is. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. It finishes OpenStreetMap sign-ins through the shared outbound HTTP client when `osm_client_id` is set. Both the v1 account endpoints and the legacy `/api/account/*` routes are served; device tokens and `/sync` wait for phase 6.
 
 ## Endpoints
 
-None in the v1 API yet. The server mounts `Accounts::legacy_routes` at the web app's old paths, through `wayline-server/src/legacy.rs`:
+Mounted under `/api/wayline/v1` through `Module::routes`:
+
+| Path | What it does |
+| --- | --- |
+| `GET /account` | The signed-in account, or `null` |
+| `POST /account` | A new account with a username and password |
+| `PATCH /account` | Gives an OpenStreetMap-only account a username and password |
+| `DELETE /account` | Deletes the account (password in JSON body if set; empty body allowed for OpenStreetMap-only accounts) |
+| `POST /account/sessions` | Sign in with a username and password |
+| `DELETE /account/sessions/current` | Sign out of the current browser session |
+| `POST /account/password` | A new password; signs out the account's other browsers |
+| `POST /account/osm` | Finishes an OpenStreetMap sign-in, or links OpenStreetMap to the signed-in account when the body says `"link": true` |
+| `DELETE /account/osm` | Unlinks OpenStreetMap from an account that has a password |
+
+Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use `Path=/`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body).
+
+The server also mounts `Accounts::legacy_routes` at the web app's old paths, through `wayline-server/src/legacy.rs`:
 
 | Path | What it does |
 | --- | --- |
@@ -26,6 +42,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 - `lib.rs`: the `Accounts` module
 - `config.rs`: the `[modules.accounts]` section
 - `service.rs`: what each request does, with the Node service's rules and words
+- `v1.rs`: the `/api/wayline/v1/account` routes, OpenAPI annotations and `Path=/` cookie
 - `web.rs`: the `/api/account/*` routes, cookie and JSON-only rule
 - `store.rs`: the `AccountStore` trait and `SqliteStore`
 - `password.rs`: scrypt hashes in the Node service's format
@@ -48,7 +65,7 @@ The same limits as the Node service: 30 failed sign-ins per visitor and 10 per u
 
 ## Depends on
 
-`wayline-kit`, axum, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, serde_json and tokio.
+`wayline-kit`, `wayline-model`, axum, utoipa, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, serde_json and tokio.
 
 ## Settings
 

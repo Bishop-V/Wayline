@@ -1,0 +1,664 @@
+//! The versioned accounts API under `/api/wayline/v1/account`.
+//!
+//! Shares the same [`Service`], store, scrypt hashes, limits and cookie name as the legacy
+//! `/api/account/*` routes, while using `snake_case` types from `wayline-model`, RFC 9457
+//! problem responses, and `Path=/` on cookies so endpoints under both `/account` and
+//! `/account/sessions` receive the session cookie.
+
+use std::{
+    net::{IpAddr, Ipv4Addr},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use axum::{
+    Extension, Router,
+    body::{Body, to_bytes},
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use wayline_kit::{ApiProblem, Visitor};
+use wayline_model::{
+    Account, AccountOsm, AccountState, ChangePasswordRequest, DeleteAccountRequest,
+    OsmSignInRequest, OsmSignInResponse, Problem, ProblemKind, RegisterAccountRequest,
+    SetCredentialsRequest, SignInRequest,
+};
+
+use crate::{
+    attempts::visitor_key,
+    osm::OsmServer,
+    service::{CookieChange, Refusal, SESSION_DAYS, Service},
+    store::AccountStore,
+};
+
+const COOKIE_NAME: &str = "wayline_session";
+/// Request bodies larger than this are refused, matching the legacy routes.
+const BODY_LIMIT: usize = 16_384;
+
+static MISSING_VISITOR_LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// The v1 routes mounted under `/api/wayline/v1`.
+pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>) -> Router {
+    Router::new()
+        .route(
+            "/account",
+            get(get_account::<S, O>)
+                .post(create_account::<S, O>)
+                .patch(update_account::<S, O>)
+                .delete(delete_account::<S, O>),
+        )
+        .route("/account/sessions", post(create_session::<S, O>))
+        .route(
+            "/account/sessions/current",
+            delete(delete_current_session::<S, O>),
+        )
+        .route("/account/password", post(change_password::<S, O>))
+        .route(
+            "/account/osm",
+            post(osm_sign_in::<S, O>).delete(unlink_osm::<S, O>),
+        )
+        .with_state(service)
+}
+
+fn read_cookie(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|part| {
+            let (key, value) = part.trim().split_once('=')?;
+            (key == COOKIE_NAME).then(|| value.to_owned())
+        })
+}
+
+fn cookie_header(change: &CookieChange, secure: bool) -> Option<HeaderValue> {
+    let (token, max_age) = match change {
+        CookieChange::Keep => return None,
+        CookieChange::Set(token) => (token.as_str(), SESSION_DAYS * 86_400),
+        CookieChange::Clear => ("", 0),
+    };
+    let mut cookie =
+        format!("{COOKIE_NAME}={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax");
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    HeaderValue::from_str(&cookie).ok()
+}
+
+fn visitor_of(visitor: Option<Extension<Visitor>>) -> IpAddr {
+    match visitor {
+        Some(Extension(visitor)) => visitor_key(*visitor.0.expose()),
+        None => {
+            if !MISSING_VISITOR_LOGGED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("account requests carry no visitor address; limits are shared");
+            }
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        }
+    }
+}
+
+fn problem_from_refusal(refusal: Refusal) -> ApiProblem {
+    let kind = match refusal.status {
+        400 => ProblemKind::InvalidRequest,
+        401 => ProblemKind::Unauthorized,
+        403 => ProblemKind::Forbidden,
+        404 => ProblemKind::NotFound,
+        409 => ProblemKind::Conflict,
+        413 => ProblemKind::TooLarge,
+        429 => ProblemKind::RateLimited,
+        502 => ProblemKind::UpstreamUnavailable,
+        _ => return ApiProblem(Problem::of(ProblemKind::Internal)),
+    };
+    ApiProblem(Problem::of(kind).with_detail(refusal.message.into_owned()))
+}
+
+fn reject_cross_site(headers: &HeaderMap) -> Result<(), ApiProblem> {
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|value| value.as_bytes() == b"cross-site");
+    if cross_site {
+        return Err(ApiProblem(
+            Problem::of(ProblemKind::Forbidden).with_detail("That request was refused."),
+        ));
+    }
+    Ok(())
+}
+
+fn is_json_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+}
+
+fn require_json(headers: &HeaderMap) -> Result<(), ApiProblem> {
+    reject_cross_site(headers)?;
+    if !is_json_content_type(headers) {
+        return Err(ApiProblem(
+            Problem::of(ProblemKind::Forbidden).with_detail("That request was refused."),
+        ));
+    }
+    Ok(())
+}
+
+async fn read_json<T: DeserializeOwned>(headers: &HeaderMap, body: Body) -> Result<T, ApiProblem> {
+    require_json(headers)?;
+    let bytes = to_bytes(body, BODY_LIMIT).await.map_err(|_| {
+        ApiProblem(Problem::of(ProblemKind::TooLarge).with_detail("That request is too large."))
+    })?;
+    serde_json::from_slice(&bytes).map_err(|_| {
+        ApiProblem(
+            Problem::of(ProblemKind::InvalidRequest).with_detail("That request could not be read."),
+        )
+    })
+}
+
+async fn read_optional_json<T: DeserializeOwned + Default>(
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<T, ApiProblem> {
+    reject_cross_site(headers)?;
+    let bytes = to_bytes(body, BODY_LIMIT).await.map_err(|_| {
+        ApiProblem(Problem::of(ProblemKind::TooLarge).with_detail("That request is too large."))
+    })?;
+    if bytes.is_empty() {
+        return Ok(T::default());
+    }
+    if !is_json_content_type(headers) {
+        return Err(ApiProblem(
+            Problem::of(ProblemKind::Forbidden).with_detail("That request was refused."),
+        ));
+    }
+    serde_json::from_slice(&bytes).map_err(|_| {
+        ApiProblem(
+            Problem::of(ProblemKind::InvalidRequest).with_detail("That request could not be read."),
+        )
+    })
+}
+
+fn send_json<T: serde::Serialize>(
+    status: StatusCode,
+    value: &T,
+    cookie: Option<HeaderValue>,
+) -> Result<Response, ApiProblem> {
+    let body =
+        serde_json::to_string(value).map_err(|_| ApiProblem(Problem::of(ProblemKind::Internal)))?;
+    let mut response = (status, body).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(cookie) = cookie {
+        headers.insert(header::SET_COOKIE, cookie);
+    }
+    Ok(response)
+}
+
+fn map_account_osm(value: &Value) -> Option<AccountOsm> {
+    let id = value.get("id")?.as_i64()?;
+    let name = value.get("name")?.as_str()?.to_owned();
+    Some(AccountOsm { id, name })
+}
+
+fn map_account(value: &Value) -> Option<Account> {
+    if value.is_null() {
+        return None;
+    }
+    let id = value.get("id")?.as_i64()?;
+    let username = value
+        .get("username")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    let has_password = value.get("hasPassword")?.as_bool()?;
+    let osm = value.get("osm").and_then(map_account_osm);
+    let created_at = value.get("createdAt")?.as_str()?.to_owned();
+    Some(Account {
+        id,
+        username,
+        has_password,
+        osm,
+        created_at,
+    })
+}
+
+fn map_account_state(body: &Value) -> Result<AccountState, ApiProblem> {
+    let field = body
+        .get("account")
+        .ok_or_else(|| ApiProblem(Problem::of(ProblemKind::Internal)))?;
+    let account = if field.is_null() {
+        None
+    } else {
+        Some(map_account(field).ok_or_else(|| ApiProblem(Problem::of(ProblemKind::Internal)))?)
+    };
+    Ok(AccountState { account })
+}
+
+fn map_osm_response(body: &Value) -> Result<OsmSignInResponse, ApiProblem> {
+    let token = body
+        .get("token")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| ApiProblem(Problem::of(ProblemKind::Internal)))?;
+    let user = body
+        .get("user")
+        .and_then(map_account_osm)
+        .ok_or_else(|| ApiProblem(Problem::of(ProblemKind::Internal)))?;
+    let account = match body.get("account") {
+        Some(v) if !v.is_null() => {
+            Some(map_account(v).ok_or_else(|| ApiProblem(Problem::of(ProblemKind::Internal)))?)
+        }
+        _ => None,
+    };
+    let link_error = body
+        .get("linkError")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    Ok(OsmSignInResponse {
+        token,
+        user,
+        account,
+        link_error,
+    })
+}
+
+fn json_map(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Map<String, Value> {
+    pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
+}
+
+/// Read the current account
+///
+/// Returns the signed-in account, or `{"account": null}` when signed out. Never cached.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/account",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "The current account, or null", body = AccountState),
+        (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn get_account<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let extended = match session.as_ref() {
+        Some(session) => service
+            .extend(session)
+            .await
+            .map_err(problem_from_refusal)?,
+        None => CookieChange::Keep,
+    };
+    let answer = service
+        .me(session.as_ref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&extended, service.secure_cookies()),
+    )
+}
+
+/// Create a username-and-password account
+///
+/// Creates a new Wayline account and sets the session cookie.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/account",
+    tag = "accounts",
+    request_body = RegisterAccountRequest,
+    responses(
+        (status = 201, description = "The new account", body = AccountState),
+        (status = 400, description = "Invalid username or password", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Already signed in or username taken", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many new accounts from this address", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn create_account<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    visitor: Option<Extension<Visitor>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let visitor = visitor_of(visitor);
+    let req: RegisterAccountRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let fields = json_map([
+        ("username", Value::String(req.username)),
+        ("password", Value::String(req.password)),
+    ]);
+    let answer = service
+        .register(session.as_ref(), visitor, &fields)
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::CREATED,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Add a username and password to an OpenStreetMap-only account
+///
+/// Turns the signed-in OpenStreetMap-only account into a full account while keeping
+/// OpenStreetMap linked.
+#[utoipa::path(
+    patch,
+    path = "/api/wayline/v1/account",
+    tag = "accounts",
+    request_body = SetCredentialsRequest,
+    responses(
+        (status = 200, description = "The updated account", body = AccountState),
+        (status = 400, description = "Invalid username or password", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Account already has a username or username is taken", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn update_account<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let req: SetCredentialsRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let fields = json_map([
+        ("username", Value::String(req.username)),
+        ("password", Value::String(req.password)),
+    ]);
+    let answer = service
+        .credentials(session.as_ref(), &fields)
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Delete the signed-in account
+///
+/// Removes the account, any linked OpenStreetMap identity and all sessions, and clears the
+/// session cookie. Accounts with a password must send it in the JSON body; OpenStreetMap-only
+/// accounts may send an empty body.
+#[utoipa::path(
+    delete,
+    path = "/api/wayline/v1/account",
+    tag = "accounts",
+    request_body(
+        content = Option<DeleteAccountRequest>,
+        description = "Current password for password accounts; optional for OpenStreetMap-only accounts",
+    ),
+    responses(
+        (status = 200, description = "Account deleted", body = AccountState),
+        (status = 400, description = "Malformed JSON body", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Wrong password or cross-site request", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn delete_account<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    visitor: Option<Extension<Visitor>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let visitor = visitor_of(visitor);
+    let req: DeleteAccountRequest = read_optional_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let fields = json_map([("password", Value::String(req.password.unwrap_or_default()))]);
+    let answer = service
+        .delete(session.as_ref(), visitor, &fields)
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Sign in with a username and password
+///
+/// Starts a new browser session and sets the HttpOnly session cookie.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/account/sessions",
+    tag = "accounts",
+    request_body = SignInRequest,
+    responses(
+        (status = 200, description = "Signed in", body = AccountState),
+        (status = 400, description = "Malformed JSON body", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Username and password do not match", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many sign-in attempts", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn create_session<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    visitor: Option<Extension<Visitor>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let visitor = visitor_of(visitor);
+    let req: SignInRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let fields = json_map([
+        ("username", Value::String(req.username)),
+        ("password", Value::String(req.password)),
+    ]);
+    let answer = service
+        .sign_in(session.as_ref(), visitor, &fields)
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Sign out of the current browser session
+///
+/// Ends the current session on the server and clears the session cookie.
+#[utoipa::path(
+    delete,
+    path = "/api/wayline/v1/account/sessions/current",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "Signed out", body = AccountState),
+        (status = 403, description = "Cross-site request refused", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn delete_current_session<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let answer = service
+        .sign_out(session.as_ref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Change the account password
+///
+/// Updates the password and signs out the account's other browser sessions.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/account/password",
+    tag = "accounts",
+    request_body = ChangePasswordRequest,
+    responses(
+        (status = 200, description = "Password updated", body = AccountState),
+        (status = 400, description = "Account has no password yet or invalid new password", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Wrong current password or request refused", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn change_password<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    visitor: Option<Extension<Visitor>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let visitor = visitor_of(visitor);
+    let req: ChangePasswordRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let fields = json_map([
+        ("current", Value::String(req.current)),
+        ("password", Value::String(req.password)),
+    ]);
+    let answer = service
+        .password(session.as_ref(), visitor, &fields)
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Finish an OpenStreetMap sign-in or link OpenStreetMap
+///
+/// Exchanges the PKCE authorization code with OpenStreetMap, returns the OpenStreetMap access
+/// token for editing (never stored on the server), and signs in or links the Wayline account.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/account/osm",
+    tag = "accounts",
+    request_body = OsmSignInRequest,
+    responses(
+        (status = 200, description = "OpenStreetMap sign-in completed", body = OsmSignInResponse),
+        (status = 400, description = "Invalid sign-in request or unsupported OpenStreetMap server", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "OpenStreetMap could not complete the sign-in", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn osm_sign_in<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let req: OsmSignInRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let fields = json_map([
+        ("server", Value::String(req.server)),
+        ("code", Value::String(req.code)),
+        ("verifier", Value::String(req.verifier)),
+        ("redirectUri", Value::String(req.redirect_uri)),
+        ("link", Value::Bool(req.link)),
+    ]);
+    let answer = service
+        .osm(session.as_ref(), &fields)
+        .await
+        .map_err(problem_from_refusal)?;
+    let response = map_osm_response(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &response,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}
+
+/// Unlink OpenStreetMap from the signed-in account
+///
+/// Requires the account to have a password so the owner can still sign in afterwards.
+#[utoipa::path(
+    delete,
+    path = "/api/wayline/v1/account/osm",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "OpenStreetMap unlinked", body = AccountState),
+        (status = 400, description = "Account has no password set", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Cross-site request refused", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let answer = service
+        .unlink(session.as_ref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(&answer.cookie, service.secure_cookies()),
+    )
+}

@@ -34,13 +34,15 @@ pub enum ProblemKind {
     Unauthorized,
     /// The account may not do this.
     Forbidden,
+    /// The request conflicts with existing state, such as a taken username.
+    Conflict,
     /// A bug. The answer carries the request id and nothing else.
     Internal,
 }
 
 impl ProblemKind {
     /// Every kind, in catalogue order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::InvalidRequest,
         Self::NotFound,
         Self::MethodNotAllowed,
@@ -53,6 +55,7 @@ impl ProblemKind {
         Self::UpstreamUnavailable,
         Self::Unauthorized,
         Self::Forbidden,
+        Self::Conflict,
         Self::Internal,
     ];
 
@@ -71,6 +74,7 @@ impl ProblemKind {
             Self::UpstreamUnavailable => "upstream-unavailable",
             Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
+            Self::Conflict => "conflict",
             Self::Internal => "internal",
         }
     }
@@ -83,6 +87,7 @@ impl ProblemKind {
             Self::Forbidden => 403,
             Self::NotFound | Self::ModuleDisabled => 404,
             Self::MethodNotAllowed => 405,
+            Self::Conflict => 409,
             Self::TooLarge => 413,
             Self::OutsideCoverage | Self::NoRoute => 422,
             Self::RateLimited => 429,
@@ -106,6 +111,7 @@ impl ProblemKind {
             Self::UpstreamUnavailable => "A service this answer needs didn't respond",
             Self::Unauthorized => "Sign-in needed",
             Self::Forbidden => "Not allowed",
+            Self::Conflict => "That conflicts with what is already there",
             Self::Internal => "Something went wrong on the server",
         }
     }
@@ -118,6 +124,7 @@ impl ProblemKind {
             404 | 410 => Self::NotFound,
             405 => Self::MethodNotAllowed,
             408 | 503 | 504 => Self::TimedOut,
+            409 => Self::Conflict,
             413 => Self::TooLarge,
             429 => Self::RateLimited,
             400..=499 => Self::InvalidRequest,

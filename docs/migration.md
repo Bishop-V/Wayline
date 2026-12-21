@@ -268,7 +268,44 @@ Other settings are in [transit](transit.md#trip-planning).
 
 ### Accounts in the Rust server
 
-The Rust server has its own accounts module, which reads the same `.data/accounts.db`. It stays off until a `[modules.accounts]` section is added to `wayline.toml`. Leave that section out while the Node accounts service above still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site. When moving over, stop the Node service, add the section with `database` pointing at the same file, restart `wayline`, and point Caddy's `/api/account/*` route at the Rust server. To have OpenStreetMap sign-in create or link a Wayline account, also set `osm_client_id` to the same registered app used by the web build; leaving it empty keeps the browser-only sign-in for editing, without a Wayline account.
+The Rust server has its own accounts module, which reads the same `.data/accounts.db` and serves both `/api/account/*` (for the current web app) and `/api/wayline/v1/account` (the versioned API). It stays off until `[modules.accounts]` is added to `wayline.toml` (or `"accounts"` is added to `services.wayline.roles` on NixOS). Leave it off while the Node accounts service still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site.
+
+To move a live server off the Node accounts service:
+
+1. **Stop and disable** the Node accounts service (`npm run accounts`).
+2. **Enable the module** in the server config, pointing `database` at the same SQLite file and setting `osm_client_id` to the same registered app used by the web build (leaving `osm_client_id` empty keeps browser-only sign-in for editing, without creating or linking a Wayline account).
+
+   On NixOS:
+
+   ```nix
+   services.wayline = {
+     roles = [ "context" "routing" "accounts" ];
+     settings.modules.accounts = {
+       database = "/srv/data/wayline/.data/accounts.db";
+       osm_client_id = "<client id>";
+     };
+   };
+   ```
+
+   Or in `wayline.toml`:
+
+   ```toml
+   [modules.accounts]
+   database = "/srv/data/wayline/.data/accounts.db"
+   osm_client_id = "<client id>"
+   ```
+
+3. **Restart** `wayline` (or run `nixos-rebuild switch` on NixOS).
+4. **Point Caddy's `/api/account/*` route** at `127.0.0.1:8100` instead of `127.0.0.1:8099`, then reload Caddy. (`/api/wayline/` already routes to `127.0.0.1:8100`.)
+5. **Check both paths:**
+
+   ```sh
+   curl -s -D - http://127.0.0.1:8100/api/account/me
+   curl -s -D - http://127.0.0.1:8100/api/wayline/v1/account
+   ```
+
+   `/api/account/me` should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. `/api/wayline/v1/account` should answer `200` with `Cache-Control: no-store` and `{"account":null}`.
+
 
 ## Adding traffic lights and parking
 

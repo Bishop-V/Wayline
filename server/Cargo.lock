@@ -3417,7 +3417,9 @@ dependencies = [
  "toml",
  "tower",
  "tracing",
+ "utoipa",
  "wayline-kit",
+ "wayline-model",
 ]
 
 [[package]]
