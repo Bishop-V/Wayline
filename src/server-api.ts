@@ -14,6 +14,10 @@ export type PlaceDetails = components['schemas']['PlaceDetails'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type OpenState = components['schemas']['OpenState'];
 export type SearchResult = components['schemas']['SearchResult'];
+export type RouteRequestBody = components['schemas']['RouteRequest'];
+export type NavigationRoutes = components['schemas']['NavigationRoutes'];
+export type IsochroneRequestBody = components['schemas']['IsochroneRequest'];
+export type Isochrones = components['schemas']['Isochrones'];
 
 /** The JSON body of a path's successful GET answer, or never when it has none. */
 type GetAnswer<P extends keyof paths> = paths[P] extends {
@@ -25,6 +29,25 @@ type GetAnswer<P extends keyof paths> = paths[P] extends {
 /** Paths that answer a GET with JSON. */
 export type JsonGetPath = {
   [P in keyof paths]: [GetAnswer<P>] extends [never] ? never : P;
+}[keyof paths];
+
+/** The JSON request body of a path's POST operation, or never when it has none. */
+type PostBody<P extends keyof paths> = paths[P] extends {
+  post: { requestBody: { content: { 'application/json': infer Body } } };
+}
+  ? Body
+  : never;
+
+/** The JSON body of a path's successful POST answer, or never when it has none. */
+type PostAnswer<P extends keyof paths> = paths[P] extends {
+  post: { responses: { 200: { content: { 'application/json': infer Body } } } };
+}
+  ? Body
+  : never;
+
+/** Paths that accept a JSON POST body and answer with JSON. */
+export type JsonPostPath = {
+  [P in keyof paths]: [PostBody<P>] extends [never] ? never : [PostAnswer<P>] extends [never] ? never : P;
 }[keyof paths];
 
 /** An error answer from the server. Branch on `problem.type`, never on the text. */
@@ -67,11 +90,7 @@ export function thisSite(): URL {
   return new URL(import.meta.env?.BASE_URL ?? './', base);
 }
 
-/**
- * GETs a JSON path from a Wayline server. `server` is the server's root, such as
- * `https://maps.example.org/`; `path` is a full API path such as `/api/wayline/v1/meta`.
- */
-export async function getJson<P extends JsonGetPath>(server: string | URL, path: P, options: Options = {}): Promise<GetAnswer<P>> {
+function buildUrl(server: string | URL, path: string, options: Options) {
   const root = new URL(server);
   if (!root.pathname.endsWith('/')) root.pathname += '/';
   const filled = path.replace(/\{(\w+)\}/g, (part, name: string) => {
@@ -81,10 +100,13 @@ export async function getJson<P extends JsonGetPath>(server: string | URL, path:
   });
   const url = new URL(filled.replace(/^\//, ''), root);
   if (options.query) url.search = new URLSearchParams(options.query).toString();
-  const send = options.fetch ?? fetch;
+  return url;
+}
+
+async function readAnswer<T>(url: URL, sendRequest: () => Promise<Response>): Promise<T> {
   let response: Response;
   try {
-    response = await send(url, { credentials: 'omit', headers: { Accept: 'application/json' }, signal: options.signal });
+    response = await sendRequest();
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ServerUnreachable(`${url.host} could not be reached`);
@@ -95,7 +117,41 @@ export async function getJson<P extends JsonGetPath>(server: string | URL, path:
     throw new ServerUnreachable(`${url.host} answered ${response.status}`);
   }
   if (body === undefined) throw new ServerUnreachable(`${url.host} didn't answer with JSON`);
-  return body as GetAnswer<P>;
+  return body as T;
+}
+
+/**
+ * GETs a JSON path from a Wayline server. `server` is the server's root, such as
+ * `https://maps.example.org/`; `path` is a full API path such as `/api/wayline/v1/meta`.
+ */
+export async function getJson<P extends JsonGetPath>(server: string | URL, path: P, options: Options = {}): Promise<GetAnswer<P>> {
+  const url = buildUrl(server, path, options);
+  const send = options.fetch ?? fetch;
+  return readAnswer<GetAnswer<P>>(url, () =>
+    send(url, { credentials: 'omit', headers: { Accept: 'application/json' }, signal: options.signal }));
+}
+
+/**
+ * POSTs a JSON body to a Wayline server and reads its JSON answer. `server` is the server's root,
+ * such as `https://maps.example.org/`; `path` is a full API path such as `/api/wayline/v1/routes/navigation`.
+ */
+export async function postJson<P extends JsonPostPath>(
+  server: string | URL,
+  path: P,
+  body: PostBody<P>,
+  options: Options = {},
+): Promise<PostAnswer<P>> {
+  const url = buildUrl(server, path, options);
+  const send = options.fetch ?? fetch;
+  return readAnswer<PostAnswer<P>>(url, () =>
+    send(url, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: options.signal,
+    }));
 }
 
 function isProblem(body: unknown): body is Problem {
@@ -140,3 +196,11 @@ export const serverPlaceReviews = (server: string | URL, id: string, options?: O
 /** Up to 24 freely licensed photos of a place from Wikimedia Commons, its main image first, from `/places/{id}/photos`. */
 export const serverPlacePhotos = (server: string | URL, id: string, options?: Options) =>
   getJson(server, '/api/wayline/v1/places/{id}/photos', { ...options, params: { id } });
+
+/** Street routes in the OSRM shape with banner and voice instructions, from `/routes/navigation`. */
+export const serverNavigationRoutes = (server: string | URL, body: RouteRequestBody, options?: Options) =>
+  postJson(server, '/api/wayline/v1/routes/navigation', body, options);
+
+/** Travel time areas as a GeoJSON feature collection, from `/isochrones`. */
+export const serverIsochrones = (server: string | URL, body: IsochroneRequestBody, options?: Options) =>
+  postJson(server, '/api/wayline/v1/isochrones', body, options);

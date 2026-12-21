@@ -11,6 +11,8 @@ let valhalla: typeof import('../src/valhalla.ts');
 let originalFetch: typeof globalThis.fetch;
 let capturedRequests: { url: string; body: Record<string, unknown> }[] = [];
 
+let respond: ((url: string, body: Record<string, unknown>) => Response) | undefined;
+
 before(async () => {
   win = new Window({ url: 'http://127.0.0.1:5173/' });
   const globals = globalThis as Record<string, unknown>;
@@ -22,6 +24,7 @@ before(async () => {
     const url = typeof input === 'object' && input && 'url' in input ? input.url : String(input);
     const body = typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
     capturedRequests.push({ url, body });
+    if (respond) return respond(url, body);
     return Response.json({
       code: 'Ok',
       routes: [{ distance: 12_500, duration: 900, legs: [] }],
@@ -45,6 +48,7 @@ after(async () => {
 
 beforeEach(() => {
   capturedRequests = [];
+  respond = undefined;
 });
 
 test('costingOptions sends avoid options only for CAR and leaves WALK and BIKE unchanged', () => {
@@ -73,7 +77,7 @@ test('costingOptions sends avoid options only for CAR and leaves WALK and BIKE u
   });
 });
 
-test('valhallaRoutes includes auto avoid costing_options in the request payload in any city', async () => {
+test('valhallaRoutes asks the Wayline API first with avoid options in any city', async () => {
   // Vancouver to Burnaby coordinates (outside the default prepared region).
   await valhalla.valhallaRoutes({
     points: [[-123.1207, 49.2827], [-122.9805, 49.2488]],
@@ -85,14 +89,80 @@ test('valhallaRoutes includes auto avoid costing_options in the request payload 
     },
   });
   assert.equal(capturedRequests.length, 1);
-  assert.match(capturedRequests[0].url, /\/api\/valhalla\/route$/);
-  assert.equal(capturedRequests[0].body.costing, 'auto');
-  assert.deepEqual(capturedRequests[0].body.costing_options, {
+  assert.match(capturedRequests[0].url, /\/api\/wayline\/v1\/routes\/navigation$/);
+  assert.equal(capturedRequests[0].body.mode, 'drive');
+  assert.deepEqual(capturedRequests[0].body.stops, [[-123.1207, 49.2827], [-122.9805, 49.2488]]);
+  assert.deepEqual(capturedRequests[0].body.avoid, ['highways', 'tolls']);
+  assert.ok(capturedRequests[0].body.units);
+  assert.ok(capturedRequests[0].body.language);
+});
+
+test('valhallaRoutes falls back to /api/valhalla/route when the routing module is absent', async () => {
+  respond = (url) => {
+    if (url.endsWith('/api/wayline/v1/routes/navigation')) {
+      return Response.json(
+        { type: '/api/wayline/v1/problems/module-disabled', title: 'Off', status: 404 },
+        { status: 404 },
+      );
+    }
+    return Response.json({
+      code: 'Ok',
+      routes: [{ distance: 12_500, duration: 900, legs: [] }],
+    });
+  };
+  await valhalla.valhallaRoutes({
+    points: [[-123.1207, 49.2827], [-122.9805, 49.2488]],
+    mode: 'CAR',
+    options: {
+      transitServices: [],
+      preference: 'recommended',
+      avoid: ['highways', 'tolls'],
+    },
+  });
+  assert.equal(capturedRequests.length, 2);
+  assert.match(capturedRequests[0].url, /\/api\/wayline\/v1\/routes\/navigation$/);
+  assert.match(capturedRequests[1].url, /\/api\/valhalla\/route$/);
+  assert.equal(capturedRequests[1].body.costing, 'auto');
+  assert.deepEqual(capturedRequests[1].body.costing_options, {
     auto: {
       use_tolls: 0,
       use_highways: 0,
     },
   });
+});
+
+test('valhallaRoutes surfaces outside-coverage and no-route without calling /api/valhalla/route', async () => {
+  respond = () => Response.json(
+    {
+      type: '/api/wayline/v1/problems/outside-coverage',
+      title: 'Outside coverage',
+      status: 422,
+      detail: 'The start is outside the area this server routes in.',
+    },
+    { status: 422 },
+  );
+  await assert.rejects(
+    valhalla.valhallaRoutes({
+      points: [[0, 0], [0.01, 0.01]],
+      mode: 'WALK',
+    }),
+    /outside the area/i,
+  );
+  assert.equal(capturedRequests.length, 1);
+
+  capturedRequests = [];
+  respond = () => Response.json(
+    { type: '/api/wayline/v1/problems/no-route', title: 'No route', status: 422 },
+    { status: 422 },
+  );
+  await assert.rejects(
+    valhalla.valhallaRoutes({
+      points: [[-9.14, 38.72], [-9.13, 38.73]],
+      mode: 'WALK',
+    }),
+    /No route found between these points\./,
+  );
+  assert.equal(capturedRequests.length, 1);
 });
 
 test('index.html has driving Avoid checkboxes for tolls, highways and ferries', () => {
