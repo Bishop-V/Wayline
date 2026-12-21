@@ -1,5 +1,7 @@
 # Moving a server to the new Wayline setup
 
+A new server needs none of this: [Running a Wayline server](../server/RUNNING.md#the-short-path) sets one up with the `wayline` program alone.
+
 This runbook takes a server that runs the Calgary pilot as it was at commit `d8a381b` to the current setup:
 
 | Change | What it adds on the server | Guide |
@@ -9,7 +11,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
-| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
+| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 | Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
 | Lane lines and crosswalks | A `street-markings/` folder and `street-markings.geojson` built from the OpenStreetMap extract by the `--details` run, then a rebuild. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |

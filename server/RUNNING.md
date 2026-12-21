@@ -2,15 +2,25 @@
 
 This guide is for anyone who wants to run their own Wayline server: for a city, a region, or a small place like a campus. Wayline apps can use many servers at once, so a server only needs data for its own area. [docs/backend/federation.md](../docs/backend/federation.md) explains how the servers fit together.
 
-Everything is one program, `wayline`. It writes its settings file, checks it, says what to fix before going public, and serves.
+Everything is one program, `wayline`. It writes its settings, builds the map data, serves the API and the web app, and says what to fix before going public. A server needs no Node, npm or git.
 
-`wayline serve` serves the Rust API and, when `[web].root` names a built app, can serve the web app beside it. Build the web app separately; the server never builds it. The `accounts` module answers `/api/account/*` and finishes OpenStreetMap sign-ins when `osm_client_id` is set; the older Node accounts service ([`scripts/accounts.mjs`](../scripts/accounts.mjs)) does the same job on the same file, and only one of them should answer `/api/account/*`. See [Wayline accounts](../docs/accounts.md) and [moving a server](../docs/migration.md#accounts-in-the-rust-server).
+## The short path
+
+1. **Install `wayline`** as a container, a release download or a Nix package: see [With containers](#with-containers), [Without containers](#without-containers) or [On NixOS](#on-nixos).
+2. **`wayline init`** writes `wayline.toml`. It asks for the server's id (your domain), name, operator, contact, kind and area, then for the data folder, the OpenStreetMap extract (a local `.osm.pbf` file or an `https://` address, such as a regional extract from a download site) and the built web app's folder.
+3. **`wayline data sync`** builds the search index, place store and map files from the extract into a new release in the data folder, then points `current` at it in one step. Run it again whenever you want newer data; it rebuilds only what changed. `--force` rebuilds everything.
+4. **`wayline serve`** starts the server: the API, and the web app when `[web] root` is set ([Serving the web app too](#serving-the-web-app-too)). After a later `wayline data sync`, `systemctl reload wayline` (or `kill -HUP` on the process) loads the new data without a restart.
+5. **`wayline doctor`** lists what to fix before going public ([Before going public](#before-going-public)).
+6. **Put an HTTPS proxy in front.** [deploy/Caddyfile](deploy/Caddyfile) is all Caddy needs.
+
+Street routing and accounts need a little more: see [Routing](#routing) and [Accounts](#accounts).
 
 | Command | What it does |
 | --- | --- |
 | `wayline init` | Writes a short `wayline.toml`, asking for anything not given as an option |
 | `wayline check` | Checks the settings file and stops |
-| `wayline doctor` | Checks the settings and the running server, and lists what to fix before going public |
+| `wayline data sync` | Builds the map data from the `[data]` settings into a new release and points `current` at it |
+| `wayline doctor` | Checks the settings, the data folder, the tools data sync needs and the running server, and lists what to fix before going public |
 | `wayline serve` | Starts the server. This is what `wayline` does with no command |
 | `wayline spec` | Prints the API's OpenAPI description |
 | `wayline version` | Prints the program's version and the API version it serves. With `--check`, also says whether a newer release is out |
@@ -172,9 +182,37 @@ The web app also reads map files that sync doesn't build yet, such as the place 
 [web]
 root = "/var/lib/wayline/web"
 fallback = ["/var/lib/wayline/old-web"]   # holds maps/
-``` The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
+```
+
+The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
 
 The web app also calls routes this server doesn't answer yet: transit (`/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
+
+## Routing
+
+Street routes and travel time areas come from [Valhalla](https://github.com/valhalla/valhalla), which runs as its own service beside `wayline`. Build its graph for your area, run it (the Docker image is the simplest way), and point the routing module at it:
+
+```toml
+[modules.routing]
+enabled = true
+valhalla_url = "http://127.0.0.1:8002"
+```
+
+`/readyz` and `wayline doctor` say when Valhalla can't be reached; the rest of the server keeps working.
+
+## Accounts
+
+The accounts module keeps usernames, passwords and OpenStreetMap sign-ins in one SQLite file:
+
+```toml
+[modules.accounts]
+enabled = true
+database = "/var/lib/wayline/accounts.db"
+osm_client_id = ""          # your OpenStreetMap app, for OpenStreetMap sign-in
+cookie_path = "/"           # the public path the site is served under, such as "/wayline/"
+```
+
+Register your own OpenStreetMap app for `osm_client_id`; it needs no approval. Set `cookie_path` to the path your site is served under, so the sign-in cookie isn't sent to the rest of the domain. `wayline doctor` warns when it doesn't match `[web] base_path`. A server moving from the older Node accounts service keeps the same file: see [moving a server](../docs/migration.md#accounts-in-the-rust-server).
 
 ## Kinds of server
 
