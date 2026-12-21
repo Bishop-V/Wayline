@@ -2658,6 +2658,8 @@ async function loadSearchSuggestions(query: string) {
   const merged = await searchPlaces(query, bias, world, liveMatchLimit).catch(() => result);
   if (!controller.signal.aborted && draftingSearch) displayLiveMatches(merged);
 }
+/** How far beyond an empty view the nearest matches may be; past the area the data covers, the nearest known ones can be in another province. */
+const nearestReachMetres = 50_000;
 function refreshBrowseArea() {
   const collapsed = isPanelCollapsed();
   if (draftingSearch || view !== 'explore' || (resultsPanel.hidden && !collapsed) || !hasFullResults()
@@ -2743,7 +2745,7 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
       // Nothing matches in view: list the nearest matches beyond it, as Google Maps does, without moving the map.
       const nearest = !result.length && bounds ? await nearestBeyond(bounds, async (area) => controller.signal.aborted ? [] : rankBrowsePlaces(browse, center,
         await browseCandidates(browse, center, { ...options, bounds: area, area: undefined }), { ...options, spread: false, bounds: area, rating }, Infinity),
-      resultsPageSize) : [];
+      resultsPageSize, nearestReachMetres) : [];
       if (controller.signal.aborted) return;
       const shown = result.length ? result : nearest;
       const priceLevels = new Set((result.length ? candidates : nearest).flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));

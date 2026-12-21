@@ -418,24 +418,34 @@ export function coversWorld([[west, south], [east, north]]: PlaceBounds) {
  * The nearest matches beyond an area that has none, as Google Maps lists the closest ones instead of reporting
  * nothing. Looks in an area 4 times wider each step until something turns up, then one step wider still, so a
  * match just past the edge of the smaller area isn't passed over for one in its corner. Results come nearest
- * first from the middle of the area, and the search stops at the edges of the world.
+ * first from the middle of the area, and the search stops at the edges of the world, or past `maxMetres` from the
+ * middle when given, leaving out anything farther.
  */
-export async function nearestBeyond(bounds: PlaceBounds, find: (area: PlaceBounds) => Promise<Place[]>, limit = 12) {
+export async function nearestBeyond(bounds: PlaceBounds, find: (area: PlaceBounds) => Promise<Place[]>, limit = 12, maxMetres?: number) {
   const [[west, south], [east, north]] = bounds;
-  const proximity = proximityTo([(west + east) / 2, (south + north) / 2]);
+  const [lon, lat] = [(west + east) / 2, (south + north) / 2];
+  const proximity = proximityTo([lon, lat]);
+  // proximityTo gives squared degrees of latitude; a degree of latitude is about 111 km.
+  const reach = maxMetres === undefined ? Infinity : (maxMetres / metresPerDegree) ** 2;
+  // An area whose nearer edge is already past the reach is as wide as the search goes.
+  const pastReach = ([[areaWest, areaSouth], [areaEast, areaNorth]]: PlaceBounds) => maxMetres !== undefined
+    && Math.min((areaNorth - areaSouth) / 2, (areaEast - areaWest) / 2 * Math.cos(lat * Math.PI / 180)) * metresPerDegree >= maxMetres;
   let found: Place[] = [];
   for (let factor = 4; ; factor *= 4) {
     const area = widenBounds(bounds, factor);
     const matches = await find(area);
     if (matches.length) {
-      found = coversWorld(area) ? matches : await find(widenBounds(bounds, factor * 4));
+      found = coversWorld(area) || pastReach(area) ? matches : await find(widenBounds(bounds, factor * 4));
       break;
     }
-    if (coversWorld(area)) break;
+    if (coversWorld(area) || pastReach(area)) break;
   }
   return found.map((place) => ({ place, distance: proximity(place.point) }))
+    .filter(({ distance }) => distance <= reach)
     .sort((a, b) => a.distance - b.distance).slice(0, limit).map(({ place }) => place);
 }
+
+const metresPerDegree = 111_320;
 
 export type BrowseOptions = {
   spread?: boolean; kind?: string; bounds?: PlaceBounds; area?: NearbySearchArea; rating?: (place: Place) => number | undefined;
