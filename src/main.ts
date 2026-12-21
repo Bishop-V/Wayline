@@ -45,6 +45,7 @@ import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
+import { browseHoursLabel, renderHoursStatus } from './browse-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
@@ -1268,18 +1269,6 @@ function addWebsiteRow(list: HTMLElement, website: URL) {
   list.append(row);
 }
 
-type HoursStatus = NonNullable<ReturnType<typeof placeHours>>;
-
-function renderHoursStatus(label: HTMLElement, { open, temporarilyClosed, transition }: HoursStatus) {
-  // A place closed for now says so in place of its hours, as on Google Maps.
-  if (temporarilyClosed) {
-    label.replaceChildren(element('span', 'hours-closed', 'Temporarily closed'));
-    return;
-  }
-  label.replaceChildren(element('span', open ? 'hours-open' : 'hours-closed', open ? 'Open' : 'Closed'));
-  if (transition) label.append(' · ' + transition);
-}
-
 /** The place's clock for opening hours, kept on the element so a clock-format change can redraw it. */
 const hoursZone = (point: Point) => timeZoneAt(point) ?? '-';
 const zoneFromData = (value = '-') => value === '-' ? null : value;
@@ -2425,10 +2414,11 @@ function showRouteSuggestions(side: Endpoint) {
 function renderBrowseRows(places: Place[], append = false) {
   const list = resultsList;
   const now = new Date();
+  const rowOffset = append ? list.children.length : 0;
   const active = document.activeElement;
   const restoreId = active instanceof HTMLButtonElement && list.contains(active) ? active.dataset.placeId : undefined;
   let restoreFocus: HTMLButtonElement | undefined;
-  const rows = places.map((place) => {
+  const rows = places.map((place, index) => {
     const card = element('li', 'browse-card');
     const button = element('button', 'browse-place');
     button.type = 'button';
@@ -2471,10 +2461,13 @@ function renderBrowseRows(places: Place[], append = false) {
       if (!card.isConnected) return;
       setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
       const hours = record.openingHours?.trim();
-      if (hours === '24/7') availability.append(element('span', 'hours-open', 'Open 24 hours'));
-      else if (hours) {
-        const label = openingHoursLabel(hours, record.point, now);
-        if (label) availability.append(label);
+      if (hours) {
+        void browseHoursLabel(hours, record, rowOffset + index, now, clock24h).then((label) => {
+          if (!label || !card.isConnected) return;
+          if (availability.hasChildNodes()) availability.prepend(' · ');
+          availability.prepend(label);
+          availability.hidden = false;
+        });
       }
       const phone = record.phone ? phoneNumbers(record.phone).next().value?.number : undefined;
       if (phone) availability.append(availability.hasChildNodes() ? ' · ' + phone : phone);
@@ -4130,6 +4123,11 @@ clockSwitch.addEventListener('change', () => {
   const now = new Date();
   for (const label of document.querySelectorAll<HTMLElement>('[data-opening-status]')) {
     const status = placeHours(label.dataset.openingStatus!, now, clock24h, zoneFromData(label.dataset.hoursZone));
+    if (status) renderHoursStatus(label, status);
+  }
+  for (const label of document.querySelectorAll<HTMLElement>('[data-server-opening-status]')) {
+    const server = JSON.parse(label.dataset.serverOpeningStatus!) as ServerOpenState;
+    const status = serverHoursStatus(server, now, clock24h);
     if (status) renderHoursStatus(label, status);
   }
 });
