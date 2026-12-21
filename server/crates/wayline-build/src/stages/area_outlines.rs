@@ -3,8 +3,10 @@
 //! neighbourhoods.
 //!
 //! The Node build made the same file (`areas.geojson`) with Osmium, cut to one region. This stage
-//! reads the whole extract with no Osmium. Each feature's place gets its OpenStreetMap id, since
-//! the region's label list that the Node build matched names against isn't part of a data release.
+//! reads the whole extract with no Osmium. An area takes its place from the map label of its name
+//! and kind inside it (the `place` node the basemap draws, by the basemap's id for it), so the web
+//! app can draw a neighbourhood's label in the middle of its outline; without one it takes its
+//! OpenStreetMap id.
 //! A park, reserve, garden, campus or Indigenous land that shares an area's name and overlaps it
 //! is listed in the area's `relatedLandmarks`, with the points of its name and kind inside either,
 //! so the web app shows them as one place.
@@ -101,7 +103,7 @@ impl Stage for AreaOutlines {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -119,11 +121,23 @@ impl Stage for AreaOutlines {
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let mut outlines: Vec<Outline> = Vec::new();
         let mut landmarks: Vec<Landmark> = Vec::new();
+        let mut labels: Vec<Label> = Vec::new();
         read_matching(
             &context.extract,
             |tags| area_kind(tags).is_some() || landmark_kind(tags).is_some(),
             |feature| {
                 let osm = format!("{}/{}", feature.kind.as_str(), feature.id);
+                if let Shape::Point(point) = feature.shape
+                    && let Some(kind) = label_kind(&feature.tags)
+                    && let Some(name) = display_name(&feature.tags)
+                {
+                    labels.push(Label {
+                        id: feature.id,
+                        name,
+                        kind,
+                        point,
+                    });
+                }
                 if let Some(landmark) = landmark_kind(&feature.tags)
                     && let Some(name) = display_name(&feature.tags)
                 {
@@ -159,10 +173,12 @@ impl Stage for AreaOutlines {
                         .cloned(),
                     polygons: polygons.clone(),
                     related: Vec::new(),
+                    label: None,
                 });
             },
         )?;
         relate_landmarks(&mut outlines, &landmarks);
+        match_labels(&mut outlines, &labels);
         let features: Vec<String> = outlines.iter().map(Outline::to_json).collect();
         let count = features.len();
         write_atomically(&context.work_file(AREA_OUTLINES_FILE), |part| {
@@ -194,11 +210,69 @@ struct Outline {
     /// Parks, campuses and the like that share its name and overlap it, and the points of the
     /// same name and kind inside them, so the web app shows them as one place.
     related: Vec<String>,
+    /// The map label of the same name inside it, when the basemap has one.
+    label: Option<Label>,
+}
+
+/// A city, town, village or neighbourhood node, which the basemap draws as a label.
+#[derive(Clone)]
+struct Label {
+    /// The node's id.
+    id: i64,
+    name: String,
+    /// `neighbourhood` or `locality`, as the basemap calls it.
+    kind: &'static str,
+    point: [f64; 2],
+}
+
+/// Whether a node is a label the basemap draws, and its kind there.
+fn label_kind(tags: &std::collections::BTreeMap<String, String>) -> Option<&'static str> {
+    let place = tags.get("place").map(String::as_str).unwrap_or_default();
+    if NEIGHBOURHOODS.contains(&place) {
+        Some("neighbourhood")
+    } else if LOCALITIES.contains(&place) {
+        Some("locality")
+    } else {
+        None
+    }
+}
+
+/// The basemap's id for a node: OpenStreetMap's id with the object type in the high bits.
+fn basemap_id(node: i64) -> i64 {
+    (1_i64 << 44) + node
+}
+
+/// Gives each area the first label of its name and kind inside its bounds, as the Node build
+/// did with the basemap's labels, so the web app can draw a neighbourhood's label in the middle
+/// of its outline in place of the basemap's.
+fn match_labels(outlines: &mut [Outline], labels: &[Label]) {
+    let mut by_name: HashMap<String, Vec<&Label>> = HashMap::new();
+    for label in labels {
+        by_name
+            .entry(normalize(&label.name))
+            .or_default()
+            .push(label);
+    }
+    for outline in outlines {
+        let [west, south, east, north] = outline.bbox();
+        outline.label = by_name
+            .get(&normalize(&outline.name))
+            .and_then(|found| {
+                found.iter().find(|label| {
+                    let [lon, lat] = label.point;
+                    label.kind == outline.kind
+                        && lon >= west
+                        && lon <= east
+                        && lat >= south
+                        && lat <= north
+                })
+            })
+            .map(|label| (*label).clone());
+    }
 }
 
 impl Outline {
-    fn to_json(&self) -> String {
-        let osm = &self.osm;
+    fn bbox(&self) -> [f64; 4] {
         let mut bbox = [
             f64::INFINITY,
             f64::INFINITY,
@@ -213,20 +287,45 @@ impl Outline {
                 bbox[3].max(lat),
             ];
         }
-        let [x, y] = self.point;
-        let mut place = vec![
-            format!(
-                r#""id":{}"#,
-                serde_json::to_string(&format!("osm:{osm}")).unwrap_or_default()
-            ),
-            format!(
-                r#""name":{}"#,
-                serde_json::to_string(&self.name).unwrap_or_default()
-            ),
-            format!(r#""kind":"{}""#, self.kind),
-            format!(r#""point":[{},{}]"#, coordinate(x), coordinate(y)),
-            format!(r#""osm":"{osm}""#),
-        ];
+        bbox
+    }
+
+    fn to_json(&self) -> String {
+        let osm = &self.osm;
+        let bbox = self.bbox();
+        let mut place = match &self.label {
+            // Named by the map's label, as the Node build did, so it matches the label's id.
+            Some(label) => vec![
+                format!(r#""id":"places:{}""#, basemap_id(label.id)),
+                format!(
+                    r#""name":{}"#,
+                    serde_json::to_string(&label.name).unwrap_or_default()
+                ),
+                format!(r#""kind":"{}""#, label.kind),
+                format!(
+                    r#""point":[{},{}]"#,
+                    coordinate(label.point[0]),
+                    coordinate(label.point[1])
+                ),
+            ],
+            None => vec![
+                format!(
+                    r#""id":{}"#,
+                    serde_json::to_string(&format!("osm:{osm}")).unwrap_or_default()
+                ),
+                format!(
+                    r#""name":{}"#,
+                    serde_json::to_string(&self.name).unwrap_or_default()
+                ),
+                format!(r#""kind":"{}""#, self.kind),
+                format!(
+                    r#""point":[{},{}]"#,
+                    coordinate(self.point[0]),
+                    coordinate(self.point[1])
+                ),
+                format!(r#""osm":"{osm}""#),
+            ],
+        };
         if let Some(wikidata) = &self.wikidata {
             place.push(format!(
                 r#""wikidata":{}"#,
@@ -245,6 +344,15 @@ impl Outline {
                 list.join(",")
             )
         };
+        // A neighbourhood's own label goes in the middle of its outline.
+        let label_point = match &self.label {
+            Some(_) if self.kind == "neighbourhood" => format!(
+                r#","labelPoint":[{},{}]"#,
+                coordinate(self.point[0]),
+                coordinate(self.point[1])
+            ),
+            _ => String::new(),
+        };
         let related = if self.related.is_empty() {
             String::new()
         } else {
@@ -254,7 +362,7 @@ impl Outline {
             )
         };
         format!(
-            r#"{{"type":"Feature","bbox":[{}],"properties":{{"osm":"{osm}","place":{{{}}}{related}}},"geometry":{geometry}}}"#,
+            r#"{{"type":"Feature","bbox":[{}],"properties":{{"osm":"{osm}","place":{{{}}}{label_point}{related}}},"geometry":{geometry}}}"#,
             bbox.iter()
                 .map(|value| coordinate(*value))
                 .collect::<Vec<_>>()
