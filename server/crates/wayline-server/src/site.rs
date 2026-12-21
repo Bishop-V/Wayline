@@ -303,6 +303,7 @@ mod tests {
     #[test]
     fn the_api_answers_under_the_base_path_too() {
         let api = |path: &str| Route::Api(Some(path.to_owned()));
+        let site = |path: &str| Route::Site(path.to_owned());
         assert_eq!(route("/api/geocode", "/maps/"), Route::Api(None));
         assert_eq!(route("/maps/api/geocode", "/maps/"), api("/api/geocode"));
         assert_eq!(
@@ -310,10 +311,10 @@ mod tests {
             api("/.well-known/wayline-server")
         );
         assert_eq!(route("/maps/readyz", "/maps/"), api("/readyz"));
-        assert_eq!(route("/maps/a.js", "/maps/"), Route::Site("/a.js".to_owned()));
-        assert_eq!(route("/maps/apiary.html", "/maps/"), Route::Site("/apiary.html".to_owned()));
+        assert_eq!(route("/maps/a.js", "/maps/"), site("/a.js"));
+        assert_eq!(route("/maps/apiary.html", "/maps/"), site("/apiary.html"));
         assert_eq!(route("/elsewhere", "/maps/"), Route::Api(None));
         assert_eq!(route("/api/geocode", "/"), Route::Api(None));
-        assert_eq!(route("/a.js", "/"), Route::Site("/a.js".to_owned()));
+        assert_eq!(route("/a.js", "/"), site("/a.js"));
     }
 }
