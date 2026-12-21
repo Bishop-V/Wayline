@@ -779,6 +779,8 @@ From the release after 0.2.0, `wayline serve` can serve the site itself, built b
      /srv/data/wayline/dist/maps /var/lib/wayline-old-web/
    ```
 
+   This leaves `/var/lib/wayline-old-web/maps/`; set `fallback` to its parent, as below. The service must be able to read both folders.
+
    Files that sync now makes too, such as the fonts, icons, map details, street markings, indoor floors, transit lines and area outlines, can stay: the server serves the data release's copy first. Without the place list the app's own search covers only what the server's index has, and pins, map labels and shared links to places load from the server as the map moves. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
 
    When the region's data changes, run `wayline data sync` for map data and `npm run data:prepare -- --pois` for the place catalog that sync doesn't build yet. Build and copy any remaining place files as before.
@@ -803,9 +805,20 @@ From the release after 0.2.0, `wayline serve` can serve the site itself, built b
    };
    ```
 
-   Add `pkgs.pmtiles` to the packages the sync runs with, since the basemap step runs `pmtiles` from `PATH`.
-3. **Sync, then switch:** run `wayline data sync` as in the section above so `current` holds the basemap and the main roads, then `nixos-rebuild switch`. The server won't start if a `fallback` folder is missing.
-4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet (Valhalla's `/api/valhalla/*` and the transit routes `/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`), and send everything else to `reverse_proxy 127.0.0.1:8100` in place of `root * dist` and the old Node routes.
+   The one-off sync command also needs `pmtiles` on its `PATH`. On NixOS, add it to the host's packages and apply that change before syncing:
+
+   ```nix
+   environment.systemPackages = [ pkgs.pmtiles ];
+   ```
+3. **Sync the data.** Use the settings file generated from this configuration, including its `[data]` and `[data.basemap]` settings. After switching, that is `/etc/wayline/wayline.toml`:
+
+   ```sh
+   sudo wayline data sync --config /etc/wayline/wayline.toml
+   sudo systemctl restart wayline
+   ```
+
+   If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running. The server won't start if a `fallback` folder is missing.
+4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet (Valhalla's `/api/valhalla/*` and the transit routes `/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`). Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send the remaining requests to `reverse_proxy 127.0.0.1:8100` in place of `root * dist` and the old Node routes.
 5. **Stop the old service** once the site works through the server: `sudo systemctl disable --now wayline-web`.
 
 **Check:** the site loads, the map draws at every zoom (the browser's network panel shows `206` answers for `maps/basemap/north-america-20261201.pmtiles` and `maps/main-roads.pmtiles`), a search works, a place page opens with its details, and reloading a place's link opens the app. Going back is starting `wayline-web` again and restoring the Caddy block.
