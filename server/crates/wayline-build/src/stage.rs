@@ -239,6 +239,27 @@ pub fn hash_file(path: &Path) -> anyhow::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
+/// Removes a temporary file when dropped unless disarmed after renaming it into place.
+pub(crate) struct RemoveFileOnDrop(Option<PathBuf>);
+
+impl RemoveFileOnDrop {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    pub(crate) fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for RemoveFileOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// Writes a file under a temporary name, flushes it to disk, then renames it into place, so a
 /// crash or power loss never leaves a cut-short file under the finished name.
 pub fn write_atomically(
@@ -249,11 +270,13 @@ pub fn write_atomically(
     part.push(".part");
     let part = PathBuf::from(part);
     let _ = fs::remove_file(&part);
+    let mut cleanup = RemoveFileOnDrop::new(part.clone());
     write(&part)?;
     fs::File::open(&part)
         .and_then(|file| file.sync_all())
         .with_context(|| format!("flushing {}", part.display()))?;
     fs::rename(&part, path).with_context(|| format!("moving {} into place", path.display()))?;
+    cleanup.disarm();
     // Flush the folder too, so the rename itself survives a power loss.
     if let Some(folder) = path.parent()
         && let Ok(folder) = fs::File::open(folder)
@@ -283,7 +306,10 @@ pub fn replace_folder(
                 .with_context(|| format!("removing {}", leftover.display()))?;
         }
     }
-    write(&part)?;
+    if let Err(error) = write(&part) {
+        let _ = fs::remove_dir_all(&part);
+        return Err(error);
+    }
     if path.exists() {
         fs::rename(path, &old).with_context(|| format!("moving {} aside", path.display()))?;
     }
@@ -297,4 +323,30 @@ pub fn replace_folder(
         fs::remove_dir_all(&old).with_context(|| format!("removing {}", old.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_atomically_removes_partial_file_on_error() {
+        let folder =
+            std::env::temp_dir().join(format!("wayline-stage-part-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).expect("temp folder");
+        let target = folder.join("output.json");
+        let part = folder.join("output.json.part");
+
+        let error = write_atomically(&target, |tmp| {
+            fs::write(tmp, b"partial")?;
+            anyhow::bail!("boom");
+        })
+        .expect_err("should fail");
+        assert!(error.to_string().contains("boom"));
+        assert!(!target.exists());
+        assert!(!part.exists());
+
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

@@ -14,7 +14,7 @@ use std::{
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
-use crate::stage::write_atomically;
+use crate::stage::{RemoveFileOnDrop, write_atomically};
 
 /// The downloaded extract, in the folder given to [`download_extract`].
 pub const EXTRACT_FILE: &str = "extract.osm.pbf";
@@ -48,16 +48,32 @@ struct Record {
 /// Downloads the extract at `url` into `folder` as [`EXTRACT_FILE`], unless the copy there is
 /// current. Gives the file's path and whether it changed.
 pub fn download_extract(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)> {
+    download_cached(url, folder, EXTRACT_FILE, RECORD_FILE)
+}
+
+/// Downloads `url` into `folder/file_name`, storing conditional-request metadata in
+/// `folder/record_name` so unchanged files are not downloaded again.
+pub fn download_cached(
+    url: &str,
+    folder: &Path,
+    file_name: &str,
+    record_name: &str,
+) -> anyhow::Result<(PathBuf, Fetched)> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(download(url, folder))
+        .block_on(download(url, folder, file_name, record_name))
 }
 
-async fn download(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)> {
+async fn download(
+    url: &str,
+    folder: &Path,
+    file_name: &str,
+    record_name: &str,
+) -> anyhow::Result<(PathBuf, Fetched)> {
     fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-    let path = folder.join(EXTRACT_FILE);
-    let record_path = folder.join(RECORD_FILE);
+    let path = folder.join(file_name);
+    let record_path = folder.join(record_name);
     let known: Option<Record> = fs::read(&record_path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -110,6 +126,8 @@ async fn download(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)
     let mut part = path.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
+    let _ = fs::remove_file(&part);
+    let mut cleanup = RemoveFileOnDrop::new(part.clone());
     let mut file =
         fs::File::create(&part).with_context(|| format!("creating {}", part.display()))?;
     let mut size = 0_u64;
@@ -130,13 +148,13 @@ async fn download(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)
     if let Some(expected) = expected
         && expected != size
     {
-        let _ = fs::remove_file(&part);
         anyhow::bail!("downloading {url}: got {size} bytes of {expected}");
     }
     file.sync_all()
         .with_context(|| format!("flushing {}", part.display()))?;
     drop(file);
     fs::rename(&part, &path).with_context(|| format!("moving {} into place", path.display()))?;
+    cleanup.disarm();
     tracing::info!(
         bytes = size,
         seconds = started.elapsed().as_secs_f64(),

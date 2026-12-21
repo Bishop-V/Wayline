@@ -73,3 +73,139 @@ fn reads_outlines_in_any_geojson_form() {
     assert!(outline_polygons(br#"{"type":"Point","coordinates":[0,0]}"#).is_err());
     assert!(outline_polygons(b"not json").is_err());
 }
+
+fn write_test_pmtiles(path: &std::path::Path, min_zoom: u8, max_zoom: u8, bounds: [f64; 4]) {
+    use wayline_build::tiles::{ArchiveInfo, Tile, write_pmtiles};
+
+    write_pmtiles(
+        path,
+        vec![Tile {
+            z: min_zoom,
+            x: 0,
+            y: 0,
+            data: b"tile".to_vec(),
+        }],
+        &ArchiveInfo {
+            min_zoom,
+            max_zoom,
+            bounds,
+            metadata: serde_json::json!({ "name": "test-basemap" }),
+        },
+    )
+    .expect("write test pmtiles");
+}
+
+#[test]
+fn local_basemap_is_linked_when_it_already_fits() {
+    let folder = std::env::temp_dir().join(format!("wayline-basemap-local-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("folder");
+    let source = folder.join("region.pmtiles");
+    write_test_pmtiles(&source, 0, 12, [-10.0, 40.0, 5.0, 52.0]);
+
+    let context = Context {
+        extract: folder.join("unused.osm.pbf"),
+        work: folder.join("work"),
+    };
+
+    // No bbox/boundaries/max_zoom: no pmtiles tool needed, linked directly.
+    let plain = Basemap::new(BasemapPlan {
+        source: source.display().to_string(),
+        archive: "region.pmtiles".into(),
+        boundaries: Vec::new(),
+        bbox: None,
+        max_zoom: None,
+    });
+    assert!(plain.tools().is_empty());
+    assert_eq!(plain.inputs(&context).len(), 2);
+    plain.run(&context).expect("link local basemap");
+    let output = context.work_file("site/maps/basemap/region.pmtiles");
+    assert!(output.is_file());
+    assert_eq!(
+        fs::metadata(&output).expect("out").len(),
+        fs::metadata(&source).expect("src").len()
+    );
+
+    // Fits inside bbox and max_zoom: also linked directly without calling pmtiles.
+    let fitting = Basemap::new(BasemapPlan {
+        source: source.display().to_string(),
+        archive: "fitting.pmtiles".into(),
+        boundaries: Vec::new(),
+        bbox: Some([-12.0, 38.0, 8.0, 54.0]),
+        max_zoom: Some(15),
+    });
+    fitting.run(&context).expect("link fitting basemap");
+    assert!(
+        context
+            .work_file("site/maps/basemap/fitting.pmtiles")
+            .is_file()
+    );
+
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_extract_cleans_up_part_and_oversized_local_calls_pmtiles() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if std::env::var_os("WAYLINE_BASEMAP_TEST_CHILD").is_none() {
+        let folder =
+            std::env::temp_dir().join(format!("wayline-basemap-stub-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        let bin = folder.join("bin");
+        fs::create_dir_all(&bin).expect("bin");
+        let marker = folder.join("pmtiles-called");
+        let stub = bin.join("pmtiles");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" > \"{}\"\nif [ \"$1\" = \"extract\" ]; then\n  echo partial > \"$3\"\n  exit 1\nfi\nexit 0\n",
+            marker.display()
+        );
+        fs::write(&stub, script).expect("write stub");
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+
+        let old_path = std::env::var_os("PATH").unwrap_or_default();
+        let new_path = std::env::join_paths(
+            std::iter::once(bin.clone()).chain(std::env::split_paths(&old_path)),
+        )
+        .expect("join PATH");
+        let status = std::process::Command::new(std::env::current_exe().expect("current_exe"))
+            .arg("--exact")
+            .arg("failed_extract_cleans_up_part_and_oversized_local_calls_pmtiles")
+            .arg("--nocapture")
+            .env("PATH", new_path)
+            .env("WAYLINE_BASEMAP_TEST_CHILD", &folder)
+            .status()
+            .expect("run child test");
+        assert!(status.success(), "child test failed: {status}");
+        let _ = fs::remove_dir_all(&folder);
+        return;
+    }
+
+    let folder = std::path::PathBuf::from(
+        std::env::var_os("WAYLINE_BASEMAP_TEST_CHILD").expect("child folder"),
+    );
+    let marker = folder.join("pmtiles-called");
+    let source = folder.join("wide.pmtiles");
+    write_test_pmtiles(&source, 0, 14, [-120.0, 20.0, -50.0, 65.0]);
+    let context = Context {
+        extract: folder.join("unused.osm.pbf"),
+        work: folder.join("work"),
+    };
+    let stage = Basemap::new(BasemapPlan {
+        source: source.display().to_string(),
+        archive: "cut.pmtiles".into(),
+        boundaries: Vec::new(),
+        bbox: Some([-10.0, 40.0, 5.0, 52.0]),
+        max_zoom: Some(12),
+    });
+
+    let err = stage.run(&context).expect_err("stub extract should fail");
+    assert!(err.to_string().contains("pmtiles extract failed"), "{err}");
+    assert!(
+        marker.is_file(),
+        "expected oversized local source to invoke pmtiles"
+    );
+    let part = context.work_file("site/maps/basemap/cut.pmtiles.part");
+    assert!(!part.exists(), "partial file should be removed on failure");
+}

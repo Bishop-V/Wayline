@@ -269,9 +269,46 @@ fn write_release(
         fs::write(path, serde_json::to_vec_pretty(&manifest)?)?;
         Ok(())
     })?;
+    ensure_readable(&part)?;
     fs::rename(&part, release)
         .with_context(|| format!("moving {} into place", release.display()))?;
     sync_folder(release.parent());
+    Ok(())
+}
+
+/// Ensures every directory (`+rx`) and file (`+r`) in a release is readable by the server user,
+/// even if a stage or library wrote a file with mode `0600`.
+#[cfg(unix)]
+fn ensure_readable(path: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut permissions = metadata.permissions();
+    let mode = permissions.mode();
+    if metadata.is_dir() {
+        let wanted = mode | 0o555;
+        if mode != wanted {
+            permissions.set_mode(wanted);
+            fs::set_permissions(path, permissions)
+                .with_context(|| format!("setting permissions on {}", path.display()))?;
+        }
+        for entry in fs::read_dir(path).with_context(|| format!("reading {}", path.display()))? {
+            let entry = entry?;
+            ensure_readable(&entry.path())?;
+        }
+    } else {
+        let wanted = mode | 0o444;
+        if mode != wanted {
+            permissions.set_mode(wanted);
+            fs::set_permissions(path, permissions)
+                .with_context(|| format!("setting permissions on {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn ensure_readable(_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 

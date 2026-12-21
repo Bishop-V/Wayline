@@ -52,6 +52,28 @@ pub struct DataSettings {
     pub stages: Vec<String>,
     /// The basemap the web app draws, cut from a larger archive. Off unless `source` is set.
     pub basemap: BasemapSettings,
+    /// Optional separate source (`.osm.pbf` or `.pmtiles`, local file or `https://`) for the
+    /// `main-roads` stage. Empty reads `data.extract`.
+    pub main_roads: MainRoadsSettings,
+}
+
+/// The `[data.main_roads]` section: lets the `main-roads` stage read a wider-area `.osm.pbf`
+/// extract or copy a pre-built `.pmtiles` archive instead of using `data.extract`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MainRoadsSettings {
+    /// A local file path or `https://` address ending in `.pmtiles` or `.osm.pbf`.
+    /// Empty uses `data.extract`.
+    pub source: String,
+}
+
+impl Validate for MainRoadsSettings {
+    fn validate(&self) -> Result<(), String> {
+        if self.source.starts_with("http://") {
+            return Err("data.main_roads.source must be an https:// address or a file".into());
+        }
+        Ok(())
+    }
 }
 
 /// The `[data.basemap]` section: the `basemap` stage cuts an area out of a large PMTiles
@@ -132,6 +154,7 @@ impl Default for DataSettings {
             keep_releases: 2,
             stages: Vec::new(),
             basemap: BasemapSettings::default(),
+            main_roads: MainRoadsSettings::default(),
         }
     }
 }
@@ -176,6 +199,7 @@ impl Validate for DataSettings {
             return Err("data.keep_releases must be at least 1".into());
         }
         self.basemap.validate()?;
+        self.main_roads.validate()?;
         Ok(())
     }
 }
@@ -632,6 +656,28 @@ mod tests {
                 "{bad} should be refused"
             );
         }
+    }
+
+    #[test]
+    fn checks_the_main_roads_section() {
+        assert!(
+            Settings::from_toml("")
+                .expect("default")
+                .data
+                .main_roads
+                .source
+                .is_empty()
+        );
+        for good in [
+            "source = \"/srv/data/main-roads.pmtiles\"",
+            "source = \"https://example.org/continent.osm.pbf\"",
+            "source = \"\"",
+        ] {
+            let text = format!("[data.main_roads]\n{good}\n");
+            assert!(Settings::from_toml(&text).is_ok(), "{good} should be valid");
+        }
+        let bad = "[data.main_roads]\nsource = \"http://example.org/main-roads.pmtiles\"\n";
+        assert!(Settings::from_toml(bad).is_err());
     }
 
     #[test]

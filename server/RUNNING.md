@@ -146,7 +146,7 @@ The server updates its own database files when it starts, and refuses to start w
 
 ## Updating map data
 
-After `wayline data sync` publishes a release, send SIGHUP to the running server, for example `sudo systemctl kill --signal=HUP wayline`. It loads the new search index and place store without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
+After `wayline data sync` publishes a release, reload the running server with `sudo systemctl reload wayline` (or `sudo systemctl kill --signal=HUP wayline`). Published release files are made readable for the server user automatically, and the server loads the new search index, place store and map files without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
 
 ## Before going public
 
@@ -174,7 +174,7 @@ root = "/var/lib/wayline/web"
 base_path = "/"    # or "/maps/" to serve it under a path
 ```
 
-Under a base path such as `/maps/`, the API, `/.well-known/` and the health checks answer at `/maps/api/...` as well as at `/api/...`, since the web app asks for them beside its page; a proxy in front passes the whole path through unchanged. The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart.
+Under a base path such as `/maps/`, the API, `/.well-known/` and the health checks answer at `/maps/api/...` as well as at `/api/...`, since the web app asks for them beside its page; a proxy in front passes the whole path through unchanged. The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart. Set `[data.main_roads] source` when `maps/main-roads.pmtiles` should come from a wider-area `.osm.pbf` extract or pre-built `.pmtiles` archive instead of `data.extract`.
 
 Every map file the web app reads comes from `wayline data sync`, and it searches, browses and opens places through the server's `search` and `places` modules, so both need to be on. Photos come through the `places` module and overviews from Wikipedia, as each place is opened. `fallback` names folders the server tries after the release and the app, for files an older build of the app made; a server that serves its own data needs none. The server won't start if one isn't a folder:
 

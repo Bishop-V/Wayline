@@ -103,7 +103,9 @@ fn the_stage_keeps_main_roads_from_the_extract() {
         extract,
         work: folder.join("work"),
     };
-    MainRoads.run(&context).expect("the stage runs");
+    MainRoads::FROM_EXTRACT
+        .run(&context)
+        .expect("the stage runs");
     let archive = fs::read(context.work_file(MAIN_ROADS_FILE)).expect("the archive");
     assert_eq!(&archive[..8], b"PMTiles\x03");
     // Clustered, gzip, gzip, vector tiles, zooms 3 to 8.
@@ -112,9 +114,81 @@ fn the_stage_keeps_main_roads_from_the_extract() {
     // Two places, the trunk road in Alberta and the motorway in Nairobi, one tile each at six zooms.
     assert_eq!(tiles, 12, "{tiles}");
     assert_eq!(
-        MainRoads.release_files(&context),
+        MainRoads::FROM_EXTRACT.release_files(&context),
         vec![context.work_file(MAIN_ROADS_FILE)]
     );
     assert!(tile_id(8, 0, 0) > tile_id(7, 127, 127));
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn with_source_copies_local_pmtiles_archive() {
+    use wayline_build::tiles::{ArchiveInfo, Tile, write_pmtiles};
+
+    let folder =
+        std::env::temp_dir().join(format!("wayline-main-roads-pmtiles-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("folder");
+    let source = folder.join("wide-main-roads.pmtiles");
+    write_pmtiles(
+        &source,
+        vec![Tile {
+            z: 3,
+            x: 1,
+            y: 2,
+            data: b"roads-tile".to_vec(),
+        }],
+        &ArchiveInfo {
+            min_zoom: 3,
+            max_zoom: 8,
+            bounds: [-130.0, 25.0, -50.0, 70.0],
+            metadata: serde_json::json!({ "name": "wide main roads" }),
+        },
+    )
+    .expect("write archive");
+    let context = Context {
+        extract: folder.join("missing.osm.pbf"),
+        work: folder.join("work"),
+    };
+    let stage = MainRoads::with_source(source.display().to_string());
+    wayline_build::stage::Stage::prepare(&stage, &context).expect("prepare");
+    assert_eq!(
+        wayline_build::stage::Stage::inputs(&stage, &context).len(),
+        2
+    );
+    wayline_build::stage::Stage::run(&stage, &context).expect("run");
+    assert_eq!(
+        fs::read(context.work_file(MAIN_ROADS_FILE)).expect("output"),
+        fs::read(&source).expect("source")
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn with_source_reads_separate_osm_pbf() {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-main-roads-pbf-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("folder");
+    let separate = folder.join("wider.osm.pbf");
+    support::write(
+        &separate,
+        &[
+            node(1, 2.3, 48.8, &[]),
+            node(2, 2.4, 48.9, &[]),
+            way(10, &[1, 2], &[("highway", "motorway")]),
+        ],
+    );
+    let context = Context {
+        extract: folder.join("unused.osm.pbf"),
+        work: folder.join("work"),
+    };
+    let stage = MainRoads::with_source(separate.display().to_string());
+    wayline_build::stage::Stage::prepare(&stage, &context).expect("prepare");
+    wayline_build::stage::Stage::run(&stage, &context).expect("run");
+    let archive = fs::read(context.work_file(MAIN_ROADS_FILE)).expect("output");
+    assert_eq!(&archive[..8], b"PMTiles\x03");
+    let tiles = u64::from_le_bytes(archive[72..80].try_into().expect("eight bytes"));
+    assert!(tiles >= 6, "expected tiles across zooms 3..=8, got {tiles}");
     let _ = fs::remove_dir_all(&folder);
 }
