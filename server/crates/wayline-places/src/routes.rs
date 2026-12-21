@@ -1,4 +1,4 @@
-//! The module's HTTP handlers: `/places/{id}` and `/areas/{id}`. The endpoint tests are in
+//! The module's HTTP handlers: `/places`, `/places/{id}` and `/areas/{id}`. The endpoint tests are in
 //! `tests/api.rs`.
 
 use std::sync::Arc;
@@ -14,7 +14,8 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use wayline_kit::ApiProblem;
 use wayline_model::{
-    AreaDetails, PlaceDetails, PlacePhotos, PlaceReviews, Problem, ProblemKind, Provider,
+    AreaDetails, PlaceDetails, PlacePhotos, PlaceReviews, PlaceSummary, PlacesInArea, Problem,
+    ProblemKind, Provider,
 };
 
 use crate::Places;
@@ -28,6 +29,7 @@ const OPEN_NOW_MAX_AGE: u32 = 60;
 /// The module's routes, relative to the API base.
 pub(crate) fn router(module: Arc<Places>) -> Router {
     Router::new()
+        .route("/places", get(places_in_area))
         .route("/places/{id}", get(place))
         .route("/places/{id}/photos", get(photos))
         .route("/places/{id}/reviews", get(reviews))
@@ -43,6 +45,7 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
     #[derive(utoipa::OpenApi)]
     #[openapi(
         paths(
+            places_in_area,
             place,
             photos,
             reviews,
@@ -51,6 +54,8 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
         ),
         components(schemas(
             wayline_model::PlaceDetails,
+            wayline_model::PlacesInArea,
+            wayline_model::PlaceSummary,
             wayline_model::AreaDetails,
             wayline_model::AreaName,
             wayline_model::Contact,
@@ -103,6 +108,136 @@ fn not_found(what: &str) -> ApiProblem {
 fn failed(error: &anyhow::Error) -> ApiProblem {
     tracing::error!(%error, "the place store failed");
     ApiProblem::from(ProblemKind::Internal)
+}
+
+/// The most places `/places` lists at once.
+const MOST_PLACES: usize = 500;
+/// How many it lists when `limit` is missing.
+const DEFAULT_PLACES: usize = 200;
+/// The most kinds `/places` filters by at once.
+const MOST_KINDS: usize = 50;
+/// The widest area `/places` lists, in degrees on each side: about a large city.
+const WIDEST_AREA: f64 = 2.0;
+
+/// The query string of `/places`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct BoxQuery {
+    bbox: Option<String>,
+    kind: Option<String>,
+    limit: Option<String>,
+}
+
+fn invalid(detail: impl Into<String>) -> ApiProblem {
+    ApiProblem(Problem::of(ProblemKind::InvalidRequest).with_detail(detail.into()))
+}
+
+/// The bounds in `bbox`: west, south, east and north, in degrees.
+fn bounds(value: Option<&str>) -> Result<[f64; 4], ApiProblem> {
+    let message = "`bbox` must be west,south,east,north in degrees, such as -114.1,51.0,-114.0,51.1, at most 2 degrees on each side";
+    let numbers: Vec<f64> = value
+        .unwrap_or_default()
+        .split(',')
+        .map(|part| part.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| invalid(message))?;
+    let [west, south, east, north] = numbers[..] else {
+        return Err(invalid(message));
+    };
+    let fine = [west, south, east, north]
+        .iter()
+        .all(|value| value.is_finite())
+        && (-180.0..=180.0).contains(&west)
+        && (-180.0..=180.0).contains(&east)
+        && (-90.0..=90.0).contains(&south)
+        && (-90.0..=90.0).contains(&north)
+        && west <= east
+        && south <= north
+        && east - west <= WIDEST_AREA
+        && north - south <= WIDEST_AREA;
+    if fine {
+        Ok([west, south, east, north])
+    } else {
+        Err(invalid(message))
+    }
+}
+
+/// Places in an area
+///
+/// The places from this server's map data inside a box, nearest its middle first, with what a
+/// map or a list needs to show and filter them: name, kind, position, opening hours, cuisine.
+/// `kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says
+/// whether it had others, farther from the middle. Ids open with `GET /places/{id}`.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/places",
+    tag = "places",
+    params(
+        ("bbox" = String, Query, description = "The box: west,south,east,north in degrees, at most 2 degrees on each side"),
+        ("kind" = Option<String>, Query, description = "Kinds to keep, separated by commas, such as `cafe,restaurant`; any kind when missing"),
+        ("limit" = Option<u32>, Query, description = "Most places, 1 to 500; 200 when missing"),
+    ),
+    responses(
+        (status = 200, description = "The places, nearest the middle of the box first", body = PlacesInArea),
+        (status = 400, description = "A missing or invalid `bbox`, `kind` or `limit`", body = wayline_model::Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn places_in_area(
+    State(places): State<Arc<Places>>,
+    Query(query): Query<BoxQuery>,
+) -> Result<Response, ApiProblem> {
+    let bounds = bounds(query.bbox.as_deref())?;
+    let kinds: Vec<String> = query
+        .kind
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if kinds.len() > MOST_KINDS || kinds.iter().any(|kind| kind.len() > 64) {
+        return Err(invalid(format!(
+            "`kind` takes at most {MOST_KINDS} kinds, each at most 64 characters"
+        )));
+    }
+    let limit = match query.limit.as_deref().map(str::trim) {
+        None | Some("") => DEFAULT_PLACES,
+        Some(text) => text
+            .parse::<usize>()
+            .ok()
+            .filter(|limit| (1..=MOST_PLACES).contains(limit))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "`limit` must be a whole number from 1 to {MOST_PLACES}"
+                ))
+            })?,
+    };
+    let (found, more) = places
+        .store()
+        .places_in(bounds, &kinds, limit)
+        .await
+        .map_err(|error| failed(&error))?;
+    Ok(cached(
+        MAX_AGE,
+        Json(PlacesInArea {
+            source: places.source.clone(),
+            places: found
+                .into_iter()
+                .map(|place| PlaceSummary {
+                    id: place.id,
+                    name: place.name,
+                    kind: place.kind,
+                    lat: place.lat,
+                    lon: place.lon,
+                    opening_hours: place.opening_hours,
+                    cuisine: place.cuisine,
+                    wikidata: place.wikidata,
+                })
+                .collect(),
+            more,
+            attribution: vec![openstreetmap()],
+        }),
+    ))
 }
 
 /// The query string of `/places/{id}`.

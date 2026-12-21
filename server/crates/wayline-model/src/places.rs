@@ -243,3 +243,41 @@ pub struct PlaceReviews {
     /// Where the reviews came from.
     pub attribution: Vec<Provider>,
 }
+
+/// A place in a list of places, with what a map or a list needs to show and filter it. The
+/// full page is at `GET /api/wayline/v1/places/{id}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct PlaceSummary {
+    /// The place's id, such as `osm:node:123`.
+    pub id: String,
+    /// The name to show.
+    pub name: String,
+    /// What it is, as an OpenStreetMap value such as `cafe`.
+    pub kind: String,
+    /// Where to show it.
+    pub lat: f64,
+    /// Where to show it.
+    pub lon: f64,
+    /// Its opening hours as the map data writes them, such as `Mo-Fr 08:00-19:00`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_hours: Option<String>,
+    /// The food or drink it serves, such as `coffee_shop`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuisine: Vec<String>,
+    /// Its Wikidata item, such as `Q1000`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wikidata: Option<String>,
+}
+
+/// The answer to `GET /api/wayline/v1/places`: the places in an area, nearest its middle first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct PlacesInArea {
+    /// The server that answered.
+    pub source: Source,
+    /// The places, nearest the middle of the area first.
+    pub places: Vec<PlaceSummary>,
+    /// Whether the area holds more places than the list, farther from its middle.
+    pub more: bool,
+    /// Who made the data.
+    pub attribution: Vec<Provider>,
+}
