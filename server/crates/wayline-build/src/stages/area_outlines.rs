@@ -5,12 +5,20 @@
 //! The Node build made the same file (`areas.geojson`) with Osmium, cut to one region. This stage
 //! reads the whole extract with no Osmium. Each feature's place gets its OpenStreetMap id, since
 //! the region's label list that the Node build matched names against isn't part of a data release.
+//! A park, reserve, garden, campus or Indigenous land that shares an area's name and overlaps it
+//! is listed in the area's `relatedLandmarks`, with the points of its name and kind inside either,
+//! so the web app shows them as one place.
 
-use std::{fs, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+};
 
 use crate::{
     geometry::{Polygon, Shape, label_point},
     osm::read_matching,
+    place::{NAMED_AREA_KINDS, display_name, place_kind},
     stage::{Context, Stage, write_atomically},
 };
 
@@ -93,7 +101,7 @@ impl Stage for AreaOutlines {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -109,11 +117,23 @@ impl Stage for AreaOutlines {
     }
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
-        let mut features = Vec::new();
+        let mut outlines: Vec<Outline> = Vec::new();
+        let mut landmarks: Vec<Landmark> = Vec::new();
         read_matching(
             &context.extract,
-            |tags| area_kind(tags).is_some(),
+            |tags| area_kind(tags).is_some() || landmark_kind(tags).is_some(),
             |feature| {
+                let osm = format!("{}/{}", feature.kind.as_str(), feature.id);
+                if let Some(landmark) = landmark_kind(&feature.tags)
+                    && let Some(name) = display_name(&feature.tags)
+                {
+                    landmarks.push(Landmark {
+                        osm: osm.clone(),
+                        kind: landmark,
+                        name: normalize(&name),
+                        shape: feature.shape.clone(),
+                    });
+                }
                 let Shape::Polygons(polygons) = &feature.shape else {
                     return;
                 };
@@ -124,65 +144,26 @@ impl Stage for AreaOutlines {
                 if polygons.is_empty() {
                     return;
                 }
-                let mut bbox = [
-                    f64::INFINITY,
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                    f64::NEG_INFINITY,
-                ];
-                for &[lon, lat] in polygons.iter().flatten().flatten() {
-                    bbox = [
-                        bbox[0].min(lon),
-                        bbox[1].min(lat),
-                        bbox[2].max(lon),
-                        bbox[3].max(lat),
-                    ];
-                }
-                let Some([x, y]) = label_point(&feature.shape) else {
+                let Some(point) = label_point(&feature.shape) else {
                     return;
                 };
-                let osm = format!("{}/{}", feature.kind.as_str(), feature.id);
-                let mut place = vec![
-                    format!(
-                        r#""id":{}"#,
-                        serde_json::to_string(&format!("osm:{osm}")).unwrap_or_default()
-                    ),
-                    format!(
-                        r#""name":{}"#,
-                        serde_json::to_string(&name).unwrap_or_default()
-                    ),
-                    format!(r#""kind":"{kind}""#),
-                    format!(r#""point":[{},{}]"#, coordinate(x), coordinate(y)),
-                    format!(r#""osm":"{osm}""#),
-                ];
-                if let Some(wikidata) = feature.tags.get("wikidata").filter(|id| !id.is_empty()) {
-                    place.push(format!(
-                        r#""wikidata":{}"#,
-                        serde_json::to_string(wikidata).unwrap_or_default()
-                    ));
-                }
-                let geometry = if let [polygon] = polygons.as_slice() {
-                    format!(
-                        r#"{{"type":"Polygon","coordinates":{}}}"#,
-                        polygon_json(polygon)
-                    )
-                } else {
-                    let list: Vec<String> = polygons.iter().map(polygon_json).collect();
-                    format!(
-                        r#"{{"type":"MultiPolygon","coordinates":[{}]}}"#,
-                        list.join(",")
-                    )
-                };
-                features.push(format!(
-                    r#"{{"type":"Feature","bbox":[{}],"properties":{{"osm":"{osm}","place":{{{}}}}},"geometry":{geometry}}}"#,
-                    bbox.iter()
-                        .map(|value| coordinate(*value))
-                        .collect::<Vec<_>>()
-                        .join(","),
-                    place.join(",")
-                ));
+                outlines.push(Outline {
+                    osm,
+                    name,
+                    kind,
+                    point,
+                    wikidata: feature
+                        .tags
+                        .get("wikidata")
+                        .filter(|id| !id.is_empty())
+                        .cloned(),
+                    polygons: polygons.clone(),
+                    related: Vec::new(),
+                });
             },
         )?;
+        relate_landmarks(&mut outlines, &landmarks);
+        let features: Vec<String> = outlines.iter().map(Outline::to_json).collect();
         let count = features.len();
         write_atomically(&context.work_file(AREA_OUTLINES_FILE), |part| {
             if let Some(folder) = part.parent() {
@@ -200,4 +181,290 @@ impl Stage for AreaOutlines {
         tracing::info!(areas = count, "prepared area outlines");
         Ok(())
     }
+}
+
+/// A city, town, village or neighbourhood with its outline.
+struct Outline {
+    osm: String,
+    name: String,
+    kind: &'static str,
+    point: [f64; 2],
+    wikidata: Option<String>,
+    polygons: Vec<Polygon>,
+    /// Parks, campuses and the like that share its name and overlap it, and the points of the
+    /// same name and kind inside them, so the web app shows them as one place.
+    related: Vec<String>,
+}
+
+impl Outline {
+    fn to_json(&self) -> String {
+        let osm = &self.osm;
+        let mut bbox = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for &[lon, lat] in self.polygons.iter().flatten().flatten() {
+            bbox = [
+                bbox[0].min(lon),
+                bbox[1].min(lat),
+                bbox[2].max(lon),
+                bbox[3].max(lat),
+            ];
+        }
+        let [x, y] = self.point;
+        let mut place = vec![
+            format!(
+                r#""id":{}"#,
+                serde_json::to_string(&format!("osm:{osm}")).unwrap_or_default()
+            ),
+            format!(
+                r#""name":{}"#,
+                serde_json::to_string(&self.name).unwrap_or_default()
+            ),
+            format!(r#""kind":"{}""#, self.kind),
+            format!(r#""point":[{},{}]"#, coordinate(x), coordinate(y)),
+            format!(r#""osm":"{osm}""#),
+        ];
+        if let Some(wikidata) = &self.wikidata {
+            place.push(format!(
+                r#""wikidata":{}"#,
+                serde_json::to_string(wikidata).unwrap_or_default()
+            ));
+        }
+        let geometry = if let [polygon] = self.polygons.as_slice() {
+            format!(
+                r#"{{"type":"Polygon","coordinates":{}}}"#,
+                polygon_json(polygon)
+            )
+        } else {
+            let list: Vec<String> = self.polygons.iter().map(polygon_json).collect();
+            format!(
+                r#"{{"type":"MultiPolygon","coordinates":[{}]}}"#,
+                list.join(",")
+            )
+        };
+        let related = if self.related.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#","relatedLandmarks":{}"#,
+                serde_json::to_string(&self.related).unwrap_or_default()
+            )
+        };
+        format!(
+            r#"{{"type":"Feature","bbox":[{}],"properties":{{"osm":"{osm}","place":{{{}}}{related}}},"geometry":{geometry}}}"#,
+            bbox.iter()
+                .map(|value| coordinate(*value))
+                .collect::<Vec<_>>()
+                .join(","),
+            place.join(",")
+        )
+    }
+}
+
+/// A park, reserve, garden, campus or Indigenous land that may share a neighbourhood's name.
+struct Landmark {
+    osm: String,
+    kind: String,
+    /// Its name, as [`normalize`] gives it.
+    name: String,
+    shape: Shape,
+}
+
+/// The kind of a place that can be grouped with an area of the same name.
+fn landmark_kind(tags: &std::collections::BTreeMap<String, String>) -> Option<String> {
+    place_kind(tags).filter(|kind| NAMED_AREA_KINDS.contains(&kind.as_str()))
+}
+
+/// A name for comparing, as the web app's `normalize` makes it: lower case, the common accents
+/// and apostrophes dropped, anything but letters and digits a single space.
+pub fn normalize(text: &str) -> String {
+    let mut out = String::new();
+    let mut space = false;
+    for character in text.chars().flat_map(char::to_lowercase) {
+        if matches!(character, '\'' | '\u{2019}') || is_combining(character) {
+            continue;
+        }
+        if character.is_alphanumeric() {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            out.push(fold_accent(character));
+        } else {
+            space = true;
+        }
+    }
+    out
+}
+
+fn is_combining(character: char) -> bool {
+    matches!(u32::from(character), 0x0300..=0x036F)
+}
+
+fn fold_accent(character: char) -> char {
+    match character {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        other => other,
+    }
+}
+
+/// Groups each area with the landmarks of its name whose outline overlaps it, and with the
+/// points of the same name and kind inside either, as the Node build's `matchLandmarks` did.
+fn relate_landmarks(outlines: &mut [Outline], landmarks: &[Landmark]) {
+    let boundaries: HashSet<String> = outlines.iter().map(|outline| outline.osm.clone()).collect();
+    let mut named: HashMap<String, Vec<usize>> = HashMap::new();
+    for (index, outline) in outlines.iter().enumerate() {
+        named
+            .entry(normalize(&outline.name))
+            .or_default()
+            .push(index);
+    }
+    let candidates: Vec<&Landmark> = landmarks
+        .iter()
+        .filter(|landmark| {
+            !boundaries.contains(&landmark.osm) && named.contains_key(&landmark.name)
+        })
+        .collect();
+    for landmark in candidates
+        .iter()
+        .filter(|landmark| !landmark.osm.starts_with("node/"))
+    {
+        let Shape::Polygons(polygons) = &landmark.shape else {
+            continue;
+        };
+        for &index in &named[&landmark.name] {
+            let outline = &outlines[index];
+            let overlaps = polygons.iter().any(|polygon| {
+                outline
+                    .polygons
+                    .iter()
+                    .any(|area| polygons_overlap(polygon, area))
+            });
+            if !overlaps {
+                continue;
+            }
+            let mut group: Vec<String> = outline.related.clone();
+            if !group.contains(&landmark.osm) {
+                group.push(landmark.osm.clone());
+            }
+            for point in candidates.iter().filter(|point| {
+                point.osm.starts_with("node/")
+                    && point.name == landmark.name
+                    && point.kind == landmark.kind
+            }) {
+                let Shape::Point(at) = point.shape else {
+                    continue;
+                };
+                let inside = polygons
+                    .iter()
+                    .chain(&outline.polygons)
+                    .any(|polygon| polygon_contains(polygon, at));
+                if inside && !group.contains(&point.osm) {
+                    group.push(point.osm.clone());
+                }
+            }
+            outlines[index].related = group;
+        }
+    }
+}
+
+fn cross([x, y]: [f64; 2], [a, b]: [f64; 2], [c, d]: [f64; 2]) -> f64 {
+    (a - x) * (d - y) - (b - y) * (c - x)
+}
+
+/// 1 inside the ring, 0 on its edge, -1 outside.
+fn ring_location(ring: &[[f64; 2]], point: [f64; 2]) -> i8 {
+    let [x, y] = point;
+    let mut inside = false;
+    for pair in ring.windows(2) {
+        let ([a, b], [c, d]) = (pair[0], pair[1]);
+        if x >= a.min(c)
+            && x <= a.max(c)
+            && y >= b.min(d)
+            && y <= b.max(d)
+            && cross(point, pair[0], pair[1]).abs() < 1e-14
+        {
+            return 0;
+        }
+        if (b > y) != (d > y) && x < a + (c - a) * (y - b) / (d - b) {
+            inside = !inside;
+        }
+    }
+    if inside { 1 } else { -1 }
+}
+
+fn polygon_contains(polygon: &Polygon, point: [f64; 2]) -> bool {
+    let Some((outer, holes)) = polygon.split_first() else {
+        return false;
+    };
+    ring_location(outer, point) == 1 && holes.iter().all(|ring| ring_location(ring, point) == -1)
+}
+
+fn winding(ring: &[[f64; 2]], hole: bool) -> f64 {
+    let Some(&origin) = ring.first() else {
+        return 0.0;
+    };
+    let sum: f64 = ring
+        .windows(2)
+        .map(|pair| cross(origin, pair[0], pair[1]))
+        .sum();
+    let sign = if sum > 0.0 {
+        1.0
+    } else if sum < 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
+    if hole { -sign } else { sign }
+}
+
+fn rings_overlap(first: &[[f64; 2]], second: &[[f64; 2]], same_side: f64) -> bool {
+    for one in first.windows(2) {
+        let (a, b) = (one[0], one[1]);
+        for two in second.windows(2) {
+            let (c, d) = (two[0], two[1]);
+            let (ab_c, ab_d) = (cross(a, b, c), cross(a, b, d));
+            if ab_c * ab_d < 0.0 && cross(c, d, a) * cross(c, d, b) < 0.0 {
+                return true;
+            }
+            if ab_c != 0.0 || ab_d != 0.0 {
+                continue;
+            }
+            // Edges on the same line overlap only when both insides lie on the same side.
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            if same_side * (dx * (d[0] - c[0]) + dy * (d[1] - c[1])) <= 0.0 {
+                continue;
+            }
+            let axis = usize::from(dx.abs() < dy.abs());
+            if a[axis].min(b[axis]).max(c[axis].min(d[axis]))
+                < a[axis].max(b[axis]).min(c[axis].max(d[axis]))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn polygons_overlap(a: &Polygon, b: &Polygon) -> bool {
+    let (Some(outer_a), Some(outer_b)) = (a.first(), b.first()) else {
+        return false;
+    };
+    outer_a.iter().any(|&point| polygon_contains(b, point))
+        || outer_b.iter().any(|&point| polygon_contains(a, point))
+        || a.iter().enumerate().any(|(i, ring)| {
+            b.iter().enumerate().any(|(j, other)| {
+                rings_overlap(ring, other, winding(ring, i > 0) * winding(other, j > 0))
+            })
+        })
 }
