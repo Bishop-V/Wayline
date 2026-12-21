@@ -54,6 +54,7 @@ async fn site(name: &str, base_path: &str) -> Router {
     let web = WebSettings {
         root: built_app(name).display().to_string(),
         base_path: base_path.to_owned(),
+        ..WebSettings::default()
     };
     with_site(api, &web, None).expect("a built app")
 }
@@ -207,6 +208,7 @@ async fn files_from_the_current_data_release_come_first() {
     let web = WebSettings {
         root: root.display().to_string(),
         base_path: "/".to_owned(),
+        ..WebSettings::default()
     };
     let router = with_site(api, &web, Some(&data)).expect("a built app");
     let roads = get_path(&router, "/maps/main-roads.pmtiles").await;
@@ -223,6 +225,52 @@ async fn files_from_the_current_data_release_come_first() {
 }
 
 #[tokio::test]
+async fn fallback_folders_fill_in_what_the_app_and_the_release_lack() {
+    let (api, _) = server("[modules.probe]\n").await;
+    let root = built_app("fallback-folders");
+    let old = root.with_file_name(format!("{}-old", root.display()));
+    let _ = fs::remove_dir_all(&old);
+    fs::create_dir_all(old.join("maps")).expect("a folder");
+    fs::write(old.join("maps").join("places.json"), b"[]").expect("a file");
+    fs::write(old.join("maps").join("main-roads.pmtiles"), b"old roads").expect("a file");
+    let web = WebSettings {
+        root: root.display().to_string(),
+        base_path: "/".to_owned(),
+        fallback: vec![old.display().to_string()],
+    };
+    let router = with_site(api, &web, None).expect("a built app");
+    let places = get_path(&router, "/maps/places.json").await;
+    assert_eq!(places.status(), StatusCode::OK);
+    assert_eq!(body(places).await, b"[]");
+    // The web app's own file comes first.
+    let roads = get_path(&router, "/maps/main-roads.pmtiles").await;
+    assert_ne!(body(roads).await, b"old roads");
+    // A link into the app still gets the page.
+    let page = get_path(&router, "/place/1").await;
+    assert!(
+        String::from_utf8(body(page).await)
+            .expect("text")
+            .contains("<title>Wayline")
+    );
+    let missing = get_path(&router, "/maps/nothing.json").await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_missing_fallback_folder_is_refused_at_start() {
+    let (api, _) = server("").await;
+    let web = WebSettings {
+        root: built_app("no-fallback").display().to_string(),
+        base_path: "/".to_owned(),
+        fallback: vec!["/nowhere/wayline-old-maps".to_owned()],
+    };
+    let error = with_site(api, &web, None)
+        .map(|_| ())
+        .expect_err("no such folder");
+    assert!(error.to_string().contains("web.fallback"), "{error}");
+}
+
+#[tokio::test]
 async fn a_folder_without_the_app_is_refused_at_start() {
     let (api, _) = server("").await;
     let web = WebSettings {
@@ -231,6 +279,7 @@ async fn a_folder_without_the_app_is_refused_at_start() {
             .display()
             .to_string(),
         base_path: "/".to_owned(),
+        ..WebSettings::default()
     };
     let error = with_site(api, &web, None)
         .map(|_| ())

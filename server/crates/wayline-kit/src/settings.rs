@@ -148,6 +148,10 @@ pub struct WebSettings {
     /// The path the web app is served under, starting and ending with `/`. The API keeps its
     /// own paths.
     pub base_path: String,
+    /// Folders tried after the data release and the web app, in order, for files neither has:
+    /// map files that `wayline data sync` doesn't build yet, kept from an older build of the
+    /// web app.
+    pub fallback: Vec<String>,
 }
 
 impl Default for WebSettings {
@@ -155,6 +159,7 @@ impl Default for WebSettings {
         Self {
             root: String::new(),
             base_path: "/".to_owned(),
+            fallback: Vec::new(),
         }
     }
 }

@@ -249,6 +249,7 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
             WebSettings {
                 root: answers.web_root.clone(),
                 base_path: value.to_owned(),
+                ..WebSettings::default()
             }
             .validate()
             .map_err(|_| "use a path starting and ending with /, like /maps/")
@@ -288,6 +289,7 @@ fn validate_answers(answers: Answers) -> Result<Answers, String> {
         WebSettings {
             root: answers.web_root.clone(),
             base_path: answers.web_base_path.clone(),
+            ..WebSettings::default()
         }
         .validate()?;
     }

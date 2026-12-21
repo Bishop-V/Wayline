@@ -103,6 +103,10 @@ boundaries = []
 root = ""
 # The path the web app is served under, starting and ending with /. The API keeps its own paths.
 base_path = "/"
+# Folders tried, in order, for files that neither the data release nor the web app has: map
+# files that `wayline data sync` doesn't build yet, such as the maps/ folder of an older build
+# of the web app. Each must exist.
+fallback = []
 
 # One section per module, by name. A module with no section, or with `enabled = false`, is
 # switched off. Each module's crate README lists its settings. Any module may also set
