@@ -156,6 +156,44 @@ async fn download(url: &str, folder: &Path) -> anyhow::Result<(PathBuf, Fetched)
     Ok((path, Fetched::Downloaded))
 }
 
+/// Downloads a small file, such as a GeoJSON outline, into memory, up to `limit` bytes.
+pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            install_tls_provider();
+            let client = reqwest::Client::builder()
+                .user_agent(USER_AGENT)
+                .connect_timeout(Duration::from_secs(30))
+                .timeout(Duration::from_secs(300))
+                .redirect(https_redirects())
+                .build()
+                .context("setting up the download")?;
+            let mut response = client
+                .get(url)
+                .send()
+                .await
+                .with_context(|| format!("downloading {url}"))?;
+            let status = response.status();
+            if !status.is_success() {
+                anyhow::bail!("downloading {url}: the server answered {status}");
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .with_context(|| format!("downloading {url}"))?
+            {
+                body.extend_from_slice(&chunk);
+                if body.len() > limit {
+                    anyhow::bail!("downloading {url}: larger than {limit} bytes");
+                }
+            }
+            Ok(body)
+        })
+}
+
 /// Puts rustls's *ring* provider in place, if none is yet. The server's HTTP client explains
 /// why it is *ring*.
 #[allow(deprecated)]

@@ -126,7 +126,7 @@ fn review_data(settings: &DataSettings) -> Vec<Finding> {
     let folder = Path::new(&settings.folder);
     let mut findings = vec![check_data_folder(folder)];
     findings.push(check_extract(settings));
-    match data::chosen_stages(&settings.stages) {
+    match data::chosen_stages(settings) {
         Ok(stages) => findings.push(check_sync_tools(&stages)),
         Err(message) => findings.push(Finding::new(Level::Problem, message)),
     }

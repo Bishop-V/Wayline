@@ -5,7 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use wayline_build::{
     stage::{Outcome, Stage},
-    stages,
+    stages::{self, Basemap, BasemapPlan},
     sync::{Extract, Plan, Report, sync},
 };
 use wayline_kit::DataSettings;
@@ -45,9 +45,23 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
     })
 }
 
-/// The stages named in the settings, in the build's order, or every stage.
-pub(crate) fn chosen_stages(names: &[String]) -> Result<Vec<&'static dyn Stage>, String> {
-    let all = stages::all();
+/// The stages named in the settings, in the build's order, or every stage. The `basemap`
+/// stage is among them when `[data.basemap]` names a source.
+pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
+    let names = &data.stages;
+    let mut all = stages::all();
+    if !data.basemap.source.is_empty() {
+        let basemap = &data.basemap;
+        // The command runs once and exits, so the stage simply lives as long as it does.
+        let stage: &'static Basemap = Box::leak(Box::new(Basemap::new(BasemapPlan {
+            source: basemap.source.clone(),
+            archive: basemap.archive.clone(),
+            boundaries: basemap.boundaries.clone(),
+            bbox: basemap.bbox,
+            max_zoom: basemap.max_zoom,
+        })));
+        all.push(stage);
+    }
     for name in names {
         if !all.iter().any(|stage| stage.name() == name) {
             let known: Vec<_> = all.iter().map(|stage| stage.name()).collect();
@@ -66,7 +80,7 @@ pub(crate) fn chosen_stages(names: &[String]) -> Result<Vec<&'static dyn Stage>,
 /// Runs `wayline data sync`.
 pub(crate) fn run(data: &DataSettings, args: &SyncArgs) -> ExitCode {
     let (plan, chosen) = match plan(data, args.force).and_then(|plan| {
-        let chosen = chosen_stages(&data.stages)?;
+        let chosen = chosen_stages(data)?;
         Ok((plan, chosen))
     }) {
         Ok(found) => found,
@@ -147,14 +161,42 @@ mod tests {
     }
 
     #[test]
+    fn the_basemap_stage_runs_only_when_it_has_a_source() {
+        let mut data = DataSettings::default();
+        let names = |data: &DataSettings| -> Vec<&'static str> {
+            chosen_stages(data)
+                .expect("stages")
+                .iter()
+                .map(|stage| stage.name())
+                .collect()
+        };
+        assert!(!names(&data).contains(&"basemap"));
+        data.basemap.source = "https://build.example.org/20261201.pmtiles".into();
+        data.basemap.archive = "area-20261201.pmtiles".into();
+        assert_eq!(names(&data).last(), Some(&"basemap"));
+        let tools: Vec<_> = chosen_stages(&data)
+            .expect("stages")
+            .iter()
+            .flat_map(|stage| stage.tools())
+            .copied()
+            .collect();
+        assert_eq!(tools, ["pmtiles"]);
+        data.stages = vec!["basemap".into()];
+        assert_eq!(names(&data), ["basemap"]);
+    }
+
+    #[test]
     fn stages_are_chosen_by_name_in_build_order() {
-        let every = chosen_stages(&[]).expect("every stage");
+        let named = |names: &[&str]| DataSettings {
+            stages: names.iter().map(|name| (*name).to_owned()).collect(),
+            ..DataSettings::default()
+        };
+        let every = chosen_stages(&named(&[])).expect("every stage");
         assert!(every.len() >= 5);
-        let some =
-            chosen_stages(&["place-store".into(), "places".into()]).expect("known stage names");
+        let some = chosen_stages(&named(&["place-store", "places"])).expect("known stage names");
         let names: Vec<_> = some.iter().map(|stage| stage.name()).collect();
         assert_eq!(names, ["places", "place-store"]);
-        let error = chosen_stages(&["roads".into()])
+        let error = chosen_stages(&named(&["roads"]))
             .map(|_| ())
             .expect_err("an unknown stage");
         assert!(error.contains("roads"), "{error}");

@@ -50,6 +50,77 @@ pub struct DataSettings {
     pub keep_releases: u32,
     /// Build only these stages. Empty means every stage.
     pub stages: Vec<String>,
+    /// The basemap the web app draws, cut from a larger archive. Off unless `source` is set.
+    pub basemap: BasemapSettings,
+}
+
+/// The `[data.basemap]` section: the `basemap` stage cuts an area out of a large PMTiles
+/// archive, such as Protomaps' daily world build, with the `pmtiles` program.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BasemapSettings {
+    /// The archive to cut from, an `https://` address or a file. Empty switches the stage off.
+    pub source: String,
+    /// The file name the web app asks for under `maps/`, ending in `.pmtiles`: the `archive` of
+    /// the basemap it was built with (`config/basemaps/<name>.json`).
+    pub archive: String,
+    /// GeoJSON outlines (`https://` addresses of a Polygon or MultiPolygon) of the area to keep.
+    /// With neither these nor `bbox`, the whole archive is kept.
+    pub boundaries: Vec<String>,
+    /// The area to keep as west, south, east, north, when there are no boundaries.
+    pub bbox: Option<[f64; 4]>,
+    /// The highest zoom to keep.
+    pub max_zoom: Option<u8>,
+}
+
+impl Validate for BasemapSettings {
+    fn validate(&self) -> Result<(), String> {
+        if self.source.is_empty() {
+            return Ok(());
+        }
+        if self.source.starts_with("http://") {
+            return Err("data.basemap.source must be an https:// address or a file".into());
+        }
+        let plain_name = !self.archive.is_empty()
+            && self.archive.ends_with(".pmtiles")
+            && self
+                .archive
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            && !self.archive.starts_with('.');
+        if !plain_name {
+            return Err(
+                "data.basemap.archive must be a plain file name ending in .pmtiles, like north-america-20261201.pmtiles"
+                    .into(),
+            );
+        }
+        if let Some(url) = self
+            .boundaries
+            .iter()
+            .find(|url| !url.starts_with("https://"))
+        {
+            return Err(format!(
+                "data.basemap.boundaries: {url} must start with https://"
+            ));
+        }
+        if let Some([west, south, east, north]) = self.bbox {
+            let valid = (-180.0..=180.0).contains(&west)
+                && (-180.0..=180.0).contains(&east)
+                && (-90.0..=90.0).contains(&south)
+                && (-90.0..=90.0).contains(&north)
+                && west < east
+                && south < north;
+            if !valid {
+                return Err(
+                    "data.basemap.bbox must be [west, south, east, north] in degrees".into(),
+                );
+            }
+        }
+        if self.max_zoom.is_some_and(|zoom| zoom > 20) {
+            return Err("data.basemap.max_zoom must be 20 or less".into());
+        }
+        Ok(())
+    }
 }
 
 impl Default for DataSettings {
@@ -60,6 +131,7 @@ impl Default for DataSettings {
             extract_url: String::new(),
             keep_releases: 2,
             stages: Vec::new(),
+            basemap: BasemapSettings::default(),
         }
     }
 }
@@ -98,6 +170,7 @@ impl Validate for DataSettings {
         if self.keep_releases == 0 {
             return Err("data.keep_releases must be at least 1".into());
         }
+        self.basemap.validate()?;
         Ok(())
     }
 }
@@ -520,6 +593,35 @@ mod tests {
             "folders = \"/tmp\"",
         ] {
             let text = format!("[data]\n{bad}\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_the_basemap_section() {
+        let good = "[data.basemap]\nsource = \"https://build.example.org/20261201.pmtiles\"\narchive = \"area-20261201.pmtiles\"\nbbox = [-10.0, 40.0, 5.0, 52.0]\nmax_zoom = 15\n";
+        let settings = Settings::from_toml(good).expect("a valid basemap");
+        assert_eq!(settings.data.basemap.max_zoom, Some(15));
+        assert!(
+            Settings::from_toml("")
+                .expect("no basemap")
+                .data
+                .basemap
+                .source
+                .is_empty()
+        );
+        for bad in [
+            "source = \"http://example.org/a.pmtiles\"\narchive = \"a.pmtiles\"",
+            "source = \"a.pmtiles\"",
+            "source = \"a.pmtiles\"\narchive = \"../a.pmtiles\"",
+            "source = \"a.pmtiles\"\narchive = \"a.pmtiles\"\nboundaries = [\"http://example.org/a.geojson\"]",
+            "source = \"a.pmtiles\"\narchive = \"a.pmtiles\"\nbbox = [5.0, 40.0, -10.0, 52.0]",
+            "source = \"a.pmtiles\"\narchive = \"a.pmtiles\"\nmax_zoom = 30",
+        ] {
+            let text = format!("[data.basemap]\n{bad}\n");
             assert!(
                 Settings::from_toml(&text).is_err(),
                 "{bad} should be refused"

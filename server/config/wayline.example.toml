@@ -75,6 +75,25 @@ keep_releases = 2
 # Build only these stages, in the build's order. Empty means every stage.
 stages = []
 
+[data.basemap]
+# The basemap the web app draws, cut out of a larger PMTiles archive by the `basemap` stage
+# with the `pmtiles` program, which must be on PATH. It reads only the parts it needs, so a
+# continent comes out of Protomaps' daily world build without downloading all of it. It is
+# served at maps/basemap/<archive>. Empty `source` switches the stage off.
+#
+# The archive to cut from: an https:// address, such as https://build.protomaps.com/20261201.pmtiles,
+# or a file on this machine.
+source = ""
+# The file name, ending in .pmtiles: the `archive` of the basemap the web app was built with
+# (config/basemaps/<name>.json in the repository).
+archive = ""
+# The area to keep: GeoJSON outlines (https:// addresses of a Polygon, MultiPolygon or features
+# of them), or a box when there are none. With neither, the whole source is kept.
+boundaries = []
+# bbox = [west, south, east, north]
+# The highest zoom to keep; unset keeps every zoom of the source.
+# max_zoom = 15
+
 [web]
 # The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),
 # served on the same port as the API so the host needs no other web server for it. The server
