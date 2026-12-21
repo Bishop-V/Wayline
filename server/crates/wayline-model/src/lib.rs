@@ -21,7 +21,7 @@ pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use places::{
     AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,
-    PlaceReview, PlaceReviews, RatingSummary, StarCount,
+    PlaceReview, PlaceReviews, PlaceSummary, PlacesInArea, RatingSummary, StarCount,
 };
 pub use problem::{PROBLEM_TYPE_BASE, Problem, ProblemKind};
 pub use routing::{

@@ -11,6 +11,7 @@ export type Problem = components['schemas']['Problem'];
 export type PlaceReviews = components['schemas']['PlaceReviews'];
 export type PlacePhotos = components['schemas']['PlacePhotos'];
 export type PlaceDetails = components['schemas']['PlaceDetails'];
+export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type OpenState = components['schemas']['OpenState'];
 export type SearchResult = components['schemas']['SearchResult'];
 
@@ -123,6 +124,10 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
 /** Places, areas and addresses that match `q`, best first, from `/search`. */
 export const serverSearch = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/search', { ...options, query });
+
+/** The places in a box (west,south,east,north), nearest its middle first, optionally only some kinds, from `/places`. */
+export const serverPlacesIn = (server: string | URL, query: { bbox: string; kind?: string; limit?: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/places', { ...options, query });
 
 /** A place's details from `/places/{id}`, with whether it's open now, read in its own time zone. */
 export const serverPlace = (server: string | URL, id: string, options?: Options) =>

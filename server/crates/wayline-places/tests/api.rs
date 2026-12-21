@@ -661,3 +661,39 @@ async fn reviews_are_those_about_the_place_newest_first_with_a_summary() {
         StatusCode::SERVICE_UNAVAILABLE
     );
 }
+
+#[tokio::test]
+async fn places_in_a_box_come_nearest_its_middle_first() {
+    let store = write_store("box", STORE_SCHEMA_VERSION).await;
+    let app = app(&store).await;
+
+    let (status, cache, body) = get(&app, "/places?bbox=-9.2,38.7,-9.1,38.8").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert_eq!(body["more"], false);
+    let places = body["places"].as_array().expect("places");
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0]["id"], "osm:node:10");
+    assert_eq!(places[0]["kind"], "cafe");
+    assert_eq!(places[0]["opening_hours"], "Mo-Fr 08:00-19:00");
+    assert_eq!(places[0]["cuisine"], json!(["coffee_shop", "portuguese"]));
+    assert_eq!(body["attribution"][0]["licence"], "ODbL-1.0");
+
+    let (_, _, body) = get(&app, "/places?bbox=-9.2,38.7,-9.1,38.8&kind=park,museum").await;
+    assert_eq!(body["places"], json!([]));
+    let (_, _, body) = get(&app, "/places?bbox=150.5,-34.5,152,-33&kind=park&limit=1").await;
+    assert_eq!(body["places"][0]["id"], "osm:way:20");
+    assert!(body["places"][0].get("cuisine").is_none());
+
+    for bad in [
+        "/places",
+        "/places?bbox=-9.1,38.7,-9.2,38.8",
+        "/places?bbox=-12,38,-9,39",
+        "/places?bbox=a,b,c,d",
+        "/places?bbox=-9.2,38.7,-9.1,38.8&limit=0",
+        "/places?bbox=-9.2,38.7,-9.1,38.8&limit=501",
+    ] {
+        let (status, _, body) = get(&app, bad).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+}

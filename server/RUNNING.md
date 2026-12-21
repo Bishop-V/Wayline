@@ -165,7 +165,7 @@ base_path = "/"    # or "/maps/" to serve it under a path
 
 The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart.
 
-The web app also reads map files that sync doesn't build yet, such as the place list, the place details and the indoor maps under `maps/`. Until it does, keep them from an older build of the app (made with `npm run data:prepare` and `npm run build`) and list that build's folder in `fallback`; the server tries it after the release and the app, and won't start if it isn't a folder:
+The web app also reads map files that sync doesn't build yet, such as the place list and the place details under `maps/`. With no place list there, it browses places by category through the server's `/places` and opens them through `/places/{id}`, so the `places` module needs to be on. Until it does, keep them from an older build of the app (made with `npm run data:prepare` and `npm run build`) and list that build's folder in `fallback`; the server tries it after the release and the app, and won't start if it isn't a folder:
 
 ```toml
 [web]
