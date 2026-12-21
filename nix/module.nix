@@ -113,6 +113,16 @@ in
       description = "The value of WAYLINE_LOG: a log level, or a filter by crate.";
     };
 
+    readWritePaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "/srv/wayline" ];
+      description = ''
+        Folders outside /var/lib/wayline that the server may write to. The service sees the
+        rest of the system as read-only, so a database kept elsewhere needs its folder here.
+      '';
+    };
+
     memoryMax = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -168,6 +178,13 @@ in
         ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
         Restart = "on-failure";
         DynamicUser = true;
+        # The server's own writable folder, /var/lib/wayline, kept across restarts: the accounts
+        # database goes here. Relative paths in the settings, such as the accounts module's
+        # default `.data/accounts.db`, are read from it too.
+        StateDirectory = "wayline";
+        StateDirectoryMode = "0700";
+        WorkingDirectory = "/var/lib/wayline";
+        ReadWritePaths = cfg.readWritePaths;
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;

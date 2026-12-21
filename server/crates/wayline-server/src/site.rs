@@ -1,6 +1,7 @@
 //! Serves the built web app (`dist/`) and its map files beside the API, on the same port.
 //!
-//! The API, the health checks and the server document keep their paths and their middleware.
+//! The API, the health checks and the server document keep their paths and their middleware,
+//! and answer under `web.base_path` too, where the web app looks for them beside its page.
 //! Every other request under `web.base_path` is a file from `web.root`: map archives answer
 //! range requests, files with a content hash in their name are cached for a year, and the
 //! pages are checked again on every visit. A path with no file and no extension, such as a
@@ -95,21 +96,50 @@ pub fn with_site(
         let base = base.clone();
         async move {
             let path = request.uri().path().to_owned();
-            match site_path(&path, &base) {
-                Some(inside) if !is_server_path(&path) => {
+            match route(&path, &base) {
+                Route::Site(inside) => {
                     let request = with_path(request, &inside);
                     match site.oneshot(request).await {
                         Ok(response) => response.map(Body::new),
                         Err(never) => match never {},
                     }
                 }
-                _ => match api.oneshot(request).await {
-                    Ok(response) => response,
-                    Err(never) => match never {},
-                },
+                Route::Api(inside) => {
+                    let request = match inside {
+                        Some(inside) => with_path(request, &inside),
+                        None => request,
+                    };
+                    match api.oneshot(request).await {
+                        Ok(response) => response,
+                        Err(never) => match never {},
+                    }
+                }
             }
         }
     }))
+}
+
+/// Where a request goes.
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    /// To the API, at the server path given when it differs from the request's.
+    Api(Option<String>),
+    /// To the web app, at this path inside it.
+    Site(String),
+}
+
+/// Sends server paths to the API, both at the root and under the base path, since the web app
+/// asks for `api/...` and `.well-known/...` next to its own page; everything else under the base
+/// path to the web app, and the rest to the API, which answers what it knows.
+fn route(path: &str, base: &str) -> Route {
+    if is_server_path(path) {
+        return Route::Api(None);
+    }
+    match site_path(path, base) {
+        Some(inside) if is_server_path(&inside) => Route::Api(Some(inside)),
+        Some(inside) => Route::Site(inside),
+        None => Route::Api(None),
+    }
 }
 
 /// The path inside the web app for a request path, when it is under the base path.
@@ -244,7 +274,7 @@ fn hashed_name(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{hashed_name, is_server_path, site_path};
+    use super::{Route, hashed_name, is_server_path, route, site_path};
 
     #[test]
     fn finds_names_that_carry_a_hash() {
@@ -268,5 +298,23 @@ mod tests {
         assert!(is_server_path("/api/wayline/v1/meta"));
         assert!(is_server_path("/api/geocode"));
         assert!(!is_server_path("/apiary.html"));
+    }
+
+    #[test]
+    fn the_api_answers_under_the_base_path_too() {
+        let api = |path: &str| Route::Api(Some(path.to_owned()));
+        let site = |path: &str| Route::Site(path.to_owned());
+        assert_eq!(route("/api/geocode", "/maps/"), Route::Api(None));
+        assert_eq!(route("/maps/api/geocode", "/maps/"), api("/api/geocode"));
+        assert_eq!(
+            route("/maps/.well-known/wayline-server", "/maps/"),
+            api("/.well-known/wayline-server")
+        );
+        assert_eq!(route("/maps/readyz", "/maps/"), api("/readyz"));
+        assert_eq!(route("/maps/a.js", "/maps/"), site("/a.js"));
+        assert_eq!(route("/maps/apiary.html", "/maps/"), site("/apiary.html"));
+        assert_eq!(route("/elsewhere", "/maps/"), Route::Api(None));
+        assert_eq!(route("/api/geocode", "/"), Route::Api(None));
+        assert_eq!(route("/a.js", "/"), site("/a.js"));
     }
 }
