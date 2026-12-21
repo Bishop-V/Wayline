@@ -80,7 +80,7 @@ On a host that also serves the site, run it at low priority, for example `nice -
 
 ## Main roads
 
-The `main-roads` stage replaces `scripts/prepare-main-roads.mjs` and writes the same tiles: motorways and trunk roads from zoom 3 and primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's `kind` and `kind_detail`, as a PMTiles archive. Ways of one class that share an end are joined before they're simplified, and the result was checked tile by tile against the Node script's. It reads the extract itself, so it needs no Osmium. Files under `site/` in a release are served by `wayline serve` beside the web app at the same path, so this one is `/maps/main-roads.pmtiles`; build the web app with `WAYLINE_MAIN_ROADS=server` so it asks for it. `tiles.rs` holds the vector tile and PMTiles writers the map stages share.
+The `main-roads` stage writes motorways and trunk roads from zoom 3 and primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's `kind` and `kind_detail`, as a PMTiles archive. Ways of one class that share an end are joined before they're simplified, and its output was checked tile by tile against the previous Node implementation. It reads the extract itself, so it needs no Osmium. Files under `site/` in a release are served by `wayline serve` beside the web app at the same path, so this one is `/maps/main-roads.pmtiles`; build the web app with `WAYLINE_MAIN_ROADS=server` so it asks for it. `tiles.rs` holds the vector tile and PMTiles writers the map stages share.
 
 ## Street markings
 
@@ -90,7 +90,7 @@ The `map-details` stage replaces the grid cells of `scripts/prepare-map-details.
 
 ## Basemap
 
-The `basemap` stage replaces `scripts/prepare-basemap.mjs`. With `[data.basemap] source` set, `wayline data sync` runs `pmtiles extract` and `pmtiles verify` from `PATH` (and stops before any stage if `pmtiles` isn't there): from the source, an `https://` archive such as Protomaps' daily world build or a file, it keeps the union of the `boundaries` outlines (downloaded as GeoJSON), or the `bbox`, up to `max_zoom`. Its one input is `basemap.json` in the work folder, which `prepare()` writes from the settings only when they change, so the stage reruns only then, not on every new extract. It owns `site/maps/basemap/` and empties it before each cut; a release keeps its own link to the archive it was made with.
+With `[data.basemap] source` set, the `basemap` stage runs `pmtiles extract` and `pmtiles verify` from `PATH` (and stops before any stage if `pmtiles` isn't there): from the source, an `https://` archive such as Protomaps' daily world build or a file, it keeps the union of the `boundaries` outlines (downloaded as GeoJSON), or the `bbox`, up to `max_zoom`. Its one input is `basemap.json` in the work folder, which `prepare()` writes from the settings only when they change, so the stage reruns only then, not on every new extract. It owns `site/maps/basemap/` and empties it before each cut; a release keeps its own link to the archive it was made with.
 
 ## Places
 

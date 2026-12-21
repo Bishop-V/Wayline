@@ -138,9 +138,9 @@ const trunkColors: Record<string, 'highway' | 'highway_casing_early' | 'highway_
   roads_bridges_major_casing: 'bridges_highway_casing',
 };
 
-/** The zoomed-out highways built by scripts/prepare-main-roads.mjs, which fill in what the basemap leaves out. */
+/** The zoomed-out highways built by wayline data sync, which fill in what the basemap leaves out. */
 export const mainRoadsSource = 'main-roads';
-/** The archive's highest zoom (mainRoadsMaxZoom in scripts/prepare-main-roads.mjs); the map scales it up from there. */
+/** The archive's highest zoom; the map scales it up from there. */
 export const mainRoadsMaxZoom = 8;
 /**
  * Below overviewHighwayZoom these main road layers draw from the main roads archive instead of the basemap, whose

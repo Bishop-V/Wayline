@@ -1,6 +1,5 @@
 //! The `map-assets` stage: the label fonts and the icon sheets the web map draws with, downloaded
-//! from Protomaps' basemap assets, as `scripts/prepare-fonts.mjs` and `scripts/prepare-data.mjs`
-//! fetched them.
+//! from Protomaps' basemap assets.
 //!
 //! Every glyph range of every font stack the map style names is kept, since names in any city can
 //! use any script; a range upstream leaves out gets an empty file, which the map reads as "no
@@ -21,8 +20,7 @@ pub const FONTS_FOLDER: &str = "site/maps/fonts";
 /// The icon sheets, served at `/maps/sprites/`.
 pub const SPRITES_FOLDER: &str = "site/maps/sprites";
 
-/// Every font stack the map style names; `fontStacks` in `scripts/prepare-fonts.mjs`, which a
-/// test keeps the same.
+/// Every font stack the map style names; the native-style test checks that they match.
 pub const FONT_STACKS: [&str; 2] = ["Noto Sans Regular", "Noto Sans Devanagari Regular v1"];
 
 /// How many downloads run at once.

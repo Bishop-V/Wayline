@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
@@ -76,7 +77,9 @@ test('without the archive, the basemap draws every road as before, and main-road
   assert.equal(byId(style.layers, 'roads_bridges_major')?.minzoom, without.overviewHighwayZoom);
 });
 
-test('the map reads the main roads archive up to the zoom the script writes', async () => {
-  const script = await import('../scripts/prepare-main-roads.mjs');
-  assert.equal(withArchive.mainRoadsMaxZoom, script.mainRoadsMaxZoom);
+test('the map reads the main roads archive up to the zoom the server stage writes', async () => {
+  const source = await readFile(new URL('../server/crates/wayline-build/src/stages/main_roads.rs', import.meta.url), 'utf8');
+  const maxZoom = source.match(/pub const MAX_ZOOM: u8 = (\d+);/);
+  assert.ok(maxZoom);
+  assert.equal(withArchive.mainRoadsMaxZoom, Number(maxZoom[1]));
 });
