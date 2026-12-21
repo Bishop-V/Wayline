@@ -49,3 +49,10 @@ test('prepareFonts stops on a server error instead of writing an empty range', a
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('the server build downloads the same font stacks', async () => {
+  const stage = await readFile(new URL('../server/crates/wayline-build/src/stages/map_assets.rs', import.meta.url), 'utf8');
+  const listed = stage.match(/FONT_STACKS: \[&str; \d+\] = \[([^\]]*)\]/)?.[1];
+  assert.ok(listed, 'FONT_STACKS in map_assets.rs');
+  assert.deepEqual([...listed.matchAll(/"([^"]+)"/g)].map(([, name]) => name), fontStacks);
+});

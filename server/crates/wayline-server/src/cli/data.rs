@@ -5,7 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use wayline_build::{
     stage::{Outcome, Stage},
-    stages::{self, Basemap, BasemapPlan},
+    stages::{self, Basemap, BasemapPlan, MapAssets},
     sync::{Extract, Plan, Report, sync},
 };
 use wayline_kit::DataSettings;
@@ -45,11 +45,13 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
     })
 }
 
-/// The stages named in the settings, in the build's order, or every stage. The `basemap`
-/// stage is among them when `[data.basemap]` names a source.
+/// The stages named in the settings, in the build's order, or every stage. The `map-assets`
+/// stage, which downloads the map's fonts and icons, comes after the stages that read the
+/// extract, and the `basemap` stage is last when `[data.basemap]` names a source.
 pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
     let names = &data.stages;
     let mut all = stages::all();
+    all.push(&MapAssets::PROTOMAPS);
     if !data.basemap.source.is_empty() {
         let basemap = &data.basemap;
         // The command runs once and exits, so the stage simply lives as long as it does.
@@ -171,6 +173,7 @@ mod tests {
                 .collect()
         };
         assert!(!names(&data).contains(&"basemap"));
+        assert_eq!(names(&data).last(), Some(&"map-assets"));
         data.basemap.source = "https://build.example.org/20261201.pmtiles".into();
         data.basemap.archive = "area-20261201.pmtiles".into();
         assert_eq!(names(&data).last(), Some(&"basemap"));
