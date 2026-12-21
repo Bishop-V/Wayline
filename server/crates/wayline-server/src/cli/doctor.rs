@@ -24,7 +24,7 @@ use wayline_build::{
     sync::{CURRENT_LINK, MANIFEST_FILE, missing_tools, read_manifest},
 };
 use wayline_kit::{DataSettings, Settings, Shared};
-use wayline_model::ServerKind;
+use wayline_model::{ReadyReport, ServerKind};
 use wayline_server::build_modules;
 
 use super::{data, show, update};
@@ -464,7 +464,7 @@ pub(crate) fn local_address(listen: SocketAddr) -> SocketAddr {
 /// Asks the server running on `listen` for its server document and compares its id.
 pub(crate) async fn check_running(listen: SocketAddr, id: &str) -> Finding {
     let address = local_address(listen);
-    let answer = match timeout(WAIT, fetch(address)).await {
+    let answer = match timeout(WAIT, fetch(address, SERVER_DOCUMENT)).await {
         Ok(Ok(answer)) => answer,
         Ok(Err(FetchError::NotRunning)) | Err(_) => {
             return Finding::new(
@@ -492,10 +492,7 @@ pub(crate) async fn check_running(listen: SocketAddr, id: &str) -> Finding {
         .ok()
         .and_then(|document| document.get("id")?.as_str().map(str::to_owned));
     match answered_id {
-        Some(answered) if answered == id => Finding::new(
-            Level::Ok,
-            format!("the server at {address} is running and answers as {id}"),
-        ),
+        Some(answered) if answered == id => check_ready(address, id).await,
         Some(answered) => Finding::new(
             Level::Problem,
             format!(
@@ -509,6 +506,41 @@ pub(crate) async fn check_running(listen: SocketAddr, id: &str) -> Finding {
     }
 }
 
+/// Asks the running server's `/readyz` whether every module can answer, and names the ones
+/// that can't, with their reasons.
+async fn check_ready(address: SocketAddr, id: &str) -> Finding {
+    let running = format!("the server at {address} is running and answers as {id}");
+    let Ok(Ok((status, body))) = timeout(WAIT, fetch(address, "/readyz")).await else {
+        return Finding::new(
+            Level::Warning,
+            format!("{running}, but /readyz didn't answer"),
+        );
+    };
+    match serde_json::from_str::<ReadyReport>(&body) {
+        Ok(report) if status == 200 && report.ready => {
+            Finding::new(Level::Ok, format!("{running}, and every module is ready"))
+        }
+        Ok(report) if !report.not_ready.is_empty() => {
+            let reasons: Vec<String> = report
+                .not_ready
+                .iter()
+                .map(|module| format!("{}: {}", module.module, module.reason))
+                .collect();
+            Finding::new(
+                Level::Problem,
+                format!(
+                    "{running}, but not every module is ready ({})",
+                    reasons.join("; ")
+                ),
+            )
+        }
+        _ => Finding::new(
+            Level::Problem,
+            format!("{running}, but /readyz answered status {status} without a readiness report"),
+        ),
+    }
+}
+
 #[derive(Debug)]
 enum FetchError {
     NotRunning,
@@ -517,12 +549,12 @@ enum FetchError {
 
 /// A plain HTTP/1.1 request for the server document. The server is local and speaks plain
 /// HTTP, so this needs no HTTP client.
-async fn fetch(address: SocketAddr) -> Result<(u16, String), FetchError> {
+async fn fetch(address: SocketAddr, path: &str) -> Result<(u16, String), FetchError> {
     let mut stream = TcpStream::connect(address)
         .await
         .map_err(|_| FetchError::NotRunning)?;
     let request = format!(
-        "GET {SERVER_DOCUMENT} HTTP/1.1\r\nHost: {address}\r\nAccept: application/json\r\nUser-Agent: wayline-doctor\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nAccept: application/json\r\nUser-Agent: wayline-doctor\r\nConnection: close\r\n\r\n"
     );
     stream
         .write_all(request.as_bytes())
@@ -1069,6 +1101,31 @@ base_path = "/wayline/"
         assert_eq!(found.level, Level::Ok, "{}", found.message);
         let other = check_running(address, "maps.example.org").await;
         assert_eq!(other.level, Level::Problem, "{}", other.message);
+    }
+
+    #[tokio::test]
+    async fn names_the_modules_that_are_not_ready() {
+        let closed = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let valhalla = closed.local_addr().expect("an address");
+        drop(closed);
+        let mut settings = Settings::default();
+        settings.modules.insert(
+            "routing".to_owned(),
+            toml::Table::from_iter([(
+                "valhalla_url".to_owned(),
+                toml::Value::String(format!("http://{valhalla}")),
+            )]),
+        );
+        let address = start(settings).await;
+        let found = check_running(address, "wayline.test").await;
+        assert_eq!(found.level, Level::Problem, "{}", found.message);
+        assert!(found.message.contains("routing: "), "{}", found.message);
+        let ready = check_running(start(Settings::default()).await, "wayline.test").await;
+        assert!(
+            ready.message.ends_with("every module is ready"),
+            "{}",
+            ready.message
+        );
     }
 
     #[tokio::test]

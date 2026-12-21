@@ -150,6 +150,7 @@ After `wayline data sync` publishes a release, send SIGHUP to the running server
 - **The data release**, when `data.folder/current` exists, has a readable `release.json`.
 - **Configured module paths** for `modules.search.index` and `modules.places.store` exist.
 - **The web app**, when `web.root` is set, has an `index.html` in that folder.
+- **The running server** on `server.listen` answers as this id, and its `/readyz` says every module is ready; a module that isn't, such as routing with Valhalla down, is listed with its reason.
 
 Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
 
