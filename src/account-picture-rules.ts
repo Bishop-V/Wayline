@@ -12,12 +12,17 @@ export function accountName(account: Pick<WaylineAccount, 'username' | 'osm'>) {
 
 /** The first letter of a name, as one user-perceived character, in capitals. */
 export function firstLetter(name: string) {
-  const trimmed = name.trim();
-  if (!trimmed) return '?';
-  const first = typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(trimmed)[Symbol.iterator]().next().value?.segment
-    : Array.from(trimmed)[0];
-  return (first ?? '?').toLocaleUpperCase();
+  const first = firstGrapheme(name.trim());
+  if (!first) return '?';
+  // Some letters become two in capitals (ß is SS), and a picture has room for one.
+  return firstGrapheme(first.toLocaleUpperCase()) ?? first;
+}
+
+function firstGrapheme(text: string) {
+  if (!text) return undefined;
+  return typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)[Symbol.iterator]().next().value?.segment
+    : Array.from(text)[0];
 }
 
 /** A background colour that stays the same for one account. */

@@ -177,12 +177,13 @@ pub trait AccountStore: Send + Sync + 'static {
     fn rename_osm(&self, osm: &OsmLink) -> impl Future<Output = StoreResult<()>> + Send;
     /// Removes an account's OpenStreetMap link, and its OpenStreetMap picture with it.
     fn unlink_osm(&self, id: AccountId) -> impl Future<Output = StoreResult<()>> + Send;
-    /// Records which picture an account shows.
+    /// Records which picture an account shows, in one step. The OpenStreetMap picture is
+    /// recorded only while the account has an OpenStreetMap link; answers whether it was.
     fn set_picture(
         &self,
         id: AccountId,
         picture: Picture,
-    ) -> impl Future<Output = StoreResult<()>> + Send;
+    ) -> impl Future<Output = StoreResult<bool>> + Send;
     /// The session with this cookie hash.
     fn session(
         &self,
@@ -523,6 +524,12 @@ impl AccountStore for SqliteStore {
         .bind(now)
         .execute(&mut *tx)
         .await?;
+        // A new link starts from the letter, so a choice left from an earlier link (or from
+        // a service that didn't clear it) never shows another account's picture unasked.
+        sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(LinkOutcome::Linked)
     }
@@ -550,13 +557,29 @@ impl AccountStore for SqliteStore {
         Ok(())
     }
 
-    async fn set_picture(&self, id: AccountId, picture: Picture) -> StoreResult<()> {
-        sqlx::query("UPDATE accounts SET picture = ? WHERE id = ?")
-            .bind(picture.stored())
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+    async fn set_picture(&self, id: AccountId, picture: Picture) -> StoreResult<bool> {
+        // One statement, so an unlink from another browser can't slip in between a check and
+        // the write and leave the OpenStreetMap picture chosen with no link.
+        let done = match picture {
+            Picture::Letter => {
+                sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ?")
+                    .bind(id)
+                    .execute(&self.pool)
+                    .await?
+            }
+            Picture::Osm => {
+                sqlx::query(
+                    "UPDATE accounts SET picture = ? WHERE id = ?
+    AND EXISTS (SELECT 1 FROM osm_links WHERE account_id = ?)",
+                )
+                .bind(picture.stored())
+                .bind(id)
+                .bind(id)
+                .execute(&self.pool)
+                .await?
+            }
+        };
+        Ok(done.rows_affected() > 0)
     }
 
     async fn session(&self, hash: &str) -> StoreResult<Option<StoredSession>> {
@@ -722,6 +745,51 @@ mod tests {
         let again = SqliteStore::open(&file.0).await.expect("opens again");
         assert_eq!(schema_version(&again).await, SCHEMA_VERSION);
         again.pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn the_openstreetmap_picture_needs_a_link_and_a_new_link_starts_from_the_letter() {
+        let store = SqliteStore::in_memory().await.expect("a store");
+        let id = store.create("ada", "hash", 1).await.expect("an account");
+        let picture = |store: &SqliteStore| {
+            let store = store.clone();
+            async move {
+                store
+                    .account(id)
+                    .await
+                    .expect("read")
+                    .expect("found")
+                    .picture
+            }
+        };
+        assert!(!store.set_picture(id, Picture::Osm).await.expect("set"));
+        assert_eq!(picture(&store).await, Picture::Letter);
+
+        let first = OsmLink {
+            id: 1,
+            name: String::from("One"),
+        };
+        store.link_osm(id, &first, 2).await.expect("linked");
+        assert!(store.set_picture(id, Picture::Osm).await.expect("set"));
+        assert_eq!(picture(&store).await, Picture::Osm);
+
+        // A link removed without clearing the choice, as the Node service does it.
+        sqlx::query("DELETE FROM osm_links WHERE account_id = ?")
+            .bind(id)
+            .execute(&store.pool)
+            .await
+            .expect("unlinked");
+        let second = OsmLink {
+            id: 2,
+            name: String::from("Two"),
+        };
+        store.link_osm(id, &second, 3).await.expect("linked again");
+        assert_eq!(picture(&store).await, Picture::Letter);
+
+        assert!(store.set_picture(id, Picture::Osm).await.expect("set"));
+        store.unlink_osm(id).await.expect("unlinked");
+        assert_eq!(picture(&store).await, Picture::Letter);
+        assert!(store.set_picture(id, Picture::Letter).await.expect("set"));
     }
 
     #[tokio::test]

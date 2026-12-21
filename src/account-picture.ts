@@ -8,6 +8,8 @@ import { element } from './ui';
 
 const cacheKey = 'wayline-osm-picture';
 const cacheMs = 24 * 60 * 60 * 1000;
+/** A profile with no picture is asked again sooner, so a newly added one shows within the hour. */
+const noPictureMs = 60 * 60 * 1000;
 type Cached = { id: number; url: string | null; at: number };
 
 /** The account's OpenStreetMap profile page. */
@@ -15,20 +17,29 @@ export function osmProfileUrl(name: string) {
   return `${accountOsmWebsite}/user/${encodeURIComponent(name)}`;
 }
 
+/** Kept in memory too, so the page asks OpenStreetMap once even where storage is off. */
+let remembered: Cached | undefined;
+
+function fresh(cached: Cached | null | undefined, id: number) {
+  return cached?.id === id && Date.now() - cached.at < (cached.url ? cacheMs : noPictureMs) ? cached : undefined;
+}
+
 function readCache(id: number): Cached | undefined {
+  if (fresh(remembered, id)) return remembered;
   try {
-    const cached = JSON.parse(localStorage.getItem(cacheKey) ?? 'null') as Cached | null;
-    if (cached?.id === id && Date.now() - cached.at < cacheMs) return cached;
+    return fresh(JSON.parse(localStorage.getItem(cacheKey) ?? 'null') as Cached | null, id);
   } catch { /* Storage may be off. */ }
   return undefined;
 }
 
 function writeCache(value: Cached) {
+  remembered = value;
   try { localStorage.setItem(cacheKey, JSON.stringify(value)); } catch { /* Storage may be off. */ }
 }
 
-/** Forgets the looked-up picture, for when the person signs out or stops using it. */
+/** Forgets the looked-up picture, for when the person signs out, picks it again or stops using it. */
 export function forgetOsmPicture() {
+  remembered = undefined;
   try { localStorage.removeItem(cacheKey); } catch { /* Storage may be off. */ }
 }
 

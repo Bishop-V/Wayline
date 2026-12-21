@@ -11,7 +11,7 @@ People can have a Wayline account on your server. An account signs in with a use
 
 Once signed in, the account's picture takes the place of **Sign in** at the top right, and opens the Account dialog. The dialog shows the linked OpenStreetMap account with the OpenStreetMap logo, and its name links to that person's profile on openstreetmap.org.
 
-- **Pictures.** An account shows the first letter of its name on a colour, or, if the person chooses it under **Picture**, the picture on their linked OpenStreetMap profile. Only the account's owner sees it. The server keeps just that choice, never an image. With the OpenStreetMap picture chosen, the browser reads the person's public OpenStreetMap profile (at most once a day) and loads the picture from where OpenStreetMap keeps it, which may be Gravatar if the person set that up on OpenStreetMap. Unlinking OpenStreetMap goes back to the letter.
+- **Pictures.** An account shows the first letter of its name on a colour, or, if the person chooses it under **Picture**, the picture on their linked OpenStreetMap profile. Only the account's owner sees it. The server keeps just that choice, never an image. With the OpenStreetMap picture chosen, the browser reads the person's public OpenStreetMap profile (at most once a day) and loads the picture from where OpenStreetMap keeps it, which may be Gravatar if the person set that up on OpenStreetMap. Linking or unlinking OpenStreetMap goes back to the letter.
 
 People can also change their password (which signs out their other devices), sign out, and delete their account. Signing in to OpenStreetMap from a place page to edit it doesn't change which Wayline account is signed in or what it's linked to.
 

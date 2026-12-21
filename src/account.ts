@@ -175,7 +175,9 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     return link;
   }
 
-  function pictureSection(current: WaylineAccount) {
+  /** The picture choice, on servers that keep it: the older Node accounts service sends no `picture`. */
+  function pictureSection(current: WaylineAccount): HTMLElement[] {
+    if (current.picture === undefined) return [];
     const section = element('fieldset', 'account-section account-picture-choice');
     section.append(element('legend', '', 'Picture'));
     const choices: [AccountPicture, string][] = [['letter', 'First letter of your name'], ['osm', 'Your OpenStreetMap picture']];
@@ -192,8 +194,9 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
         if (!input.checked) return;
         section.inert = true;
         setStatus('');
+        // Picking the OpenStreetMap picture again looks it up again, in case it just changed there.
+        forgetOsmPicture();
         setPicture(value).then((result) => {
-          if (value === 'letter') forgetOsmPicture();
           account = result;
           render();
         }, (error: unknown) => {
@@ -208,7 +211,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     section.append(element('p', 'account-note', current.osm
       ? 'Only you see your picture. Wayline keeps just this choice. Your OpenStreetMap picture loads from OpenStreetMap, and changes when you change it there.'
       : 'Only you see your picture. Link OpenStreetMap to use the picture from your profile there.'));
-    return section;
+    return [section];
   }
 
   function osmOnly(current: WaylineAccount) {
@@ -225,7 +228,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     if (current.osm) osm.append(osmProfile(current.osm.name), element('p', '', 'You sign in with it and edit places.'));
     return [
       who(current, `Signed in with OpenStreetMap as ${current.osm?.name ?? 'your OpenStreetMap account'}.`),
-      osm, pictureSection(current), port, signOutButton(current), deleteSection(current),
+      osm, ...pictureSection(current), port, signOutButton(current), deleteSection(current),
     ];
   }
 
@@ -256,7 +259,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
         () => setStatus('Your password is changed, and other devices are signed out.')));
     return [
       who(current, `Signed in as ${current.username}.`),
-      osm, pictureSection(current), password, signOutButton(current), deleteSection(current),
+      osm, ...pictureSection(current), password, signOutButton(current), deleteSection(current),
     ];
   }
 

@@ -15,6 +15,7 @@ test('the letter is the first character of the name, in capitals, in any script'
   assert.equal(firstLetter('東京'), '東');
   assert.equal(firstLetter('नमस्ते'), 'न');
   assert.equal(firstLetter('👩‍🚀 crew'), '👩‍🚀');
+  assert.equal(firstLetter('ßtraße'), 'S');
   assert.equal(firstLetter('   '), '?');
 });
 

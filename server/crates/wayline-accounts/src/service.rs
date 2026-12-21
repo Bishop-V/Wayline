@@ -697,14 +697,12 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
                 ));
             }
         };
-        let account = self.store.account(session.account_id).await?;
-        if picture == Picture::Osm && account.and_then(|account| account.osm).is_none() {
+        if !self.store.set_picture(session.account_id, picture).await? {
             return Err(Refusal::new(
                 400,
                 "Link your OpenStreetMap account first to use its picture.",
             ));
         }
-        self.store.set_picture(session.account_id, picture).await?;
         let account = self.describe(session.account_id).await?;
         Ok(Answer::of(json!({ "account": account })))
     }
