@@ -28,6 +28,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tzf-rs.workspace = true
+url.workspace = true
 wayline-places.workspace = true
 wayline-search.workspace = true
 

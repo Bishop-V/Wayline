@@ -766,7 +766,7 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 
 ## Serving the site from the Wayline server (optional)
 
-From the release after 0.2.0, `wayline serve` can serve the site itself, built by Nix rather than on the server, which replaces `wayline-web.service` (`vite preview`) and the build steps in [5. Build the site](#5-build-the-site). The package has no map files: `wayline data sync` makes the basemap, main roads, street markings, map details, indoor floors, transit lines, area outlines, fonts and icons, the server answers for places, and the map files sync doesn't make yet (such as the photos, reviews and overviews under `maps/`) come from today's build until each moves into data sync. These steps follow [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync).
+From the release after 0.2.0, `wayline serve` can serve the site itself, built by Nix rather than on the server, which replaces `wayline-web.service` (`vite preview`) and the build steps in [5. Build the site](#5-build-the-site). The package has no map files: `wayline data sync` makes the basemap, main roads, street markings, map details, indoor floors, transit lines, area outlines, reviews, fonts and icons, the server answers for places, and the map files sync doesn't make yet (such as the photos and overviews under `maps/`) come from today's build until each moves into data sync. These steps follow [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync).
 
 Before you start:
 
@@ -787,7 +787,7 @@ Before you start:
 
    This leaves `/var/lib/wayline-old-web/maps/`; set `fallback` to its parent, as below. The service must be able to read both folders.
 
-   Files that sync now makes too, such as the fonts, icons, map details, street markings, indoor floors, transit lines and area outlines, can stay: the server serves the data release's copy first. Without the place list the app's own search covers only what the server's index has, and pins, map labels and shared links to places load from the server as the map moves. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
+   Files that sync now makes too, such as the fonts, icons, map details, street markings, indoor floors, transit lines, area outlines and reviews, can stay: the server serves the data release's copy first. Without the place list the app's own search covers only what the server's index has, and pins, map labels and shared links to places load from the server as the map moves. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
 
    When the region's data changes, run `wayline data sync` for map data and `npm run data:prepare -- --pois` for the place catalog that sync doesn't build yet. Build and copy any remaining place files as before.
 2. **Name the site, the old files and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:

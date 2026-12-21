@@ -4,7 +4,7 @@ mod support;
 
 use std::{collections::BTreeMap, fs};
 
-use support::{node, way};
+use support::{node, relation, way};
 use wayline_build::{
     stage::{Context, Stage as _},
     stages::{
@@ -143,4 +143,94 @@ fn the_stage_writes_named_outlines_with_their_place() {
     assert!(town.get("wikidata").is_none());
     assert!(text.ends_with("]}\n"));
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_park_of_the_same_name_joins_its_neighbourhood() {
+    let folder = std::env::temp_dir().join(format!("wayline-area-parks-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("parks.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            node(1, 10.0, 50.0, &[]),
+            node(2, 10.02, 50.0, &[]),
+            node(3, 10.02, 50.02, &[]),
+            node(4, 10.0, 50.02, &[]),
+            node(5, 10.01, 50.01, &[]),
+            node(6, 10.03, 50.01, &[]),
+            node(7, 10.03, 50.03, &[]),
+            node(8, 10.01, 50.03, &[]),
+            node(9, 10.05, 50.05, &[]),
+            node(10, 10.06, 50.05, &[]),
+            node(11, 10.06, 50.06, &[]),
+            node(
+                12,
+                10.015,
+                50.015,
+                &[("leisure", "park"), ("name", "Bowness Park")],
+            ),
+            node(
+                13,
+                10.5,
+                50.5,
+                &[("leisure", "park"), ("name", "Bowness Park")],
+            ),
+            node(
+                14,
+                10.025,
+                50.025,
+                &[("leisure", "park"), ("name", "Bowness")],
+            ),
+            node(15, 10.5, 50.5, &[("leisure", "park"), ("name", "Bowness")]),
+            way(
+                20,
+                &[1, 2, 3, 4, 1],
+                &[("place", "neighbourhood"), ("name", "Bowness")],
+            ),
+            way(
+                21,
+                &[5, 6, 7, 8, 5],
+                &[("leisure", "park"), ("name", "Bowness")],
+            ),
+            way(
+                22,
+                &[9, 10, 11, 9],
+                &[("leisure", "park"), ("name", "Bowness")],
+            ),
+            way(23, &[5, 6, 7, 8, 5], &[]),
+            relation(
+                30,
+                &[(23, "outer")],
+                &[
+                    ("type", "multipolygon"),
+                    ("leisure", "garden"),
+                    ("name", "Elsewhere"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    AreaOutlines.run(&context).expect("the stage runs");
+    let text = fs::read_to_string(context.work_file(AREA_OUTLINES_FILE)).expect("the file");
+    let collection: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+    let features = collection["features"].as_array().expect("features");
+    assert_eq!(features.len(), 1, "{text}");
+    assert_eq!(
+        features[0]["properties"]["relatedLandmarks"],
+        serde_json::json!(["way/21", "node/14"]),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn names_compare_as_the_web_app_compares_them() {
+    use wayline_build::stages::area_outlines::normalize;
+    assert_eq!(normalize("St. Andrew’s Heights"), "st andrews heights");
+    assert_eq!(normalize("  Montréal-Nord "), "montreal nord");
 }
