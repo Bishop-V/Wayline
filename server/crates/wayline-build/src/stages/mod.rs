@@ -41,7 +41,7 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &Addresses,
         &SearchIndex,
         &PlaceStore,
-        &MainRoads,
+        &MainRoads::FROM_EXTRACT,
         &StreetMarkings,
         &MapDetails,
         &Indoor,

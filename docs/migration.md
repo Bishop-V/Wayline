@@ -760,7 +760,7 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 
    Run it with the new settings file: build the system first with `nixos-rebuild build` and pass `--config ./result/etc/wayline/wayline.toml`, or switch and accept that the server restarts on the old paths until the sync finishes.
 3. **Switch and restart:** `nixos-rebuild switch`, then `sudo systemctl restart wayline`.
-4. **After each later sync** that says `current now points at` a new release, restart the server. A sync that says the data is unchanged needs no restart. To go back, point `current` at the older folder in `releases/` and restart.
+4. **After each later sync** that says `current now points at` a new release, run `sudo systemctl reload wayline` (which sends SIGHUP; the server opens the new search index and place store without dropping requests, and published release files are readable by the server user). A sync that says the data is unchanged needs no reload. To go back, point `current` at the older folder in `releases/` and reload.
 
 **Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches in the section above still answer `"found_in": "index"`.
 
@@ -772,7 +772,7 @@ Before you start:
 
 - **Room for the data.** A continent's basemap is about 36 GB, and sync keeps the release being built beside the current one. Put the `[data] folder` on a disk with room for that, such as `/srv/wayline-data` on a data disk, not necessarily the root disk.
 - **Search and places on.** The site leans on the server for search and place pages, so turn on both modules and point them at the data release: `roles = [ "search" "places" ];` on NixOS, or `enabled = true` under `[modules.search]` and `[modules.places]`, with `modules.search.index` at `<data folder>/current/search` and `modules.places.store` at `<data folder>/current/places.sqlite`.
-- **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
+- **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When a local archive already fits the configured `boundaries`/`bbox` and `max_zoom` (or none are set), `wayline data sync` hard-links or copies it directly without running `pmtiles extract` into memory. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
 
 1. **No map files to keep.** Nothing from today's build is needed beside the package. If an earlier version of these steps had you copy `dist/maps` into `/var/lib/wayline-old-web` and list it in `web.fallback`, take it out of `fallback` and delete the folder once the site works without it. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
 2. **Name the site and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:
@@ -792,10 +792,13 @@ Before you start:
        ];
        max_zoom = 15;
      };
+     # Optional: when data.extract is a smaller city/metro extract, point main-roads at a
+     # wider-area .osm.pbf extract or a pre-built .pmtiles archive (local path or https://).
+     # settings.data.main_roads.source = "/srv/data/main-roads.pmtiles";
    };
    ```
 
-   The one-off sync command also needs `pmtiles` on its `PATH`. On NixOS, add it to the host's packages and apply that change before syncing:
+   When `pmtiles extract` needs to run, the sync command also needs `pmtiles` on its `PATH`. On NixOS, add it to the host's packages and apply that change before syncing:
 
    ```nix
    environment.systemPackages = [ pkgs.pmtiles ];
@@ -804,7 +807,7 @@ Before you start:
 
    ```sh
    sudo wayline data sync --config /etc/wayline/wayline.toml
-   sudo systemctl restart wayline
+   sudo systemctl reload wayline
    ```
 
    If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running.

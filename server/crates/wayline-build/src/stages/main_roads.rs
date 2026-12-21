@@ -10,23 +10,29 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    fs,
+    path::{Path, PathBuf},
 };
 
 use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
 
 use crate::{
-    stage::{Context, Stage},
+    fetch::download_cached,
+    stage::{Context, RemoveFileOnDrop, Stage, write_atomically},
     tiles::{
         ArchiveInfo, EXTENT, LineFeature, Tile, clip_line, encode_line_tile, gzip, js_round,
-        lat_of, lon_of, project, simplify, write_pmtiles,
+        lat_of, lon_of, project, read_pmtiles_header, simplify, write_pmtiles,
     },
 };
 
 /// Where the archive goes, inside the work folder. Files under `site/` are served beside the
 /// web app, at the same path under its root.
 pub const MAIN_ROADS_FILE: &str = "site/maps/main-roads.pmtiles";
+/// Where the stage records its configured source, so changing it triggers a rebuild.
+const SOURCE_RECORD_FILE: &str = "main-roads-source.json";
+/// Folder where a remote main-roads source is downloaded.
+const INPUT_FOLDER: &str = "main-roads-input";
 
 /// OpenStreetMap highway values, in drawing order, with the zoom each appears from.
 pub const MAIN_ROAD_CLASSES: [(&str, u8); 3] = [("motorway", 3), ("trunk", 3), ("primary", 7)];
@@ -40,9 +46,53 @@ const BUFFER: f64 = 64.0;
 /// Douglas-Peucker tolerance in screen pixels at each zoom.
 const TOLERANCE_PIXELS: f64 = 0.6;
 
-/// Builds the main roads archive.
-#[derive(Debug, Clone, Copy)]
-pub struct MainRoads;
+/// Builds the main roads archive from `data.extract`, or from a separate `.osm.pbf` or
+/// `.pmtiles` source.
+#[derive(Debug, Clone, Default)]
+pub struct MainRoads {
+    source: Option<String>,
+}
+
+impl MainRoads {
+    /// Builds `main-roads` from the sync's extract.
+    pub const FROM_EXTRACT: Self = Self { source: None };
+
+    /// Builds `main-roads` from a separate `.osm.pbf` extract or pre-built `.pmtiles` archive.
+    pub fn with_source(source: String) -> Self {
+        Self {
+            source: Some(source),
+        }
+    }
+
+    fn is_archive(source: &str) -> bool {
+        let without_fragment = source.split('#').next().unwrap_or(source);
+        let without_query = without_fragment
+            .split('?')
+            .next()
+            .unwrap_or(without_fragment);
+        without_query
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pmtiles"))
+    }
+
+    fn remote_file_name(source: &str) -> &'static str {
+        if Self::is_archive(source) {
+            "main-roads.pmtiles"
+        } else {
+            "main-roads.osm.pbf"
+        }
+    }
+
+    fn resolved_source(&self, context: &Context) -> PathBuf {
+        match &self.source {
+            None => context.extract.clone(),
+            Some(src) if src.starts_with("https://") => context
+                .work_file(INPUT_FOLDER)
+                .join(Self::remote_file_name(src)),
+            Some(src) => PathBuf::from(src),
+        }
+    }
+}
 
 impl Stage for MainRoads {
     fn name(&self) -> &'static str {
@@ -53,8 +103,34 @@ impl Stage for MainRoads {
         1
     }
 
+    fn prepare(&self, context: &Context) -> anyhow::Result<()> {
+        let Some(src) = &self.source else {
+            return Ok(());
+        };
+        if src.starts_with("https://") {
+            let folder = context.work_file(INPUT_FOLDER);
+            download_cached(src, &folder, Self::remote_file_name(src), "source.json")?;
+        }
+        let path = context.work_file(SOURCE_RECORD_FILE);
+        let text = serde_json::to_vec_pretty(&serde_json::json!({ "source": src }))?;
+        if fs::read(&path).ok().as_deref() != Some(text.as_slice()) {
+            fs::create_dir_all(&context.work)?;
+            write_atomically(&path, |part| {
+                fs::write(part, &text)?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        vec![context.extract.clone()]
+        match &self.source {
+            None => vec![context.extract.clone()],
+            Some(_) => vec![
+                context.work_file(SOURCE_RECORD_FILE),
+                self.resolved_source(context),
+            ],
+        }
     }
 
     fn outputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -66,7 +142,13 @@ impl Stage for MainRoads {
     }
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
-        let ways = read_ways(&context.extract)?;
+        let input = self.resolved_source(context);
+        let output = context.work_file(MAIN_ROADS_FILE);
+        if self.source.as_deref().is_some_and(Self::is_archive) {
+            copy_archive(&input, &output)?;
+            return Ok(());
+        }
+        let ways = read_ways(&input)?;
         let mut lines = Vec::new();
         for (index, (name, _)) in MAIN_ROAD_CLASSES.iter().enumerate() {
             let joined = join_ways(&ways[index]);
@@ -78,10 +160,40 @@ impl Stage for MainRoads {
             );
             lines.push(joined);
         }
-        let (tiles, bytes) = write_main_roads(&lines, &context.work_file(MAIN_ROADS_FILE))?;
+        let (tiles, bytes) = write_main_roads(&lines, &output)?;
         tracing::info!(tiles, bytes, "wrote the main roads");
         Ok(())
     }
+}
+
+fn copy_archive(source: &Path, output: &Path) -> anyhow::Result<()> {
+    let header = read_pmtiles_header(source)?;
+    let folder = output.parent().context("main-roads output has no folder")?;
+    fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    let mut part = output.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let _ = fs::remove_file(&part);
+    let _ = fs::remove_file(output);
+    let mut cleanup = RemoveFileOnDrop::new(part.clone());
+    if fs::hard_link(source, output).is_err() {
+        fs::copy(source, &part)
+            .with_context(|| format!("copying {} to {}", source.display(), part.display()))?;
+        fs::File::open(&part)
+            .and_then(|file| file.sync_all())
+            .with_context(|| format!("flushing {}", part.display()))?;
+        fs::rename(&part, output)
+            .with_context(|| format!("moving {} into place", output.display()))?;
+    }
+    cleanup.disarm();
+    tracing::info!(
+        source = %source.display(),
+        min_zoom = header.min_zoom,
+        max_zoom = header.max_zoom,
+        bytes = fs::metadata(output).map(|meta| meta.len()).unwrap_or(0),
+        "copied the main roads archive"
+    );
+    Ok(())
 }
 
 /// A way as longitude, latitude pairs in single precision, as the Node script kept them: far

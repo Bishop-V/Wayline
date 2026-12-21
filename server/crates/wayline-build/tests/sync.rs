@@ -328,3 +328,61 @@ fn tempfolder(name: &str) -> PathBuf {
     fs::create_dir_all(&folder).expect("a test folder");
     folder
 }
+
+#[cfg(unix)]
+#[test]
+fn published_release_makes_private_files_readable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    struct PrivateOutput;
+
+    impl Stage for PrivateOutput {
+        fn name(&self) -> &'static str {
+            "private-output"
+        }
+        fn version(&self) -> u32 {
+            1
+        }
+        fn inputs(&self, context: &Context) -> Vec<PathBuf> {
+            vec![context.extract.clone()]
+        }
+        fn outputs(&self, context: &Context) -> Vec<PathBuf> {
+            vec![context.work_file("secret-mode/file.json")]
+        }
+        fn release_files(&self, context: &Context) -> Vec<PathBuf> {
+            vec![context.work_file("secret-mode")]
+        }
+        fn run(&self, context: &Context) -> anyhow::Result<()> {
+            let dir = context.work_file("secret-mode");
+            fs::create_dir_all(&dir)?;
+            let file = dir.join("file.json");
+            fs::write(&file, b"{}")?;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+            Ok(())
+        }
+    }
+
+    let folder = tempfolder("permissions");
+    let extract = folder.join("region.osm.pbf");
+    write_extract(&extract, "Harbour");
+    let data = folder.join("data");
+    let stage = PrivateOutput;
+    let report = sync(&plan(&data, Extract::File(extract)), &[&stage]).expect("sync");
+    let published_dir = data
+        .join(RELEASES_FOLDER)
+        .join(&report.release)
+        .join("secret-mode");
+    let published_file = published_dir.join("file.json");
+    let dir_mode = fs::metadata(&published_dir)
+        .expect("dir meta")
+        .permissions()
+        .mode();
+    let file_mode = fs::metadata(&published_file)
+        .expect("file meta")
+        .permissions()
+        .mode();
+    assert_eq!(dir_mode & 0o555, 0o555, "dir mode: {dir_mode:o}");
+    assert_eq!(file_mode & 0o444, 0o444, "file mode: {file_mode:o}");
+    let _ = fs::remove_dir_all(&folder);
+}

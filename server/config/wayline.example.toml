@@ -82,7 +82,8 @@ stages = []
 # served at maps/basemap/<archive>. Empty `source` switches the stage off.
 #
 # The archive to cut from: an https:// address, such as https://build.protomaps.com/20261201.pmtiles,
-# or a file on this machine.
+# or a file on this machine. A local archive that already fits the requested area and zoom is
+# hard-linked (or copied) directly without running `pmtiles extract`.
 source = ""
 # The file name, ending in .pmtiles: the `archive` of the basemap the web app was built with
 # (config/basemaps/<name>.json in the repository).
@@ -93,6 +94,12 @@ boundaries = []
 # bbox = [west, south, east, north]
 # The highest zoom to keep; unset keeps every zoom of the source.
 # max_zoom = 15
+
+[data.main_roads]
+# Optional separate source for the `main-roads` stage (a local file or https:// address ending in
+# .osm.pbf or .pmtiles). Useful when `data.extract` is a city or metro extract and zoomed-out
+# highways should cover a wider region. Empty uses `data.extract`.
+source = ""
 
 [web]
 # The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),

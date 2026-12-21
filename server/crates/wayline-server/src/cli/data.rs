@@ -5,7 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use wayline_build::{
     stage::{Outcome, Stage},
-    stages::{self, Basemap, BasemapPlan, MapAssets, PlaceReviews},
+    stages::{self, Basemap, BasemapPlan, MainRoads, MapAssets, PlaceReviews},
     sync::{Extract, Plan, Report, sync},
 };
 use wayline_kit::DataSettings;
@@ -51,6 +51,14 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
 pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
     let names = &data.stages;
     let mut all = stages::all();
+    if !data.main_roads.source.is_empty()
+        && let Some(slot) = all.iter_mut().find(|stage| stage.name() == "main-roads")
+    {
+        let stage: &'static MainRoads = Box::leak(Box::new(MainRoads::with_source(
+            data.main_roads.source.clone(),
+        )));
+        *slot = stage;
+    }
     all.push(&PlaceReviews::MANGROVE);
     all.push(&MapAssets::PROTOMAPS);
     if !data.basemap.source.is_empty() {
@@ -204,5 +212,33 @@ mod tests {
             .map(|_| ())
             .expect_err("an unknown stage");
         assert!(error.contains("roads"), "{error}");
+    }
+
+    #[test]
+    fn main_roads_with_source_stays_in_build_order() {
+        let mut data = DataSettings::default();
+        let default_names: Vec<_> = chosen_stages(&data)
+            .expect("stages")
+            .iter()
+            .map(|stage| stage.name())
+            .collect();
+        data.main_roads.source = "/srv/data/main-roads.pmtiles".into();
+        let configured_names: Vec<_> = chosen_stages(&data)
+            .expect("stages")
+            .iter()
+            .map(|stage| stage.name())
+            .collect();
+        assert_eq!(configured_names, default_names);
+        assert!(configured_names.contains(&"main-roads"));
+        let context = wayline_build::stage::Context {
+            extract: "/tmp/unused.osm.pbf".into(),
+            work: "/tmp/work".into(),
+        };
+        let main_roads = chosen_stages(&data)
+            .expect("stages")
+            .into_iter()
+            .find(|stage| stage.name() == "main-roads")
+            .expect("main-roads stage");
+        assert_eq!(main_roads.inputs(&context).len(), 2);
     }
 }

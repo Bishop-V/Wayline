@@ -310,3 +310,44 @@ fn kinds_alone_or_with_words_narrow_the_results() {
     assert!(by_kind("", &["fuel"], None).is_empty());
     assert!(by_kind("burger", &["cafe"], None).is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn written_index_is_world_readable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let folder = write("world-readable");
+    let mut saw_meta = false;
+    let mut saw_managed = false;
+    let mut saw_version = false;
+    let dir_mode = fs::metadata(&folder)
+        .expect("folder metadata")
+        .permissions()
+        .mode();
+    assert_eq!(dir_mode & 0o555, 0o555, "index folder mode: {dir_mode:o}");
+    for entry in fs::read_dir(&folder).expect("reading index folder") {
+        let entry = entry.expect("entry");
+        let name = entry.file_name();
+        if name == "meta.json" {
+            saw_meta = true;
+        } else if name == ".managed.json" {
+            saw_managed = true;
+        } else if name == "wayline-index.json" {
+            saw_version = true;
+        }
+        let meta = entry.metadata().expect("metadata");
+        let mode = meta.permissions().mode();
+        if meta.is_file() {
+            assert_eq!(
+                mode & 0o444,
+                0o444,
+                "{} mode was {mode:o}",
+                entry.path().display()
+            );
+        }
+    }
+    assert!(saw_meta, "missing meta.json");
+    assert!(saw_managed, "missing .managed.json");
+    assert!(saw_version, "missing wayline-index.json");
+    let _ = fs::remove_dir_all(&folder);
+}

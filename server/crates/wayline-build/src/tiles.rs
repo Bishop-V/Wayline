@@ -463,9 +463,47 @@ pub fn write_pmtiles(
     Ok((addressed, data_offset + data_length))
 }
 
+/// Zoom range and geographic bounds read from a PMTiles v3 header.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PmtilesHeader {
+    /// Lowest zoom level in the archive.
+    pub min_zoom: u8,
+    /// Highest zoom level in the archive.
+    pub max_zoom: u8,
+    /// Bounds as `[west, south, east, north]` in degrees.
+    pub bounds: [f64; 4],
+}
+
+/// Reads the 127-byte header of a PMTiles v3 archive without reading the rest of the file.
+pub fn read_pmtiles_header(path: &Path) -> anyhow::Result<PmtilesHeader> {
+    use std::io::Read as _;
+
+    let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut header = [0_u8; 127];
+    file.read_exact(&mut header)
+        .with_context(|| format!("reading PMTiles header from {}", path.display()))?;
+    anyhow::ensure!(
+        &header[0..7] == b"PMTiles" && header[7] == 3,
+        "{} is not a PMTiles v3 archive",
+        path.display()
+    );
+    let e7 = |start: usize| {
+        let bytes: [u8; 4] = header[start..start + 4].try_into().expect("4 bytes");
+        f64::from(i32::from_le_bytes(bytes)) / 1e7
+    };
+    Ok(PmtilesHeader {
+        min_zoom: header[100],
+        max_zoom: header[101],
+        bounds: [e7(102), e7(106), e7(110), e7(114)],
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{clip_line, js_round, simplify, tile_id};
+    use super::{
+        ArchiveInfo, Tile, clip_line, js_round, read_pmtiles_header, simplify, tile_id,
+        write_pmtiles,
+    };
 
     #[test]
     fn tile_ids_follow_the_pmtiles_curve() {
@@ -491,5 +529,37 @@ mod tests {
         assert_eq!(pieces, vec![vec![[0.0, 5.0], [10.0, 5.0]]]);
         assert_eq!(js_round(-2.5), -2.0);
         assert_eq!(js_round(2.5), 3.0);
+    }
+
+    #[test]
+    fn pmtiles_header_round_trips() {
+        let path = std::env::temp_dir().join(format!(
+            "wayline-pmtiles-header-{}.pmtiles",
+            std::process::id()
+        ));
+        let info = ArchiveInfo {
+            min_zoom: 2,
+            max_zoom: 11,
+            bounds: [-12.5, 41.25, 4.75, 55.5],
+            metadata: serde_json::json!({ "name": "test" }),
+        };
+        write_pmtiles(
+            &path,
+            vec![Tile {
+                z: 2,
+                x: 1,
+                y: 1,
+                data: b"tile".to_vec(),
+            }],
+            &info,
+        )
+        .expect("write pmtiles");
+        let header = read_pmtiles_header(&path).expect("read header");
+        assert_eq!(header.min_zoom, 2);
+        assert_eq!(header.max_zoom, 11);
+        for (got, want) in header.bounds.iter().zip(info.bounds.iter()) {
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
+        }
+        let _ = std::fs::remove_file(&path);
     }
 }

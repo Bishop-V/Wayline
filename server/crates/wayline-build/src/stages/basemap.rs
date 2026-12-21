@@ -7,14 +7,19 @@
 //! whole source. The stage runs only when its settings change: its one input is a file holding
 //! them, written before the runner looks.
 
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     fetch::download_small,
-    stage::{Context, Stage, write_atomically},
+    stage::{Context, RemoveFileOnDrop, Stage, write_atomically},
+    tiles::read_pmtiles_header,
 };
 
 /// Where the basemap goes inside the work folder: served beside the web app at
@@ -24,6 +29,8 @@ pub const BASEMAP_FOLDER: &str = "site/maps/basemap";
 const REQUEST_FILE: &str = "basemap.json";
 /// The largest outline file accepted.
 const OUTLINE_LIMIT: usize = 64 << 20;
+/// Tolerance in degrees when comparing a PMTiles header's bounds to a target box.
+const BOUNDS_TOLERANCE: f64 = 0.01;
 
 /// What to cut, from the `[data.basemap]` settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,6 +64,10 @@ impl Basemap {
     }
 }
 
+fn is_local_source(source: &str) -> bool {
+    !source.starts_with("https://") && !source.starts_with("http://")
+}
+
 impl Stage for Basemap {
     fn name(&self) -> &'static str {
         "basemap"
@@ -81,7 +92,12 @@ impl Stage for Basemap {
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        vec![context.work_file(REQUEST_FILE)]
+        let request = context.work_file(REQUEST_FILE);
+        if is_local_source(&self.plan.source) {
+            vec![request, PathBuf::from(&self.plan.source)]
+        } else {
+            vec![request]
+        }
     }
 
     fn outputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -93,7 +109,15 @@ impl Stage for Basemap {
     }
 
     fn tools(&self) -> &'static [&'static str] {
-        &["pmtiles"]
+        if is_local_source(&self.plan.source)
+            && self.plan.boundaries.is_empty()
+            && self.plan.bbox.is_none()
+            && self.plan.max_zoom.is_none()
+        {
+            &[]
+        } else {
+            &["pmtiles"]
+        }
     }
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
@@ -104,11 +128,55 @@ impl Stage for Basemap {
             fs::remove_dir_all(folder).with_context(|| format!("removing {}", folder.display()))?;
         }
         fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-        let area = self.area(context)?;
         let mut part = output.as_os_str().to_owned();
         part.push(".part");
         let part = PathBuf::from(part);
         let _ = fs::remove_file(&part);
+        let mut cleanup = RemoveFileOnDrop::new(part.clone());
+
+        let mut downloaded_polygons = None;
+        if is_local_source(&self.plan.source) {
+            let source = Path::new(&self.plan.source);
+            let header = read_pmtiles_header(source)?;
+            let zoom_ok = self.plan.max_zoom.is_none_or(|max| header.max_zoom <= max);
+            let area_ok = if !self.plan.boundaries.is_empty() {
+                let polygons = self.fetch_boundaries()?;
+                let fits = polygons_bbox(&polygons)
+                    .is_some_and(|target| bounds_within(header.bounds, target));
+                downloaded_polygons = Some(polygons);
+                fits
+            } else if let Some(bbox) = self.plan.bbox {
+                bounds_within(header.bounds, bbox)
+            } else {
+                true
+            };
+            if zoom_ok && area_ok {
+                tracing::info!(
+                    source = %source.display(),
+                    min_zoom = header.min_zoom,
+                    max_zoom = header.max_zoom,
+                    "using the local basemap directly because it already fits the requested area and zoom"
+                );
+                if fs::hard_link(source, &output).is_err() {
+                    fs::copy(source, &part).with_context(|| {
+                        format!("copying {} to {}", source.display(), part.display())
+                    })?;
+                    fs::File::open(&part)
+                        .and_then(|file| file.sync_all())
+                        .with_context(|| format!("flushing {}", part.display()))?;
+                    fs::rename(&part, &output)
+                        .with_context(|| format!("moving {} into place", output.display()))?;
+                }
+                cleanup.disarm();
+                tracing::info!(
+                    bytes = fs::metadata(&output).map(|meta| meta.len()).unwrap_or(0),
+                    "linked the basemap"
+                );
+                return Ok(());
+            }
+        }
+
+        let area = self.area(context, downloaded_polygons)?;
         let mut extract = Command::new("pmtiles");
         extract
             .arg("extract")
@@ -125,6 +193,7 @@ impl Stage for Basemap {
         )?;
         fs::rename(&part, &output)
             .with_context(|| format!("moving {} into place", output.display()))?;
+        cleanup.disarm();
         tracing::info!(
             bytes = fs::metadata(&output).map(|meta| meta.len()).unwrap_or(0),
             "cut the basemap"
@@ -134,19 +203,31 @@ impl Stage for Basemap {
 }
 
 impl Basemap {
-    /// The `pmtiles extract` option for the area: a region file of the outlines, a box, or the
-    /// whole world.
-    fn area(&self, context: &Context) -> anyhow::Result<String> {
-        if self.plan.boundaries.is_empty() {
-            let [west, south, east, north] =
-                self.plan.bbox.unwrap_or([-180.0, -85.0511, 180.0, 85.0511]);
-            return Ok(format!("--bbox={west},{south},{east},{north}"));
-        }
+    fn fetch_boundaries(&self) -> anyhow::Result<Vec<serde_json::Value>> {
         let mut polygons = Vec::new();
         for url in &self.plan.boundaries {
             let body = download_small(url, OUTLINE_LIMIT)?;
             polygons.extend(outline_polygons(&body).with_context(|| format!("reading {url}"))?);
         }
+        Ok(polygons)
+    }
+
+    /// The `pmtiles extract` option for the area: a region file of the outlines, a box, or the
+    /// whole world.
+    fn area(
+        &self,
+        context: &Context,
+        cached_polygons: Option<Vec<serde_json::Value>>,
+    ) -> anyhow::Result<String> {
+        if self.plan.boundaries.is_empty() {
+            let [west, south, east, north] =
+                self.plan.bbox.unwrap_or([-180.0, -85.0511, 180.0, 85.0511]);
+            return Ok(format!("--bbox={west},{south},{east},{north}"));
+        }
+        let polygons = match cached_polygons {
+            Some(polygons) => polygons,
+            None => self.fetch_boundaries()?,
+        };
         let region = context.work_file("basemap-region.geojson");
         let shape = serde_json::json!({ "type": "MultiPolygon", "coordinates": polygons });
         write_atomically(&region, |part| {
@@ -157,6 +238,38 @@ impl Basemap {
         })?;
         Ok(format!("--region={}", region.display()))
     }
+}
+
+/// Returns true when `archive` fits inside `target`, allowing a small rounding tolerance.
+fn bounds_within(archive: [f64; 4], target: [f64; 4]) -> bool {
+    archive[0] >= target[0] - BOUNDS_TOLERANCE
+        && archive[1] >= target[1] - BOUNDS_TOLERANCE
+        && archive[2] <= target[2] + BOUNDS_TOLERANCE
+        && archive[3] <= target[3] + BOUNDS_TOLERANCE
+}
+
+/// Computes the bounding box `[west, south, east, north]` across GeoJSON polygon coordinates.
+fn polygons_bbox(polygons: &[serde_json::Value]) -> Option<[f64; 4]> {
+    let mut west = f64::INFINITY;
+    let mut south = f64::INFINITY;
+    let mut east = f64::NEG_INFINITY;
+    let mut north = f64::NEG_INFINITY;
+    for polygon in polygons {
+        for ring in polygon.as_array().into_iter().flatten() {
+            for point in ring.as_array().into_iter().flatten() {
+                if let (Some(lon), Some(lat)) = (
+                    point.get(0).and_then(serde_json::Value::as_f64),
+                    point.get(1).and_then(serde_json::Value::as_f64),
+                ) {
+                    west = west.min(lon);
+                    south = south.min(lat);
+                    east = east.max(lon);
+                    north = north.max(lat);
+                }
+            }
+        }
+    }
+    west.is_finite().then_some([west, south, east, north])
 }
 
 /// The polygons of a GeoJSON outline: a Polygon, a MultiPolygon, or a Feature or
