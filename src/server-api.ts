@@ -12,6 +12,7 @@ export type PlaceReviews = components['schemas']['PlaceReviews'];
 export type PlacePhotos = components['schemas']['PlacePhotos'];
 export type PlaceDetails = components['schemas']['PlaceDetails'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
+export type AreaDetails = components['schemas']['AreaDetails'];
 export type OpenState = components['schemas']['OpenState'];
 export type SearchResult = components['schemas']['SearchResult'];
 export type RouteRequestBody = components['schemas']['RouteRequest'];
@@ -188,6 +189,10 @@ export const serverPlacesIn = (server: string | URL, query: { bbox: string; kind
 /** A place's details from `/places/{id}`, with whether it's open now, read in its own time zone. */
 export const serverPlace = (server: string | URL, id: string, options?: Options) =>
   getJson(server, '/api/wayline/v1/places/{id}', { ...options, params: { id } });
+
+/** A country, region, city or neighbourhood with its outline, from `/areas/{id}`. */
+export const serverArea = (server: string | URL, id: string, options?: Options) =>
+  getJson(server, '/api/wayline/v1/areas/{id}', { ...options, params: { id } });
 
 /** A place's reviews from Mangrove, newest first, with a summary of their ratings, from `/places/{id}/reviews`. */
 export const serverPlaceReviews = (server: string | URL, id: string, options?: Options) =>
