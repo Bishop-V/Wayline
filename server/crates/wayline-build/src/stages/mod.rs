@@ -2,6 +2,7 @@
 
 mod addresses;
 mod admin_areas;
+pub mod area_outlines;
 mod area_set;
 pub mod basemap;
 pub mod indoor;
@@ -16,6 +17,7 @@ pub mod street_markings;
 
 pub use addresses::{ADDRESSES_FILE, Addresses};
 pub use admin_areas::{AREAS_FILE, AdminAreas};
+pub use area_outlines::{AREA_OUTLINES_FILE, AreaOutlines};
 pub use basemap::{BASEMAP_FOLDER, Basemap, BasemapPlan};
 pub use indoor::{INDOOR_FILE, Indoor};
 pub use main_roads::{MAIN_ROADS_FILE, MainRoads};
@@ -42,5 +44,6 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &MapDetails,
         &Indoor,
         &RailLines,
+        &AreaOutlines,
     ]
 }

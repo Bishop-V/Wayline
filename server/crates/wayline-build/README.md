@@ -16,6 +16,7 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | `map-details` | The extract | `site/maps/map-details/`: traffic lights, parking lots and aisles, and public restrooms in 0.25° grid cells, with `cells.json` |
 | `indoor` | The extract | `site/maps/indoor.geojson`: rooms, areas and corridors with the floors they are on, for the indoor floors |
 | `rail-lines` | The extract | `site/maps/ctrain.geojson`: the light rail, subway and tram routes, each with its `ref`, `name` and `colour`, for the transit lines layer |
+| `area-outlines` | The extract | `site/maps/areas.geojson`: the outlines of cities, towns, villages (`place` or `admin_level` 6 and 8) and neighbourhoods (`place` or `admin_level` 10 and 11), each with its name, kind, label point and Wikidata item, for the selected-area outline and the nearby neighbourhoods list |
 | `map-assets` | Nothing (downloads) | `site/maps/fonts/` and `site/maps/sprites/`: every glyph range of the map's label fonts and the light and dark icon sheets, from Protomaps' basemap assets. `wayline data sync` runs it; `wayline-build` does not |
 | `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
 
