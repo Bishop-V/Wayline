@@ -766,7 +766,7 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 
 ## Serving the site from the Wayline server (optional)
 
-From the release after 0.2.0, `wayline serve` can serve the site itself, built by Nix rather than on the server, which replaces `wayline-web.service` (`vite preview`) and the build steps in [5. Build the site](#5-build-the-site). The package has no map files: `wayline data sync` makes the basemap, main roads, street markings, map details, indoor floors, transit lines, area outlines, reviews, fonts and icons, the server answers for places, and the map files sync doesn't make yet (such as the photos and overviews under `maps/`) come from today's build until each moves into data sync. These steps follow [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync).
+From the release after 0.2.0, `wayline serve` can serve the site itself, built by Nix rather than on the server, which replaces `wayline-web.service` (`vite preview`) and the build steps in [5. Build the site](#5-build-the-site). The package has no map files: `wayline data sync` makes every map file the site reads (the basemap, main roads, street markings, map details, indoor floors, transit lines, area outlines, reviews, fonts and icons), the server answers for places, and the app reads photos through the server and overviews from Wikipedia as it needs them. These steps follow [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync).
 
 Before you start:
 
@@ -774,30 +774,14 @@ Before you start:
 - **Search and places on.** The site leans on the server for search and place pages, so turn on both modules and point them at the data release: `roles = [ "search" "places" ];` on NixOS, or `enabled = true` under `[modules.search]` and `[modules.places]`, with `modules.search.index` at `<data folder>/current/search` and `modules.places.store` at `<data folder>/current/places.sqlite`.
 - **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
 
-1. **Keep today's map files.** Copy the `maps/` folder of the current build to a folder the service can read, outside `/home`, leaving out the basemap archive, which sync now cuts, and the place list and place details, so the app searches, browses and opens places through the server instead (the `places` and `search` modules need to be on). Running it again later also removes those files from an earlier copy:
-
-   ```sh
-   sudo mkdir -p /var/lib/wayline-old-web
-   sudo rsync -a --delete --delete-excluded \
-     --exclude 'north-america-*.pmtiles' \
-     --exclude 'place-index.json' --exclude 'place-words*' --exclude 'poi-details/' \
-     --exclude 'poi-catalog.json' --exclude 'poi-index.json' --exclude 'places.json' \
-     /srv/data/wayline/dist/maps /var/lib/wayline-old-web/
-   ```
-
-   This leaves `/var/lib/wayline-old-web/maps/`; set `fallback` to its parent, as below. The service must be able to read both folders.
-
-   Files that sync now makes too, such as the fonts, icons, map details, street markings, indoor floors, transit lines, area outlines and reviews, can stay: the server serves the data release's copy first. Without the place list the app's own search covers only what the server's index has, and pins, map labels and shared links to places load from the server as the map moves. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
-
-   When the region's data changes, run `wayline data sync` for map data and `npm run data:prepare -- --pois` for the place catalog that sync doesn't build yet. Build and copy any remaining place files as before.
-2. **Name the site, the old files and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:
+1. **No map files to keep.** Nothing from today's build is needed beside the package. If an earlier version of these steps had you copy `dist/maps` into `/var/lib/wayline-old-web` and list it in `web.fallback`, take it out of `fallback` and delete the folder once the site works without it. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
+2. **Name the site and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:
 
    ```nix
    services.wayline = {
      webApp = inputs.wayline.packages.${pkgs.system}.wayline-web.override { basemap = "north-america"; };
      settings.web = {
        base_path = "/wayline/";   # the path the site is served under, or "/"
-       fallback = [ "/var/lib/wayline-old-web" ];
      };
      settings.data.basemap = {
        source = "https://build.protomaps.com/20261201.pmtiles";   # `source` in config/basemaps/north-america.json
@@ -823,7 +807,7 @@ Before you start:
    sudo systemctl restart wayline
    ```
 
-   If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running. The server won't start if a `fallback` folder is missing.
+   If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running.
 4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla`, the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`), `/api/vehicles` and `/api/transit-alerts`. Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
 
    ```caddy
