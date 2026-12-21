@@ -182,6 +182,10 @@ export const serverAirQuality = (server: string | URL, points: readonly (readonl
 export const serverSearch = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/search', { ...options, query });
 
+/** Places, areas and addresses suggested while typing, from `/search/suggest`. */
+export const serverSearchSuggest = (server: string | URL, query: { q: string; lat?: string; lon?: string; limit?: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/search/suggest', { ...options, query });
+
 /** The places in a box (west,south,east,north), nearest its middle first, optionally only some kinds, from `/places`. */
 export const serverPlacesIn = (server: string | URL, query: { bbox: string; kind?: string; limit?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/places', { ...options, query });

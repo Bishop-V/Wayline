@@ -9,6 +9,7 @@ import {
   serverIsochrones,
   serverMeta,
   serverNavigationRoutes,
+  serverSearchSuggest,
 } from '../src/server-api.ts';
 
 const document = {
@@ -46,6 +47,15 @@ test('reads the well-known server document', async () => {
   const answer = await serverDocument('https://campus.example.edu', { fetch: answering(200, document, seen) });
   assert.equal(seen[0], 'https://campus.example.edu/.well-known/wayline-server');
   assert.equal(answer.kind, 'region');
+});
+
+test('gets typing suggestions from the server with query, position and limit', async () => {
+  const seen: string[] = [];
+  const answer = await serverSearchSuggest('https://maps.example.org/wayline', {
+    q: 'cafe', lat: '51.5', lon: '-0.1', limit: '5',
+  }, { fetch: answering(200, { results: [], attribution: [] }, seen) });
+  assert.equal(seen[0], 'https://maps.example.org/wayline/api/wayline/v1/search/suggest?q=cafe&lat=51.5&lon=-0.1&limit=5');
+  assert.deepEqual(answer.results, []);
 });
 
 test('turns problem answers into ServerProblem', async () => {
