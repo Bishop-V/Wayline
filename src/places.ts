@@ -5,7 +5,8 @@ export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset } from './region';
 import { openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
-import { serverPlace, thisSite } from './server-api';
+import { serverPlace, serverPlacesIn, thisSite } from './server-api';
+import type { PlaceSummary } from './server-api';
 
 export type Point = [number, number];
 export type PlaceBounds = [Point, Point];
@@ -175,6 +176,30 @@ export function placeReference(place: Place) {
   return osmFeature(place) ?? (localPlaceId.test(place.id) ? place.id : undefined);
 }
 
+/** A place's details from this site's server, or nothing when the server doesn't have it or can't be reached. */
+async function serverDetails(osm: string): Promise<Partial<Place> | undefined> {
+  try {
+    const details = await serverPlace(thisSite(), 'osm:' + osm.replace('/', ':'), { signal: AbortSignal.timeout(8000) });
+    const phone = details.contact.phones?.[0];
+    return {
+      osm, name: details.name, kind: details.kind, point: [details.lon, details.lat],
+      ...(details.other_names?.length ? { aliases: details.other_names } : {}),
+      ...(details.address ? { address: details.address } : {}),
+      ...(phone ? { phone } : {}),
+      ...(details.contact.website ? { website: details.contact.website } : {}),
+      ...(details.opening_hours ? { openingHours: details.opening_hours } : {}),
+      ...(details.wheelchair ? { wheelchair: details.wheelchair } : {}),
+      ...(details.cuisine?.length ? { cuisine: details.cuisine.join(';') } : {}),
+      ...(details.religion ? { religion: details.religion } : {}),
+      ...(details.check_date ? { checkDate: details.check_date } : {}),
+      ...(details.last_edited ? { lastEdited: details.last_edited } : {}),
+      ...(details.wikidata ? { wikidata: details.wikidata } : {}),
+    };
+  } catch {
+    return;
+  }
+}
+
 export async function placeDetails(place: Place, includeDetails = true) {
   if (place.id.startsWith('pin:')) return place;
   const data = await loadCatalog();
@@ -184,7 +209,9 @@ export async function placeDetails(place: Place, includeDetails = true) {
   // Only tagged POI records enrich the caller's metadata. The lookup also
   // contains tile-derived records so their original share links resolve.
   if (!match && osm && includeDetails) {
-    // Outside the prepared catalog, read the place's tags from OpenStreetMap itself.
+    // Outside the prepared catalog, ask this site's server, then OpenStreetMap itself.
+    const known = await serverDetails(osm);
+    if (known) return { ...place, ...known, id: place.id };
     const { liveOsmDetails } = await import('./osm-details');
     return { ...place, osm, ...await liveOsmDetails(osm), id: place.id };
   }
@@ -419,14 +446,52 @@ async function indexedBrowse(kinds?: readonly string[], bounds?: PlaceBounds) {
   return ids ? ids.sort((a, b) => a - b).map((id) => places[id]) : places;
 }
 
+/** The widest box the server lists at once, in degrees on each side. */
+const widestServerBox = 2;
+
+/** A place from the server's list of places in a box, as the app keeps places. */
+export function summaryPlace(summary: PlaceSummary): Place | undefined {
+  const [source, type, number] = summary.id.split(':');
+  const osm = source === 'osm' && ['node', 'way', 'relation'].includes(type) && /^[1-9]\d*$/.test(number ?? '') ? `${type}/${number}` : undefined;
+  if (!osm || !Number.isFinite(summary.lon) || !Number.isFinite(summary.lat)) return;
+  return {
+    id: 'osm:' + osm, name: summary.name, kind: summary.kind, point: [summary.lon, summary.lat], osm,
+    ...(summary.opening_hours ? { openingHours: summary.opening_hours } : {}),
+    ...(summary.cuisine?.length ? { cuisine: summary.cuisine.join(';') } : {}),
+    ...(summary.wikidata ? { wikidata: summary.wikidata } : {}),
+  };
+}
+
+/**
+ * The places this site's server has in the bounds, of the given kinds, when the site has no place list of its own.
+ * The box is cut to the server's widest around the centre; nothing when the server can't answer.
+ */
+async function serverBrowse(kinds: readonly string[] | undefined, [[west, south], [east, north]]: PlaceBounds, [lon, lat]: Point) {
+  const half = widestServerBox / 2;
+  const box = [Math.max(west, lon - half, -180), Math.max(south, lat - half, -90), Math.min(east, lon + half, 180), Math.min(north, lat + half, 90)];
+  try {
+    const answer = await serverPlacesIn(thisSite(), {
+      bbox: box.map((value) => value.toFixed(5)).join(','),
+      ...(kinds?.length ? { kind: kinds.slice(0, 50).join(',') } : {}),
+      limit: '500',
+    }, { signal: AbortSignal.timeout(8000) });
+    return answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
+  } catch {
+    return [];
+  }
+}
+
 export async function browseCandidates(query: BrowseQuery, center: Point, { kind, bounds, area }: BrowseOptions = {}) {
   const kinds: readonly string[] | undefined = query.category && categories[query.category].kinds;
   const proximity = proximityTo(center);
   const isOpen = openingStatusAt();
   const limitToNearby = !bounds && !area && (!query.category || query.openNow || query.nearMe || query.near || query.cuisine);
   kind ||= query.kind;
-  const candidates = await indexedBrowse(kind ? [kind] : kinds, area?.bounds ?? bounds
-    ?? (limitToNearby ? nearbyIndexBounds(center, nearbyRadius) : undefined));
+  const searchBounds = area?.bounds ?? bounds ?? (limitToNearby ? nearbyIndexBounds(center, nearbyRadius) : undefined);
+  // A site whose server lists places has no place list of its own; ask the server for the area instead.
+  const local = (await loadCatalog()).places.length > 0;
+  const candidates = local ? await indexedBrowse(kind ? [kind] : kinds, searchBounds)
+    : await serverBrowse(kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
   return candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
     && (!area || area.contains(place.point))
     && (!kind || place.kind === kind)
