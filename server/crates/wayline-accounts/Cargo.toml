@@ -21,7 +21,9 @@ sqlx.workspace = true
 subtle.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+utoipa.workspace = true
 wayline-kit.workspace = true
+wayline-model.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

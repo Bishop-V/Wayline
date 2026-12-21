@@ -1,0 +1,458 @@
+//! Integration tests for the v1 account endpoints under `/account`.
+
+use std::{
+    collections::HashMap,
+    net::{IpAddr, Ipv4Addr},
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header},
+    response::Response,
+};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+use wayline_accounts::{
+    CodeExchange, Config, OsmFailure, OsmServer, OsmUser, Service, SqliteStore, v1_router,
+};
+use wayline_kit::{Private, Visitor};
+
+#[derive(Default)]
+struct FakeOsm {
+    users: Mutex<HashMap<String, OsmUser>>,
+}
+
+impl FakeOsm {
+    fn allow(&self, code: &str, token: &str, id: i64, name: &str) {
+        self.users.lock().expect("lock").insert(
+            format!("{code}:{token}"),
+            OsmUser {
+                id,
+                name: name.to_owned(),
+            },
+        );
+    }
+}
+
+impl OsmServer for FakeOsm {
+    fn available(&self) -> bool {
+        true
+    }
+
+    async fn exchange(&self, exchange: &CodeExchange) -> Result<String, OsmFailure> {
+        let prefix = format!("{}:", exchange.code);
+        self.users
+            .lock()
+            .expect("lock")
+            .keys()
+            .find_map(|key| key.strip_prefix(&prefix).map(str::to_owned))
+            .ok_or(OsmFailure::Refused)
+    }
+
+    async fn user(&self, token: &str) -> Result<OsmUser, OsmFailure> {
+        let suffix = format!(":{token}");
+        self.users
+            .lock()
+            .expect("lock")
+            .iter()
+            .find_map(|(key, user)| key.ends_with(&suffix).then(|| user.clone()))
+            .ok_or(OsmFailure::NoDetails)
+    }
+}
+
+fn temp_db() -> (std::path::PathBuf, std::path::PathBuf) {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "wayline-accounts-v1-{}-{nanos}-{count}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let db = dir.join("accounts.db");
+    (dir, db)
+}
+
+async fn setup() -> (Router, Arc<FakeOsm>, std::path::PathBuf) {
+    let (dir, db) = temp_db();
+    let config = Config {
+        database: db,
+        osm_client_id: String::from("test-client"),
+        secure_cookies: false,
+        ..Config::default()
+    };
+    let store = SqliteStore::open(&config.database)
+        .await
+        .expect("open store");
+    let osm = Arc::new(FakeOsm::default());
+    let osm_clone = Arc::clone(&osm);
+    let service = Arc::new(
+        Service::new(store, SharedOsm(osm_clone), config)
+            .await
+            .expect("service"),
+    );
+    (v1_router(service), osm, dir)
+}
+
+struct SharedOsm(Arc<FakeOsm>);
+
+impl OsmServer for SharedOsm {
+    fn available(&self) -> bool {
+        self.0.available()
+    }
+
+    async fn exchange(&self, exchange: &CodeExchange) -> Result<String, OsmFailure> {
+        self.0.exchange(exchange).await
+    }
+
+    async fn user(&self, token: &str) -> Result<OsmUser, OsmFailure> {
+        self.0.user(token).await
+    }
+}
+
+fn cookie_pair(response: &Response) -> Option<String> {
+    response
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .map(str::to_owned)
+}
+
+async fn json_body(response: Response) -> (StatusCode, String, Option<String>, Value) {
+    let status = response.status();
+    let cache = response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    let set_cookie = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bytes = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let value: Value = serde_json::from_slice(&bytes).expect("json");
+    (status, cache, set_cookie, value)
+}
+
+async fn send(
+    router: &Router,
+    method: Method,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<Value>,
+) -> Response {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let body = match body {
+        Some(value) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(value.to_string())
+        }
+        None => Body::empty(),
+    };
+    let mut req = builder.body(body).expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 10,
+        )))));
+    router.clone().oneshot(req).await.expect("response")
+}
+
+#[tokio::test]
+async fn v1_account_lifecycle_and_password_change() {
+    let (router, _osm, dir) = setup().await;
+
+    // Signed out
+    let (status, cache, _cookie, body) =
+        json_body(send(&router, Method::GET, "/account", None, None).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache, "no-store");
+    assert_eq!(body, json!({ "account": null }));
+
+    // Register
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "Gale", "password": "a long enough password" })),
+    )
+    .await;
+    let cookie_a = cookie_pair(&resp).expect("session cookie");
+    let (status, cache, set_cookie, body) = json_body(resp).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(cache, "no-store");
+    let set_cookie = set_cookie.expect("Set-Cookie header");
+    assert!(set_cookie.contains("Path=/"), "{set_cookie}");
+    assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
+    assert!(set_cookie.contains("SameSite=Lax"), "{set_cookie}");
+    assert_eq!(body["account"]["username"], "Gale");
+    assert_eq!(body["account"]["has_password"], true);
+    assert!(body["account"]["created_at"].is_string());
+
+    // Read current account
+    let (status, _, _, body) =
+        json_body(send(&router, Method::GET, "/account", Some(&cookie_a), None).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["username"], "Gale");
+
+    // Duplicate username -> 409 conflict problem
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "gale", "password": "a long enough password" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let (_, _, _, body) = json_body(resp).await;
+    assert_eq!(body["type"], "/api/wayline/v1/problems/conflict");
+
+    // Sign in second session
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "Gale", "password": "wrong password!" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    let (_, _, _, err) = json_body(resp).await;
+    assert_eq!(err["type"], "/api/wayline/v1/problems/unauthorized");
+
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "Gale", "password": "a long enough password" })),
+    )
+    .await;
+    let cookie_b = cookie_pair(&resp).expect("second cookie");
+    let (status, _, _, body) = json_body(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["username"], "Gale");
+
+    // Change password from session A -> signs out session B
+    let (status, _, _, _) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/password",
+            Some(&cookie_a),
+            Some(json!({
+                "current": "a long enough password",
+                "password": "a brand new password!"
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, _, _, body_b) =
+        json_body(send(&router, Method::GET, "/account", Some(&cookie_b), None).await).await;
+    assert_eq!(body_b["account"], Value::Null);
+
+    // Sign out session A
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account/sessions/current",
+        Some(&cookie_a),
+        None,
+    )
+    .await;
+    let (status, _, set_cookie, body) = json_body(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"], Value::Null);
+    let cleared = set_cookie.expect("cleared cookie");
+    assert!(cleared.contains("Max-Age=0"), "{cleared}");
+    assert!(cleared.contains("Path=/"), "{cleared}");
+
+    // Sign back in with new password and delete account
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "Gale", "password": "a brand new password!" })),
+    )
+    .await;
+    let cookie_c = cookie_pair(&resp).expect("cookie c");
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account",
+        Some(&cookie_c),
+        Some(json!({ "password": "a brand new password!" })),
+    )
+    .await;
+    let (status, _, set_cookie, body) = json_body(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"], Value::Null);
+    assert!(set_cookie.expect("clear").contains("Max-Age=0"));
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn v1_osm_sign_in_credentials_link_and_unlink() {
+    let (router, osm, dir) = setup().await;
+    osm.allow("code-1", "tok-1", 42, "Mapper One");
+    osm.allow("code-2", "tok-2", 99, "Mapper Two");
+
+    // Sign in with OpenStreetMap -> creates OSM-only account
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/osm",
+        None,
+        Some(json!({
+            "server": "https://api.openstreetmap.org",
+            "code": "code-1",
+            "verifier": "verifier-1",
+            "redirect_uri": "https://maps.example.org/osm-login.html",
+            "link": false
+        })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("osm cookie");
+    let (status, _, _, body) = json_body(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["token"], "tok-1");
+    assert_eq!(body["user"]["id"], 42);
+    assert_eq!(body["account"]["has_password"], false);
+    assert_eq!(body["account"]["osm"]["id"], 42);
+
+    // Can't unlink OSM without a password
+    let resp = send(&router, Method::DELETE, "/account/osm", Some(&cookie), None).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Add username and password via PATCH /account
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::PATCH,
+            "/account",
+            Some(&cookie),
+            Some(json!({ "username": "mapper1", "password": "long enough password" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["username"], "mapper1");
+    assert_eq!(body["account"]["has_password"], true);
+    assert_eq!(body["account"]["osm"]["id"], 42);
+
+    // Linking a second OSM account while already linked returns link_error
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/osm",
+            Some(&cookie),
+            Some(json!({
+                "server": "https://api.openstreetmap.org",
+                "code": "code-2",
+                "verifier": "verifier-2",
+                "redirect_uri": "https://maps.example.org/osm-login.html",
+                "link": true
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["link_error"].is_string());
+
+    // Now unlink succeeds
+    let (status, _, _, body) =
+        json_body(send(&router, Method::DELETE, "/account/osm", Some(&cookie), None).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["osm"], Value::Null);
+
+    // OSM-only account can be deleted with an empty body
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/osm",
+        None,
+        Some(json!({
+            "server": "https://api.openstreetmap.org",
+            "code": "code-2",
+            "verifier": "verifier-2",
+            "redirect_uri": "https://maps.example.org/osm-login.html",
+            "link": false
+        })),
+    )
+    .await;
+    let osm_only_cookie = cookie_pair(&resp).expect("osm-only cookie");
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::DELETE,
+            "/account",
+            Some(&osm_only_cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"], Value::Null);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn v1_rejects_cross_site_and_non_json_requests() {
+    let (router, _osm, dir) = setup().await;
+
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/account/sessions")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::from(
+            r#"{"username":"gale","password":"password123"}"#,
+        ))
+        .expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 10,
+        )))));
+    let resp = router.clone().oneshot(req).await.expect("response");
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let (_, _, _, body) = json_body(resp).await;
+    assert_eq!(body["type"], "/api/wayline/v1/problems/forbidden");
+
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/account/sessions")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("username=gale&password=password123"))
+        .expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 10,
+        )))));
+    let resp = router.clone().oneshot(req).await.expect("response");
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -142,3 +142,64 @@ async fn searches_leave_no_words_or_positions_in_the_logs() {
         assert!(!metrics.contains(secret), "{secret} reached the metrics");
     }
 }
+
+#[tokio::test]
+async fn accounts_leave_no_usernames_or_passwords_in_the_logs() {
+    let captured = Captured::default();
+    let _logging = tracing::subscriber::set_default(logging::subscriber(captured.clone()));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "wayline-privacy-acct-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let db = dir.join("accounts.db");
+    let config = format!(
+        "[modules.accounts]\ndatabase = {:?}\nsecure_cookies = false\n",
+        db.to_string_lossy()
+    );
+    let mut settings = Settings::from_toml(&config).expect("valid settings");
+    let modules = build_modules(&mut settings, &Shared::new(), false)
+        .await
+        .expect("accounts builds");
+    let metrics = Arc::new(Metrics::default());
+    let router = router(Arc::new(App::new(
+        settings.server,
+        modules,
+        Arc::clone(&metrics),
+    )));
+
+    let secret_user = "SECRETACCOUNTUSER";
+    let secret_pass = "SECRETPASSWORD12345";
+    for path in [
+        "/api/wayline/v1/account",
+        "/api/wayline/v1/account/sessions",
+    ] {
+        send(
+            &router,
+            Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-forwarded-for", "203.0.113.77")
+                .header(header::USER_AGENT, "SECRETAGENT")
+                .body(Body::from(format!(
+                    r#"{{"username":"{secret_user}","password":"{secret_pass}"}}"#
+                )))
+                .expect("a valid request"),
+        )
+        .await;
+    }
+
+    let logs = captured.text();
+    let metrics = metrics.render();
+    assert!(
+        logs.contains("/api/wayline/v1/account"),
+        "account requests were logged by route: {logs}"
+    );
+    for secret in [secret_user, secret_pass, "203.0.113.77", "SECRETAGENT"] {
+        assert!(!logs.contains(secret), "{secret} reached the logs: {logs}");
+        assert!(!metrics.contains(secret), "{secret} reached the metrics");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

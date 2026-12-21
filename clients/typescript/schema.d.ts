@@ -21,6 +21,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the current account
+         * @description Returns the signed-in account, or `{"account": null}` when signed out. Never cached.
+         */
+        get: operations["get_account"];
+        put?: never;
+        /**
+         * Create a username-and-password account
+         * @description Creates a new Wayline account and sets the session cookie.
+         */
+        post: operations["create_account"];
+        /**
+         * Delete the signed-in account
+         * @description Removes the account, any linked OpenStreetMap identity and all sessions, and clears the
+         *     session cookie. Accounts with a password must send it in the JSON body; OpenStreetMap-only
+         *     accounts may send an empty body.
+         */
+        delete: operations["delete_account"];
+        options?: never;
+        head?: never;
+        /**
+         * Add a username and password to an OpenStreetMap-only account
+         * @description Turns the signed-in OpenStreetMap-only account into a full account while keeping
+         *     OpenStreetMap linked.
+         */
+        patch: operations["update_account"];
+        trace?: never;
+    };
+    "/api/wayline/v1/account/osm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish an OpenStreetMap sign-in or link OpenStreetMap
+         * @description Exchanges the PKCE authorization code with OpenStreetMap, returns the OpenStreetMap access
+         *     token for editing (never stored on the server), and signs in or links the Wayline account.
+         */
+        post: operations["osm_sign_in"];
+        /**
+         * Unlink OpenStreetMap from the signed-in account
+         * @description Requires the account to have a password so the owner can still sign in afterwards.
+         */
+        delete: operations["unlink_osm"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the account password
+         * @description Updates the password and signs out the account's other browser sessions.
+         */
+        post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/account/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a username and password
+         * @description Starts a new browser session and sets the HttpOnly session cookie.
+         */
+        post: operations["create_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/account/sessions/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign out of the current browser session
+         * @description Ends the current session on the server and clears the session cookie.
+         */
+        delete: operations["delete_current_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/air-quality": {
         parameters: {
             query?: never;
@@ -417,6 +537,35 @@ export interface components {
             /** @description Where people sign in. */
             sign_in_url: string;
         };
+        /** @description A Wayline account as returned by the v1 API. */
+        Account: {
+            /** @description When the account was created, in UTC ISO 8601. */
+            created_at: string;
+            /** @description Whether the account has a password set. */
+            has_password: boolean;
+            /**
+             * Format: int64
+             * @description The account's id.
+             */
+            id: number;
+            osm?: components["schemas"]["AccountOsm"] | null;
+            /** @description The username, or `null` for an OpenStreetMap-only account. */
+            username?: string | null;
+        };
+        /** @description A linked OpenStreetMap account. */
+        AccountOsm: {
+            /**
+             * Format: int64
+             * @description The OpenStreetMap user id.
+             */
+            id: number;
+            /** @description The OpenStreetMap display name. */
+            name: string;
+        };
+        /** @description The current signed-in account, or `null` when signed out. */
+        AccountState: {
+            account?: components["schemas"]["Account"] | null;
+        };
         /**
          * @description The answer to `GET /api/wayline/v1/air-quality`: the current air quality index at each
          *     position asked for.
@@ -499,6 +648,13 @@ export interface components {
             /** @description Its name. */
             name: string;
         };
+        /** @description Request body for changing the account password. */
+        ChangePasswordRequest: {
+            /** @description The current password. */
+            current: string;
+            /** @description The new password. */
+            password: string;
+        };
         /** @description How to reach a place, as its map data gives it. */
         Contact: {
             /** @description Its email address. */
@@ -523,6 +679,11 @@ export interface components {
          * @enum {string}
          */
         CoverageType: "MultiPolygon";
+        /** @description Optional request body for deleting the signed-in account. */
+        DeleteAccountRequest: {
+            /** @description The current password, required for accounts that have a password. */
+            password?: string | null;
+        };
         /**
          * @description How distances are written in spoken and banner instructions.
          * @enum {string}
@@ -657,6 +818,29 @@ export interface components {
          * @enum {string}
          */
         OpenStatus: "open" | "closed" | "unknown";
+        /** @description Request body for finishing an OpenStreetMap PKCE sign-in or linking an OpenStreetMap account. */
+        OsmSignInRequest: {
+            /** @description The one-time authorization code returned by OpenStreetMap. */
+            code: string;
+            /** @description When true and already signed in, link the OpenStreetMap account to the current account. */
+            link?: boolean;
+            /** @description The redirect URI registered for this site's sign-in page. */
+            redirect_uri: string;
+            /** @description The OpenStreetMap API base URL used for the sign-in. */
+            server: string;
+            /** @description The PKCE code verifier generated by the client. */
+            verifier: string;
+        };
+        /** @description Response body after finishing an OpenStreetMap sign-in or link. */
+        OsmSignInResponse: {
+            account?: components["schemas"]["Account"] | null;
+            /** @description Why linking was refused, when the sign-in succeeded but linking did not. */
+            link_error?: string | null;
+            /** @description The OpenStreetMap access token, returned to the browser for editing and never stored. */
+            token: string;
+            /** @description The OpenStreetMap user who signed in. */
+            user: components["schemas"]["AccountOsm"];
+        };
         /** @description The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data. */
         PlaceDetails: {
             /** @description Its address on one line, when the map data has one. */
@@ -848,6 +1032,13 @@ export interface components {
             not_ready: components["schemas"]["NotReady"][];
             /** @description True when every switched-on module is ready. */
             ready: boolean;
+        };
+        /** @description Request body for creating a username-and-password account. */
+        RegisterAccountRequest: {
+            /** @description The chosen password. */
+            password: string;
+            /** @description The chosen username (3 to 32 letters, numbers, dots, dashes or underscores). */
+            username: string;
         };
         /**
          * @description What a search result stands for.
@@ -1099,6 +1290,20 @@ export interface components {
          * @enum {string}
          */
         ServerKind: "region" | "overlay";
+        /** @description Request body for adding a username and password to an OpenStreetMap-only account. */
+        SetCredentialsRequest: {
+            /** @description The chosen password. */
+            password: string;
+            /** @description The chosen username. */
+            username: string;
+        };
+        /** @description Request body for signing in with a username and password. */
+        SignInRequest: {
+            /** @description The account password. */
+            password: string;
+            /** @description The account username. */
+            username: string;
+        };
         /** @description Which server an answer came from, so apps can label and merge answers from many servers. */
         Source: {
             /** @description The server's name, for people. */
@@ -1205,6 +1410,517 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerDocument"];
+                };
+            };
+        };
+    };
+    get_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current account, or null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description The new account */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Invalid username or password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Already signed in or username taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many new accounts from this address */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Current password for password accounts; optional for OpenStreetMap-only accounts */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Account deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Malformed JSON body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Wrong password or cross-site request */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCredentialsRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Invalid username or password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Account already has a username or username is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    osm_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OsmSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description OpenStreetMap sign-in completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OsmSignInResponse"];
+                };
+            };
+            /** @description Invalid sign-in request or unsupported OpenStreetMap server */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description OpenStreetMap could not complete the sign-in */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlink_osm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OpenStreetMap unlinked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Account has no password set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Cross-site request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Account has no password yet or invalid new password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Wrong current password or request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Malformed JSON body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Username and password do not match */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many sign-in attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_current_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Cross-site request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
