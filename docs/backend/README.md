@@ -4,6 +4,8 @@
 
 Wayline will move from today's mix of services (Caddy routes, Node scripts, MOTIS, Valhalla and prebuilt files read by the browser) to one Rust program, `wayline-server`, with one versioned API that the web app, the Android app, the iOS app and, much later, desktop apps all use. The goals are the same three for every decision on these pages: **fast, stable and extendable**.
 
+To run a server today, follow [Running a Wayline server](../../server/RUNNING.md).
+
 ## Reading order
 
 | Page | What it answers |
