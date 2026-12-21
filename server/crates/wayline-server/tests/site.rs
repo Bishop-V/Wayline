@@ -227,7 +227,7 @@ async fn files_from_the_current_data_release_come_first() {
 #[tokio::test]
 async fn fallback_folders_fill_in_what_the_app_and_the_release_lack() {
     let (api, _) = server("[modules.probe]\n").await;
-    let root = built_app("fallback");
+    let root = built_app("fallback-folders");
     let old = root.with_file_name(format!("{}-old", root.display()));
     let _ = fs::remove_dir_all(&old);
     fs::create_dir_all(old.join("maps")).expect("a folder");
