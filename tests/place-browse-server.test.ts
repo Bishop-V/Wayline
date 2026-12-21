@@ -21,6 +21,11 @@ const answer = {
   ],
 };
 
+const details = {
+  source: answer.source, id: 'osm:node:10', name: 'Café Estrela', other_names: ['Estrela'], kind: 'cafe', lat: 38.71, lon: -9.16,
+  areas: [], contact: { phones: ['+351 21 000 0000'] }, cuisine: ['coffee_shop'], tags: {}, attribution: [],
+};
+
 before(async () => {
   win = new Window({ url: 'https://wayline.test/' });
   const globals = globalThis as Record<string, unknown>;
@@ -31,7 +36,9 @@ before(async () => {
     const url = String(input);
     asked.push(url);
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    return url.includes('/api/wayline/v1/places?') ? json(200, answer) : json(404, {});
+    if (url.includes('/api/wayline/v1/places?')) return json(200, answer);
+    if (url.includes('/api/wayline/v1/places/osm%3Anode%3A10') || url.includes('/api/wayline/v1/places/osm:node:10')) return json(200, details);
+    return json(404, {});
   };
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
   places = await server.ssrLoadModule('/src/places.ts');
@@ -59,4 +66,23 @@ test('browses the server\'s places when the site has no place list', async () =>
   assert.ok(west < -9.16 && east > -9.16 && south < 38.71 && north > 38.71, request.href);
   assert.ok(east - west <= 2 && north - south <= 2, request.href);
   assert.match(request.searchParams.get('kind')!, /\bcafe\b/);
+});
+
+test('opens a shared place from the server when the site has no place list', async () => {
+  const place = await places.findPlaceByReference('node/10');
+  assert.equal(place?.name, 'Café Estrela');
+  assert.deepEqual(place?.point, [-9.16, 38.71]);
+  assert.equal(place?.phone, '+351 21 000 0000');
+  assert.equal(await places.findPlaceByReference('node/99'), undefined);
+});
+
+test('the map\'s pins come from the server a grid cell at a time', async () => {
+  const index = await places.poiPlaceIndex();
+  assert.equal(index.hasPlaces, false);
+  const arrived = new Promise<void>((resolve) => index.subscribe?.(resolve));
+  assert.deepEqual(index.cell('-184:774'), []);
+  await arrived;
+  assert.equal(index.hasPlaces, true);
+  assert.deepEqual(index.cell('-184:774').map(({ place }) => place.name), ['Café Estrela', 'Harbour Park']);
+  assert.ok(asked.some((url) => url.includes('bbox=-9.20000%2C38.70000%2C-9.15000%2C38.75000') || url.includes('bbox=-9.20000,38.70000,-9.15000,38.75000')), asked.join('\n'));
 });
