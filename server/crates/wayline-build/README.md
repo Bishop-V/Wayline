@@ -13,6 +13,7 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 | `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows and crosswalk points in 0.05° grid cells, with `cells.json` |
+| `map-details` | The extract | `site/maps/map-details/`: traffic lights, parking lots and aisles, and public restrooms in 0.25° grid cells, with `cells.json` |
 | `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
 
 Street interpolation comes next (`addr:interpolation` lines) for streets where only some houses are numbered.
@@ -80,6 +81,8 @@ The `main-roads` stage replaces `scripts/prepare-main-roads.mjs` and writes the 
 ## Street markings
 
 The `street-markings` stage replaces the grid cells of `scripts/prepare-street-markings.mjs` and writes the same features, checked line for line against the script on thousands of generated roads in eight countries: lane lines that stop short of junctions and crosswalks, an arrow in each turn lane before the junction it leads to, and crosswalks mapped only as a point. It reads the extract three times (roads with lane tags and crossing footways; then nodes and every road that meets them) and keeps only those roads, their nodes and the junction counts in memory. Which side people drive on comes from `data/left-driving.json`, the outlines that `@rapideditor/country-coder` (ISC, notice in `licenses/`) marks as driving on the left. The regional `street-markings.geojson` that the Android app and offline packs read still comes from the script, until packs are built here.
+
+The `map-details` stage replaces the grid cells of `scripts/prepare-map-details.mjs` with the same rules and the same output, checked byte for byte against the script for the same features: signals that don't control an ordinary junction are left out and nearby signal nodes become one point per junction (also checked on thousands of generated points), lots underground, on a roof or in a garage are left out, staff-only restrooms are left out, and a restroom mapped as an area becomes a point in its middle. Areas come from closed ways and from multipolygon relations, whose rings it joins from the member ways itself, so it needs no Osmium. It reads the extract three times and keeps only the matching ways and their nodes in memory. The regional `map-details.geojson` that the Android app and offline packs read still comes from the script.
 
 ## Basemap
 

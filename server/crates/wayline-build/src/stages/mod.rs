@@ -5,6 +5,7 @@ mod admin_areas;
 mod area_set;
 pub mod basemap;
 pub mod main_roads;
+pub mod map_details;
 mod place_store;
 mod places;
 mod search_index;
@@ -14,6 +15,7 @@ pub use addresses::{ADDRESSES_FILE, Addresses};
 pub use admin_areas::{AREAS_FILE, AdminAreas};
 pub use basemap::{BASEMAP_FOLDER, Basemap, BasemapPlan};
 pub use main_roads::{MAIN_ROADS_FILE, MainRoads};
+pub use map_details::{MAP_DETAILS_FOLDER, MapDetails};
 pub use place_store::{PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PlaceStore};
 pub use places::{PLACES_FILE, Places};
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
@@ -31,5 +33,6 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &PlaceStore,
         &MainRoads,
         &StreetMarkings,
+        &MapDetails,
     ]
 }

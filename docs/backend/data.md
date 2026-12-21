@@ -21,13 +21,13 @@
 | `addresses` | Places, OpenAddresses | Address points and street interpolation where house numbers are missing |
 | `search-index` | Places, areas, addresses | The server's tantivy index: all names, alternate and multilingual names, prefixes, categories, importance |
 | `place-store` | Places, areas | The read-only SQLite place store with details |
-| `map-details` | OpenStreetMap | The detail files the map already draws (traffic lights, parking, restrooms, indoor), as today's `data:prepare` makes them |
+| `map-details` | OpenStreetMap | Traffic lights, parking lots and aisles, and restrooms in grid cells, as `data:prepare` makes them; indoor maps still come from the script |
 | `routing`, `transit` | OpenStreetMap, timetables | Valhalla tiles and MOTIS data for areas that offer them, as today ([moving a server](../migration.md)) |
 | `packs` | Everything above | One folder per pack with its parts and manifest |
 | `coverage` | Everything above | The coverage manifest |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
 
-The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads` and `street-markings` stages are built (the last two are the first parts of `map-details`), and a `basemap` stage cuts the web app's basemap with `pmtiles` when `[data.basemap]` is set; street interpolation in `addresses` comes later. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
+The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads`, `street-markings` and `map-details` stages are built, and a `basemap` stage cuts the web app's basemap with `pmtiles` when `[data.basemap]` is set; street interpolation in `addresses` comes later. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
 
 A stage that needs an outside program, such as `osmium`, names it, and `data sync` stops before any stage runs when one isn't on `PATH`. Nothing is downloaded or installed but the extract.
 
