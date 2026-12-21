@@ -281,7 +281,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 4],
-          'line-color': ['match', ['get', 'route_short_name'], '201', '#ba2f50', '202', '#255b9f', '#784c78'],
+          'line-color': ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], '#784c78'],
+            ['match', ['get', 'route_short_name'], '201', '#ba2f50', '202', '#255b9f', '#784c78']],
           'line-opacity': 0.9,
         },
       }, 'active-route-outline');
