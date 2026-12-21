@@ -3,7 +3,10 @@
 // any place in the world. Requests are anonymous and only run when someone selects one of these labels.
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { MapArea } from './areas';
+import { normalize } from './place-index-fields';
 import type { Place, PlaceOverview } from './places';
+import { serverArea, serverSearch, thisSite } from './server-api';
+import type { AreaDetails } from './server-api';
 import { apiHeaders, wikidataApi } from './wikimedia-auth';
 
 
@@ -73,18 +76,84 @@ export function boundaryArea(place: Place, types: string[] | undefined, body: { 
   };
 }
 
+/** Whether a point is inside a GeoJSON multipolygon, holes left out. */
+export function insideOutline([lon, lat]: readonly number[], polygons: number[][][][]) {
+  const inRing = (ring: number[][]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  return polygons.some(([outer, ...holes]) => outer && inRing(outer) && !holes.some(inRing));
+}
+
+/** Turns an area from this site's Wayline server into the selected area, if it has an outline. */
+export function serverBoundaryArea(place: Place, details: AreaDetails): MapArea | undefined {
+  const polygons = details.outline?.coordinates;
+  if (!polygons?.length) return;
+  let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const polygon of polygons) {
+    for (const [lon, lat] of polygon[0] ?? []) {
+      west = Math.min(west, lon); east = Math.max(east, lon);
+      south = Math.min(south, lat); north = Math.max(north, lat);
+    }
+  }
+  if (![west, south, east, north].every(Number.isFinite)) return;
+  const [, type, id] = /^osm:(way|relation):(\d+)$/.exec(details.id) ?? [];
+  const osm = type ? `${type}/${id}` : place.osm ?? place.id;
+  const wikidata = details.wikidata && /^Q\d+$/.test(details.wikidata) ? details.wikidata : place.wikidata;
+  return {
+    type: 'Feature',
+    geometry: { type: 'MultiPolygon', coordinates: polygons },
+    bbox: [west, south, east, north],
+    properties: { osm, place: { ...place, osm, wikidata }, labelPoint: place.point },
+  };
+}
+
+/**
+ * The area's outline from this site's Wayline server. A place that knows its OSM area is asked for by that id; a map
+ * label is matched by name among the server's areas near it, and only kept when the label sits inside the outline,
+ * so a namesake elsewhere is never picked. Nothing when the server lacks it or can't be reached.
+ */
+export async function serverAreaFor(place: Place, server: string | URL = thisSite()): Promise<MapArea | undefined> {
+  if (!boundaryLookup(place)) return;
+  const signal = AbortSignal.timeout(8000);
+  try {
+    const known = /^(way|relation)\/(\d+)$/.exec(place.osm ?? '');
+    if (known) return serverBoundaryArea(place, await serverArea(server, `osm:${known[1]}:${known[2]}`, { signal }));
+    const name = normalize(place.name);
+    if (!name) return;
+    const [lon, lat] = place.point;
+    const { results } = await serverSearch(server, { q: place.name, lat: String(lat), lon: String(lon), limit: '5' }, { signal });
+    for (const result of results) {
+      if (result.type !== 'area' || normalize(result.name) !== name) continue;
+      const details = await serverArea(server, result.id, { signal });
+      if (details.outline && insideOutline(place.point, details.outline.coordinates)) return serverBoundaryArea(place, details);
+    }
+  } catch {
+    return;
+  }
+}
+
 const remoteAreas = new Map<string, Promise<MapArea | undefined>>();
 
-/** The boundary of the country, province, state or city under a map label, from OpenStreetMap. */
+/**
+ * The boundary of the country, province, state or city under a map label: from this site's Wayline server when it
+ * has it, or else from OpenStreetMap.
+ */
 export function remoteArea(place: Place) {
   const lookup = boundaryLookup(place);
   if (!lookup) return Promise.resolve(undefined);
   const key = lookup.url.href;
   let area = remoteAreas.get(key);
   if (!area) {
-    area = fetch(lookup.url, { credentials: 'omit' })
-      .then((response) => response.ok ? response.json() : undefined)
-      .then((body) => body ? boundaryArea(place, lookup.types, body) : undefined)
+    area = serverAreaFor(place)
+      .then((found) => found ?? fetch(lookup.url, { credentials: 'omit' })
+        .then((response) => response.ok ? response.json() : undefined)
+        .then((body) => body ? boundaryArea(place, lookup.types, body) : undefined))
       .catch(() => undefined);
     remoteAreas.set(key, area);
     void area.then((found) => { if (!found) remoteAreas.delete(key); });
