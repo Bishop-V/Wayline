@@ -34,6 +34,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- With `[web] base_path` set, the API, `/.well-known/` and the health checks also answer under that path, where the web app asks for them, so a proxy no longer has to strip the path from `/<base>/api/...`.
+- The systemd unit and the NixOS module give the server a writable folder, `/var/lib/wayline`, which is also its working folder, so the accounts database can live there (the default `.data/accounts.db` lands in `/var/lib/wayline/.data/`). The NixOS module's new `readWritePaths` option opens other folders.
 - The rate limiter counts IPv6 visitors by their `/64` network, so one visitor can't get around the limits by changing addresses inside their own network ([#154](https://github.com/Bishop-V/Wayline/pull/154)).
 
 ### Fixed

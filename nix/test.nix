@@ -14,6 +14,7 @@
     services.wayline = {
       enable = true;
       inherit package webApp;
+      roles = [ "accounts" ];
       settings.server.identity = {
         id = "maps.example.org";
         name = "Example Maps";
@@ -35,6 +36,8 @@
     machine.wait_for_open_port(8100)
     machine.succeed("curl --fail -s http://127.0.0.1:8100/healthz")
     machine.succeed("curl --fail -s http://127.0.0.1:8100/readyz")
+    # The accounts database lands in the service's own folder, the only place it can write.
+    machine.succeed("test -s /var/lib/wayline/.data/accounts.db")
     known = machine.succeed("curl --fail -s http://127.0.0.1:8100/.well-known/wayline-server")
     assert "maps.example.org" in known, known
     machine.succeed("curl --fail -s http://127.0.0.1:8101/metrics | grep -q wayline_")

@@ -126,7 +126,7 @@ services.wayline = {
 };
 ```
 
-`settings` takes every key of [config/wayline.example.toml](config/wayline.example.toml), written as Nix. A wrong key or value stops `nixos-rebuild` with the same message `wayline check` gives. Other options: `logLevel`, `memoryMax`, `openFirewall` (off; leave it off when Caddy runs on the host) and `package`. Without the overlay, set `services.wayline.package = wayline.packages.x86_64-linux.wayline`.
+`settings` takes every key of [config/wayline.example.toml](config/wayline.example.toml), written as Nix. A wrong key or value stops `nixos-rebuild` with the same message `wayline check` gives. The service can write only to `/var/lib/wayline`, its working folder, so keep the accounts database there; `readWritePaths` opens other folders. Other options: `logLevel`, `memoryMax`, `openFirewall` (off; leave it off when Caddy runs on the host) and `package`. Without the overlay, set `services.wayline.package = wayline.packages.x86_64-linux.wayline`.
 
 After `nixos-rebuild switch`, `wayline doctor --config /etc/wayline/wayline.toml` lists what to fix before going public.
 
@@ -174,7 +174,7 @@ root = "/var/lib/wayline/web"
 base_path = "/"    # or "/maps/" to serve it under a path
 ```
 
-The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart.
+Under a base path such as `/maps/`, the API, `/.well-known/` and the health checks answer at `/maps/api/...` as well as at `/api/...`, since the web app asks for them beside its page; a proxy in front passes the whole path through unchanged. The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart.
 
 The web app also reads place files that sync doesn't build yet, such as the place list and place details under `maps/`. With no place list there, it browses places by category through the server's `/places` and opens them through `/places/{id}`, so the `places` module needs to be on. Until sync builds these place files, keep them from an older build of the app (made with `npm run data:prepare` and `npm run build`) and list that build's folder in `fallback`; the server tries it after the release and the app, and won't start if it isn't a folder:
 
