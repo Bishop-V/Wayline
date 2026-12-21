@@ -1,5 +1,7 @@
 # Moving a server to the new Wayline setup
 
+A new server needs none of this: [Running a Wayline server](../server/RUNNING.md#the-short-path) sets one up with the `wayline` program alone.
+
 This runbook takes a server that runs the Calgary pilot as it was at commit `d8a381b` to the current setup:
 
 | Change | What it adds on the server | Guide |
@@ -9,10 +11,10 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
-| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms (WAY-75). See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
+| Traffic lights and parking | `wayline data sync` builds map-detail cells from the OpenStreetMap extract. The regional `map-details.geojson` remains for Android and offline packs. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
-| Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
-| Lane lines and crosswalks | A `street-markings/` folder and `street-markings.geojson` built from the OpenStreetMap extract by the `--details` run, then a rebuild. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
+| Main roads when zoomed out | `wayline data sync` builds `main-roads.pmtiles` from the OpenStreetMap extract. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
+| Lane lines and crosswalks | `wayline data sync` builds street-marking cells; the regional `street-markings.geojson` remains for Android and offline packs. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -125,7 +127,7 @@ npm run build
 
 **Check:** `ls dist` shows `index.html`, `osm-login.html` and `offline-assets.json`. Open the site, search for a place and plan a walking route.
 
-**North America basemap.** If the server shows the North America map, build with `WAYLINE_BASEMAP=north-america npm run build` instead. The archive must already be at `.data/basemaps/north-america-20261201.pmtiles` (`node scripts/prepare-north-america.mjs` makes it). A plain `npm run build` empties `dist` and serves the Calgary archive; the North America file itself stays in `.data/basemaps`. With this build `dist/maps` holds a hard link to that file and there is no `offline-assets.json`, because the online map has no offline pack.
+**North America basemap.** If the server shows the North America map, configure its `[data.basemap]` settings and run `wayline data sync`; sync builds the archive in the data release. Build the site with `WAYLINE_DATA=server WAYLINE_BASEMAP=north-america npm run build` so the server serves the basemap. A plain `npm run build` empties `dist` and serves the configured regional archive; the online map has no offline pack.
 
 ## 6. Update Caddy
 
@@ -268,21 +270,59 @@ Other settings are in [transit](transit.md#trip-planning).
 
 ### Accounts in the Rust server
 
-The Rust server has its own accounts module, which reads the same `.data/accounts.db`. It stays off until a `[modules.accounts]` section is added to `wayline.toml`. Leave that section out while the Node accounts service above still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site. When moving over, stop the Node service, add the section with `database` pointing at the same file, restart `wayline`, and point Caddy's `/api/account/*` route at the Rust server.
+The Rust server has its own accounts module, which reads the same `.data/accounts.db` and serves both `/api/account/*` (for the current web app) and `/api/wayline/v1/account` (the versioned API). It stays off until `[modules.accounts]` is added to `wayline.toml` (or `"accounts"` is added to `services.wayline.roles` on NixOS). Leave it off while the Node accounts service still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site.
+
+To move a live server off the Node accounts service:
+
+1. **Stop and disable** the Node accounts service (`npm run accounts`).
+2. **Enable the module** in the server config, pointing `database` at the same SQLite file, setting `osm_client_id` to the same registered app used by the web build, and setting `cookie_path` to the site's public path (for example, `/wayline/` when served behind a proxy under that path). Leaving `osm_client_id` empty keeps browser-only sign-in for editing, without creating or linking a Wayline account.
+
+   On NixOS:
+
+   ```nix
+   services.wayline = {
+     roles = [ "context" "routing" "accounts" ];
+     settings.modules.accounts = {
+       database = "/srv/data/wayline/.data/accounts.db";
+       osm_client_id = "<client id>";
+       cookie_path = "/wayline/";
+     };
+   };
+   ```
+
+   Or in `wayline.toml`:
+
+   ```toml
+   [modules.accounts]
+   database = "/srv/data/wayline/.data/accounts.db"
+   osm_client_id = "<client id>"
+   cookie_path = "/wayline/"
+   ```
+
+3. **Restart** `wayline` (or run `nixos-rebuild switch` on NixOS).
+4. **Point Caddy's `/api/account/*` route** at `127.0.0.1:8100` instead of `127.0.0.1:8099`, then reload Caddy. (`/api/wayline/` already routes to `127.0.0.1:8100`.)
+5. **Check both paths:**
+
+   ```sh
+   curl -s -D - http://127.0.0.1:8100/api/account/me
+   curl -s -D - http://127.0.0.1:8100/api/wayline/v1/account
+   ```
+
+   `/api/account/me` should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. `/api/wayline/v1/account` should answer `200` with `Cache-Control: no-store` and `{"account":null}`.
+
 
 ## Adding traffic lights and parking
 
 The map draws traffic lights and public restrooms (`amenity=toilets`, leaving out private ones) from zoom 17, and parking lots, with faint diagonal stripes, and their aisles from zoom 16. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
 
-1. Make Osmium available for this run. On a NixOS host without it installed, use `nix shell nixpkgs#osmium-tool`, or set `OSMIUM_BIN` to an Osmium binary.
-2. Build the details. On its own, `--details` uses the extract already in `.data` for the region (`<region id>-metro.osm.pbf` if present, otherwise `<region id>.osm.pbf`). To cover every city on the map, give it a wider extract with `--details-extract`, a file or a URL:
+1. Configure the extract and run `wayline data sync`. It builds the map-detail cells for the full extract, without Osmium, and serves them from the current data release.
+2. To build the regional GeoJSON for Android and offline packs, make Osmium available (`nix shell nixpkgs#osmium-tool` on NixOS, or set `OSMIUM_BIN`) and run `npm run data:prepare -- --details`. To cover more than the region, pass a wider extract with `--details-extract`, a file or a URL:
 
    ```sh
    npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   It writes `public/maps/map-details/` (one small file per quarter-degree cell, plus `cells.json`) and the regional `public/maps/map-details.geojson`, and prints how many signalled junctions, restrooms, parking lots and parking aisles it found. The map loads only the cells around the view. `--pois` rebuilds the regional details too, but only from the regional extract, so run `--details-extract` again after a catalog refresh to keep the wider cells current.
-3. Rebuild the site: `npm run build`, or `WAYLINE_BASEMAP=north-america npm run build` for the North America map.
+   It writes only the regional `public/maps/map-details.geojson` and prints how many signalled junctions, restrooms, parking lots and parking aisles it found. `--pois` refreshes this regional file from the regional extract.
 
 **Check:**
 
@@ -299,40 +339,35 @@ With `--details-extract`, the details cover the whole extract. Without it, they 
 
 ## Main roads when zoomed out
 
-Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. The map draws them below zoom 9 from `public/maps/main-roads.pmtiles`, built from an OpenStreetMap extract with Osmium. Without the file, the map works as before, with those gaps.
+Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. `wayline data sync` builds `main-roads.pmtiles` from the configured OpenStreetMap extract and serves it in the current data release. Without the archive, the map works as before, with those gaps.
 
-1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`).
-2. Build the archive from the widest extract the server has. With the North America basemap, use the North America extract; if it is already in `.data` from the traffic lights, give its path instead of the URL:
+1. Configure the widest extract the server has. With the North America basemap, use the North America extract.
+2. Run sync:
 
    ```sh
-   npm run data:prepare -- --main-roads --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   wayline data sync
    ```
 
-   It prints how many ways of each class it joined and how many tiles it wrote. It keeps every main road in memory while it joins them: a test with 300,000 roads and 6 million points took about 6 seconds and 0.5 GB. North America has more, so expect a few minutes and a few gigabytes (not measured yet); check the peak the first time. The file is tens of megabytes. Regional offline packs include it. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
-3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build` for the North America map, then restart the site. The build adds the archive only if the file exists, so rebuild after every new archive.
+   Sync writes `main-roads.pmtiles` into the release and `wayline serve` serves it with the site. A sync after the extract changes rebuilds it.
 
 **Check:**
 
-```sh
-ls -lh public/maps/main-roads.pmtiles
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.pmtiles   # 200
-```
+Check that `current/site/maps/main-roads.pmtiles` exists and that `wayline serve` returns it from `/maps/main-roads.pmtiles`.
 
 Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
 
 ## Adding lane lines and crosswalks
 
-Up close, the map draws a thin line between the lanes of roads that OpenStreetMap tags with a lane count, an arrow in each turn lane before a junction, and crosswalks over the road. Lane lines and arrows come from `public/maps/street-markings/`, built by the same `--details` run as the traffic lights. Without it, the map works as before, with crosswalks over the road but no lane lines or arrows.
+Up close, the map draws a thin line between the lanes of roads that OpenStreetMap tags with a lane count, an arrow in each turn lane before a junction, and crosswalks over the road. `wayline data sync` builds street-marking cells for the web map. The regional `street-markings.geojson` remains generated by the Node command for Android and offline packs.
 
 1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`). It needs `osmium getparents`, which Osmium has had since version 1.13.
-2. Run the details build again from the widest extract the server has; if the extract is already in `.data`, give its path instead of the URL:
+2. To update the regional file for Android and offline packs, make Osmium available and run the details command from the widest extract; if the extract is already in `.data`, give its path instead of the URL:
 
    ```sh
    npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   Besides the traffic lights, it now prints how many stretches of lane lines, lane arrows and crosswalks it drew, and how many grid cells it wrote. It reads the extract twice more: once to keep the roads with lane tags and the crosswalks, and once with `osmium getparents` to find every road that meets them. It holds about 10 bytes for each node of a road with lane tags, and writes a temporary copy of those roads in `.data`. Neither has been measured on North America yet, so check the time, memory and disk the first time.
-3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build`, then restart the site.
+   The command writes the regional file only. Sync builds the web map's cells separately, without Osmium.
 
 **Check:**
 
@@ -354,7 +389,7 @@ Shared code no longer assumes Calgary. The editor, place pages, opening hours, s
 - **Street directions** work wherever Valhalla has tiles. Only transit is held to the region's coverage.
 - **Search** outside the region also offers named places drawn on the visible map.
 - **Transit names, links and feeds** (operator, light rail lines, fares, alerts, live vehicles, line shapes) come from the new `transit` object in `config/region.json`, and featured places from `featured`. `config/motis.yml` takes `{region}` and `{feed}` placeholders, filled from the region when `.data/config.yml` is first written. An existing `.data/config.yml` is left alone.
-- `scripts/prepare-north-america.mjs` is now `scripts/prepare-basemap.mjs <name>`. The old command still works.
+- `wayline data sync` builds the configured basemap in the data release.
 
 **What almaz needs to run**
 
@@ -370,15 +405,13 @@ Shared code no longer assumes Calgary. The editor, place pages, opening hours, s
 2. Optional: traffic lights and parking across North America, as in [Adding traffic lights and parking](#adding-traffic-lights-and-parking). The North America extract is about 18 GB and is the one Valhalla's step 8 already downloads; if it's on disk, give its path instead of the URL.
 
    ```sh
-   nix shell nixpkgs#osmium-tool -c npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
-   WAYLINE_BASEMAP=north-america npm run build
+   wayline data sync
    ```
 
 3. Optional: a world basemap, so the map itself goes beyond North America. The planet archive is about 120 GB (not measured here).
 
    ```sh
-   node scripts/prepare-basemap.mjs world
-   WAYLINE_BASEMAP=world npm run build
+   wayline data sync
    ```
 
    Valhalla still has North America tiles only, so street directions elsewhere need a wider Valhalla build.
@@ -423,7 +456,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/j
 
 ## The full map editor
 
-"Edit the map" (in the menu and on right-click) opens a full map editor for roads, paths, buildings, parks and points, in any city. It talks to OpenStreetMap straight from the browser with the sign-in that's already set up (step 4), so almaz has nothing new to run. Pull main and rebuild:
+"Edit the map" (in the menu and on right-click) opens a full map editor for roads, paths, buildings, parks and points, in any city. It reads OpenStreetMap from the browser with the sign-in that's already set up (step 4), so almaz has nothing new to run. Saving is currently restricted to OpenStreetMap's test server with `?osm=test`; the live map won't accept saves from the full editor. Pull main and rebuild:
 
 ```sh
 cd /srv/data/wayline
@@ -433,7 +466,7 @@ npm run build
 
 No new packages, services or Caddy routes. It is on with `fullEditor: true` in `config/contributions.json`; set it to `false` and rebuild to hide it.
 
-**Check:** open the site, zoom in on any street, open the menu and choose Edit the map. Roads and buildings should be drawn over the map after a moment, and clicking a road should open it in the side panel. To try a save without touching the real map, open the site with `?osm=test` first (see [contributions](contributions.md#trying-edits-on-the-test-server)).
+**Check:** open the site, zoom in on any street, open the menu and choose Edit the map. Roads and buildings should be drawn over the map after a moment, and clicking a road should open it in the side panel. To try saving, open the site with `?osm=test` first (see [contributions](contributions.md#trying-edits-on-the-test-server)).
 
 ## Phone numbers in the local format
 
@@ -558,19 +591,18 @@ Without rebuilding the catalog everything still works; only places inside the re
 
 **Check:** open a café outside the region (or inside it after rebuilding) that tags outdoor seating, Wi-Fi, or reservations on OpenStreetMap. Its Overview shows **Good to know** with one icon line per tagged fact when at least two are present.
 
-## Map letters in every script
+## Map letters in every language
 
-`npm run data:prepare` used to fetch only eight of the 256 glyph ranges of the map font, so labels with letters outside them (for example Vietnamese, or Hindi names in Devanagari) drew with gaps and the browser logged 404s such as `Noto Sans Regular/7680-7935.pbf`. It now fetches every range of every font the map style uses. On a server that already has data, fetch just the fonts, then build as usual (about 500 small files; no Osmium and no catalog rebuild):
+`wayline data sync` fetches every glyph range of every font stack the map style uses, so names with letters outside the Latin ranges (for example Vietnamese or Hindi in Devanagari) draw in full. On a server that already has data, run sync again to update the fonts; it does not need Osmium or a place-catalog rebuild.
 
 ```sh
 cd /srv/data/wayline
 git pull
-npm run data:fonts
-WAYLINE_BASEMAP=north-america npm run build   # or plain npm run build for a regional map
+wayline data sync --config /etc/wayline/wayline.toml
 sudo systemctl restart wayline-web.service   # wayline.service before the Wayline server took that name
 ```
 
-Any later `npm run data:prepare` run fetches missing ranges too, so this step only matters until the next one.
+Sync publishes the fonts with the rest of the map assets.
 
 **Check:** `curl -sI "https://<your site>/wayline/maps/fonts/Noto%20Sans%20Regular/7680-7935.pbf"` answers 200, and the browser console shows no glyph 404s while you pan around a city whose names use accents beyond Western European ones.
 
@@ -600,7 +632,7 @@ The preview server passes `/api/wayline/` and `/.well-known/wayline-server` to `
 
 ## Street routes from the Wayline server
 
-The Wayline server can plan driving, cycling and walking routes through the same Valhalla service the site already runs. Nothing uses it yet: the apps keep calling `/api/valhalla/route` until the server's answers have been compared against it, so turning it on changes nothing for visitors.
+The Wayline server can plan driving, cycling and walking routes through the same Valhalla service the site already runs. The web app now asks it first for street routes, turn-by-turn guidance and travel time areas, and falls back to `/api/valhalla/*` when the routing module isn't on. Keep `/api/valhalla/*` in Caddy until Android also moves over.
 
 To turn it on, add the routing module to the server's settings. Point `valhalla_url` at the Valhalla service if it isn't on the same machine at port 8002:
 
@@ -703,6 +735,137 @@ curl -s 'http://127.0.0.1:8100/api/wayline/v1/places/<id>/photos' | head -c 300
 ```
 
 The search answers with results `"found_in": "index"`, the place page has its `areas` and, when it has opening hours, `open`, and the photos answer a list (empty for a place with no Wikidata item or Commons category). On the site, a place's **Reviews** tab shows the same reviews as `/api/wayline/v1/places/<id>/reviews`, and the browser's network panel shows its photos coming from `/api/wayline/v1/places/<id>/photos`, not from the browser asking Wikidata and Commons.
+
+## Building the data with `wayline data sync`
+
+From the release after 0.2.0, `wayline data sync` replaces running `wayline-build` by hand. It reads the extract and the data folder from the settings, rebuilds only what changed, and points `current` at a finished release folder, so the server never reads a half-built index. These steps follow [Search and place pages from the Wayline server](#search-and-place-pages-from-the-wayline-server).
+
+1. **Add the data settings** in the host's configuration, and point the modules at `current`:
+
+   ```nix
+   services.wayline.settings = {
+     data.folder = "/var/lib/wayline-data";
+     data.extract = "/srv/data/wayline/.data/<region id>.osm.pbf";   # or data.extract_url = "https://...";
+     modules.search.index = "/var/lib/wayline-data/current/search";
+     modules.places.store = "/var/lib/wayline-data/current/places.sqlite";
+   };
+   ```
+
+   Don't `nixos-rebuild switch` yet: the server won't start until `current` exists.
+2. **Run the first sync.** The stages already built in `/var/lib/wayline-data` by `wayline-build` sit beside the new `work/` folder and aren't reused, so this one builds everything once. Once it finishes, the old `search/`, `places.sqlite`, `*.jsonl` and `stages.json` at the top of the folder can be removed.
+
+   ```sh
+   sudo nice -n 19 ionice -c 3 wayline data sync --config /etc/wayline/wayline.toml
+   ```
+
+   Run it with the new settings file: build the system first with `nixos-rebuild build` and pass `--config ./result/etc/wayline/wayline.toml`, or switch and accept that the server restarts on the old paths until the sync finishes.
+3. **Switch and restart:** `nixos-rebuild switch`, then `sudo systemctl restart wayline`.
+4. **After each later sync** that says `current now points at` a new release, restart the server. A sync that says the data is unchanged needs no restart. To go back, point `current` at the older folder in `releases/` and restart.
+
+**Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches in the section above still answer `"found_in": "index"`.
+
+## Serving the site from the Wayline server (optional)
+
+From the release after 0.2.0, `wayline serve` can serve the site itself, built by Nix rather than on the server, which replaces `wayline-web.service` (`vite preview`) and the build steps in [5. Build the site](#5-build-the-site). The package has no map files: `wayline data sync` makes every map file the site reads (the basemap, main roads, street markings, map details, indoor floors, transit lines, area outlines, reviews, fonts and icons), the server answers for places, and the app reads photos through the server and overviews from Wikipedia as it needs them. These steps follow [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync).
+
+Before you start:
+
+- **Room for the data.** A continent's basemap is about 36 GB, and sync keeps the release being built beside the current one. Put the `[data] folder` on a disk with room for that, such as `/srv/wayline-data` on a data disk, not necessarily the root disk.
+- **Search and places on.** The site leans on the server for search and place pages, so turn on both modules and point them at the data release: `roles = [ "search" "places" ];` on NixOS, or `enabled = true` under `[modules.search]` and `[modules.places]`, with `modules.search.index` at `<data folder>/current/search` and `modules.places.store` at `<data folder>/current/places.sqlite`.
+- **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
+
+1. **No map files to keep.** Nothing from today's build is needed beside the package. If an earlier version of these steps had you copy `dist/maps` into `/var/lib/wayline-old-web` and list it in `web.fallback`, take it out of `fallback` and delete the folder once the site works without it. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
+2. **Name the site and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:
+
+   ```nix
+   services.wayline = {
+     webApp = inputs.wayline.packages.${pkgs.system}.wayline-web.override { basemap = "north-america"; };
+     settings.web = {
+       base_path = "/wayline/";   # the path the site is served under, or "/"
+     };
+     settings.data.basemap = {
+       source = "https://build.protomaps.com/20261201.pmtiles";   # `source` in config/basemaps/north-america.json
+       archive = "north-america-20261201.pmtiles";               # its `archive`
+       boundaries = [
+         "https://download.geofabrik.de/north-america.geojson"
+         "https://download.geofabrik.de/central-america.geojson"
+       ];
+       max_zoom = 15;
+     };
+   };
+   ```
+
+   The one-off sync command also needs `pmtiles` on its `PATH`. On NixOS, add it to the host's packages and apply that change before syncing:
+
+   ```nix
+   environment.systemPackages = [ pkgs.pmtiles ];
+   ```
+3. **Sync the data.** Use the settings file generated from this configuration, including its `[data]` and `[data.basemap]` settings. After switching, that is `/etc/wayline/wayline.toml`:
+
+   ```sh
+   sudo wayline data sync --config /etc/wayline/wayline.toml
+   sudo systemctl restart wayline
+   ```
+
+   If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running.
+4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla`, the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`), `/api/vehicles` and `/api/transit-alerts`. Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
+
+   ```caddy
+   {
+   	servers {
+   		trusted_proxies static private_ranges
+   		# Behind cloudflared, the visitor's address comes from Cloudflare's header.
+   		client_ip_headers Cf-Connecting-IP X-Forwarded-For
+   	}
+   }
+
+   example.org {
+   	@valhalla path /wayline/api/valhalla/route /wayline/api/valhalla/status /wayline/api/valhalla/isochrone
+   	handle @valhalla {
+   		uri strip_prefix /wayline/api/valhalla
+   		reverse_proxy 127.0.0.1:8002
+   	}
+
+   	@journeys path /wayline/api/v1/geocode /wayline/api/v1/reverse-geocode /wayline/api/v6/plan /wayline/api/v6/stoptimes
+   	handle @journeys {
+   		uri strip_prefix /wayline
+   		reverse_proxy 127.0.0.1:8097
+   	}
+
+   	# /wayline/api/vehicles and /wayline/api/transit-alerts as in config/Caddyfile, with `root` set to the old site's .data/realtime
+
+   	handle {
+   		reverse_proxy 127.0.0.1:8100 {
+   			header_up X-Forwarded-For {client_ip}
+   		}
+   	}
+   }
+   ```
+
+   Drop the `/wayline` parts for a site at `/`. The server counts each visitor by the last address in `X-Forwarded-For`; without `client_ip_headers` and `header_up X-Forwarded-For {client_ip}`, a site behind cloudflared puts every visitor in one rate-limit bucket.
+5. **Run MOTIS on its own.** If MOTIS ran under the old site's service (`npm run routing` or `vite preview`), give it a unit of its own first, so stopping the old site doesn't stop transit trip plans. It runs `motis server` in the folder that `npm run data:prepare -- --routing` built (`.data`, or `.data/metro` for the metro graph):
+
+   ```ini
+   # /etc/systemd/system/motis.service
+   [Unit]
+   Description=MOTIS transit routing
+   After=network-online.target
+
+   [Service]
+   WorkingDirectory=/srv/data/wayline/.data
+   ExecStart=/srv/data/wayline/.data/tools/motis server
+   Restart=on-failure
+   DynamicUser=yes
+   ReadWritePaths=/srv/data/wayline/.data
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   On NixOS, write the same as `systemd.services.motis`. Use the paths of your checkout and of the `motis` that `npm run tools:install` put there. Start it with `sudo systemctl enable --now motis` and check that `curl -s "http://127.0.0.1:8097/api/v1/geocode?text=station"` answers.
+6. **Stop the old service** once the site works through the server: `sudo systemctl disable --now wayline-web`.
+
+**Check:** the site loads, the map draws at every zoom (the browser's network panel shows `206` answers for `maps/basemap/north-america-20261201.pmtiles` and `maps/main-roads.pmtiles`), a search works, a place page opens with its details, and reloading a place's link opens the app. Going back is starting `wayline-web` again and restoring the Caddy block.
 
 ## Not covered here
 

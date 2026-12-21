@@ -3,8 +3,9 @@
 import settings from '../config/map-layers.json';
 import contribute from '../config/contribute.json';
 import { iso1A2Code } from '@rapideditor/country-coder';
+import type { FeatureCollection } from 'geojson';
 import type { Point } from './places';
-import { serverAirQuality, thisSite } from './server-api';
+import { ServerProblem, ServerUnreachable, serverAirQuality, serverIsochrones, thisSite } from './server-api';
 
 export type MapType = 'default' | 'satellite';
 export type MapDetail = 'transit' | 'traffic' | 'biking' | 'terrain' | 'streetPhotos' | 'wildfires' | 'airQuality';
@@ -205,4 +206,43 @@ export function isochroneRequest([lon, lat]: Point, mode: TravelMode, minutes: T
     denoise: 0.6,
     generalize: mode === 'CAR' ? 120 : 30,
   };
+}
+
+/**
+ * Fetches a travel time polygon from the Wayline server (`/api/wayline/v1/isochrones`), falling
+ * back to the legacy `/api/valhalla/isochrone` proxy when the server has no routing module.
+ */
+export async function fetchTravelTimeArea(
+  point: Point,
+  mode: TravelMode,
+  minutes: TravelMinutes,
+  signal?: AbortSignal,
+  fetchImpl?: typeof fetch,
+): Promise<FeatureCollection> {
+  const site = thisSite();
+  try {
+    const answer = await serverIsochrones(
+      site,
+      { mode: mode === 'WALK' ? 'walk' : 'drive', center: point, minutes: [minutes] },
+      { signal, fetch: fetchImpl },
+    );
+    return { type: 'FeatureCollection', features: answer.features as unknown as FeatureCollection['features'] };
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+    if (error instanceof ServerProblem) {
+      if (error.slug === 'outside-coverage' || error.slug === 'no-route') throw new Error('outside');
+      if (error.slug !== 'not-found' && error.slug !== 'module-disabled') throw new Error('unavailable');
+    } else if (!(error instanceof ServerUnreachable)) {
+      throw error;
+    }
+  }
+  const send = fetchImpl ?? fetch;
+  const response = await send(new URL('api/valhalla/isochrone', site), {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(isochroneRequest(point, mode, minutes)),
+  });
+  const type = response.headers.get('content-type') ?? '';
+  if (!response.ok || !type.includes('json')) throw new Error(response.status === 400 ? 'outside' : 'unavailable');
+  return await response.json() as FeatureCollection;
 }

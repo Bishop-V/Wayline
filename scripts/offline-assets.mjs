@@ -6,7 +6,9 @@ import { preparePoiAssets } from './prepare-poi-assets.mjs';
 
 const root = 'dist';
 // Any online basemap (WAYLINE_BASEMAP=north-america or world) is too large for an offline pack.
-const onlineOnly = Boolean(process.env.WAYLINE_BASEMAP);
+// A build for a server that serves its own map data (WAYLINE_DATA=server) has no map files to pack.
+const serverData = process.env.WAYLINE_DATA === 'server';
+const onlineOnly = serverData || Boolean(process.env.WAYLINE_BASEMAP);
 const files = ['index.html', 'offline-worker.js', 'manifest.webmanifest', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'];
 const sourcePlaceFiles = new Set(['poi-catalog.json', 'poi-index.json', 'places.json'].map((file) => join(root, 'maps', file)));
 const cellDirectories = new Set(['map-details', 'street-markings'].map((name) => join(root, 'maps', name)));
@@ -28,7 +30,7 @@ async function collect(directory) {
 try {
   await collect(join(root, 'assets'));
   await collect(join(root, 'icons'));
-  await preparePoiAssets(join(root, 'maps'));
+  if (!serverData) await preparePoiAssets(join(root, 'maps'));
   if (!onlineOnly) {
     await collect(join(root, 'maps'));
     if (!files.some((file) => file.endsWith('.pmtiles'))) throw new Error('Archive not found');

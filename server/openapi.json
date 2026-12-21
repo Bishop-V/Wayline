@@ -31,6 +31,603 @@
         }
       }
     },
+    "/api/wayline/v1/account": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Read the current account",
+        "description": "Returns the signed-in account, or `{\"account\": null}` when signed out. Never cached.",
+        "operationId": "get_account",
+        "responses": {
+          "200": {
+            "description": "The current account, or null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Create a username-and-password account",
+        "description": "Creates a new Wayline account and sets the session cookie.",
+        "operationId": "create_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid username or password",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already signed in or username taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many new accounts from this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Delete the signed-in account",
+        "description": "Removes the account, any linked OpenStreetMap identity and all sessions, and clears the\nsession cookie. Accounts with a password must send it in the JSON body; OpenStreetMap-only\naccounts may send an empty body.",
+        "operationId": "delete_account",
+        "requestBody": {
+          "description": "Current password for password accounts; optional for OpenStreetMap-only accounts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeleteAccountRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Wrong password or cross-site request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Add a username and password to an OpenStreetMap-only account",
+        "description": "Turns the signed-in OpenStreetMap-only account into a full account while keeping\nOpenStreetMap linked.",
+        "operationId": "update_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCredentialsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid username or password",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already has a username or username is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/osm": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Finish an OpenStreetMap sign-in or link OpenStreetMap",
+        "description": "Exchanges the PKCE authorization code with OpenStreetMap, returns the OpenStreetMap access\ntoken for editing (never stored on the server), and signs in or links the Wayline account.",
+        "operationId": "osm_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OsmSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OpenStreetMap sign-in completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OsmSignInResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid sign-in request or unsupported OpenStreetMap server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "OpenStreetMap could not complete the sign-in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Unlink OpenStreetMap from the signed-in account",
+        "description": "Requires the account to have a password so the owner can still sign in afterwards.",
+        "operationId": "unlink_osm",
+        "responses": {
+          "200": {
+            "description": "OpenStreetMap unlinked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Account has no password set",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-site request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/password": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Change the account password",
+        "description": "Updates the password and signs out the account's other browser sessions.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Account has no password yet or invalid new password",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Wrong current password or request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/sessions": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Sign in with a username and password",
+        "description": "Starts a new browser session and sets the HttpOnly session cookie.",
+        "operationId": "create_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Username and password do not match",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-in attempts",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/sessions/current": {
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Sign out of the current browser session",
+        "description": "Ends the current session on the server and clears the session cookie.",
+        "operationId": "delete_current_session",
+        "responses": {
+          "200": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-site request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/air-quality": {
       "get": {
         "tags": [
@@ -320,6 +917,69 @@
             "description": "The OpenAPI description of this API",
             "content": {
               "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/places": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "summary": "Places in an area",
+        "description": "The places from this server's map data inside a box, nearest its middle first, with what a\nmap or a list needs to show and filter them: name, kind, position, opening hours, cuisine.\n`kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says\nwhether it had others, farther from the middle. Ids open with `GET /places/{id}`.",
+        "operationId": "places_in_area",
+        "parameters": [
+          {
+            "name": "bbox",
+            "in": "query",
+            "description": "The box: west,south,east,north in degrees, at most 2 degrees on each side",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Kinds to keep, separated by commas, such as `cafe,restaurant`; any kind when missing",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most places, 1 to 500; 200 when missing",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The places, nearest the middle of the box first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesInArea"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A missing or invalid `bbox`, `kind` or `limit`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
             }
           }
         }
@@ -1019,6 +1679,84 @@
         ],
         "description": "Who may use a server."
       },
+      "Account": {
+        "type": "object",
+        "description": "A Wayline account as returned by the v1 API.",
+        "required": [
+          "id",
+          "has_password",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "When the account was created, in UTC ISO 8601."
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "Whether the account has a password set."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The account's id."
+          },
+          "osm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountOsm",
+                "description": "The linked OpenStreetMap account, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The username, or `null` for an OpenStreetMap-only account."
+          }
+        }
+      },
+      "AccountOsm": {
+        "type": "object",
+        "description": "A linked OpenStreetMap account.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The OpenStreetMap user id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The OpenStreetMap display name."
+          }
+        }
+      },
+      "AccountState": {
+        "type": "object",
+        "description": "The current signed-in account, or `null` when signed out.",
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account",
+                "description": "The signed-in account, or `null`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "AirQuality": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/air-quality`: the current air quality index at each\nposition asked for.",
@@ -1190,6 +1928,24 @@
           }
         }
       },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "description": "Request body for changing the account password.",
+        "required": [
+          "current",
+          "password"
+        ],
+        "properties": {
+          "current": {
+            "type": "string",
+            "description": "The current password."
+          },
+          "password": {
+            "type": "string",
+            "description": "The new password."
+          }
+        }
+      },
       "Contact": {
         "type": "object",
         "description": "How to reach a place, as its map data gives it.",
@@ -1254,6 +2010,19 @@
         "enum": [
           "MultiPolygon"
         ]
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "description": "Optional request body for deleting the signed-in account.",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The current password, required for accounts that have a password."
+          }
+        }
       },
       "DistanceUnits": {
         "type": "string",
@@ -1549,6 +2318,74 @@
           "closed",
           "unknown"
         ]
+      },
+      "OsmSignInRequest": {
+        "type": "object",
+        "description": "Request body for finishing an OpenStreetMap PKCE sign-in or linking an OpenStreetMap account.",
+        "required": [
+          "server",
+          "code",
+          "verifier",
+          "redirect_uri"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The one-time authorization code returned by OpenStreetMap."
+          },
+          "link": {
+            "type": "boolean",
+            "description": "When true and already signed in, link the OpenStreetMap account to the current account."
+          },
+          "redirect_uri": {
+            "type": "string",
+            "description": "The redirect URI registered for this site's sign-in page."
+          },
+          "server": {
+            "type": "string",
+            "description": "The OpenStreetMap API base URL used for the sign-in."
+          },
+          "verifier": {
+            "type": "string",
+            "description": "The PKCE code verifier generated by the client."
+          }
+        }
+      },
+      "OsmSignInResponse": {
+        "type": "object",
+        "description": "Response body after finishing an OpenStreetMap sign-in or link.",
+        "required": [
+          "token",
+          "user"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account",
+                "description": "The signed-in Wayline account, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why linking was refused, when the sign-in succeeded but linking did not."
+          },
+          "token": {
+            "type": "string",
+            "description": "The OpenStreetMap access token, returned to the browser for editing and never stored."
+          },
+          "user": {
+            "$ref": "#/components/schemas/AccountOsm",
+            "description": "The OpenStreetMap user who signed in."
+          }
+        }
       },
       "PlaceDetails": {
         "type": "object",
@@ -1879,6 +2716,96 @@
           }
         }
       },
+      "PlaceSummary": {
+        "type": "object",
+        "description": "A place in a list of places, with what a map or a list needs to show and filter it. The\nfull page is at `GET /api/wayline/v1/places/{id}`.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "cuisine": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The food or drink it serves, such as `coffee_shop`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The place's id, such as `osm:node:123`."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is, as an OpenStreetMap value such as `cafe`."
+          },
+          "lat": {
+            "type": "number",
+            "format": "double",
+            "description": "Where to show it."
+          },
+          "lon": {
+            "type": "number",
+            "format": "double",
+            "description": "Where to show it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name to show."
+          },
+          "opening_hours": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its opening hours as the map data writes them, such as `Mo-Fr 08:00-19:00`."
+          },
+          "wikidata": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its Wikidata item, such as `Q1000`."
+          }
+        }
+      },
+      "PlacesInArea": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/places`: the places in an area, nearest its middle first.",
+        "required": [
+          "source",
+          "places",
+          "more",
+          "attribution"
+        ],
+        "properties": {
+          "attribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Who made the data."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether the area holds more places than the list, farther from its middle."
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceSummary"
+            },
+            "description": "The places, nearest the middle of the area first."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The server that answered."
+          }
+        }
+      },
       "Privacy": {
         "type": "object",
         "description": "A server's privacy promise.",
@@ -2010,6 +2937,24 @@
           "ready": {
             "type": "boolean",
             "description": "True when every switched-on module is ready."
+          }
+        }
+      },
+      "RegisterAccountRequest": {
+        "type": "object",
+        "description": "Request body for creating a username-and-password account.",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The chosen password."
+          },
+          "username": {
+            "type": "string",
+            "description": "The chosen username (3 to 32 letters, numbers, dots, dashes or underscores)."
           }
         }
       },
@@ -2574,6 +3519,42 @@
           "overlay"
         ]
       },
+      "SetCredentialsRequest": {
+        "type": "object",
+        "description": "Request body for adding a username and password to an OpenStreetMap-only account.",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The chosen password."
+          },
+          "username": {
+            "type": "string",
+            "description": "The chosen username."
+          }
+        }
+      },
+      "SignInRequest": {
+        "type": "object",
+        "description": "Request body for signing in with a username and password.",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account password."
+          },
+          "username": {
+            "type": "string",
+            "description": "The account username."
+          }
+        }
+      },
       "Source": {
         "type": "object",
         "description": "Which server an answer came from, so apps can label and merge answers from many servers.",
@@ -2737,6 +3718,10 @@
     {
       "name": "places",
       "description": "Place and area pages"
+    },
+    {
+      "name": "accounts",
+      "description": "Wayline accounts, sessions and OpenStreetMap linking"
     }
   ]
 }

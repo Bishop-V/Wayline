@@ -1,6 +1,8 @@
 # Wayline
 
-Wayline is a privacy-first, open-source web map built on [OpenStreetMap](https://www.openstreetmap.org/). It works anywhere on the map, and one configured region adds full place search, local transit and an offline download.
+Wayline is a proof of concept showing that a map built exclusively on free and open data can deliver a fast, modern, user-first experience—without a centralized gatekeeper or surveillance business model. It brings together open ecosystems (OpenStreetMap, Protomaps, Wikimedia Commons, Panoramax, MOTIS, and Valhalla) behind one polished interface that works privately by default, supports offline regions, and makes it easy to send fixes straight back to OpenStreetMap.
+
+Instead of one giant cloud server hosting the entire planet, Wayline is designed around a decentralized network of small, independent regional servers working together. Smaller servers let communities update their own regions independently—so local map edits, places, and transit stay fresh—and when coverage overlaps, clients can automatically prioritize whichever server has the most recent data.
 
 The demo is available here: [Wayline](https://phobos-station.uk/wayline/)
 
@@ -20,7 +22,8 @@ You need Node.js 22.18 or newer (the build alone works on 20.19+ or 22.12+).
 ```sh
 npm ci
 npm run tools:install   # PMTiles and MOTIS, on Linux x64 and arm64
-npm run data:prepare    # map and place data for the region in config/region.json
+wayline data sync       # map data, fonts and icons from the server's data settings
+npm run data:prepare    # place data not built by sync
 npm run dev
 ```
 
@@ -30,8 +33,13 @@ On other platforms, install the [PMTiles](https://github.com/protomaps/go-pmtile
 
 For a production build, run `npm run build` and then `npm start`. Before a pull request, run `npm run check`, `npm test` and `npm run build`.
 
+To run a public Wayline server with the one `wayline` program, follow [Running a Wayline server](server/RUNNING.md).
+
+The [live visual checks](.github/workflows/live-visual.yml) run against the deployed site; run them locally with `npm run test:visual`.
+
 ## Documentation
 
+- [Vision](docs/vision.md): what Wayline is for and the principles behind it.
 - [Architecture](docs/architecture.md): how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
 - [Preparing map and place data](docs/data.md): place overviews, area outlines, traffic lights and parking, and search filters.
 - [Place contributions](docs/contributions.md): suggesting edits, adding places, and the full map editor.

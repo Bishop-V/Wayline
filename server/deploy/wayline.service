@@ -10,9 +10,14 @@ After=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/wayline serve --config /etc/wayline/wayline.toml
+ExecReload=/bin/kill -HUP $MAINPID
 Environment=WAYLINE_LOG=info
 Restart=on-failure
 DynamicUser=yes
+# The server's own writable folder, /var/lib/wayline, for the accounts database.
+StateDirectory=wayline
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/wayline
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

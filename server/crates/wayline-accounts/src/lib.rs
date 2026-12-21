@@ -12,6 +12,7 @@ mod password;
 mod service;
 mod store;
 mod time;
+mod v1;
 mod web;
 
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use axum::Router;
 use wayline_kit::{Module, Readiness, Shared};
 
 pub use config::Config;
+use osm::HttpOsmServer;
 pub use osm::{BrowserOnly, CodeExchange, OsmFailure, OsmServer, OsmUser};
 pub use service::{AccountView, OsmView, Refusal, Service};
 pub use store::{
@@ -30,7 +32,7 @@ pub use store::{
 /// The accounts module.
 #[derive(Debug)]
 pub struct Accounts {
-    service: Arc<Service<SqliteStore, BrowserOnly>>,
+    service: Arc<Service<SqliteStore, HttpOsmServer>>,
 }
 
 impl Accounts {
@@ -45,16 +47,21 @@ impl Module for Accounts {
     const NAME: &'static str = "accounts";
     type Config = Config;
 
-    async fn build(config: Config, _shared: &Shared) -> anyhow::Result<Self> {
+    async fn build(config: Config, shared: &Shared) -> anyhow::Result<Self> {
         let store = SqliteStore::open(&config.database).await?;
-        let service = Service::new(store, BrowserOnly, config).await?;
+        let osm = HttpOsmServer::new(
+            shared.upstream("osm", &config.http)?,
+            config.osm_website.clone(),
+            config.osm_api.clone(),
+        );
+        let service = Service::new(store, osm, config).await?;
         Ok(Self {
             service: Arc::new(service),
         })
     }
 
     fn routes(self: &Arc<Self>) -> Router {
-        Router::new()
+        v1::router(Arc::clone(&self.service))
     }
 
     async fn ready(&self) -> Readiness {
@@ -69,4 +76,46 @@ impl Module for Accounts {
 /// hosts that bring their own.
 pub fn legacy_router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>) -> Router {
     web::router(service)
+}
+
+/// The v1 `/account` routes over any store and OpenStreetMap server, for tests and for
+/// hosts that bring their own.
+pub fn v1_router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>) -> Router {
+    v1::router(service)
+}
+
+/// This module's part of the OpenAPI description, merged into the server's.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    use utoipa::OpenApi as _;
+
+    #[derive(utoipa::OpenApi)]
+    #[openapi(
+        paths(
+            v1::get_account,
+            v1::create_account,
+            v1::update_account,
+            v1::delete_account,
+            v1::create_session,
+            v1::delete_current_session,
+            v1::change_password,
+            v1::osm_sign_in,
+            v1::unlink_osm,
+        ),
+        components(schemas(
+            wayline_model::Account,
+            wayline_model::AccountOsm,
+            wayline_model::AccountState,
+            wayline_model::ChangePasswordRequest,
+            wayline_model::DeleteAccountRequest,
+            wayline_model::OsmSignInRequest,
+            wayline_model::OsmSignInResponse,
+            wayline_model::RegisterAccountRequest,
+            wayline_model::SetCredentialsRequest,
+            wayline_model::SignInRequest,
+        )),
+        tags((name = "accounts", description = "Wayline accounts, sessions and OpenStreetMap linking")),
+    )]
+    struct Doc;
+
+    Doc::openapi()
 }

@@ -10,10 +10,13 @@ mod reviews;
 mod routes;
 mod store;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{Arc, PoisonError, RwLock},
+};
 
 use axum::Router;
-use wayline_kit::{Module, Readiness, Shared};
+use wayline_kit::{Module, Readiness, Release, Shared};
 use wayline_model::Source;
 
 pub use config::Config;
@@ -22,7 +25,7 @@ pub use store::{PlaceStore, STORE_SCHEMA, STORE_SCHEMA_VERSION, StoredArea, Stor
 /// The `places` module, built once from its settings section.
 pub struct Places {
     source: Source,
-    store: PlaceStore,
+    store: RwLock<Arc<PlaceStore>>,
     photos: photos::Photos,
     reviews: reviews::Reviews,
 }
@@ -55,7 +58,7 @@ impl Module for Places {
         );
         Ok(Self {
             source: shared.source().clone(),
-            store,
+            store: RwLock::new(Arc::new(store)),
             photos,
             reviews,
         })
@@ -68,15 +71,27 @@ impl Module for Places {
     async fn ready(&self) -> Readiness {
         // Photos and reviews depend on Wikimedia and Mangrove; when one is down, only its endpoint
         // says so.
-        if self.store.ping().await {
+        if self.store().ping().await {
             Readiness::Ready
         } else {
             Readiness::NotReady("the place store can't be read".to_owned())
         }
+    }
+
+    async fn on_release(&self, release: &Release) -> anyhow::Result<()> {
+        let store = PlaceStore::open(&release.path.join("places.sqlite")).await?;
+        *self.store.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(store);
+        Ok(())
     }
 }
 
 /// This module's part of the API description. The server merges it into its own.
 pub fn openapi() -> utoipa::openapi::OpenApi {
     routes::openapi()
+}
+
+impl Places {
+    pub(crate) fn store(&self) -> Arc<PlaceStore> {
+        Arc::clone(&self.store.read().unwrap_or_else(PoisonError::into_inner))
+    }
 }

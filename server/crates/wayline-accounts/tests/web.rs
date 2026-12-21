@@ -6,16 +6,18 @@ use std::{
 };
 
 use axum::{
-    Extension, Router,
+    Extension, Json, Router,
     body::{Body, to_bytes},
     http::{Request, header},
+    routing::{get, post},
 };
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use wayline_accounts::{
-    CodeExchange, Config, OsmFailure, OsmServer, OsmUser, Service, SqliteStore, legacy_router,
+    Accounts, CodeExchange, Config, OsmFailure, OsmServer, OsmUser, Service, SqliteStore,
+    legacy_router,
 };
-use wayline_kit::{Private, Visitor};
+use wayline_kit::{Module, Private, Shared as ServerShared, Visitor};
 
 const OSM_API: &str = "https://api.osm.example";
 
@@ -69,6 +71,7 @@ impl OsmServer for Shared {
 struct Site {
     router: Router,
     osm: Arc<FakeOsm>,
+    cookie_path: String,
 }
 
 impl Site {
@@ -78,10 +81,15 @@ impl Site {
     }
 
     async fn with_store(store: SqliteStore) -> Self {
+        Self::with_store_and_cookie_path(store, "/").await
+    }
+
+    async fn with_store_and_cookie_path(store: SqliteStore, cookie_path: &str) -> Self {
         let config = Config {
             osm_website: String::from("https://osm.example"),
             osm_api: String::from(OSM_API),
             osm_client_id: String::from("client"),
+            cookie_path: cookie_path.to_owned(),
             secure_cookies: false,
             ..Config::default()
         };
@@ -89,14 +97,15 @@ impl Site {
         let service = Service::new(store, Shared(Arc::clone(&osm)), config)
             .await
             .expect("the service starts");
-        Self::over(legacy_router(Arc::new(service)), osm)
+        Self::over(legacy_router(Arc::new(service)), osm, cookie_path)
     }
 
-    fn over(router: Router, osm: Arc<FakeOsm>) -> Self {
+    fn over(router: Router, osm: Arc<FakeOsm>, cookie_path: &str) -> Self {
         let visitor = Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7))));
         Self {
             router: router.layer(Extension(visitor)),
             osm,
+            cookie_path: cookie_path.to_owned(),
         }
     }
 
@@ -104,6 +113,7 @@ impl Site {
         Browser {
             router: self.router.clone(),
             cookie: String::new(),
+            cookie_path: self.cookie_path.clone(),
         }
     }
 
@@ -129,6 +139,7 @@ impl Site {
 struct Browser {
     router: Router,
     cookie: String,
+    cookie_path: String,
 }
 
 struct Reply {
@@ -173,7 +184,10 @@ impl Browser {
         {
             assert!(set.contains("HttpOnly"));
             assert!(set.contains("SameSite=Lax"));
-            assert!(!set.contains("Path="));
+            assert!(
+                set.contains(&format!("Path={};", self.cookie_path)),
+                "{set}"
+            );
             let value = set.split(';').next().unwrap_or_default();
             self.cookie = if value.ends_with('=') {
                 String::new()
@@ -287,6 +301,24 @@ async fn an_account_can_be_created_signed_out_of_and_signed_back_into() {
         .await;
     assert_eq!(back.status, 200);
     assert_eq!(back.body["account"]["username"], "Carmen");
+}
+
+#[tokio::test]
+async fn legacy_cookies_are_limited_to_the_configured_path() {
+    let store = SqliteStore::in_memory().await.expect("an in-memory store");
+    let site = Site::with_store_and_cookie_path(store, "/wayline/").await;
+    let mut call = site.browser();
+    assert_eq!(
+        call.post(
+            "register",
+            json!({ "username": "Carmen", "password": PASSWORD })
+        )
+        .await
+        .status,
+        200
+    );
+    call.post("sign-out", json!({})).await;
+    assert!(call.cookie.is_empty());
 }
 
 #[tokio::test]
@@ -633,6 +665,62 @@ async fn guesses_sent_at_once_still_stop_at_the_limit() {
     let refused = statuses.iter().filter(|status| **status == 429).count();
     assert_eq!(checked, 10, "{statuses:?}");
     assert_eq!(refused, 5, "{statuses:?}");
+}
+
+async fn mock_osm_token() -> Json<Value> {
+    Json(json!({ "access_token": "module-test-token" }))
+}
+
+async fn mock_osm_user() -> Json<Value> {
+    Json(json!({ "user": { "id": 808, "display_name": "Wayline mapper" } }))
+}
+
+#[tokio::test]
+async fn accounts_module_finishes_osm_sign_in_through_the_shared_client() {
+    let app = Router::new()
+        .route("/oauth2/token", post(mock_osm_token))
+        .route("/api/0.6/user/details.json", get(mock_osm_user));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listener");
+    let address = listener.local_addr().expect("address");
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("server");
+    });
+    let base = format!("http://{address}");
+    let config = Config {
+        database: copy_of_node_file(),
+        osm_website: base.clone(),
+        osm_api: base.clone(),
+        osm_client_id: String::from("wayline-client"),
+        secure_cookies: false,
+        ..Config::default()
+    };
+    let shared = ServerShared::new();
+    let accounts = Accounts::build(config, &shared)
+        .await
+        .expect("accounts module");
+    let site = Site::over(accounts.legacy_routes(), Arc::new(FakeOsm::default()), "/");
+    let mut browser = site.browser();
+    let answer = browser
+        .post(
+            "osm",
+            json!({
+                "server": base,
+                "code": "module-code",
+                "verifier": "module-verifier",
+                "redirectUri": "https://wayline.example/osm-login.html",
+            }),
+        )
+        .await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.body["token"], "module-test-token");
+    assert_eq!(
+        answer.body["user"],
+        json!({ "id": 808, "name": "Wayline mapper" })
+    );
+    assert_eq!(answer.body["account"]["osm"]["id"], 808);
+    task.abort();
 }
 
 /// A copy of an accounts file made by the Node service (see `fixtures/README.md`), in a fresh

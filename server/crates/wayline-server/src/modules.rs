@@ -7,17 +7,20 @@ use std::{
 
 use axum::Router;
 use std::collections::BTreeMap;
-use wayline_kit::{BackgroundTask, Module, Readiness, Settings, Shared};
+use wayline_kit::{BackgroundTask, Module, Readiness, Release, Settings, Shared};
 
 use wayline_model::{Coverage, NotReady, Source};
 
 type ReadyCheck = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Readiness> + Send>> + Send + Sync>;
+type ReleaseReload =
+    Box<dyn Fn(Release) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>> + Send + Sync>;
 
 struct Entry {
     name: &'static str,
     coverage: Vec<Vec<[f64; 2]>>,
     routes: Router,
     ready: ReadyCheck,
+    reload: ReleaseReload,
 }
 
 /// The modules switched on for this host, built from their settings sections.
@@ -88,11 +91,17 @@ impl Modules {
             let module = Arc::clone(&ready_module);
             Box::pin(async move { module.ready().await })
         });
+        let release_module = Arc::clone(&module);
+        let reload: ReleaseReload = Box::new(move |release| {
+            let module = Arc::clone(&release_module);
+            Box::pin(async move { module.on_release(&release).await })
+        });
         self.entries.push(Entry {
             name: M::NAME,
             coverage,
             routes,
             ready,
+            reload,
         });
         Ok(Some(module))
     }
@@ -145,6 +154,16 @@ impl Modules {
             }
         }
         not_ready
+    }
+
+    /// Loads a new data release in every enabled module without replacing its routes.
+    pub async fn on_release(&self, release: &Release) -> anyhow::Result<()> {
+        for entry in &self.entries {
+            (entry.reload)(release.clone())
+                .await
+                .map_err(|error| anyhow::anyhow!("reloading {}: {error:#}", entry.name))?;
+        }
+        Ok(())
     }
 
     /// Takes the modules' background work, for the server to run.

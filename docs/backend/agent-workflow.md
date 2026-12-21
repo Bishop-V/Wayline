@@ -16,8 +16,8 @@ The server should be easy to pick up cold, whether by a new contributor or a cod
 
 | What | Where | Who reads it |
 | --- | --- | --- |
-| Rules for every contributor and agent | [AGENTS.md](../../AGENTS.md) at the root (`CLAUDE.md` and the Copilot instructions point to it) | Everyone, first |
-| Server rules and commands | `server/AGENTS.md`, linked from the root `AGENTS.md` | Anyone changing the server |
+| Rules for every contributor and agent, including server-specific rules | [AGENTS.md](../../AGENTS.md) at the root (`CLAUDE.md` and the Copilot instructions point to it) | Everyone, first |
+| Server workflows and commands | This page and [Extending the server](extending.md) | Anyone changing the server |
 | The plan and the design | `docs/backend/` (these pages) | Anyone choosing what to build |
 | How one crate works | `server/crates/<crate>/README.md` | Anyone changing that crate |
 | Code-level reference | Doc comments, built with `cargo doc` | Anyone reading the code |
@@ -60,17 +60,12 @@ Links to the walkthroughs in docs/backend/extending.md that apply here.
 
 ## Server rules for contributors and agents
 
-`server/AGENTS.md` is created in phase 0. Its first version will hold:
+The root [AGENTS.md](../../AGENTS.md) holds the contributor rules for server changes. The workflow details live in this page and [Extending the server](extending.md). For each change:
 
-- **Read first:** the root `AGENTS.md`, then the guide of the crate you're changing, then [extending the server](extending.md) for the kind of change you're making.
-- **Run before every pull request:** `cargo xtask check`. It runs everything CI runs on the server.
-- **Boundaries:** modules never depend on each other; `wayline-core` has no I/O; handlers hold no logic. The check enforces these.
-- **Privacy:** hold queries, coordinates, addresses and tokens in `Private<T>`. Never log or label metrics with input.
-- **API:** changes inside v1 are additive. Run `cargo xtask spec` and `cargo xtask clients` after changing a type or endpoint, and commit the results.
-- **Tests and docs ride along:** every new endpoint, setting, error or adapter comes with its tests and an update to its crate's guide in the same pull request.
-- **Fixtures, not live services:** tests never call real engines or public services. Record an answer into `server/fixtures/`.
-- **Any city:** no city-specific code, defaults or fixtures that only make sense for one place.
-- **Size:** one pull request does one step of a phase. If it grows past that, split it.
+1. Read the root `AGENTS.md`, the README of the crate being changed, and the relevant walkthrough in [Extending the server](extending.md).
+2. Run `cargo xtask check` in `server/`; it runs everything CI runs on the server.
+3. Use fixtures rather than live services in tests.
+4. Keep each pull request to one step of a phase; split it if it grows beyond that.
 
 ## Commands
 

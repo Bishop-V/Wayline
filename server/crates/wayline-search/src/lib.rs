@@ -24,7 +24,7 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
-use wayline_kit::{Module, Readiness, Shared, UpstreamSettings, Validate};
+use wayline_kit::{Module, Readiness, Release, Shared, UpstreamSettings, Validate};
 use wayline_model::Source;
 
 pub use index::{
@@ -105,14 +105,15 @@ impl Validate for Config {
 /// The `search` module.
 pub struct Search {
     source: Source,
-    index: Option<Arc<SearchIndex>>,
+    index: tokio::sync::RwLock<Option<Arc<SearchIndex>>>,
+    index_enabled: bool,
     photon: Option<photon::Photon>,
 }
 
 impl std::fmt::Debug for Search {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Search")
-            .field("index", &self.index.is_some())
+            .field("index", &self.index_enabled)
             .field("photon", &self.photon.is_some())
             .finish_non_exhaustive()
     }
@@ -123,6 +124,7 @@ impl Module for Search {
     type Config = Config;
 
     async fn build(config: Config, shared: &Shared) -> anyhow::Result<Self> {
+        let index_enabled = !config.index.is_empty();
         let index = if config.index.is_empty() {
             None
         } else {
@@ -156,7 +158,8 @@ impl Module for Search {
         };
         Ok(Self {
             source: shared.source().clone(),
-            index,
+            index: tokio::sync::RwLock::new(index),
+            index_enabled,
             photon,
         })
     }
@@ -174,6 +177,18 @@ impl Module for Search {
         // The index is opened before the server starts, or the server doesn't start, and a
         // geocoder that is down only fails its own searches.
         Readiness::Ready
+    }
+
+    async fn on_release(&self, release: &Release) -> anyhow::Result<()> {
+        if !self.index_enabled {
+            return Ok(());
+        }
+        let folder = release.path.join("search");
+        let index = tokio::task::spawn_blocking(move || SearchIndex::open(&folder))
+            .await
+            .context("opening the search index for the new release")??;
+        *self.index.write().await = Some(Arc::new(index));
+        Ok(())
     }
 }
 
@@ -203,6 +218,10 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 }
 
 impl Search {
+    pub(crate) async fn index(&self) -> Option<Arc<SearchIndex>> {
+        self.index.read().await.clone()
+    }
+
     /// The web app's old `GET /api/geocode`, answered as the Node middleware answered it, so
     /// it can stop with no change in the browser. Not served when the fallback is off.
     pub fn legacy_routes(self: &Arc<Self>) -> Router {

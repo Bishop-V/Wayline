@@ -10,6 +10,7 @@
 #       contact = "maps@example.org";
 #     };
 #     roles = [ "search" ];
+#     webApp = pkgs.wayline-web;
 #     caddy.virtualHost = "maps.example.org";
 #   };
 #
@@ -28,7 +29,10 @@ let
   roleSettings = lib.genAttrs cfg.roles (_: {
     enabled = true;
   });
-  settings = lib.recursiveUpdate { modules = roleSettings; } cfg.settings;
+  # The web app's folder, when the module is given one; `settings.web.root` still wins.
+  webSettings = lib.optionalAttrs (cfg.webApp != null) { web.root = "${cfg.webApp}"; };
+  defaults = lib.recursiveUpdate { modules = roleSettings; } webSettings;
+  settings = lib.recursiveUpdate defaults cfg.settings;
 
   # The settings file, checked by the same `wayline check` the server runs at start, so a
   # wrong key or value fails the build rather than the service.
@@ -56,6 +60,16 @@ in
     package = lib.mkOption {
       type = lib.types.package;
       description = "The package that provides the `wayline` program.";
+    };
+
+    webApp = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      example = lib.literalExpression ''pkgs.wayline-web.override { basemap = "north-america"; }'';
+      description = ''
+        The built web app for the server to serve beside the API, such as the flake's
+        `wayline-web` package. It sets `settings.web.root`. Null serves only the API.
+      '';
     };
 
     settings = lib.mkOption {
@@ -97,6 +111,16 @@ in
       default = "info";
       example = "wayline_server=debug,info";
       description = "The value of WAYLINE_LOG: a log level, or a filter by crate.";
+    };
+
+    readWritePaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "/srv/wayline" ];
+      description = ''
+        Folders outside /var/lib/wayline that the server may write to. The service sees the
+        rest of the system as read-only, so a database kept elsewhere needs its folder here.
+      '';
     };
 
     memoryMax = lib.mkOption {
@@ -150,8 +174,17 @@ in
 
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} serve --config /etc/wayline/wayline.toml";
+        # `systemctl reload wayline` loads the newest data release without a restart.
+        ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
         Restart = "on-failure";
         DynamicUser = true;
+        # The server's own writable folder, /var/lib/wayline, kept across restarts: the accounts
+        # database goes here. Relative paths in the settings, such as the accounts module's
+        # default `.data/accounts.db`, are read from it too.
+        StateDirectory = "wayline";
+        StateDirectoryMode = "0700";
+        WorkingDirectory = "/var/lib/wayline";
+        ReadWritePaths = cfg.readWritePaths;
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;

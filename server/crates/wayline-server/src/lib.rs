@@ -9,6 +9,7 @@ pub mod logging;
 mod middleware;
 mod modules;
 mod routes;
+mod site;
 
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use wayline_kit::Metrics;
 pub use app::App;
 pub use middleware::RequestId;
 pub use modules::{Modules, build_modules};
+pub use site::with_site;
 
 /// Every API path starts with this.
 pub const API_BASE: &str = "/api/wayline/v1";
@@ -120,6 +122,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc.merge(wayline_routing::openapi());
     doc.merge(wayline_search::openapi());
     doc.merge(wayline_places::openapi());
+    doc.merge(wayline_accounts::openapi());
     // cargo xtask new-module adds each module's description above this line.
     doc.info.version = API_VERSION.to_owned();
     doc

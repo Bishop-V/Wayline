@@ -53,6 +53,10 @@ impl Stage for PlaceStore {
         vec![context.work_file(PLACE_STORE_FILE)]
     }
 
+    fn release_files(&self, context: &Context) -> Vec<PathBuf> {
+        self.outputs(context)
+    }
+
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let places = context.work_file(PLACES_FILE);
         let addresses = context.work_file(ADDRESSES_FILE);
