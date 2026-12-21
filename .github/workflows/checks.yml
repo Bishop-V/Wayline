@@ -72,7 +72,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       # The Rust build and the virtual machine take a while, so a pull request runs them only
-      # when it changes the server, the Nix files or this workflow.
+      # when it changes the server, the Nix files, the web app's dependencies (whose hash the
+      # web app's package pins) or this workflow.
       - name: Decide whether the Nix files are affected
         id: scope
         run: |
@@ -81,7 +82,7 @@ jobs:
             exit 0
           fi
           git fetch --depth=1 origin "${{ github.base_ref }}"
-          if git diff --name-only FETCH_HEAD HEAD | grep -qE '^(server/|nix/|flake\.(nix|lock)$|\.github/workflows/checks\.yml$)'; then
+          if git diff --name-only FETCH_HEAD HEAD | grep -qE '^(server/|nix/|flake\.(nix|lock)$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -100,6 +101,9 @@ jobs:
       - name: Build the package
         if: steps.scope.outputs.run == 'true'
         run: nix build .#wayline -L
+      - name: Build the web app package
+        if: steps.scope.outputs.run == 'true'
+        run: nix build .#wayline-web -L
       - name: Run the NixOS module in a virtual machine
         if: steps.scope.outputs.run == 'true'
         run: nix build .#checks.x86_64-linux.nixos -L

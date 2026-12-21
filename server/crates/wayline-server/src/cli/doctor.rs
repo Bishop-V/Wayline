@@ -354,6 +354,14 @@ pub(crate) fn review(settings: &Settings) -> Vec<Finding> {
                 ),
             ));
         }
+        for folder in &settings.web.fallback {
+            if !Path::new(folder).is_dir() {
+                findings.push(Finding::new(
+                    Level::Problem,
+                    format!("web.fallback {folder} is not a folder; the server won't start"),
+                ));
+            }
+        }
     }
     if is_test_id(&identity.id) {
         findings.push(Finding::new(
@@ -899,6 +907,26 @@ privacy_policy_url = "https://maps.example.org/privacy"
             review(&settings)
                 .iter()
                 .all(|finding| !finding.message.contains("web.root"))
+        );
+    }
+
+    #[test]
+    fn a_missing_fallback_folder_is_a_problem() {
+        let folder = TempDir::new();
+        fs::write(folder.path().join("index.html"), "<!doctype html>").expect("an index");
+        let mut settings = Settings::default();
+        settings.web.root = folder.path().display().to_string();
+        settings.web.fallback = vec![folder.path().join("old").display().to_string()];
+
+        assert!(review(&settings).iter().any(|finding| {
+            finding.level == Level::Problem && finding.message.contains("web.fallback")
+        }));
+
+        fs::create_dir(folder.path().join("old")).expect("a folder");
+        assert!(
+            review(&settings)
+                .iter()
+                .all(|finding| !finding.message.contains("web.fallback"))
         );
     }
 

@@ -155,7 +155,7 @@ Once the server is public, `curl https://maps.example.org/.well-known/wayline-se
 
 ## Serving the web app too
 
-`wayline serve` can serve the built Wayline web app on the same port as the API, so a host runs only `wayline` behind Caddy. Build the app where you build releases, never on the server (`npm ci && npm run build` writes `dist/`), copy `dist/` to the server, and name it in the settings:
+`wayline serve` can serve the built Wayline web app on the same port as the API, so a host runs only `wayline` behind Caddy. Never build the app on the server: take `wayline-web-<version>-<basemap>.tar.gz` from the release, use the flake's `wayline-web` package (`services.wayline.webApp` on NixOS), or build it where you build releases with `WAYLINE_DATA=server WAYLINE_BASEMAP=<basemap> npm run build`, which writes `dist/` with no map files. Unpack or copy it to the server and name it in the settings:
 
 ```toml
 [web]
@@ -163,7 +163,15 @@ root = "/var/lib/wayline/web"
 base_path = "/"    # or "/maps/" to serve it under a path
 ```
 
-The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles`) are served first, so a new release reaches visitors without a restart; build the app with `WAYLINE_MAIN_ROADS=server` so it asks for the main roads. The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
+The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart.
+
+The web app also reads map files that sync doesn't build yet, such as the place list, the place details and the indoor maps under `maps/`. Until it does, keep them from an older build of the app (made with `npm run data:prepare` and `npm run build`) and list that build's folder in `fallback`; the server tries it after the release and the app, and won't start if it isn't a folder:
+
+```toml
+[web]
+root = "/var/lib/wayline/web"
+fallback = ["/var/lib/wayline/old-web"]   # holds maps/
+``` The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
 
 The web app also calls routes this server doesn't answer yet: transit (`/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
 

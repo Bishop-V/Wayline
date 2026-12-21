@@ -9,6 +9,9 @@
 //! When `wayline data sync` has a data folder, files its stages make for the web app, such as
 //! the main roads archive, are served from `current/site/` in front of the web app's own, so a
 //! new release reaches visitors as soon as `current` points at it.
+//!
+//! Files that neither has are looked for in the `web.fallback` folders, in order: map files that
+//! sync doesn't build yet, kept from an older build of the web app.
 
 use std::{
     convert::Infallible,
@@ -60,10 +63,18 @@ pub fn with_site(
             root.display()
         );
     }
+    let mut fallback = Vec::with_capacity(web.fallback.len());
+    for folder in &web.fallback {
+        if !Path::new(folder).is_dir() {
+            anyhow::bail!("web.fallback: {folder} is not a folder");
+        }
+        fallback.push(ServeDir::new(folder));
+    }
     let base = web.base_path.clone();
     let files = ServeDir::new(&root).append_index_html_on_directories(true);
     let site = Site {
         files,
+        fallback,
         data: data_folder.map(|folder| ServeDir::new(folder.join("current").join("site"))),
         index: ServeFile::new(index),
     };
@@ -131,6 +142,8 @@ struct Site {
     files: ServeDir,
     /// The current data release's files for the web app, tried first.
     data: Option<ServeDir>,
+    /// Folders tried, in order, when neither the release nor the web app has the file.
+    fallback: Vec<ServeDir>,
     index: ServeFile,
 }
 
@@ -143,6 +156,15 @@ fn copy_of(request: &Request) -> Request {
     copy
 }
 
+/// The answer from `folder`, unless it has no such file.
+async fn found_in(folder: &ServeDir, request: Request) -> Option<Response> {
+    let response = match folder.clone().oneshot(request).await {
+        Ok(response) => response.map(Body::new),
+        Err(never) => match never {},
+    };
+    (response.status() != StatusCode::NOT_FOUND).then_some(response)
+}
+
 impl Site {
     async fn serve(&self, request: Request) -> Response {
         let path = request.uri().path().to_owned();
@@ -153,22 +175,22 @@ impl Site {
         let app_link = Path::new(&path).extension().is_none();
         // The same request, kept for index.html in case there is no such file.
         let copy = copy_of(&request);
-        let mut from_data = None;
+        let mut found = None;
         if let Some(data) = &self.data {
-            let response = match data.clone().oneshot(copy_of(&request)).await {
-                Ok(response) => response.map(Body::new),
-                Err(never) => match never {},
-            };
-            if response.status() != StatusCode::NOT_FOUND {
-                from_data = Some(response);
-            }
+            found = found_in(data, copy_of(&request)).await;
         }
-        let found = match from_data {
+        if found.is_none() {
+            found = found_in(&self.files, copy_of(&request)).await;
+        }
+        for folder in &self.fallback {
+            if found.is_some() {
+                break;
+            }
+            found = found_in(folder, copy_of(&request)).await;
+        }
+        let found = match found {
             Some(response) => response,
-            None => match self.files.clone().oneshot(request).await {
-                Ok(response) => response.map(Body::new),
-                Err(never) => match never {},
-            },
+            None => (StatusCode::NOT_FOUND, "not found").into_response(),
         };
         let (mut response, page) = if found.status() == StatusCode::NOT_FOUND && app_link {
             let page = match self.index.clone().oneshot(copy).await {
