@@ -1835,7 +1835,8 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
       record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
-        .then((overview) => overview ?? (isNameOnly(record) ? liveOverview(record.wikidata).catch(() => undefined) : undefined)),
+        // Places the overview file doesn't cover (or a site with no overview file) read theirs live, as photos do.
+        .then((overview) => overview ?? liveOverview(record.wikidata).catch(() => undefined)),
     ]);
     if (!stillSelected()) return;
     // Places outside the photo index lead with their own Commons photos, as soon as they arrive.
