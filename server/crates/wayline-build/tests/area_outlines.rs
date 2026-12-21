@@ -234,3 +234,67 @@ fn names_compare_as_the_web_app_compares_them() {
     assert_eq!(normalize("St. Andrew’s Heights"), "st andrews heights");
     assert_eq!(normalize("  Montréal-Nord "), "montreal nord");
 }
+
+#[test]
+fn an_area_takes_the_id_of_its_map_label() {
+    let folder = std::env::temp_dir().join(format!("wayline-area-labels-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("labels.osm.pbf");
+    support::write(
+        &extract,
+        &[
+            node(1, 10.0, 50.0, &[]),
+            node(2, 10.02, 50.0, &[]),
+            node(3, 10.02, 50.02, &[]),
+            node(4, 10.0, 50.02, &[]),
+            node(
+                5,
+                10.001,
+                50.019,
+                &[("place", "suburb"), ("name", "Hillside")],
+            ),
+            node(6, 10.5, 50.5, &[("place", "suburb"), ("name", "Hillside")]),
+            node(7, 10.01, 50.01, &[("place", "town"), ("name", "Hilltown")]),
+            way(
+                10,
+                &[1, 2, 3, 4, 1],
+                &[("place", "neighbourhood"), ("name", "Hillside")],
+            ),
+            way(
+                11,
+                &[1, 2, 3, 4, 1],
+                &[
+                    ("boundary", "administrative"),
+                    ("admin_level", "8"),
+                    ("name", "Town of Hilltown"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    AreaOutlines.run(&context).expect("the stage runs");
+    let text = fs::read_to_string(context.work_file(AREA_OUTLINES_FILE)).expect("the file");
+    let collection: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
+    let features = collection["features"].as_array().expect("features");
+    assert_eq!(features.len(), 2, "{text}");
+    let neighbourhood = &features[0]["properties"];
+    let id = 5 + (1_i64 << 44);
+    assert_eq!(neighbourhood["osm"], "way/10");
+    assert_eq!(neighbourhood["place"]["id"], format!("places:{id}"));
+    assert_eq!(neighbourhood["place"]["kind"], "neighbourhood");
+    assert_eq!(
+        neighbourhood["place"]["point"],
+        serde_json::json!([10.001, 50.019])
+    );
+    assert!(neighbourhood["place"].get("osm").is_none(), "{text}");
+    assert!(neighbourhood["labelPoint"].is_array(), "{text}");
+    let town = &features[1]["properties"];
+    assert_eq!(town["place"]["id"], format!("places:{}", 7 + (1_i64 << 44)));
+    assert_eq!(town["place"]["name"], "Hilltown");
+    assert!(town.get("labelPoint").is_none(), "{text}");
+    let _ = fs::remove_dir_all(&folder);
+}
