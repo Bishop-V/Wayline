@@ -14,6 +14,7 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 | `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows and crosswalk points in 0.05° grid cells, with `cells.json` |
 | `map-details` | The extract | `site/maps/map-details/`: traffic lights, parking lots and aisles, and public restrooms in 0.25° grid cells, with `cells.json` |
+| `indoor` | The extract | `site/maps/indoor.geojson`: rooms, areas and corridors with the floors they are on, for the indoor floors |
 | `map-assets` | Nothing (downloads) | `site/maps/fonts/` and `site/maps/sprites/`: every glyph range of the map's label fonts and the light and dark icon sheets, from Protomaps' basemap assets. `wayline data sync` runs it; `wayline-build` does not |
 | `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
 
