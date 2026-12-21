@@ -170,3 +170,13 @@ test('an empty view lists the nearest matches beyond it, nearest first, and give
   assert.deepEqual(await places.nearestBeyond(view, async () => { steps++; return []; }), []);
   assert.ok(steps > 3 && steps < 20);
 });
+
+test('the nearest matches beyond an empty view stay within the reach given', async () => {
+  const view: [[number, number], [number, number]] = [[-123, 49], [-122.9, 49.1]];
+  // About 600 km east of the view.
+  const far = { id: 'far', name: 'far', kind: 'restaurant', point: [-114.07, 51.05] as [number, number] };
+  const find = async ([[west, south], [east, north]]: [[number, number], [number, number]]) =>
+    [far].filter(({ point: [lon, lat] }) => lon >= west && lon <= east && lat >= south && lat <= north);
+  assert.deepEqual(await places.nearestBeyond(view, find, 12, 50_000), []);
+  assert.deepEqual((await places.nearestBeyond(view, find)).map(({ id }) => id), ['far']);
+});
