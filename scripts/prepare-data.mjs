@@ -9,15 +9,12 @@ import Pbf from 'pbf';
 import { PMTiles } from 'pmtiles';
 import { dataDir, routingDirectory, toolPath } from './tool-path.mjs';
 import { preparePlaceCatalog } from './prepare-places.mjs';
-import { prepareAreas } from './prepare-areas.mjs';
 import { preparePoiAssets } from './prepare-poi-assets.mjs';
 import { preparePlacePhotos } from './prepare-photos.mjs';
 import { preparePlaceOverviews } from './prepare-overviews.mjs';
 import { preparePlaceReviews } from './prepare-reviews.mjs';
 import { prepareMapDetails } from './prepare-map-details.mjs';
-import { prepareMainRoads } from './prepare-main-roads.mjs';
 import { prepareStreetMarkings } from './prepare-street-markings.mjs';
-import { prepareFonts } from './prepare-fonts.mjs';
 
 const region = JSON.parse(await readFile(new URL('../config/region.json', import.meta.url)));
 // The basemap covers mapBounds. Search, routing and place data cover the union of the coverage areas.
@@ -25,16 +22,12 @@ const serviceBounds = region.coverage.map((area) => area.bounds).reduce((all, [w
   Math.min(all[0], west), Math.min(all[1], south), Math.max(all[2], east), Math.max(all[3], north),
 ]);
 const publicDir = resolve('public/maps');
-const assetBase = 'https://protomaps.github.io/basemaps-assets';
 const routing = process.argv.includes('--routing');
 const metro = process.argv.includes('--metro-routing');
 const prepareElevation = process.argv.includes('--elevation');
 if (prepareElevation && !routing) throw new Error('Use --elevation together with --routing.');
 const preparePois = process.argv.includes('--pois');
-const refreshAreas = process.argv.includes('--areas');
 const refreshDetails = process.argv.some((arg) => arg === '--details' || arg.startsWith('--details-extract='));
-// --main-roads builds the zoomed-out highways alone; --details builds them with the details, from the same extract.
-const refreshMainRoads = refreshDetails || process.argv.includes('--main-roads');
 const photoOption = process.argv.find((arg) => arg === '--photos' || arg.startsWith('--photos='));
 const photoSource = photoOption === '--photos' ? 'local' : photoOption?.slice('--photos='.length);
 if (photoSource !== undefined && photoSource !== 'local' && photoSource !== 'wikimedia') {
@@ -76,21 +69,6 @@ async function download(url, path, replace = refresh) {
     throw new Error(`Could not download ${url}`);
   }
   await rename(temp, path);
-}
-
-async function prepareAssets() {
-  const spriteDir = join(publicDir, 'sprites');
-  await mkdir(spriteDir, { recursive: true });
-  await prepareFonts(publicDir, { refresh, assetBase });
-  const assets = [
-    ['fonts/OFL.txt', join(publicDir, 'fonts', 'OFL.txt')],
-    ...['light', 'dark'].flatMap((style) => ['', '@2x'].flatMap((scale) => ['.json', '.png'].map((extension) => {
-      const name = style + scale + extension;
-      return ['sprites/v4/' + name, join(spriteDir, name)];
-    }))),
-  ];
-  for (const [url, path] of assets) await download(assetBase + '/' + url, path);
-  await download('https://raw.githubusercontent.com/tangrams/icons/master/LICENSE.md', join(spriteDir, 'LICENSE.md'));
 }
 
 function tileAt(lon, lat, zoom) {
@@ -250,21 +228,6 @@ if (!await exists(provenance)) {
     await file.close();
   }
 }
-await prepareAssets();
-// The rail line overlay (ctrain.geojson, named after the Calgary pilot) comes from the region's open
-// data portal when region.transit.lineShapes names one; otherwise it stays empty.
-const railLines = join(publicDir, 'ctrain.geojson');
-if (region.transit?.lineShapes) {
-  const trainLines = new URL(region.transit.lineShapes);
-  trainLines.search = new URLSearchParams({
-    '$select': 'route_category,route_short_name,route_long_name,multilinestring',
-    '$where': "route_category = 'LRT'",
-  }).toString();
-  await download(trainLines.href, railLines);
-} else if (!await exists(railLines)) {
-  await writeFile(railLines, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');
-}
-
 if (routing) {
   const workDir = routingDirectory(metro);
   await mkdir(workDir, { recursive: true });
@@ -299,32 +262,28 @@ const rebuildCatalog = preparePois || metro || ((photoSource || prepareOverviews
   .then((data) => JSON.parse(data).length > 0, () => false));
 const detailsPath = join(publicDir, 'map-details.geojson');
 const markingsPath = join(publicDir, 'street-markings.geojson');
-if (rebuildCatalog || refreshAreas || refreshDetails || refreshMainRoads) {
+if (rebuildCatalog || refreshDetails) {
   await mkdir(dataDir, { recursive: true });
   const regional = metroExtract;
   const extract = await exists(regional) ? regional : osmExtract;
   if (extract !== regional) await download(region.osmSource, extract);
   const options = { osmium: toolPath('osmium', process.env.OSMIUM_BIN), extract, dataDir, baseIndex: index, bounds: serviceBounds };
-  if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath, indoorOutput: join(publicDir, 'indoor.geojson') });
-  if (rebuildCatalog || refreshAreas) await prepareAreas({ ...options, catalogPath, output: join(publicDir, 'areas.geojson') });
-  // --details-extract=<file or URL> builds the details and the main roads from a wider extract than the place catalog,
-  // such as a province or north-america-latest.osm.pbf, so traffic lights and highways show in every city on the map.
+  if (rebuildCatalog) await preparePlaceCatalog({ ...options, output: catalogPath });
+  // --details-extract=<file or URL> builds regional detail files from a wider extract than the place catalog,
+  // such as a province or north-america-latest.osm.pbf.
   const wider = process.argv.find((arg) => arg.startsWith('--details-extract='))?.slice('--details-extract='.length);
   let detailsExtract = extract;
-  if ((rebuildCatalog || refreshMainRoads) && wider && /^https?:/.test(wider)) {
+  if ((rebuildCatalog || refreshDetails) && wider && /^https?:/.test(wider)) {
     detailsExtract = join(dataDir, basename(new URL(wider).pathname));
     await download(wider, detailsExtract, refresh);
   } else if (wider) detailsExtract = resolve(wider);
   if (rebuildCatalog || refreshDetails) {
-    await prepareMapDetails({ ...options, extract: detailsExtract, output: detailsPath, cellsDirectory: join(publicDir, 'map-details') });
+    await prepareMapDetails({ ...options, extract: detailsExtract, output: detailsPath });
   }
-  // Lane lines, lane arrows and crosswalks come with the details, from the same extract. Not on a catalog refresh
-  // alone, like the main roads below.
+  // The regional file serves Android and offline packs; the server builds its own view cells from the extract.
   if (refreshDetails) {
-    await prepareStreetMarkings({ ...options, extract: detailsExtract, output: markingsPath, cellsDirectory: join(publicDir, 'street-markings') });
+    await prepareStreetMarkings({ ...options, extract: detailsExtract, output: markingsPath });
   }
-  // Not on a catalog refresh alone, which uses the regional extract and would shrink a wider archive to the region.
-  if (refreshMainRoads) await prepareMainRoads({ ...options, extract: detailsExtract, output: join(publicDir, 'main-roads.pmtiles') });
 }
 for (const path of [detailsPath, markingsPath]) {
   if (!await exists(path)) await writeFile(path, JSON.stringify({ type: 'FeatureCollection', features: [] }) + '\n');

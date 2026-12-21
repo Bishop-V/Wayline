@@ -22,7 +22,8 @@ You need Node.js 22.18 or newer (the build alone works on 20.19+ or 22.12+).
 ```sh
 npm ci
 npm run tools:install   # PMTiles and MOTIS, on Linux x64 and arm64
-npm run data:prepare    # map and place data for the region in config/region.json
+wayline data sync       # map data, fonts and icons from the server's data settings
+npm run data:prepare    # place data not built by sync
 npm run dev
 ```
 

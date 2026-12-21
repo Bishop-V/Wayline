@@ -1,5 +1,5 @@
 //! The `basemap` stage: the map the web app draws, cut out of a larger PMTiles archive such as
-//! Protomaps' daily world build, as `scripts/prepare-basemap.mjs` did.
+//! Protomaps' daily world build.
 //!
 //! It runs the `pmtiles` program from `PATH` (`pmtiles extract`, then `pmtiles verify`), which
 //! reads only the parts of the source it needs, so a continent comes from the world build

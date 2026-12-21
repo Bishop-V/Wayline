@@ -11,10 +11,10 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
-| Traffic lights and parking | A new `map-details.geojson` built from the OpenStreetMap extract. Rebuild it once more to add public restrooms. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
+| Traffic lights and parking | `wayline data sync` builds map-detail cells from the OpenStreetMap extract. The regional `map-details.geojson` remains for Android and offline packs. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
 | Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
-| Main roads when zoomed out | A small `main-roads.pmtiles` built from the OpenStreetMap extract, then a rebuild. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
-| Lane lines and crosswalks | A `street-markings/` folder and `street-markings.geojson` built from the OpenStreetMap extract by the `--details` run, then a rebuild. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
+| Main roads when zoomed out | `wayline data sync` builds `main-roads.pmtiles` from the OpenStreetMap extract. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
+| Lane lines and crosswalks | `wayline data sync` builds street-marking cells; the regional `street-markings.geojson` remains for Android and offline packs. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
 
 Do the steps in order. Each one ends with a check, and the site keeps working between steps. The slow part is the North America routing build in step 8, which can run on its own after everything else is live.
@@ -127,7 +127,7 @@ npm run build
 
 **Check:** `ls dist` shows `index.html`, `osm-login.html` and `offline-assets.json`. Open the site, search for a place and plan a walking route.
 
-**North America basemap.** If the server shows the North America map, build with `WAYLINE_BASEMAP=north-america npm run build` instead. The archive must already be at `.data/basemaps/north-america-20261201.pmtiles` (`node scripts/prepare-north-america.mjs` makes it). A plain `npm run build` empties `dist` and serves the Calgary archive; the North America file itself stays in `.data/basemaps`. With this build `dist/maps` holds a hard link to that file and there is no `offline-assets.json`, because the online map has no offline pack.
+**North America basemap.** If the server shows the North America map, configure its `[data.basemap]` settings and run `wayline data sync`; sync builds the archive in the data release. Build the site with `WAYLINE_DATA=server WAYLINE_BASEMAP=north-america npm run build` so the server serves the basemap. A plain `npm run build` empties `dist` and serves the configured regional archive; the online map has no offline pack.
 
 ## 6. Update Caddy
 
@@ -315,15 +315,14 @@ To move a live server off the Node accounts service:
 
 The map draws traffic lights and public restrooms (`amenity=toilets`, leaving out private ones) from zoom 17, and parking lots, with faint diagonal stripes, and their aisles from zoom 16. The Protomaps basemap carries none of these, so they come from the OpenStreetMap extract the place catalog already uses, through Osmium. Until the file is built the map simply leaves them out.
 
-1. Make Osmium available for this run. On a NixOS host without it installed, use `nix shell nixpkgs#osmium-tool`, or set `OSMIUM_BIN` to an Osmium binary.
-2. Build the details. On its own, `--details` uses the extract already in `.data` for the region (`<region id>-metro.osm.pbf` if present, otherwise `<region id>.osm.pbf`). To cover every city on the map, give it a wider extract with `--details-extract`, a file or a URL:
+1. Configure the extract and run `wayline data sync`. It builds the map-detail cells for the full extract, without Osmium, and serves them from the current data release.
+2. To build the regional GeoJSON for Android and offline packs, make Osmium available (`nix shell nixpkgs#osmium-tool` on NixOS, or set `OSMIUM_BIN`) and run `npm run data:prepare -- --details`. To cover more than the region, pass a wider extract with `--details-extract`, a file or a URL:
 
    ```sh
    npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   It writes `public/maps/map-details/` (one small file per quarter-degree cell, plus `cells.json`) and the regional `public/maps/map-details.geojson`, and prints how many signalled junctions, restrooms, parking lots and parking aisles it found. The map loads only the cells around the view. `--pois` rebuilds the regional details too, but only from the regional extract, so run `--details-extract` again after a catalog refresh to keep the wider cells current.
-3. Rebuild the site: `npm run build`, or `WAYLINE_BASEMAP=north-america npm run build` for the North America map.
+   It writes only the regional `public/maps/map-details.geojson` and prints how many signalled junctions, restrooms, parking lots and parking aisles it found. `--pois` refreshes this regional file from the regional extract.
 
 **Check:**
 
@@ -340,40 +339,35 @@ With `--details-extract`, the details cover the whole extract. Without it, they 
 
 ## Main roads when zoomed out
 
-Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. The map draws them below zoom 9 from `public/maps/main-roads.pmtiles`, built from an OpenStreetMap extract with Osmium. Without the file, the map works as before, with those gaps.
+Below map zoom 6 the Protomaps basemap carries only motorways, so the trunk and primary highways between towns disappear when the map is zoomed out. `wayline data sync` builds `main-roads.pmtiles` from the configured OpenStreetMap extract and serves it in the current data release. Without the archive, the map works as before, with those gaps.
 
-1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`).
-2. Build the archive from the widest extract the server has. With the North America basemap, use the North America extract; if it is already in `.data` from the traffic lights, give its path instead of the URL:
+1. Configure the widest extract the server has. With the North America basemap, use the North America extract.
+2. Run sync:
 
    ```sh
-   npm run data:prepare -- --main-roads --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
+   wayline data sync
    ```
 
-   It prints how many ways of each class it joined and how many tiles it wrote. It keeps every main road in memory while it joins them: a test with 300,000 roads and 6 million points took about 6 seconds and 0.5 GB. North America has more, so expect a few minutes and a few gigabytes (not measured yet); check the peak the first time. The file is tens of megabytes. Regional offline packs include it. `--details` builds it too, from the same extract. A place catalog refresh (`--pois`) leaves it alone.
-3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build` for the North America map, then restart the site. The build adds the archive only if the file exists, so rebuild after every new archive.
+   Sync writes `main-roads.pmtiles` into the release and `wayline serve` serves it with the site. A sync after the extract changes rebuilds it.
 
 **Check:**
 
-```sh
-ls -lh public/maps/main-roads.pmtiles
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/maps/main-roads.pmtiles   # 200
-```
+Check that `current/site/maps/main-roads.pmtiles` exists and that `wayline serve` returns it from `/maps/main-roads.pmtiles`.
 
 Then zoom out to a province or state, around zoom 5, away from any motorway (the prairies between Calgary, Saskatoon and Regina, for example): the highways between towns should show as continuous lines, and should keep the same look when zooming in past 9.
 
 ## Adding lane lines and crosswalks
 
-Up close, the map draws a thin line between the lanes of roads that OpenStreetMap tags with a lane count, an arrow in each turn lane before a junction, and crosswalks over the road. Lane lines and arrows come from `public/maps/street-markings/`, built by the same `--details` run as the traffic lights. Without it, the map works as before, with crosswalks over the road but no lane lines or arrows.
+Up close, the map draws a thin line between the lanes of roads that OpenStreetMap tags with a lane count, an arrow in each turn lane before a junction, and crosswalks over the road. `wayline data sync` builds street-marking cells for the web map. The regional `street-markings.geojson` remains generated by the Node command for Android and offline packs.
 
 1. Make Osmium available for this run, as for the traffic lights (`nix shell nixpkgs#osmium-tool` on NixOS, or `OSMIUM_BIN`). It needs `osmium getparents`, which Osmium has had since version 1.13.
-2. Run the details build again from the widest extract the server has; if the extract is already in `.data`, give its path instead of the URL:
+2. To update the regional file for Android and offline packs, make Osmium available and run the details command from the widest extract; if the extract is already in `.data`, give its path instead of the URL:
 
    ```sh
    npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
    ```
 
-   Besides the traffic lights, it now prints how many stretches of lane lines, lane arrows and crosswalks it drew, and how many grid cells it wrote. It reads the extract twice more: once to keep the roads with lane tags and the crosswalks, and once with `osmium getparents` to find every road that meets them. It holds about 10 bytes for each node of a road with lane tags, and writes a temporary copy of those roads in `.data`. Neither has been measured on North America yet, so check the time, memory and disk the first time.
-3. Rebuild the site: `WAYLINE_BASEMAP=north-america npm run build`, then restart the site.
+   The command writes the regional file only. Sync builds the web map's cells separately, without Osmium.
 
 **Check:**
 
@@ -395,7 +389,7 @@ Shared code no longer assumes Calgary. The editor, place pages, opening hours, s
 - **Street directions** work wherever Valhalla has tiles. Only transit is held to the region's coverage.
 - **Search** outside the region also offers named places drawn on the visible map.
 - **Transit names, links and feeds** (operator, light rail lines, fares, alerts, live vehicles, line shapes) come from the new `transit` object in `config/region.json`, and featured places from `featured`. `config/motis.yml` takes `{region}` and `{feed}` placeholders, filled from the region when `.data/config.yml` is first written. An existing `.data/config.yml` is left alone.
-- `scripts/prepare-north-america.mjs` is now `scripts/prepare-basemap.mjs <name>`. The old command still works.
+- `wayline data sync` builds the configured basemap in the data release.
 
 **What almaz needs to run**
 
@@ -411,15 +405,13 @@ Shared code no longer assumes Calgary. The editor, place pages, opening hours, s
 2. Optional: traffic lights and parking across North America, as in [Adding traffic lights and parking](#adding-traffic-lights-and-parking). The North America extract is about 18 GB and is the one Valhalla's step 8 already downloads; if it's on disk, give its path instead of the URL.
 
    ```sh
-   nix shell nixpkgs#osmium-tool -c npm run data:prepare -- --details --details-extract=https://download.geofabrik.de/north-america-latest.osm.pbf
-   WAYLINE_BASEMAP=north-america npm run build
+   wayline data sync
    ```
 
 3. Optional: a world basemap, so the map itself goes beyond North America. The planet archive is about 120 GB (not measured here).
 
    ```sh
-   node scripts/prepare-basemap.mjs world
-   WAYLINE_BASEMAP=world npm run build
+   wayline data sync
    ```
 
    Valhalla still has North America tiles only, so street directions elsewhere need a wider Valhalla build.
@@ -599,19 +591,18 @@ Without rebuilding the catalog everything still works; only places inside the re
 
 **Check:** open a café outside the region (or inside it after rebuilding) that tags outdoor seating, Wi-Fi, or reservations on OpenStreetMap. Its Overview shows **Good to know** with one icon line per tagged fact when at least two are present.
 
-## Map letters in every script
+## Map letters in every language
 
-`npm run data:prepare` used to fetch only eight of the 256 glyph ranges of the map font, so labels with letters outside them (for example Vietnamese, or Hindi names in Devanagari) drew with gaps and the browser logged 404s such as `Noto Sans Regular/7680-7935.pbf`. It now fetches every range of every font the map style uses. On a server that already has data, fetch just the fonts, then build as usual (about 500 small files; no Osmium and no catalog rebuild):
+`wayline data sync` fetches every glyph range of every font stack the map style uses, so names with letters outside the Latin ranges (for example Vietnamese or Hindi in Devanagari) draw in full. On a server that already has data, run sync again to update the fonts; it does not need Osmium or a place-catalog rebuild.
 
 ```sh
 cd /srv/data/wayline
 git pull
-npm run data:fonts
-WAYLINE_BASEMAP=north-america npm run build   # or plain npm run build for a regional map
+wayline data sync --config /etc/wayline/wayline.toml
 sudo systemctl restart wayline-web.service   # wayline.service before the Wayline server took that name
 ```
 
-Any later `npm run data:prepare` run fetches missing ranges too, so this step only matters until the next one.
+Sync publishes the fonts with the rest of the map assets.
 
 **Check:** `curl -sI "https://<your site>/wayline/maps/fonts/Noto%20Sans%20Regular/7680-7935.pbf"` answers 200, and the browser console shows no glyph 404s while you pan around a city whose names use accents beyond Western European ones.
 
@@ -790,7 +781,7 @@ From the release after 0.2.0, `wayline serve` can serve the site itself, built b
 
    Files that sync now makes too, such as the fonts, icons, map details, street markings, indoor floors, transit lines and area outlines, can stay: the server serves the data release's copy first. Without the place list the app's own search covers only what the server's index has, and pins, map labels and shared links to places load from the server as the map moves. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
 
-   When the region's data changes before every file has moved, run `npm run data:prepare` and `npm run build` in the checkout as today and copy `dist/maps` again.
+   When the region's data changes, run `wayline data sync` for map data and `npm run data:prepare -- --pois` for the place catalog that sync doesn't build yet. Build and copy any remaining place files as before.
 2. **Name the site, the old files and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:
 
    ```nix

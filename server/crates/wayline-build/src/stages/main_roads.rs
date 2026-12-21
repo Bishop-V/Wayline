@@ -2,7 +2,7 @@
 //! a small PMTiles archive the web app draws in place of the basemap's main roads below
 //! `overviewHighwayZoom` (`src/map-style.ts`).
 //!
-//! It follows `scripts/prepare-main-roads.mjs`, which it replaces: motorways and trunk roads
+//! It follows the previous Node implementation: motorways and trunk roads
 //! from zoom 3, primary roads from 7, up to zoom 8, in a `roads` layer with the basemap's
 //! `kind` and `kind_detail`. Ways of one class that share an end are joined first, so a highway
 //! split into hundreds of ways simplifies as a few long lines. It reads the extract itself, so

@@ -99,8 +99,7 @@ export default defineConfig(async ({ command, mode }) => {
     if (onlineArchive) {
       const file = await stat(onlineArchive).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
-        throw new Error('Prepare the ' + onlineBasemap.name + ' archive at ' + onlineArchive + ' (node scripts/prepare-basemap.mjs '
-          + basemapName + ') before building.');
+        throw new Error('Build with WAYLINE_DATA=server to use the ' + onlineBasemap.name + ' basemap from wayline data sync.');
       });
       if (!file.isFile() || file.size < 127) throw new Error('Invalid basemap archive at ' + onlineArchive);
     } else {
@@ -113,7 +112,7 @@ export default defineConfig(async ({ command, mode }) => {
       }
     }
   }
-  // The zoomed-out highways from scripts/prepare-main-roads.mjs, when the server has built them. The size and time in
+  // The zoomed-out highways built by wayline data sync. The size and time in
   // the address make browsers fetch a rebuilt archive instead of mixing it with a cached one. With
   // WAYLINE_MAIN_ROADS=server, the Wayline server's `data sync` builds them and `wayline serve` serves them from its
   // current data release, so the app asks for them whether or not this build has them.

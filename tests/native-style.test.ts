@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import region from '../config/region.json' with { type: 'json' };
 import { NATIVE_STYLE_BASE, staleNativeStyles, themes } from '../scripts/native-style.mjs';
-import { fontStacks, glyphRanges } from '../scripts/prepare-fonts.mjs';
 
 test('the Android app carries the current map style', async () => {
   assert.deepEqual(await staleNativeStyles(), [], 'Run npm run android:style and commit the result.');
@@ -41,14 +40,16 @@ function stylesFonts(node: unknown, found = new Set<string>()) {
   return found;
 }
 
-test('npm run data:prepare fetches every font the map style uses, in every glyph range', async () => {
+test('the server map-assets stage provides every font the map style uses in every glyph range', async () => {
+  const source = await readFile(new URL('../server/crates/wayline-build/src/stages/map_assets.rs', import.meta.url), 'utf8');
+  const definition = source.match(/pub const FONT_STACKS: \[&str; \d+\] = \[(.*?)\];/s);
+  assert.ok(definition);
+  const fontStacks = [...definition[1].matchAll(/"([^"]+)"/g)].map(([, font]) => font);
   for (const theme of themes) {
     const style = JSON.parse(await readFile(new URL(`../android/app/src/main/assets/styles/${theme}.json`, import.meta.url), 'utf8'));
     const fonts = stylesFonts(style);
     assert.ok(fonts.has('Noto Sans Regular'));
-    for (const font of fonts) assert.ok(fontStacks.includes(font), `Add "${font}" to fontStacks in scripts/prepare-fonts.mjs.`);
+    for (const font of fonts) assert.ok(fontStacks.includes(font), `Add "${font}" to the map-assets stage.`);
   }
-  assert.equal(glyphRanges.length, 256);
-  assert.equal(glyphRanges[30], '7680-7935');
-  assert.equal(glyphRanges.at(-1), '65280-65535');
+  assert.match(source, /for index in 0\.\.256/);
 });
