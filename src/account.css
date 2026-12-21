@@ -20,3 +20,88 @@
 .account-sign-out { display: block; }
 .account-status:empty { display: none; }
 .account-status { font-size: 0.875rem; }
+
+/* The account button at the top right of the map: Sign in, or the account's picture. */
+/* The room the button takes beside the category chips. */
+#app:has(#account-button:not([hidden])) { --account-button-space: calc(6.25rem + var(--edge)); }
+#app:has(#account-button.signed-in:not([hidden])) { --account-button-space: calc(2.5rem + var(--edge)); }
+.account-button {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--edge) + (var(--search-height) - 2.5rem) / 2);
+  right: calc(env(safe-area-inset-right, 0px) + var(--edge));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2.5rem;
+  padding: 0 1rem 0 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: var(--shadow);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.account-button .lucide { width: 1.25rem; height: 1.25rem; color: inherit; }
+.account-button:hover { background: color-mix(in srgb, var(--accent) 87%, var(--panel)); }
+.account-button.signed-in { width: 2.5rem; padding: 0; background: var(--panel); }
+.account-button.signed-in > .account-picture { width: 2.25rem; height: 2.25rem; font-size: 1rem; }
+.account-button.signed-in:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 12%, transparent), var(--shadow); }
+.account-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#app[data-directions-open] .account-button { display: none; }
+
+@media (max-width: 600px) {
+  /* On a phone the button sits at the right end of the search field, as a picture or a person icon. */
+  .account-button {
+    z-index: 4;
+    top: calc(var(--edge) + (var(--search-height) - 2.25rem) / 2);
+    right: calc(var(--edge) + 0.3rem);
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    background: transparent;
+    color: var(--control-icon);
+    box-shadow: none;
+  }
+  .account-button:hover { background: var(--soft); }
+  .account-button .lucide { width: 1.5rem; height: 1.5rem; }
+  .account-button-text { display: none; }
+  .account-button.signed-in { width: 2.25rem; background: transparent; }
+  .account-button.signed-in > .account-picture { width: 1.875rem; height: 1.875rem; font-size: 0.875rem; }
+  #app:has(#account-button:not([hidden])) #search-form { padding-right: 2.6rem; }
+}
+
+/* An account's picture: its first letter on a colour, or the OpenStreetMap picture. */
+.account-picture {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--letter-colour, #555);
+  color: #fff;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+.account-picture > img { width: 100%; height: 100%; object-fit: cover; }
+.account-who { display: flex; align-items: center; gap: 0.75rem; }
+.account-who p { margin: 0; }
+.account-picture-large > .account-picture, .account-picture-large.account-picture { width: 3rem; height: 3rem; font-size: 1.375rem; }
+
+/* The linked OpenStreetMap account. */
+.account-osm-profile { display: inline-flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; color: var(--ink); font-weight: 600; text-decoration: none; }
+.account-osm-profile:hover .account-osm-name, .account-osm-profile:focus-visible .account-osm-name { text-decoration: underline; }
+.account-osm-name { color: var(--detail-icon); }
+.account-osm-logo { flex: none; width: 2rem; height: 2rem; }
+
+.account-picture-choice { margin: 0; min-width: 0; border: 0; border-top: 1px solid var(--border); padding: 0.85rem 0 0; }
+.account-picture-choice legend { float: left; width: 100%; padding: 0; margin-bottom: 0.4rem; font-size: 0.9375rem; font-weight: 600; }
+.account-picture-choice[inert] { opacity: 0.7; }
+.account-choice { display: flex; align-items: center; gap: 0.5rem; clear: both; padding: 0.2rem 0; font-size: 0.875rem; }
+.account-choice:has(input:disabled) { color: var(--muted); }
+.account-picture-choice .account-note { margin-top: 0.4rem; }

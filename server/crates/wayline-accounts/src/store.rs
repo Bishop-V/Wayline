@@ -29,6 +29,35 @@ pub struct StoredAccount {
     pub created_at: i64,
     /// The linked OpenStreetMap account, if any.
     pub osm: Option<OsmLink>,
+    /// The picture the account shows.
+    pub picture: Picture,
+}
+
+/// Which picture an account shows. Wayline keeps only this choice, never an image.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Picture {
+    /// The first letter of the account's name, drawn by the app.
+    #[default]
+    Letter,
+    /// The picture on the linked OpenStreetMap profile, which the app loads from OpenStreetMap.
+    Osm,
+}
+
+impl Picture {
+    /// How the choice is stored: `NULL` for the letter.
+    fn stored(self) -> Option<&'static str> {
+        match self {
+            Self::Letter => None,
+            Self::Osm => Some("osm"),
+        }
+    }
+
+    fn read(value: Option<&str>) -> Self {
+        match value {
+            Some("osm") => Self::Osm,
+            _ => Self::Letter,
+        }
+    }
 }
 
 /// An OpenStreetMap account linked to a Wayline account.
@@ -146,8 +175,14 @@ pub trait AccountStore: Send + Sync + 'static {
     ) -> impl Future<Output = StoreResult<LinkOutcome>> + Send;
     /// Records an OpenStreetMap user's current display name.
     fn rename_osm(&self, osm: &OsmLink) -> impl Future<Output = StoreResult<()>> + Send;
-    /// Removes an account's OpenStreetMap link.
+    /// Removes an account's OpenStreetMap link, and its OpenStreetMap picture with it.
     fn unlink_osm(&self, id: AccountId) -> impl Future<Output = StoreResult<()>> + Send;
+    /// Records which picture an account shows.
+    fn set_picture(
+        &self,
+        id: AccountId,
+        picture: Picture,
+    ) -> impl Future<Output = StoreResult<()>> + Send;
     /// The session with this cookie hash.
     fn session(
         &self,
@@ -191,36 +226,45 @@ struct Migration {
 /// Every step, oldest first. Add a new step at the end for each change, and never edit one
 /// that has been released: servers that already ran it won't run it again. Steps only add where
 /// they can (new tables, new columns), so the previous release can still read the file.
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    // The tables as the Node accounts service made them. `IF NOT EXISTS` leaves a file it made
-    // alone; that file has no schema version yet, so it starts here too.
-    statements: &[
-        "CREATE TABLE IF NOT EXISTS accounts (
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        // The tables as the Node accounts service made them. `IF NOT EXISTS` leaves a file it made
+        // alone; that file has no schema version yet, so it starts here too.
+        statements: &[
+            "CREATE TABLE IF NOT EXISTS accounts (
         id INTEGER PRIMARY KEY,
         username TEXT UNIQUE COLLATE NOCASE,
         password TEXT,
         created_at INTEGER NOT NULL
     )",
-        "CREATE TABLE IF NOT EXISTS osm_links (
+            "CREATE TABLE IF NOT EXISTS osm_links (
         account_id INTEGER NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
         osm_id INTEGER NOT NULL UNIQUE,
         osm_name TEXT NOT NULL,
         linked_at INTEGER NOT NULL
     )",
-        "CREATE TABLE IF NOT EXISTS sessions (
+            "CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY,
         account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
     )",
-        "CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions(account_id)",
-    ],
-    record: "PRAGMA user_version = 1",
-}];
+            "CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions(account_id)",
+        ],
+        record: "PRAGMA user_version = 1",
+    },
+    Migration {
+        version: 2,
+        // Which picture the account shows: `NULL` for its letter, `osm` for the linked
+        // OpenStreetMap profile's picture. Only the choice is kept, never an image.
+        statements: &["ALTER TABLE accounts ADD COLUMN picture TEXT"],
+        record: "PRAGMA user_version = 2",
+    },
+];
 
 /// The schema version this program writes: the last step's.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 /// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
 /// from the start, so two servers starting at once take turns. Refuses a file made by a newer
@@ -262,7 +306,7 @@ async fn apply_missing(connection: &mut sqlx::SqliteConnection) -> anyhow::Resul
 macro_rules! account_where {
     ($clause:literal) => {
         concat!(
-            "SELECT a.id, a.username, a.password, a.created_at, l.osm_id, l.osm_name
+            "SELECT a.id, a.username, a.password, a.created_at, a.picture, l.osm_id, l.osm_name
     FROM accounts a LEFT JOIN osm_links l ON l.account_id = a.id WHERE ",
             $clause
         )
@@ -336,6 +380,7 @@ enum Value<'a> {
 fn read_account(row: &sqlx::sqlite::SqliteRow) -> Result<StoredAccount, sqlx::Error> {
     let osm_id: Option<i64> = row.try_get("osm_id")?;
     let osm_name: Option<String> = row.try_get("osm_name")?;
+    let picture: Option<String> = row.try_get("picture")?;
     Ok(StoredAccount {
         id: row.try_get("id")?,
         username: row.try_get("username")?,
@@ -345,6 +390,7 @@ fn read_account(row: &sqlx::sqlite::SqliteRow) -> Result<StoredAccount, sqlx::Er
             id,
             name: osm_name.unwrap_or_default(),
         }),
+        picture: Picture::read(picture.as_deref()),
     })
 }
 
@@ -491,7 +537,22 @@ impl AccountStore for SqliteStore {
     }
 
     async fn unlink_osm(&self, id: AccountId) -> StoreResult<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM osm_links WHERE account_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ? AND picture = 'osm'")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn set_picture(&self, id: AccountId, picture: Picture) -> StoreResult<()> {
+        sqlx::query("UPDATE accounts SET picture = ? WHERE id = ?")
+            .bind(picture.stored())
             .bind(id)
             .execute(&self.pool)
             .await?;

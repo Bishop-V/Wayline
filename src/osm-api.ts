@@ -43,6 +43,9 @@ export const osmWebsite = trim(testServer ? config.testWebsite || 'https://maste
   : env.VITE_OSM_WEBSITE || settings.osmWebsite);
 export const osmApi = trim(testServer ? config.testApi || 'https://master.apis.dev.openstreetmap.org'
   : env.VITE_OSM_API || settings.osmApi);
+/** The main OpenStreetMap server, where Wayline accounts link, even while ?osm=test sends edits elsewhere. */
+export const accountOsmWebsite = trim(env.VITE_OSM_WEBSITE || settings.osmWebsite);
+export const accountOsmApi = trim(env.VITE_OSM_API || settings.osmApi);
 const clientId = (testServer ? env.VITE_OSM_TEST_CLIENT_ID || config.testClientId || '' : env.VITE_OSM_CLIENT_ID || settings.clientId).trim();
 export const contributionsEnabled = settings.enabled !== false;
 /** Adding and moving places stay off on the live map until they have been tried on the test server. */

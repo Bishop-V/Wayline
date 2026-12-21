@@ -25,7 +25,7 @@ use osm::HttpOsmServer;
 pub use osm::{BrowserOnly, CodeExchange, OsmFailure, OsmServer, OsmUser};
 pub use service::{AccountView, OsmView, Refusal, Service};
 pub use store::{
-    AccountId, AccountStore, LinkOutcome, OsmLink, SqliteStore, StoreError, StoreResult,
+    AccountId, AccountStore, LinkOutcome, OsmLink, Picture, SqliteStore, StoreError, StoreResult,
     StoredAccount, StoredSession,
 };
 
@@ -100,10 +100,12 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::change_password,
             v1::osm_sign_in,
             v1::unlink_osm,
+            v1::set_picture,
         ),
         components(schemas(
             wayline_model::Account,
             wayline_model::AccountOsm,
+            wayline_model::AccountPicture,
             wayline_model::AccountState,
             wayline_model::ChangePasswordRequest,
             wayline_model::DeleteAccountRequest,
@@ -111,6 +113,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::OsmSignInResponse,
             wayline_model::RegisterAccountRequest,
             wayline_model::SetCredentialsRequest,
+            wayline_model::SetPictureRequest,
             wayline_model::SignInRequest,
         )),
         tags((name = "accounts", description = "Wayline accounts, sessions and OpenStreetMap linking")),

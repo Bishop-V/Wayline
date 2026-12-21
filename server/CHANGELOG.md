@@ -32,8 +32,11 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 - With no `areas.geojson` beside it, the web app draws the outline of a selected country, province, city or neighbourhood from the server's `GET /areas/{id}`, matched by name near the label and kept only when the label sits inside it, before it asks OpenStreetMap's Nominatim ([#215](https://github.com/Bishop-V/Wayline/pull/215)).
 - With `osm_client_id` set, the accounts module finishes OpenStreetMap sign-ins itself and creates or links the Wayline account; without it, signing in to OpenStreetMap stays in the browser, for editing only ([#183](https://github.com/Bishop-V/Wayline/pull/183)).
 - The accounts module limits its sign-in cookie to the configured public `cookie_path` ([#207](https://github.com/Bishop-V/Wayline/pull/207)).
+- Accounts can choose their picture: the first letter of their name, or the picture on their linked OpenStreetMap profile. `PUT /api/wayline/v1/account/picture` and the web app's `POST /api/account/picture` set it, and accounts carry a `picture` field (`letter` or `osm`). The server keeps only the choice, never an image, and unlinking OpenStreetMap goes back to the letter.
 
 ### Changed
+
+- The accounts database moves to schema version 2 at the next start, which adds one column, `picture`, to `accounts`. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to an older release also means going back to a copy of the file from before.
 
 - With `[web] base_path` set, the API, `/.well-known/` and the health checks also answer under that path, where the web app asks for them, so a proxy no longer has to strip the path from `/<base>/api/...`.
 - The systemd unit and the NixOS module give the server a writable folder, `/var/lib/wayline`, which is also its working folder, so the accounts database can live there (the default `.data/accounts.db` lands in `/var/lib/wayline/.data/`). The NixOS module's new `readWritePaths` option opens other folders.

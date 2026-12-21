@@ -266,7 +266,7 @@ Other settings are in [transit](transit.md#trip-planning).
    curl -s -D - http://127.0.0.1:8088/api/account/me
    ```
 
-   It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Menu → Account** should appear, and **Sign in with OpenStreetMap** there should come back signed in.
+   It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Sign in** should appear at the top right, and **Sign in with OpenStreetMap** there should come back signed in.
 
 ### Accounts in the Rust server
 

@@ -4,10 +4,14 @@ People can have a Wayline account on your server. An account signs in with a use
 
 ## How people sign in
 
-- **Username and password.** Anyone can create an account in **Menu → Account**. Wayline has no email address for the account, so it can't reset a forgotten password; the dialog suggests linking OpenStreetMap as a way back in.
+- **Username and password.** Anyone can create an account from **Sign in** at the top right of the map. Wayline has no email address for the account, so it can't reset a forgotten password; the dialog suggests linking OpenStreetMap as a way back in.
 - **OpenStreetMap only.** **Sign in with OpenStreetMap** opens the OpenStreetMap sign-in that editing already uses. If that OpenStreetMap account isn't linked to a Wayline account yet, Wayline makes an OpenStreetMap-only account for it. The browser still gets its OpenStreetMap sign-in, so editing places works straight away.
 - **Turning an OpenStreetMap-only account into a full one.** Signed in with OpenStreetMap alone, the Account dialog offers **Add username and password**. It stays the same account, and OpenStreetMap stays linked, so either way in works afterwards.
 - **Linking OpenStreetMap to an account.** A username-and-password account can link and unlink OpenStreetMap. If that OpenStreetMap account already had an OpenStreetMap-only Wayline account, the two are merged. An OpenStreetMap account that is already linked to another full account is refused. An OpenStreetMap-only account can't unlink OpenStreetMap, because it would be left with no way in.
+
+Once signed in, the account's picture takes the place of **Sign in** at the top right, and opens the Account dialog. The dialog shows the linked OpenStreetMap account with the OpenStreetMap logo, and its name links to that person's profile on openstreetmap.org.
+
+- **Pictures.** An account shows the first letter of its name on a colour, or, if the person chooses it under **Picture**, the picture on their linked OpenStreetMap profile. Only the account's owner sees it. The server keeps just that choice, never an image. With the OpenStreetMap picture chosen, the browser reads the person's public OpenStreetMap profile (at most once a day) and loads the picture from where OpenStreetMap keeps it, which may be Gravatar if the person set that up on OpenStreetMap. Unlinking OpenStreetMap goes back to the letter.
 
 People can also change their password (which signs out their other devices), sign out, and delete their account. Signing in to OpenStreetMap from a place page to edit it doesn't change which Wayline account is signed in or what it's linked to.
 
@@ -20,9 +24,9 @@ The accounts service is [scripts/accounts.mjs](../scripts/accounts.mjs). It answ
 - **Requests from other sites** are refused: every change must be sent as JSON, which a form on another site can't do without a preflight that the service never answers.
 - **Sign-in attempts** are limited per visitor address (30 in 15 minutes) and per username (10 failures in 15 minutes). New accounts are limited to 20 an hour per address.
 - **OpenStreetMap sign-in** still starts in the browser with OAuth 2.0 and PKCE, using the client ID in `config/contributions.json`. `osm-login.html` hands the one-time code to the service, which finishes the sign-in with OpenStreetMap itself, reads the account's id and display name, and passes the OpenStreetMap token back to the browser for editing. The token isn't stored on the server. Because the server finishes the sign-in with Wayline's own client ID, a token issued to another app can't be used to sign in to Wayline.
-- **Without the service** (an older server, or `?osm=test`), the Account entry stays hidden and OpenStreetMap sign-in finishes in the browser exactly as before.
+- **Without the service** (an older server, or `?osm=test`), the **Sign in** button stays hidden and OpenStreetMap sign-in finishes in the browser exactly as before.
 
-What the database holds for each account: its number, username, password hash and creation time; the id and display name of a linked OpenStreetMap account; and hashed session ids with their expiry. No email addresses, OpenStreetMap tokens or passwords.
+What the database holds for each account: its number, username, password hash and creation time; whether it shows its letter or its OpenStreetMap picture; the id and display name of a linked OpenStreetMap account; and hashed session ids with their expiry. No email addresses, OpenStreetMap tokens or passwords.
 
 ## Running it
 
@@ -48,5 +52,7 @@ Node prints a one-line `ExperimentalWarning` about SQLite when the service start
 ## In the Rust server
 
 The Rust server has an `accounts` module ([wayline-accounts](../server/crates/wayline-accounts/README.md)) that does the same work on the same file: it opens an existing `.data/accounts.db` as it is, existing passwords and sign-ins keep working, and it answers both the web app's `/api/account/*` paths and the versioned `/api/wayline/v1/account` endpoints. The limits are the same, counted by a keyed hash of the visitor's address that is kept only in memory.
+
+Choosing a picture needs the Rust server: the Node service doesn't answer `/api/account/picture`, so there every account shows its letter.
 
 With `osm_client_id` set to the same registered app as the web build, the Rust server finishes OpenStreetMap sign-ins through its shared outbound HTTP client and creates or links the Wayline account. If it is empty, the browser still signs in for editing, but no Wayline account is created. See the [server migration steps](migration.md#accounts-in-the-rust-server) before switching `/api/account/*` from Node.

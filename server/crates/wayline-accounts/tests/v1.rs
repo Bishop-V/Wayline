@@ -400,6 +400,22 @@ async fn v1_osm_sign_in_credentials_link_and_unlink() {
     assert_eq!(body["account"]["username"], "mapper1");
     assert_eq!(body["account"]["has_password"], true);
     assert_eq!(body["account"]["osm"]["id"], 42);
+    assert_eq!(body["account"]["picture"], "letter");
+
+    // A linked account can show its OpenStreetMap picture
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::PUT,
+            "/account/picture",
+            Some(&cookie),
+            Some(json!({ "picture": "osm" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["picture"], "osm");
 
     // Linking a second OSM account while already linked returns link_error
     let (status, _, _, body) = json_body(
@@ -427,6 +443,8 @@ async fn v1_osm_sign_in_credentials_link_and_unlink() {
         json_body(send(&router, Method::DELETE, "/account/osm", Some(&cookie), None).await).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["account"]["osm"], Value::Null);
+    // Unlinking takes the OpenStreetMap picture away too
+    assert_eq!(body["account"]["picture"], "letter");
 
     // OSM-only account can be deleted with an empty body
     let resp = send(
@@ -495,6 +513,68 @@ async fn v1_rejects_cross_site_and_non_json_requests() {
         )))));
     let resp = router.clone().oneshot(req).await.expect("response");
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn v1_picture_needs_a_sign_in_and_a_linked_openstreetmap_account() {
+    let (router, _osm, dir) = setup().await;
+    let picture = |value: &str| Some(json!({ "picture": value }));
+
+    let resp = send(
+        &router,
+        Method::PUT,
+        "/account/picture",
+        None,
+        picture("letter"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "Wren", "password": "a long enough password" })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("session cookie");
+
+    let resp = send(
+        &router,
+        Method::PUT,
+        "/account/picture",
+        Some(&cookie),
+        picture("osm"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    let resp = send(
+        &router,
+        Method::PUT,
+        "/account/picture",
+        Some(&cookie),
+        picture("upload"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::PUT,
+            "/account/picture",
+            Some(&cookie),
+            picture("letter"),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["picture"], "letter");
 
     let _ = std::fs::remove_dir_all(dir);
 }

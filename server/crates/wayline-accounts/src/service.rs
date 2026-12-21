@@ -22,7 +22,8 @@ use crate::{
     osm::{CodeExchange, OsmFailure, OsmServer, OsmUser},
     password::{self, MAXIMUM_PASSWORD, MINIMUM_PASSWORD, browser_length},
     store::{
-        AccountId, AccountStore, LinkOutcome, OsmLink, StoreError, StoredAccount, StoredSession,
+        AccountId, AccountStore, LinkOutcome, OsmLink, Picture, StoreError, StoredAccount,
+        StoredSession,
     },
     time::{iso, now_ms},
 };
@@ -46,6 +47,8 @@ pub struct AccountView {
     pub osm: Option<OsmView>,
     /// When the account was made, in UTC ISO 8601.
     pub created_at: String,
+    /// Which picture the account shows: `letter` or `osm`. Only its owner sees it.
+    pub picture: &'static str,
 }
 
 /// A linked OpenStreetMap account as the web app sees it.
@@ -63,6 +66,11 @@ impl From<StoredAccount> for AccountView {
             id: account.id,
             username: account.username,
             has_password: account.password.is_some(),
+            // The OpenStreetMap picture needs a link; unlinking clears the choice anyway.
+            picture: match account.picture {
+                Picture::Osm if account.osm.is_some() => "osm",
+                _ => "letter",
+            },
             osm: account.osm.map(|link| OsmView {
                 id: link.id,
                 name: link.name,
@@ -667,6 +675,36 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
             ));
         }
         self.store.unlink_osm(session.account_id).await?;
+        let account = self.describe(session.account_id).await?;
+        Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `POST picture`: which picture the account shows, `letter` or `osm`. Wayline keeps only
+    /// the choice; the app draws the letter or loads the picture from OpenStreetMap.
+    pub(crate) async fn picture(
+        &self,
+        session: Option<&Session>,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let picture = match text(body, "picture").as_str() {
+            "letter" => Picture::Letter,
+            "osm" => Picture::Osm,
+            _ => {
+                return Err(Refusal::new(
+                    400,
+                    "Choose a letter or your OpenStreetMap picture.",
+                ));
+            }
+        };
+        let account = self.store.account(session.account_id).await?;
+        if picture == Picture::Osm && account.and_then(|account| account.osm).is_none() {
+            return Err(Refusal::new(
+                400,
+                "Link your OpenStreetMap account first to use its picture.",
+            ));
+        }
+        self.store.set_picture(session.account_id, picture).await?;
         let account = self.describe(session.account_id).await?;
         Ok(Answer::of(json!({ "account": account })))
     }

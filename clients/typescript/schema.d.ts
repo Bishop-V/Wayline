@@ -101,6 +101,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/account/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the account's picture
+         * @description Sets which picture the signed-in account shows: its letter, or the picture on its linked
+         *     OpenStreetMap profile. The server keeps only this choice, never an image, and the account
+         *     is shown to nobody but its owner.
+         */
+        put: operations["set_picture"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/account/sessions": {
         parameters: {
             query?: never;
@@ -572,6 +594,8 @@ export interface components {
              */
             id: number;
             osm?: components["schemas"]["AccountOsm"] | null;
+            /** @description Which picture the account shows. Only the account's owner sees it. */
+            picture?: components["schemas"]["AccountPicture"];
             /** @description The username, or `null` for an OpenStreetMap-only account. */
             username?: string | null;
         };
@@ -585,6 +609,11 @@ export interface components {
             /** @description The OpenStreetMap display name. */
             name: string;
         };
+        /**
+         * @description Which picture an account shows. The server keeps only this choice, never an image.
+         * @enum {string}
+         */
+        AccountPicture: "letter" | "osm";
         /** @description The current signed-in account, or `null` when signed out. */
         AccountState: {
             account?: components["schemas"]["Account"] | null;
@@ -1359,6 +1388,11 @@ export interface components {
             /** @description The chosen username. */
             username: string;
         };
+        /** @description Request body for choosing the account's picture. */
+        SetPictureRequest: {
+            /** @description The picture to show. `osm` needs a linked OpenStreetMap account. */
+            picture: components["schemas"]["AccountPicture"];
+        };
         /** @description Request body for signing in with a username and password. */
         SignInRequest: {
             /** @description The account password. */
@@ -1880,6 +1914,66 @@ export interface operations {
             };
             /** @description Too many attempts */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPictureRequest"];
+            };
+        };
+        responses: {
+            /** @description Picture chosen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Malformed body, or `osm` without a linked OpenStreetMap account */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

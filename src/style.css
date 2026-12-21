@@ -309,7 +309,7 @@
   .loading-circle { animation: loading-spin 700ms linear infinite; }
   @keyframes loading-spin { to { transform: rotate(1turn); } }
 }
-.category-bar { display: flex; align-items: center; top: calc(var(--edge) + (var(--search-height) - var(--chip-row-height)) / 2); left: calc(var(--dock-left) + var(--dock-width) + var(--edge)); width: max-content; max-width: calc(100% - var(--dock-left) - var(--dock-width) - 2 * var(--edge)); }
+.category-bar { display: flex; align-items: center; top: calc(var(--edge) + (var(--search-height) - var(--chip-row-height)) / 2); left: calc(var(--dock-left) + var(--dock-width) + var(--edge)); width: max-content; max-width: calc(100% - var(--dock-left) - var(--dock-width) - 2 * var(--edge) - var(--account-button-space, 0px)); }
 .chip-list { display: flex; align-items: center; gap: 0.35rem; min-width: 0; padding: var(--chip-padding) 0.28rem; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 0.28rem; }
 .category-bar:has(> .category-scroll:not([hidden]):is([aria-disabled="false"], :focus-visible)) > .chip-list {
   clip-path: inset(0 var(--chip-clip-right, 0px) 0 var(--chip-clip-left, 0px));

@@ -484,8 +484,25 @@ async fn an_account_can_link_openstreetmap_folding_in_an_openstreetmap_only_acco
     assert_eq!(editing.body["token"], "token-code-ada");
     assert_eq!(editing.body["account"]["osm"], Value::Null);
 
+    // A linked account can show its OpenStreetMap picture; Wayline keeps only the choice.
+    assert_eq!(linked.body["account"]["picture"], "letter");
+    let chosen = call.post("picture", json!({ "picture": "osm" })).await;
+    assert_eq!(chosen.status, 200);
+    assert_eq!(chosen.body["account"]["picture"], "osm");
+    assert_eq!(call.get("me").await.body["account"]["picture"], "osm");
+    let refused = thief.post("picture", json!({ "picture": "osm" })).await;
+    assert_eq!(refused.status, 400);
+    assert_eq!(
+        site.browser()
+            .post("picture", json!({ "picture": "letter" }))
+            .await
+            .status,
+        401
+    );
+
     let unlinked = call.post("osm/unlink", json!({})).await;
     assert_eq!(unlinked.body["account"]["osm"], Value::Null);
+    assert_eq!(unlinked.body["account"]["picture"], "letter");
     assert_eq!(
         site.browser().post("osm", osm("code-bo")).await.body["account"]["username"],
         Value::Null
@@ -762,6 +779,7 @@ async fn a_file_from_the_node_service_works_unchanged() {
             "hasPassword": true,
             "osm": null,
             "createdAt": "2026-12-12T09:30:00.250Z",
+            "picture": "letter",
         })
     );
 
