@@ -10,6 +10,7 @@ pub mod map_assets;
 pub mod map_details;
 mod place_store;
 mod places;
+pub mod rail_lines;
 mod search_index;
 pub mod street_markings;
 
@@ -22,6 +23,7 @@ pub use map_assets::{FONTS_FOLDER, MapAssets, SPRITES_FOLDER};
 pub use map_details::{MAP_DETAILS_FOLDER, MapDetails};
 pub use place_store::{PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PlaceStore};
 pub use places::{PLACES_FILE, Places};
+pub use rail_lines::{RAIL_LINES_FILE, RailLines};
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
 pub use street_markings::{STREET_MARKINGS_FOLDER, StreetMarkings};
 
@@ -39,5 +41,6 @@ pub fn all() -> Vec<&'static dyn Stage> {
         &StreetMarkings,
         &MapDetails,
         &Indoor,
+        &RailLines,
     ]
 }
