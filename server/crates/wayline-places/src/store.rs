@@ -95,6 +95,19 @@ pub struct StoredPlace {
     pub tags: BTreeMap<String, String>,
 }
 
+/// A place in a list, as the store holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredSummary {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub opening_hours: Option<String>,
+    pub cuisine: Vec<String>,
+    pub wikidata: Option<String>,
+}
+
 /// An area as the store holds it, before the server adds who answered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredArea {
@@ -202,6 +215,71 @@ impl PlaceStore {
             wikidata: row.try_get("wikidata")?,
             tags,
         }))
+    }
+
+    /// Up to `limit` places inside `bounds` (west, south, east, north), of the given kinds or
+    /// any kind, nearest the middle of the bounds first, and whether there were more.
+    pub async fn places_in(
+        &self,
+        bounds: [f64; 4],
+        kinds: &[String],
+        limit: usize,
+    ) -> anyhow::Result<(Vec<StoredSummary>, bool)> {
+        let [west, south, east, north] = bounds;
+        let (lon, lat) = ((west + east) / 2.0, (south + north) / 2.0);
+        // Degrees of longitude shrink toward the poles; weigh them so "nearest" means metres.
+        let scale = lat.to_radians().cos().powi(2);
+        let kind_filter = if kinds.is_empty() {
+            String::new()
+        } else {
+            format!(" AND kind IN ({})", vec!["?"; kinds.len()].join(", "))
+        };
+        // Only placeholders are put into the text; every value is bound.
+        let text = format!(
+            "SELECT id, name, kind, lon, lat, wikidata, tags FROM places
+             WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?{kind_filter}
+             ORDER BY (lon - ?) * (lon - ?) * ? + (lat - ?) * (lat - ?), id
+             LIMIT ?"
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(text))
+            .bind(south)
+            .bind(north)
+            .bind(west)
+            .bind(east);
+        for kind in kinds {
+            query = query.bind(kind);
+        }
+        let rows = query
+            .bind(lon)
+            .bind(lon)
+            .bind(scale)
+            .bind(lat)
+            .bind(lat)
+            .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        let more = rows.len() > limit;
+        let mut places = Vec::with_capacity(rows.len().min(limit));
+        for row in rows.iter().take(limit) {
+            let tags: BTreeMap<String, String> = json(row, "tags")?;
+            let tag = |key: &str| {
+                tags.get(key)
+                    .map(|value| value.trim())
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+            };
+            places.push(StoredSummary {
+                id: row.try_get("id")?,
+                name: row.try_get("name")?,
+                kind: row.try_get("kind")?,
+                lat: row.try_get("lat")?,
+                lon: row.try_get("lon")?,
+                opening_hours: tag("opening_hours"),
+                cuisine: list(tag("cuisine").as_deref()),
+                wikidata: row.try_get("wikidata")?,
+            });
+        }
+        Ok((places, more))
     }
 
     /// The area with this id, with its outline unless `outline` is false, or `None` when the

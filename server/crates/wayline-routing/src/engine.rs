@@ -60,6 +60,8 @@ impl Valhalla {
             .json(body)
             .send()
             .await?;
+        // Non-JSON or empty bodies fall back to Null: engine_error maps Null to
+        // UpstreamError::Status(400) on errors, and Osrm/features deserialisation reports Decode on 2xx.
         let value: Value = answer.json().unwrap_or(Value::Null);
         if answer.status().is_success() {
             Ok(value)

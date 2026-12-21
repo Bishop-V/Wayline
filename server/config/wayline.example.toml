@@ -58,6 +58,56 @@ coverage = []
 # True when the operator promises to follow Wayline's privacy rules (docs/backend/api.md).
 follows_wayline_privacy_rules = false
 
+[data]
+# What `wayline data sync` builds from and where it writes. Sync is its own run of the program
+# and never part of a running server: it rebuilds only what changed into a new release folder,
+# then points `current` at it in one step. Point the search and places modules at
+# "<folder>/current/search" and "<folder>/current/places.sqlite".
+#
+# The data folder. Empty means `data sync` can't run.
+folder = ""
+# The OpenStreetMap extract: a .osm.pbf file on this machine, or an https:// address to
+# download it from (again only when it changed). Set one of the two.
+extract = ""
+extract_url = ""
+# Releases to keep, the current one included, so the one before can be put back.
+keep_releases = 2
+# Build only these stages, in the build's order. Empty means every stage.
+stages = []
+
+[data.basemap]
+# The basemap the web app draws, cut out of a larger PMTiles archive by the `basemap` stage
+# with the `pmtiles` program, which must be on PATH. It reads only the parts it needs, so a
+# continent comes out of Protomaps' daily world build without downloading all of it. It is
+# served at maps/basemap/<archive>. Empty `source` switches the stage off.
+#
+# The archive to cut from: an https:// address, such as https://build.protomaps.com/20261201.pmtiles,
+# or a file on this machine.
+source = ""
+# The file name, ending in .pmtiles: the `archive` of the basemap the web app was built with
+# (config/basemaps/<name>.json in the repository).
+archive = ""
+# The area to keep: GeoJSON outlines (https:// addresses of a Polygon, MultiPolygon or features
+# of them), or a box when there are none. With neither, the whole source is kept.
+boundaries = []
+# bbox = [west, south, east, north]
+# The highest zoom to keep; unset keeps every zoom of the source.
+# max_zoom = 15
+
+[web]
+# The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),
+# served on the same port as the API so the host needs no other web server for it. The server
+# only reads the files. Map archives answer range requests, hashed files are cached for a year
+# and pages are checked again on each visit; a link into the app with no file gets index.html.
+# Empty serves only the API.
+root = ""
+# The path the web app is served under, starting and ending with /. The API keeps its own paths.
+base_path = "/"
+# Folders tried, in order, for files that neither the data release nor the web app has: map
+# files that `wayline data sync` doesn't build yet, such as the maps/ folder of an older build
+# of the web app. Each must exist.
+fallback = []
+
 # One section per module, by name. A module with no section, or with `enabled = false`, is
 # switched off. Each module's crate README lists its settings. Any module may also set
 # `coverage`, in the same form as above, when it answers for a smaller area than the server.
@@ -75,7 +125,12 @@ follows_wayline_privacy_rules = false
 # osm_api = "https://api.openstreetmap.org"
 # # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
 # osm_client_id = ""
+# The public path the site is served under, such as "/wayline/" behind a proxy. The sign-in
+# cookie is limited to it.
+# cookie_path = "/"
 # secure_cookies = true
+# # Optional limits for OpenStreetMap requests; defaults are in the shared [modules.search.http] example.
+# [modules.accounts.http]
 #
 # A module that calls an outside service has an `http` table with that service's limits. These
 # are the defaults; set only what you change.
@@ -109,7 +164,7 @@ follows_wayline_privacy_rules = false
 #
 # [modules.search]
 # enabled = true
-# index = ""                     # e.g. "/var/lib/wayline/build/work/search"; empty: no index
+# index = ""                     # e.g. "/var/lib/wayline/data/current/search"; empty: no index
 # photon_url = "https://photon.komoot.io/api/"
 # photon_spacing_ms = 1000       # unset: 1000 for the public server, 0 for any other
 # photon_max_waiting = 4         # searches that may wait for their turn; more get 429
@@ -135,7 +190,7 @@ follows_wayline_privacy_rules = false
 # Neither passes on anything of the visitor's. The rest are its defaults.
 # [modules.places]
 # enabled = true
-# store = "/var/lib/wayline/build/work/places.sqlite"
+# store = "/var/lib/wayline/data/current/places.sqlite"
 # wikidata_url = "https://www.wikidata.org/w/api.php"
 # commons_url = "https://commons.wikimedia.org/w/api.php"
 # mangrove_url = "https://api.mangrove.reviews/reviews"

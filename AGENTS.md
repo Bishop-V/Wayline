@@ -32,16 +32,30 @@ Run the checks that match your changes before opening or merging a pull request 
   - `npm test`
   - `npm run build`
 - **Server changes (`server/`):**
-  - `cd server && cargo xtask check` (rules in [server/AGENTS.md](server/AGENTS.md))
+  - `cd server && cargo xtask check`
+  - After changing an API type or route, run `cargo xtask spec` in `server/` and `npm run api:types` at the repository root; commit the generated `server/openapi.json` and `clients/typescript/`.
 - **Android changes (`android/`):**
   - `cd android && ./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`
+
+For server changes, read the crate's `README.md` and [Extending the server](docs/backend/extending.md) for the relevant workflow.
+
+Server-specific conventions:
+
+- Crates depend only on lower layers, and modules never depend on each other; shared module interfaces belong in `wayline-kit`. Register a new crate's layer in `server/xtask/src/boundaries.rs` and in the table in [the server design](docs/backend/design.md#crates-and-their-boundaries).
+- The workspace forbids `unsafe`.
+- Keep search text, coordinates, place and account IDs, addresses and tokens in `wayline_kit::Private` and never log them ([privacy rules](docs/backend/operations.md#privacy-rules)).
+- Changes inside API v1 are additive.
+- No city-specific values in code, defaults or tests beyond fixtures from several places.
+- A new endpoint, setting, error or adapter comes with tests and an update to its crate's `README.md`.
+- Add dependency versions in the workspace `Cargo.toml` under `[workspace.dependencies]`, commit `Cargo.lock`, and keep licences within `deny.toml`.
+- When using the module and endpoint generators, leave their `// cargo xtask new-…` marker lines in place.
 
 ## Other guides
 
 - [Architecture](docs/architecture.md): how the map, search, place details, and offline downloads work.
 - [Preparing map and place data](docs/data.md): the `data:prepare` flags for overviews, areas, traffic lights and parking, and search filters.
 - [Transit](docs/transit.md): the trip-planning gateway, Transitous and departure boards.
-- [Wayline server](docs/backend/README.md): the plan for the Rust backend, with its conventions, extension points and check commands.
+- [Wayline server](docs/backend/README.md): the plan for the Rust backend, with its conventions, extension points and workflows.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
 - [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests.
 - [Claude on GitHub](docs/claude-github-action.md): the Claude review and `@claude` workflows, and how they're set up.

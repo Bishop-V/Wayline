@@ -314,6 +314,11 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         self.config.secure_cookies
     }
 
+    /// The public path the session cookie is limited to.
+    pub(crate) fn cookie_path(&self) -> &str {
+        &self.config.cookie_path
+    }
+
     /// Removes ended sessions about once an hour.
     pub(crate) async fn sweep(&self) -> Result<(), Refusal> {
         let now = now_ms();

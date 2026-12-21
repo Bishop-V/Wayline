@@ -2,13 +2,25 @@
 
 This guide is for anyone who wants to run their own Wayline server: for a city, a region, or a small place like a campus. Wayline apps can use many servers at once, so a server only needs data for its own area. [docs/backend/federation.md](../docs/backend/federation.md) explains how the servers fit together.
 
-Everything is one program, `wayline`. It writes its settings file, checks it, says what to fix before going public, and serves.
+Everything is one program, `wayline`. It writes its settings, builds the map data, serves the API and the web app, and says what to fix before going public. A server needs no Node, npm or git.
+
+## The short path
+
+1. **Install `wayline`** as a container, a release download or a Nix package: see [With containers](#with-containers), [Without containers](#without-containers) or [On NixOS](#on-nixos).
+2. **`wayline init`** writes `wayline.toml`. It asks for the server's id (your domain), name, operator, contact, kind and area, then for the data folder, the OpenStreetMap extract (a local `.osm.pbf` file or an `https://` address, such as a regional extract from a download site) and the built web app's folder.
+3. **`wayline data sync`** builds the search index, place store and map files from the extract into a new release in the data folder, then points `current` at it in one step. Run it again whenever you want newer data; it rebuilds only what changed. `--force` rebuilds everything.
+4. **`wayline serve`** starts the server: the API, and the web app when `[web] root` is set ([Serving the web app too](#serving-the-web-app-too)). After a later `wayline data sync`, `systemctl reload wayline` (or `kill -HUP` on the process) loads the new data without a restart.
+5. **`wayline doctor`** lists what to fix before going public ([Before going public](#before-going-public)).
+6. **Put an HTTPS proxy in front.** [deploy/Caddyfile](deploy/Caddyfile) is all Caddy needs.
+
+Street routing and accounts need a little more: see [Routing](#routing) and [Accounts](#accounts).
 
 | Command | What it does |
 | --- | --- |
 | `wayline init` | Writes a short `wayline.toml`, asking for anything not given as an option |
 | `wayline check` | Checks the settings file and stops |
-| `wayline doctor` | Checks the settings and the running server, and lists what to fix before going public |
+| `wayline data sync` | Builds the map data from the `[data]` settings into a new release and points `current` at it |
+| `wayline doctor` | Checks the settings, the data folder, the tools data sync needs and the running server, and lists what to fix before going public |
 | `wayline serve` | Starts the server. This is what `wayline` does with no command |
 | `wayline spec` | Prints the API's OpenAPI description |
 | `wayline version` | Prints the program's version and the API version it serves. With `--check`, also says whether a newer release is out |
@@ -37,7 +49,7 @@ docker compose up -d
 docker compose exec wayline wayline doctor
 ```
 
-`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, and writes `settings/wayline.toml`. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
+`wayline init` asks for the server's id (use the domain), its name, who runs it, how to reach them, its kind and its area, then asks where to store data and which map extract to use. It can also ask for the built web app folder and the path it should use. `--data-folder`, `--extract`, `--web-root` and `--web-base-path` can provide these answers without prompts; `--extract` accepts a local `.osm.pbf` path or an `https://` address. The command writes `settings/wayline.toml`, including the `[data]` and optional `[web]` settings. `.env` holds the domain and the release to run. Without `WAYLINE_VERSION` the newest release is used, which makes updates happen whenever the image is pulled, so naming a release is better.
 
 Keep `listen` at its default, `127.0.0.1:8100`, with this compose file: Caddy and the container's health check both reach the server there.
 
@@ -114,7 +126,7 @@ services.wayline = {
 };
 ```
 
-`settings` takes every key of [config/wayline.example.toml](config/wayline.example.toml), written as Nix. A wrong key or value stops `nixos-rebuild` with the same message `wayline check` gives. Other options: `logLevel`, `memoryMax`, `openFirewall` (off; leave it off when Caddy runs on the host) and `package`. Without the overlay, set `services.wayline.package = wayline.packages.x86_64-linux.wayline`.
+`settings` takes every key of [config/wayline.example.toml](config/wayline.example.toml), written as Nix. A wrong key or value stops `nixos-rebuild` with the same message `wayline check` gives. The service can write only to `/var/lib/wayline`, its working folder, so keep the accounts database there; `readWritePaths` opens other folders. Other options: `logLevel`, `memoryMax`, `openFirewall` (off; leave it off when Caddy runs on the host) and `package`. Without the overlay, set `services.wayline.package = wayline.packages.x86_64-linux.wayline`.
 
 After `nixos-rebuild switch`, `wayline doctor --config /etc/wayline/wayline.toml` lists what to fix before going public.
 
@@ -132,6 +144,10 @@ The server updates its own database files when it starts, and refuses to start w
 
 `wayline version --check` and `wayline doctor` say when a newer release is out. The server never checks by itself.
 
+## Updating map data
+
+After `wayline data sync` publishes a release, send SIGHUP to the running server, for example `sudo systemctl kill --signal=HUP wayline`. It loads the new search index and place store without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
+
 ## Before going public
 
 `wayline doctor` lists each problem and warning. Fix every problem, and every warning you can:
@@ -141,8 +157,62 @@ The server updates its own database files when it starts, and refuses to start w
 - **The area**, so apps only ask your server about places it knows. An overlay must set it.
 - **A privacy policy**, linked in `privacy_policy_url`.
 - **Metrics** stay on a private address. They are never passed on by Caddy.
+- **The data release**, when `data.folder/current` exists, has a readable `release.json`.
+- **Configured module paths** for `modules.search.index` and `modules.places.store` exist.
+- **The web app**, when `web.root` is set, has an `index.html` in that folder.
+- **The running server** on `server.listen` answers as this id, and its `/readyz` says every module is ready; a module that isn't, such as routing with Valhalla down, is listed with its reason.
 
 Once the server is public, `curl https://maps.example.org/.well-known/wayline-server` shows what apps see.
+
+## Serving the web app too
+
+`wayline serve` can serve the built Wayline web app on the same port as the API, so a host runs only `wayline` behind Caddy. Never build the app on the server: take `wayline-web-<version>-<basemap>.tar.gz` from the release, use the flake's `wayline-web` package (`services.wayline.webApp` on NixOS), or build it where you build releases with `WAYLINE_DATA=server WAYLINE_BASEMAP=<basemap> npm run build`, which writes `dist/` with no map files. Unpack or copy it to the server and name it in the settings:
+
+```toml
+[web]
+root = "/var/lib/wayline/web"
+base_path = "/"    # or "/maps/" to serve it under a path
+```
+
+Under a base path such as `/maps/`, the API, `/.well-known/` and the health checks answer at `/maps/api/...` as well as at `/api/...`, since the web app asks for them beside its page; a proxy in front passes the whole path through unchanged. The server checks at start that the folder has `index.html`. With a `[data]` folder set, map files that `wayline data sync` builds for the web app (in `current/site/`, such as `maps/main-roads.pmtiles` and the basemap at `maps/basemap/<archive>`, when `[data.basemap]` names the same `archive` as the basemap the app was built with) are served first, so a new release reaches visitors without a restart.
+
+Every map file the web app reads comes from `wayline data sync`, and it searches, browses and opens places through the server's `search` and `places` modules, so both need to be on. Photos come through the `places` module and overviews from Wikipedia, as each place is opened. `fallback` names folders the server tries after the release and the app, for files an older build of the app made; a server that serves its own data needs none. The server won't start if one isn't a folder:
+
+```toml
+[web]
+root = "/var/lib/wayline/web"
+fallback = ["/var/lib/wayline/old-web"]   # optional
+```
+
+The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
+
+The web app also calls routes this server doesn't answer yet: transit (`/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
+
+## Routing
+
+Street routes and travel time areas come from [Valhalla](https://github.com/valhalla/valhalla), which runs as its own service beside `wayline`. Build its graph for your area, run it (the Docker image is the simplest way), and point the routing module at it:
+
+```toml
+[modules.routing]
+enabled = true
+valhalla_url = "http://127.0.0.1:8002"
+```
+
+`/readyz` and `wayline doctor` say when Valhalla can't be reached; the rest of the server keeps working.
+
+## Accounts
+
+The accounts module keeps usernames, passwords and OpenStreetMap sign-ins in one SQLite file:
+
+```toml
+[modules.accounts]
+enabled = true
+database = "/var/lib/wayline/accounts.db"
+osm_client_id = ""          # your OpenStreetMap app, for OpenStreetMap sign-in
+cookie_path = "/"           # the public path the site is served under, such as "/wayline/"
+```
+
+Register your own OpenStreetMap app for `osm_client_id`; it needs no approval. Signed in to openstreetmap.org, open My Settings, then OAuth 2 applications, then Register new application. Give it your site's name, the redirect URI `https://<your site><base_path>osm-login.html` (such as `https://example.org/wayline/osm-login.html`), leave it not confidential, and tick Read user preferences, Modify the map and Modify notes (`read_prefs write_api write_notes`), which the app asks for so people can edit the map. Put the client ID it shows in `osm_client_id`; there is no secret to keep. Set `cookie_path` to the path your site is served under, so the sign-in cookie isn't sent to the rest of the domain. `wayline doctor` warns when it doesn't match `[web] base_path`. A server moving from the older Node accounts service keeps the same file: see [moving a server](../docs/migration.md#accounts-in-the-rust-server).
 
 ## Kinds of server
 

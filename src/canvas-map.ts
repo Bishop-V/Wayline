@@ -28,6 +28,12 @@ import type { StartView } from './start-view';
 import { layerSources } from './map-layers';
 
 const [west, south, east, north] = mapBounds;
+
+/** A rail line's own colour from OpenStreetMap's `colour` tag, when it is a hex colour. */
+function lineColour(properties?: { colour?: unknown } | null) {
+  const colour = typeof properties?.colour === 'string' ? properties.colour.trim() : '';
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(colour) ? colour : undefined;
+}
 const bounds = L.latLngBounds([south, west], [north, east]);
 const latLng = ([lon, lat]: number[]): L.LatLngTuple => [lat, lon];
 const center = latLng(onlineBasemap?.center ?? region.center);
@@ -235,7 +241,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   const trains = L.geoJSON(undefined, {
     pane: 'train-lines',
     style: (feature) => ({
-      color: feature?.properties.route_short_name === '201' ? '#ba2f50' : '#255b9f',
+      color: lineColour(feature?.properties) ?? (feature?.properties.route_short_name === '201' ? '#ba2f50' : '#255b9f'),
       weight: 4, opacity: 0.9, interactive: false,
     }),
   });

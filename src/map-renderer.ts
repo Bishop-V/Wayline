@@ -39,6 +39,7 @@ export type MeasureOptions = { closed?: boolean; label?: string };
 
 export interface MapView {
   center(): Point;
+  waitUntilIdle?(): Promise<void>;
   /**
    * What the person can see: the centre and bounds of the part the side panels leave uncovered, and
    * mapBounds, the whole map including what sits behind the panels.
@@ -734,6 +735,15 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       void poiPlaceIndex().then((index) => {
         placeIndex = index;
         if (index.hasPlaces) onReady?.();
+        // Pins from the server arrive a grid cell at a time.
+        let ready = index.hasPlaces;
+        index.subscribe?.(() => {
+          if (!ready && index.hasPlaces) {
+            ready = true;
+            onReady?.();
+          }
+          scheduleLayout();
+        });
         scheduleLayout();
       }).catch(() => {}).finally(() => { loading = false; });
     }

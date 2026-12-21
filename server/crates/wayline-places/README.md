@@ -8,6 +8,7 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 
 | Endpoint | What it does |
 | --- | --- |
+| `GET /places?bbox=` | The places inside a box (`west,south,east,north`, at most 2 degrees on each side), nearest its middle first: each with `id`, `name`, `kind`, `lat` and `lon`, and `opening_hours`, `cuisine` and `wikidata` when it has them, for a map or a list to show and filter. `kind=cafe,restaurant` keeps only those kinds; `limit` is 1 to 500 (200 when missing), and `more` says whether the box held others |
 | `GET /places/{id}` | One place by the id `/search` gives (`osm:node:123`): `name`, `other_names`, `kind`, `lat` and `lon`, `address`, `areas` (smallest first, each with `id`, `name` and `level`), `contact` (`website`, `phones`, `email`), `opening_hours` as written in OpenStreetMap, `time_zone` (the place's own, found from where it is when the data was built), `open` (whether it is `open`, `closed` or `unknown`, `changes_at` when that next changes, within eight days, and the hours' own `comment`), `wheelchair`, `cuisine`, `religion`, `check_date`, `last_edited`, `wikidata`, and every map tag in `tags`. The tags are OpenStreetMap's own public tags, as the data build read them |
 | `GET /places/{id}?at=` | The same page, with `open` worked out for another moment, given as a time with an offset (`2026-12-17T12:00:00Z`). Public holidays aren't counted yet |
 | `GET /places/{id}/photos` | Up to 24 freely licensed photos of the place from Wikimedia Commons, its main image first: each with `url` (about 960 pixels wide, on Wikimedia's image host), `page` on Commons, `author`, `license`, `license_url` and `taken`. They're found through the place's Wikidata item (its main image, its Commons category and files that depict it) and its `wikimedia_commons` tag. A photo is kept only under CC0, CC BY, CC BY-SA or a public-domain mark, and only with an author when its licence asks for credit. A place with no such link gets an empty list. Wikimedia being down is an `upstream-unavailable` problem |
@@ -41,7 +42,7 @@ Off unless `wayline.toml` has a `[modules.places]` section. See [`server/config/
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `store` | none, needed | The place store (`work/places.sqlite` in the build's work folder). Opened read-only when the server starts, which fails if it is missing or has another version. A new build takes effect when the server restarts |
+| `store` | none, needed | The place store (`work/places.sqlite` in the build's work folder). Opened read-only when the server starts, which fails if it is missing or has another version. A new build takes effect after SIGHUP |
 | `wikidata_url` | `https://www.wikidata.org/w/api.php` | Wikidata's Action API, or a mirror of it |
 | `commons_url` | `https://commons.wikimedia.org/w/api.php` | Wikimedia Commons' Action API, or a mirror of it |
 | `mangrove_url` | `https://api.mangrove.reviews/reviews` | Mangrove's reviews address, or a mirror of it |

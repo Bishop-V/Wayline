@@ -74,6 +74,13 @@ import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell } from './weather';
 
+declare global {
+  interface Window {
+    __waylineRenderer?: 'maplibre' | 'leaflet';
+    __waylineReady?: () => Promise<void>;
+  }
+}
+
 initializeIcons();
 
 function setupChipScroll(bar: HTMLElement, list: HTMLElement, previous: HTMLButtonElement, next: HTMLButtonElement) {
@@ -1817,7 +1824,8 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
       record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
-        .then((overview) => overview ?? (isNameOnly(record) ? liveOverview(record.wikidata).catch(() => undefined) : undefined)),
+        // Places the overview file doesn't cover (or a site with no overview file) read theirs live, as photos do.
+        .then((overview) => overview ?? liveOverview(record.wikidata).catch(() => undefined)),
     ]);
     if (!stillSelected()) return;
     // Places outside the photo index lead with their own Commons photos, as soon as they arrive.
@@ -4340,6 +4348,12 @@ async function startMap() {
       return;
     }
   }
+  window.__waylineRenderer = container.dataset.renderer === 'webgl' ? 'maplibre' : 'leaflet';
+  window.__waylineReady = async () => {
+    await document.fonts.ready;
+    if (window.__waylineRenderer === 'maplibre') await mapView?.waitUntilIdle?.();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  };
   const scale = container.querySelector('.map-scale-bar');
   if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));

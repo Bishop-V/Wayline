@@ -25,7 +25,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: Menu > Edit the map > Add or fix a road. To fix one, select it, check the selected stretch, choose what's wrong, then Done. To add one, click "Add road", drag from start to end, then give its name and type. Roads can be marked private. | [Road edits help (computer)][hc-roads] | **Matches.** The full map editor ("Edit the map", right-click "Edit the map here", or `#edit=z/lat/lon`) edits any feature, draws lines and areas, with undo, warnings and a review before saving ([src/editor](../../src/editor), PR #43). Marked W.I.P. |
+| Web: Menu > Edit the map > Add or fix a road. To fix one, select it, check the selected stretch, choose what's wrong, then Done. To add one, click "Add road", drag from start to end, then give its name and type. Roads can be marked private. | [Road edits help (computer)][hc-roads] | **Partly.** The full map editor ("Edit the map", right-click "Edit the map here", or `#edit=z/lat/lon`) edits any feature, draws lines and areas, with undo, warnings and a review before saving ([src/editor](../../src/editor), PR #43). Saving is currently available only on OpenStreetMap's test server (`?osm=test`). Marked W.I.P. |
 | Android: Contribute > Update road. Report wrong or missing names, one-way errors, badly drawn roads, closures, roads that don't exist, or draw a missing road point by point. | [Road edits help (Android)][hc-roads-android] | **Not checked.** |
 
 ## Reviews and photos

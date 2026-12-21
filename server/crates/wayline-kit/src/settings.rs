@@ -23,6 +23,183 @@ pub struct Settings {
     /// over is an unknown module and refused.
     #[serde(default)]
     pub modules: BTreeMap<String, toml::Table>,
+    /// Where `wayline data sync` reads its map extract and writes the data it builds.
+    #[serde(default)]
+    pub data: DataSettings,
+    /// The built web app, when this server serves it too.
+    #[serde(default)]
+    pub web: WebSettings,
+}
+
+/// The `[data]` section: what `wayline data sync` builds from, and where it writes.
+///
+/// Sync never runs inside the server. It is its own run of the `wayline` program, which builds
+/// a new release folder and then points `current` at it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DataSettings {
+    /// The folder sync writes into: `current`, a link to the newest release, the releases
+    /// themselves, and the work the build keeps between runs. Empty means sync can't run.
+    pub folder: String,
+    /// An OpenStreetMap extract on this machine, a `.osm.pbf` file. Set this or `extract_url`.
+    pub extract: String,
+    /// Where to download the extract from, an `https://` address. Sync downloads it again only
+    /// when the server says it changed. Set this or `extract`.
+    pub extract_url: String,
+    /// How many releases to keep, the current one included, so an older one can be put back.
+    pub keep_releases: u32,
+    /// Build only these stages. Empty means every stage.
+    pub stages: Vec<String>,
+    /// The basemap the web app draws, cut from a larger archive. Off unless `source` is set.
+    pub basemap: BasemapSettings,
+}
+
+/// The `[data.basemap]` section: the `basemap` stage cuts an area out of a large PMTiles
+/// archive, such as Protomaps' daily world build, with the `pmtiles` program.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BasemapSettings {
+    /// The archive to cut from, an `https://` address or a file. Empty switches the stage off.
+    pub source: String,
+    /// The file name the web app asks for under `maps/`, ending in `.pmtiles`: the `archive` of
+    /// the basemap it was built with (`config/basemaps/<name>.json`).
+    pub archive: String,
+    /// GeoJSON outlines (`https://` addresses of a Polygon or MultiPolygon) of the area to keep.
+    /// With neither these nor `bbox`, the whole archive is kept.
+    pub boundaries: Vec<String>,
+    /// The area to keep as west, south, east, north, when there are no boundaries.
+    pub bbox: Option<[f64; 4]>,
+    /// The highest zoom to keep.
+    pub max_zoom: Option<u8>,
+}
+
+impl Validate for BasemapSettings {
+    fn validate(&self) -> Result<(), String> {
+        if self.source.is_empty() {
+            return Ok(());
+        }
+        if self.source.starts_with("http://") {
+            return Err("data.basemap.source must be an https:// address or a file".into());
+        }
+        let plain_name = !self.archive.is_empty()
+            && self.archive.ends_with(".pmtiles")
+            && self
+                .archive
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            && !self.archive.starts_with('.');
+        if !plain_name {
+            return Err(
+                "data.basemap.archive must be a plain file name ending in .pmtiles, like north-america-20261201.pmtiles"
+                    .into(),
+            );
+        }
+        if let Some(url) = self
+            .boundaries
+            .iter()
+            .find(|url| !url.starts_with("https://"))
+        {
+            return Err(format!(
+                "data.basemap.boundaries: {url} must start with https://"
+            ));
+        }
+        if let Some([west, south, east, north]) = self.bbox {
+            let valid = (-180.0..=180.0).contains(&west)
+                && (-180.0..=180.0).contains(&east)
+                && (-90.0..=90.0).contains(&south)
+                && (-90.0..=90.0).contains(&north)
+                && west < east
+                && south < north;
+            if !valid {
+                return Err(
+                    "data.basemap.bbox must be [west, south, east, north] in degrees".into(),
+                );
+            }
+        }
+        if self.max_zoom.is_some_and(|zoom| zoom > 20) {
+            return Err("data.basemap.max_zoom must be 20 or less".into());
+        }
+        Ok(())
+    }
+}
+
+impl Default for DataSettings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            extract: String::new(),
+            extract_url: String::new(),
+            keep_releases: 2,
+            stages: Vec::new(),
+            basemap: BasemapSettings::default(),
+        }
+    }
+}
+
+/// The `[web]` section: the built web app (`dist/`), served beside the API on the same port so
+/// a host needs no other web server for it. The server only reads the files; CI or Nix builds
+/// them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebSettings {
+    /// The folder of the built web app, holding `index.html`. Empty means the server serves
+    /// only the API.
+    pub root: String,
+    /// The path the web app is served under, starting and ending with `/`. The API keeps its
+    /// own paths.
+    pub base_path: String,
+    /// Folders tried after the data release and the web app, in order, for files neither has:
+    /// map files that `wayline data sync` doesn't build yet, kept from an older build of the
+    /// web app.
+    pub fallback: Vec<String>,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self {
+            root: String::new(),
+            base_path: "/".to_owned(),
+            fallback: Vec::new(),
+        }
+    }
+}
+
+impl Validate for DataSettings {
+    fn validate(&self) -> Result<(), String> {
+        if !self.extract.is_empty() && !self.extract_url.is_empty() {
+            return Err("data: set extract or extract_url, not both".into());
+        }
+        if !self.extract_url.is_empty() && !self.extract_url.starts_with("https://") {
+            return Err("data.extract_url must start with https://".into());
+        }
+        if self.keep_releases == 0 {
+            return Err("data.keep_releases must be at least 1".into());
+        }
+        self.basemap.validate()?;
+        Ok(())
+    }
+}
+
+impl Validate for WebSettings {
+    fn validate(&self) -> Result<(), String> {
+        let path = &self.base_path;
+        let plain = path.starts_with('/')
+            && path.ends_with('/')
+            && !path.contains(['?', '#', ' ', '\\', '%'])
+            && !path.split('/').any(|part| part == "." || part == "..")
+            && !path.contains("//");
+        if !plain {
+            return Err(format!(
+                "web.base_path: {path} must be a path that starts and ends with /, like /maps/"
+            ));
+        }
+        if path.starts_with("/api/") || path.starts_with("/.well-known/") {
+            return Err(format!(
+                "web.base_path: {path} is used by the API; pick another path"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// The `[server]` section.
@@ -255,6 +432,8 @@ impl Settings {
         let settings: Self =
             toml::from_str(text).map_err(|error| SettingsError::Invalid(error.to_string()))?;
         settings.server.validate().map_err(SettingsError::Invalid)?;
+        settings.data.validate().map_err(SettingsError::Invalid)?;
+        settings.web.validate().map_err(SettingsError::Invalid)?;
         Ok(settings)
     }
 
@@ -402,6 +581,78 @@ mod tests {
                 "{bad} should be refused"
             );
         }
+    }
+
+    #[test]
+    fn checks_the_data_section() {
+        let settings = Settings::from_toml(
+            "[data]\nfolder = \"/var/lib/wayline/data\"\nextract_url = \"https://example.org/a.osm.pbf\"\n",
+        )
+        .expect("valid data section");
+        assert_eq!(settings.data.keep_releases, 2);
+        assert!(settings.data.stages.is_empty());
+        for bad in [
+            "extract = \"a.osm.pbf\"\nextract_url = \"https://example.org/a.osm.pbf\"",
+            "extract_url = \"http://example.org/a.osm.pbf\"",
+            "keep_releases = 0",
+            "folders = \"/tmp\"",
+        ] {
+            let text = format!("[data]\n{bad}\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_the_basemap_section() {
+        let good = "[data.basemap]\nsource = \"https://build.example.org/20261201.pmtiles\"\narchive = \"area-20261201.pmtiles\"\nbbox = [-10.0, 40.0, 5.0, 52.0]\nmax_zoom = 15\n";
+        let settings = Settings::from_toml(good).expect("a valid basemap");
+        assert_eq!(settings.data.basemap.max_zoom, Some(15));
+        assert!(
+            Settings::from_toml("")
+                .expect("no basemap")
+                .data
+                .basemap
+                .source
+                .is_empty()
+        );
+        for bad in [
+            "source = \"http://example.org/a.pmtiles\"\narchive = \"a.pmtiles\"",
+            "source = \"a.pmtiles\"",
+            "source = \"a.pmtiles\"\narchive = \"../a.pmtiles\"",
+            "source = \"a.pmtiles\"\narchive = \"a.pmtiles\"\nboundaries = [\"http://example.org/a.geojson\"]",
+            "source = \"a.pmtiles\"\narchive = \"a.pmtiles\"\nbbox = [5.0, 40.0, -10.0, 52.0]",
+            "source = \"a.pmtiles\"\narchive = \"a.pmtiles\"\nmax_zoom = 30",
+        ] {
+            let text = format!("[data.basemap]\n{bad}\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_the_web_section() {
+        let settings = Settings::from_toml("").expect("no web section");
+        assert!(settings.web.root.is_empty());
+        assert_eq!(settings.web.base_path, "/");
+        for good in ["/", "/maps/", "/a/b/"] {
+            let text = format!("[web]\nroot = \"dist\"\nbase_path = \"{good}\"\n");
+            assert!(Settings::from_toml(&text).is_ok(), "{good} should be valid");
+        }
+        for bad in [
+            "maps/", "/maps", "/a//b/", "/../", "/api/", "/a b/", "/x?y/",
+        ] {
+            let text = format!("[web]\nbase_path = \"{bad}\"\n");
+            assert!(
+                Settings::from_toml(&text).is_err(),
+                "{bad} should be refused"
+            );
+        }
+        assert!(Settings::from_toml("[web]\nfolder = \"dist\"\n").is_err());
     }
 
     #[test]

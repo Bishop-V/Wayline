@@ -1,7 +1,11 @@
-# A NixOS virtual machine that runs the module with its defaults plus a test identity, and
-# checks that the server starts and answers. Run with `nix flake check` or
+# A NixOS virtual machine that runs the module with its defaults plus a test identity and the
+# web app, and checks that the server starts and answers. Run with `nix flake check` or
 # `nix build .#checks.x86_64-linux.nixos`.
-{ module, package }:
+{
+  module,
+  package,
+  webApp,
+}:
 {
   name = "wayline";
 
@@ -9,7 +13,8 @@
     imports = [ module ];
     services.wayline = {
       enable = true;
-      inherit package;
+      inherit package webApp;
+      roles = [ "accounts" ];
       settings.server.identity = {
         id = "maps.example.org";
         name = "Example Maps";
@@ -31,10 +36,14 @@
     machine.wait_for_open_port(8100)
     machine.succeed("curl --fail -s http://127.0.0.1:8100/healthz")
     machine.succeed("curl --fail -s http://127.0.0.1:8100/readyz")
+    # The accounts database lands in the service's own folder, the only place it can write.
+    machine.succeed("test -s /var/lib/wayline/.data/accounts.db")
     known = machine.succeed("curl --fail -s http://127.0.0.1:8100/.well-known/wayline-server")
     assert "maps.example.org" in known, known
     machine.succeed("curl --fail -s http://127.0.0.1:8101/metrics | grep -q wayline_")
     machine.succeed("wayline check --config /etc/wayline/wayline.toml")
+    page = machine.succeed("curl --fail -s http://127.0.0.1:8100/")
+    assert "<title>Wayline" in page, page
     machine.succeed("wayline-build --version")
   '';
 }

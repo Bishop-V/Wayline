@@ -3,6 +3,7 @@
 //! This crate is layer 0: it depends on nothing else in the workspace, so every other crate
 //! and every generated client can share these types. See `README.md` beside this file.
 
+mod accounts;
 mod context;
 mod meta;
 mod places;
@@ -11,11 +12,16 @@ mod routing;
 mod search;
 mod server;
 
+pub use accounts::{
+    Account, AccountOsm, AccountState, ChangePasswordRequest, DeleteAccountRequest,
+    OsmSignInRequest, OsmSignInResponse, RegisterAccountRequest, SetCredentialsRequest,
+    SignInRequest,
+};
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use places::{
     AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,
-    PlaceReview, PlaceReviews, RatingSummary, StarCount,
+    PlaceReview, PlaceReviews, PlaceSummary, PlacesInArea, RatingSummary, StarCount,
 };
 pub use problem::{PROBLEM_TYPE_BASE, Problem, ProblemKind};
 pub use routing::{

@@ -223,7 +223,7 @@ pub(crate) async fn search(
     };
     let by_kind = !kinds.is_empty();
     let mut results = Vec::new();
-    if let Some(index) = &search.index {
+    if let Some(index) = search.index().await {
         let index_query = Query {
             text: text.clone(),
             near,
@@ -231,7 +231,7 @@ pub(crate) async fn search(
             prefix: false,
             kinds,
         };
-        results = on_index(index, move |index| index.search(&index_query))
+        results = on_index(&index, move |index| index.search(&index_query))
             .await?
             .into_iter()
             .map(from_index)
@@ -312,7 +312,7 @@ pub(crate) async fn suggest(
     let near = near(query.lat.as_deref(), query.lon.as_deref())?;
     let limit = limit(query.limit.as_deref(), SUGGEST_LIMIT)?;
     let mut results = Vec::new();
-    if let Some(index) = &search.index {
+    if let Some(index) = search.index().await {
         // A single letter at the end would match the start of nearly every word, so it only
         // counts as a whole word.
         let prefix = text
@@ -326,7 +326,7 @@ pub(crate) async fn suggest(
             prefix,
             kinds: Vec::new(),
         };
-        results = on_index(index, move |index| index.search(&index_query))
+        results = on_index(&index, move |index| index.search(&index_query))
             .await?
             .into_iter()
             .map(from_index)
@@ -399,7 +399,8 @@ pub(crate) async fn reverse(
     let lat = coordinate("lat", blank_to_none(query.lat.as_deref()), 90.0)?;
     let lon = coordinate("lon", blank_to_none(query.lon.as_deref()), 180.0)?;
     let (mut address, mut place) = (None, None);
-    if let Some(index) = &search.index {
+    let index = search.index().await;
+    if let Some(index) = &index {
         let point = [lon, lat];
         let (addresses, places) = on_index(index, move |index| {
             Ok((
@@ -425,7 +426,7 @@ pub(crate) async fn reverse(
         address,
         place,
         areas,
-        covered: search.index.is_some(),
+        covered: index.is_some(),
         attribution: vec![openstreetmap()],
     };
     Ok(cached(INDEX_MAX_AGE, Json(answer)))

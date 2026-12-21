@@ -45,8 +45,6 @@ export function placePoint(geometry) {
   return polylabel(main, 0.000001);
 }
 
-const indoorKinds = ['room', 'area', 'corridor'];
-
 const datePattern = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
 
 // The most recent date someone confirmed the place in person, from check_date and its older spellings.
@@ -58,45 +56,6 @@ export function placeCheckDate(tags) {
 
 function placeEditDate(timestamp) {
   return typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(timestamp) ? timestamp.slice(0, 10) : undefined;
-}
-
-function indoorLevels(value = '') {
-  const levels = new Set();
-  for (const token of value.split(/[;,]/)) {
-    const range = /^(-?\d+(?:\.\d+)?)(?:\s*-\s*(-?\d+(?:\.\d+)?))?$/.exec(token.trim());
-    if (!range) continue;
-    const first = Number(range[1]);
-    const last = Number(range[2] ?? range[1]);
-    const start = Math.min(first, last);
-    const end = Math.max(first, last);
-    if (start < -1000 || end > 1000 || end - start > 100) continue;
-    for (let level = start; level <= end; level++) levels.add(level);
-    levels.add(end);
-  }
-  return [...levels].sort((a, b) => a - b);
-}
-
-function indoorSpace({ geometry, properties: tags }, [west, south, east, north]) {
-  if (!indoorKinds.includes(tags.indoor) || !['Polygon', 'MultiPolygon'].includes(geometry.type)) return;
-  const levels = [...new Set([...indoorLevels(tags.level), ...indoorLevels(tags.repeat_on)])];
-  if (!levels.length) return;
-  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
-  const bbox = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [ring] of polygons) {
-    for (const [lon, lat] of ring) {
-      bbox[0] = Math.min(bbox[0], lon);
-      bbox[1] = Math.min(bbox[1], lat);
-      bbox[2] = Math.max(bbox[2], lon);
-      bbox[3] = Math.max(bbox[3], lat);
-    }
-  }
-  const [left, bottom, right, top] = bbox;
-  if (right < west || left > east || top < south || bottom > north) return;
-  const name = tags['name:en'] || tags.name || (tags.indoor === 'room' ? tags.ref : undefined);
-  const osm = tags['@type'] + '/' + tags['@id'];
-  return { type: 'Feature', geometry, bbox, properties: {
-    osm, levels, kind: tags.indoor, name, label: name ? placePoint(geometry) : undefined,
-  } };
 }
 
 const historicKinds = ['monument', 'memorial', 'castle', 'fort', 'ruins', 'archaeological_site', 'ship'];
@@ -180,13 +139,12 @@ export function osmFromTileId(id) {
   }
 }
 
-export async function preparePlaceCatalog({ osmium, extract, dataDir, output, baseIndex, bounds, indoorOutput }) {
+export async function preparePlaceCatalog({ osmium, extract, dataDir, output, baseIndex, bounds }) {
   const temp = await mkdtemp(join(dataDir, 'place-build-'));
   const filtered = join(temp, 'named.osm.pbf');
   const geometry = join(temp, 'named.geojsonseq');
   try {
-    const indoorFilter = indoorOutput ? ['wr/indoor=' + indoorKinds.join(',')] : [];
-    run(osmium, ['tags-filter', extract, 'nwr/name', 'nwr/name:en', ...indoorFilter, '-o', filtered]);
+    run(osmium, ['tags-filter', extract, 'nwr/name', 'nwr/name:en', '-o', filtered]);
     run(osmium, ['export', filtered, '--geometry-types=point,polygon', '-a', 'type,id,timestamp',
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
     const known = new Map();
@@ -195,17 +153,12 @@ export async function preparePlaceCatalog({ osmium, extract, dataDir, output, ba
       if (osm && (!known.has(osm) || id.startsWith('pois:'))) known.set(osm, { id, kind });
     }
     const places = new Map();
-    const rooms = [];
     const campuses = [];
     const [west, south, east, north] = bounds;
     for await (const line of createInterface({ input: createReadStream(geometry), crlfDelay: Infinity })) {
       if (!line) continue;
       const feature = JSON.parse(line);
       const tags = feature.properties;
-      if (indoorOutput) {
-        const room = indoorSpace(feature, bounds);
-        if (room) rooms.push(room);
-      }
       const base = known.get(tags['@type'] + '/' + tags['@id']);
       const localityKind = base?.id.startsWith('places:') ? base.kind : undefined;
       const place = placeRecord(feature, localityKind);
@@ -228,11 +181,6 @@ export async function preparePlaceCatalog({ osmium, extract, dataDir, output, ba
     }
     await writeFile(output + '.part', JSON.stringify(catalog) + '\n');
     await rename(output + '.part', output);
-    if (indoorOutput) {
-      await writeFile(indoorOutput + '.part', JSON.stringify({ type: 'FeatureCollection', features: rooms }) + '\n');
-      await rename(indoorOutput + '.part', indoorOutput);
-      console.log(`Prepared ${rooms.length.toLocaleString()} mapped indoor spaces`);
-    }
     console.log(`Prepared ${catalog.length.toLocaleString()} OpenStreetMap place records from points and areas`);
     return catalog;
   } finally {

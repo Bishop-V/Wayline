@@ -1,6 +1,7 @@
-//! The parts of the `wayline` command other than serving: writing a settings file, checking a
-//! server before it goes public, and looking for a newer release.
+//! The parts of the `wayline` command other than serving: writing a settings file, building
+//! the data, checking a server before it goes public, and looking for a newer release.
 
+pub(crate) mod data;
 pub(crate) mod doctor;
 pub(crate) mod init;
 pub(crate) mod update;

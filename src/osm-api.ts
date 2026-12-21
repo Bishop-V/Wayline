@@ -491,10 +491,11 @@ const editorConflict = 'Someone changed part of this on OpenStreetMap while you 
   + 'reload the map data to see their change, then save again.';
 
 /**
- * Uploads the full editor's changes, reviewed by the person, in one changeset of their own under the signed-in
- * account. The changeset is closed straight after, so every save is its own changeset.
+ * Uploads the full editor's changes to the test server, reviewed by the person, in one changeset of their own under
+ * the signed-in account. The changeset is closed straight after, so every save is its own changeset.
  */
 export function uploadEdits(change: (changeset: number) => string, comment: string, survey: boolean, extra: Record<string, string> = {}) {
+  if (!testServer) throw new Error('The full map editor can only save on the OpenStreetMap test server for now.');
   return uploadChange({ comment, survey, extra, conflict: editorConflict }, change);
 }
 

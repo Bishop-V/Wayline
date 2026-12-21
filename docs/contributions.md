@@ -51,7 +51,7 @@ These questions are on for the live map (`placeQuestions: true`).
 
 "Edit the map" in the menu, "Edit the map here" when right-clicking the map, or an address ending in `#edit` (or `#edit=zoom/lat/lon`) opens a full-screen editor for anything on OpenStreetMap, not only places. It is a lighter take on openstreetmap.org's iD editor, written for people who have never edited OpenStreetMap, and it works in any city.
 
-- **Looking around.** The editor has its own map on top of a faded basemap. Roads, paths, buildings, parks and points are drawn from OpenStreetMap's live data, which loads for the part of the map in view once it is zoomed in close (zoom 16). To keep the map calm, a line's corners only show while it is hovered or selected, junctions and tagged corners (crossings, traffic signals) only show when zoomed in very close, and points grow as the map zooms in. A red W.I.P. label next to the editor's name says it is still being built. Nothing changes until something is selected.
+- **Looking around.** The editor has its own map on top of a faded basemap. Roads, paths, buildings, parks and points are drawn from OpenStreetMap's live data, which loads for the part of the map in view once it is zoomed in close (zoom 16). To keep the map calm, a line's corners only show while it is hovered or selected, junctions and tagged corners (crossings, traffic signals) only show when zoomed in very close, and points grow as the map zooms in. A red W.I.P. label next to the editor's name says it is still being built. Nothing changes until something is selected. Saves are available only on the OpenStreetMap test server for now (`?osm=test`).
 - **Changing what's there.** Clicking any point, line or area opens it in the side panel (the bottom of the screen on a phone), with its kind ("Tertiary Road", "Playground") and the fields that fit it in plain words: the name, then the questions iD asks for that kind, then an "Add more information…" list for the rest. Fields that depend on another tag, like Tunnel name, only show once it is there. Structure picks between bridge, tunnel, embankment, cutting and ford. "Change" picks another kind and keeps the name and other details. "All tags" shows OpenStreetMap's own `key=value` text for people who know it. The panel also says which routes a road is part of and links to the feature's history.
 - **Moving and reshaping.** Selected points and corners can be dragged. Each line and area shows a small handle in the middle of each side; dragging it adds a corner there. Lines can be reversed, and split at a corner that's selected.
 - **Adding.** Point, Line and Area in the top bar. Lines and areas are drawn one click at a time; a click on an existing road or corner joins to it, and the steps show over the map ("Click the next corner, or click the first corner to finish."). Enter, a double click, or a click on the last point finishes; Backspace takes back the last point; Escape stops. Then the person picks what it is from a search that understands everyday words.
@@ -62,7 +62,7 @@ These questions are on for the live map (`placeQuestions: true`).
   - problems that stop the save: a new point with no kind, a line or area with too few corners, a line or area with no kind;
   - warnings: very small features, a new road that doesn't join any other road, roads that cross without sharing a point (unless one is a bridge or tunnel or on another layer), a name that is only the kind of thing, and deleting something with a name.
 
-  Selecting a change or a warning shows it on the map. A suggested change description is filled in and can be edited; "I saw these in person" adds `source=survey`. Signed-in people save all of it in one changeset of their own, with `created_by=Wayline editor`.
+  Selecting a change or a warning shows it on the map. A suggested change description is filled in and can be edited; "I saw these in person" adds `source=survey`. On the test server, signed-in people save all of it in one changeset of their own, with `created_by=Wayline editor`.
 
 If someone else changed the same feature in the meantime, OpenStreetMap refuses the save and the editor says so, keeping the edits. As with adding places, every save is one person's own reviewed edit, so these are not automated edits.
 
@@ -122,7 +122,7 @@ To test against OpenStreetMap's development server, register an application at `
 - `addPlaces`: shows "Add a missing place" on the live map. On.
 - `movePlaces`: shows "Fix where it is on the map" on the live map. On.
 - `placeQuestions`: adds questions that fit the kind of place to Suggest an edit. On.
-- `fullEditor`: shows "Edit the map" in the menu and on right-click, which opens the full map editor. On.
+- `fullEditor`: shows "Edit the map" in the menu and on right-click, which opens the full map editor. On. Saving is available only on the test server for now.
 - `testWebsite`, `testApi`, `testClientId`: the test server used with `?osm=test`.
 
 ## Data

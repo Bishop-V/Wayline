@@ -21,8 +21,8 @@ const LAYERS: &[(&str, u8)] = &[
     ("wayline-packs", 2),
     ("wayline-accounts", 2),
     ("wayline-context", 2),
-    ("wayline-server", 3),
     ("wayline-build", 3),
+    ("wayline-server", 4),
     ("wayline-ffi", 3),
 ];
 

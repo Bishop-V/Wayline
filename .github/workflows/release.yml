@@ -1,7 +1,8 @@
 name: Release
 
 # Builds a release of the `wayline` server program: static Linux downloads for x86-64 and ARM,
-# a container image for both, checksums and build provenance. docs/backend/releases.md
+# a container image for both, the web app for the server to serve (one download for each
+# basemap in config/basemaps), checksums and build provenance. docs/backend/releases.md
 # describes the process.
 #
 # Pushing a version tag (v0.2.0) publishes the release. Pull requests that touch the release
@@ -148,6 +149,41 @@ jobs:
           name: binary-${{ matrix.arch }}
           path: bin/
 
+  site:
+    name: Build the web app
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build it once for each basemap
+        # WAYLINE_DATA=server builds the app without map files: `wayline data sync` makes them on
+        # the server, the basemap included when its `[data.basemap]` archive matches.
+        run: |
+          mtime=$(git log -1 --format=%cI)
+          for config in config/basemaps/*.json; do
+            basemap=$(basename "$config" .json)
+            rm -rf dist
+            WAYLINE_DATA=server WAYLINE_BASEMAP="$basemap" npm run build
+            test -f dist/index.html
+            test ! -e dist/maps
+            name="wayline-web-$VERSION-$basemap"
+            mv dist "$name"
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$mtime" \
+              -czf "$name.tar.gz" "$name"
+            rm -rf "$name"
+          done
+      - uses: actions/upload-artifact@v5
+        with:
+          name: archive-site
+          path: wayline-web-*.tar.gz
+
   image:
     name: Container image
     needs: [prepare, binaries]
@@ -221,7 +257,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [prepare, binaries, image]
+    needs: [prepare, binaries, site, image]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:

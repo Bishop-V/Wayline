@@ -7,12 +7,11 @@ import type { Point } from './places';
 import { onlineBasemap } from './region';
 import { byId, element, externalLink, icon } from './ui';
 import {
-  aqiBands, aqiScaleAt, chooseType, detailChoices, isochroneRequest, layerSources, quickChoices, readLayerState, satellitePreview, toggleDetail,
+  aqiBands, aqiScaleAt, chooseType, detailChoices, fetchTravelTimeArea, layerSources, quickChoices, readLayerState, satellitePreview, toggleDetail,
 } from './map-layers';
 import type { AqiScale, LayerChoice, MapDetail, MapLayerState, MapType, TravelMinutes, TravelMode } from './map-layers';
 
 const storageKey = 'wayline:map-layers';
-const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 type Transit = { lightRail?: { network?: string; label?: string; lines?: Record<string, string> }; credit?: string; vehiclePositions?: string };
 const transit = (region as { transit?: Transit }).transit;
 /** Softer shades for the colour names a region's rail lines use; any other CSS colour name works as it is. */
@@ -272,14 +271,7 @@ export function setupMapLayers(options: MapLayersOptions) {
     const verb = travel.mode === 'WALK' ? 'walking' : 'driving';
     travelStatus.textContent = `Finding ${verb} time around ${origin.label}…`;
     try {
-      const response = await fetch(new URL('api/valhalla/isochrone', base), {
-        method: 'POST', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(isochroneRequest(origin.point, travel.mode, travel.minutes)),
-      });
-      const type = response.headers.get('content-type') ?? '';
-      if (!response.ok || !type.includes('json')) throw new Error(response.status === 400 ? 'outside' : 'unavailable');
-      const area = await response.json() as FeatureCollection;
+      const area = await fetchTravelTimeArea(origin.point, travel.mode, travel.minutes, controller.signal);
       if (controller.signal.aborted) return;
       map.setTravelTime?.(area);
       travelStatus.textContent = `Showing ${verb} time around ${origin.label}`;

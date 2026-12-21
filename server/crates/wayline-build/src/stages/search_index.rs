@@ -49,6 +49,10 @@ impl Stage for SearchIndex {
         vec![context.work_file(SEARCH_INDEX_FOLDER)]
     }
 
+    fn release_files(&self, context: &Context) -> Vec<PathBuf> {
+        self.outputs(context)
+    }
+
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let areas = Areas::read(&context.work_file(AREAS_FILE))?;
         replace_folder(&context.work_file(SEARCH_INDEX_FOLDER), |folder| {

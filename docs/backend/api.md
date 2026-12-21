@@ -69,7 +69,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Packs | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
 | | `GET /packs/{id}/manifest` | One pack's files with hashes, source dates and attribution |
 | Context | `GET /weather`, `GET /air-quality`, `POST /oauth/wikimedia/token` | Cached forecasts and readings for rounded positions, and the Wikimedia sign-in token exchange ([wayline-context](../../server/crates/wayline-context/README.md)) |
-| Accounts | `POST /account/sessions`, `DELETE /account/sessions/current`, `GET/PATCH/DELETE /account`, `POST /account/password` | Sign in, sign out, account settings |
+| Accounts | `GET/POST/PATCH/DELETE /account`, `POST /account/sessions`, `DELETE /account/sessions/current`, `POST /account/password` | Create account, sign in, sign out, account settings |
 | | `POST /account/osm`, `DELETE /account/osm` | Finish OpenStreetMap sign-in, link or unlink |
 | | `POST /account/devices`, `GET /account/devices`, `DELETE /account/devices/{id}` | Tokens for native apps, one per device |
 | Sync | `GET /sync/changes?since=`, `POST /sync/changes` | Saved places and lists (and Recents only if the person turns sync on) as a change log |
@@ -107,6 +107,7 @@ The `type` is a path under the API, and the server answers it with a short descr
 | `timed-out` | 503 | The whole request took longer than the server's request timeout |
 | `upstream-unavailable` | 503 | An engine or upstream service didn't answer in time. Sends `Retry-After` |
 | `unauthorized`, `forbidden` | 401, 403 | Account endpoints |
+| `conflict` | 409 | The request conflicts with existing state, such as a taken username |
 | `internal` | 500 | A bug. The response carries the request id and nothing else |
 
 Adding an error means adding it to the catalogue, which puts it in the spec and the generated clients.

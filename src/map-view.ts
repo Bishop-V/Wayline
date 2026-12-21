@@ -281,7 +281,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 4],
-          'line-color': ['match', ['get', 'route_short_name'], '201', '#ba2f50', '202', '#255b9f', '#784c78'],
+          'line-color': ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], '#784c78'],
+            ['match', ['get', 'route_short_name'], '201', '#ba2f50', '202', '#255b9f', '#784c78']],
           'line-opacity': 0.9,
         },
       }, 'active-route-outline');
@@ -748,6 +749,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     whenReady(callback) {
       if (map.loaded()) callback();
       else map.once('load', callback);
+    },
+    waitUntilIdle() {
+      if (map.isStyleLoaded() && map.areTilesLoaded()) return Promise.resolve();
+      return new Promise<void>((resolve) => map.once('idle', () => resolve()));
     },
     onMoveEnd(callback) { map.on('moveend', callback); },
     pointAt(x, y) { return map.unproject([x, y]).wrap().toArray(); },

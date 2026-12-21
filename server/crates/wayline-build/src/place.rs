@@ -124,7 +124,7 @@ impl Place {
                 .filter(|value| !value.is_empty())
         };
         let name = display_name(tags)?;
-        let kind = kind(tags)?;
+        let kind = place_kind(tags)?;
 
         let [lon, lat] = label_point(&feature.shape)?;
         let point = [round6(lon), round6(lat)];
@@ -199,7 +199,7 @@ impl Place {
 }
 
 /// What kind of place the tags describe, in the same order of precedence as the web app.
-fn kind(tags: &BTreeMap<String, String>) -> Option<String> {
+pub(crate) fn place_kind(tags: &BTreeMap<String, String>) -> Option<String> {
     let tag = |key: &str| {
         tags.get(key)
             .map(String::as_str)

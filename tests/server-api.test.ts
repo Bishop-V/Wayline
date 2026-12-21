@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getJson, ServerProblem, ServerUnreachable, serverDocument, serverMeta } from '../src/server-api.ts';
+import {
+  getJson,
+  postJson,
+  ServerProblem,
+  ServerUnreachable,
+  serverDocument,
+  serverIsochrones,
+  serverMeta,
+  serverNavigationRoutes,
+} from '../src/server-api.ts';
 
 const document = {
   id: 'maps.example.org',
@@ -62,4 +71,65 @@ test('fills a path\'s parts, escaping them', async () => {
   await getJson('https://maps.example.org/', '/api/wayline/v1/places/{id}', { params: { id: 'osm:node:1' }, fetch: answering(200, {}, seen) });
   assert.equal(seen[0], 'https://maps.example.org/api/wayline/v1/places/osm%3Anode%3A1');
   await assert.rejects(getJson('https://maps.example.org/', '/api/wayline/v1/places/{id}', { fetch: answering(200, {}) }), TypeError);
+});
+
+test('posts JSON for navigation routes and isochrones without cookies', async () => {
+  const seen: string[] = [];
+  const init: RequestInit[] = [];
+  const routeAnswer = {
+    code: 'Ok',
+    source: { server: 'maps.example.org', name: 'Example maps' },
+    providers: [],
+    routes: [{ distance: 1200, duration: 180, legs: [] }],
+    waypoints: [],
+  };
+  const answer = await serverNavigationRoutes(
+    'https://maps.example.org/wayline',
+    { mode: 'walk', stops: [[-9.14, 38.72], [-9.13, 38.73]], units: 'metric' },
+    { fetch: answering(200, routeAnswer, seen, init) },
+  );
+  assert.equal(seen[0], 'https://maps.example.org/wayline/api/wayline/v1/routes/navigation');
+  assert.equal(init[0].method, 'POST');
+  assert.equal(init[0].credentials, 'omit');
+  assert.equal(init[0].cache, 'no-store');
+  assert.equal(answer.code, 'Ok');
+  assert.deepEqual(JSON.parse(String(init[0].body)), {
+    mode: 'walk',
+    stops: [[-9.14, 38.72], [-9.13, 38.73]],
+    units: 'metric',
+  });
+
+  const isoAnswer = {
+    type: 'FeatureCollection',
+    source: { server: 'maps.example.org', name: 'Example maps' },
+    providers: [],
+    features: [],
+  };
+  const iso = await serverIsochrones(
+    'https://maps.example.org/',
+    { mode: 'drive', center: [36.82, -1.29], minutes: [15] },
+    { fetch: answering(200, isoAnswer, seen, init) },
+  );
+  assert.equal(seen[1], 'https://maps.example.org/api/wayline/v1/isochrones');
+  assert.equal(iso.type, 'FeatureCollection');
+});
+
+test('turns outside-coverage and no-route POST errors into ServerProblem', async () => {
+  for (const [slug, status] of [['outside-coverage', 422], ['no-route', 422]] as const) {
+    const problem = { type: `/api/wayline/v1/problems/${slug}`, title: slug, status };
+    await assert.rejects(
+      postJson(
+        'https://maps.example.org/',
+        '/api/wayline/v1/routes/navigation',
+        { mode: 'drive', stops: [[0, 0], [1, 1]] },
+        { fetch: answering(status, problem) },
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof ServerProblem);
+        assert.equal(error.slug, slug);
+        assert.equal(error.problem.status, status);
+        return true;
+      },
+    );
+  }
 });

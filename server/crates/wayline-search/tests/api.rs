@@ -17,7 +17,7 @@ use axum::{
 };
 use serde_json::Value;
 use tower::ServiceExt;
-use wayline_kit::{Module, Shared};
+use wayline_kit::{Module, Release, Shared};
 use wayline_search::{Config, Entry, IndexWriter, Record, Search};
 
 const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
@@ -211,6 +211,70 @@ async fn suggestions_complete_the_last_word_from_the_index_alone() {
             .unwrap_or_else(PoisonError::into_inner)
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn reloads_the_index_from_a_new_release() {
+    let old_index = build_index("reload-old");
+    let release_path = std::env::temp_dir().join(format!(
+        "wayline-search-release-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time after epoch")
+            .as_nanos()
+    ));
+    let new_index = release_path.join("search");
+    std::fs::create_dir_all(&release_path).expect("release folder");
+    let mut writer = IndexWriter::create(&new_index).expect("new index");
+    writer
+        .add(&entry(
+            "osm:node:99",
+            Record::Place,
+            "New Garden",
+            [10.0, 50.0],
+        ))
+        .expect("new entry");
+    writer.finish().expect("finish new index");
+
+    let config = Config {
+        index: old_index.display().to_string(),
+        photon_url: String::new(),
+        ..Config::default()
+    };
+    let search = Arc::new(Search::build(config, &Shared::new()).await.expect("build"));
+    let app = search.routes();
+    assert!(ids(&get_json(&app, "/search?q=Mill").await.2).contains(&"osm:node:1"));
+
+    search
+        .on_release(&Release {
+            id: "new".to_owned(),
+            path: release_path.clone(),
+        })
+        .await
+        .expect("reload index");
+    assert_eq!(
+        ids(&get_json(&app, "/search?q=New%20Garden").await.2),
+        ["osm:node:99"]
+    );
+    let invalid_release = release_path.join("invalid");
+    std::fs::create_dir(&invalid_release).expect("invalid release folder");
+    assert!(
+        search
+            .on_release(&Release {
+                id: "invalid".to_owned(),
+                path: invalid_release,
+            })
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        ids(&get_json(&app, "/search?q=New%20Garden").await.2),
+        ["osm:node:99"]
+    );
+
+    std::fs::remove_dir_all(release_path).expect("remove release");
+    std::fs::remove_dir_all(old_index).expect("remove old index");
 }
 
 #[tokio::test]

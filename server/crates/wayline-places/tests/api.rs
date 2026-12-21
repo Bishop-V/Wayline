@@ -24,7 +24,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection},
 };
 use tower::ServiceExt as _;
-use wayline_kit::{Module as _, Shared};
+use wayline_kit::{Module as _, Release, Shared};
 use wayline_places::{Config, PlaceStore, Places, STORE_SCHEMA, STORE_SCHEMA_VERSION};
 
 const PORTUGAL: &str = "[[[[-9.5,36.9],[-6.2,36.9],[-6.2,42.2],[-9.5,42.2],[-9.5,36.9]]]]";
@@ -296,6 +296,73 @@ async fn unknown_places_and_areas_are_not_found() {
     }
     let long = format!("/places/osm:node:{}", "1".repeat(100));
     assert_eq!(get(&app, &long).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn reloads_the_place_store_from_a_new_release() {
+    let old_store = write_store("reload-old", STORE_SCHEMA_VERSION).await;
+    let config = Config {
+        store: old_store.display().to_string(),
+        ..Config::default()
+    };
+    let module = Arc::new(
+        Places::build(config, &Shared::new())
+            .await
+            .expect("the module builds"),
+    );
+    let app = module.routes();
+    assert_eq!(
+        get(&app, "/places/osm:node:10").await.2["name"],
+        "Café Estrela"
+    );
+
+    let replacement = write_store("reload-new", STORE_SCHEMA_VERSION).await;
+    let mut store =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&replacement))
+            .await
+            .expect("open replacement");
+    sqlx::query("UPDATE places SET name = ? WHERE id = ?")
+        .bind("New Cafe")
+        .bind("osm:node:10")
+        .execute(&mut store)
+        .await
+        .expect("change replacement");
+    store.close().await.expect("close replacement");
+
+    let release_path = std::env::temp_dir().join(format!(
+        "wayline-places-release-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time after epoch")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&release_path).expect("release folder");
+    std::fs::copy(&replacement, release_path.join("places.sqlite")).expect("copy store");
+    module
+        .on_release(&Release {
+            id: "new".to_owned(),
+            path: release_path.clone(),
+        })
+        .await
+        .expect("reload place store");
+    assert_eq!(get(&app, "/places/osm:node:10").await.2["name"], "New Cafe");
+    let invalid_release = release_path.join("invalid");
+    std::fs::create_dir(&invalid_release).expect("invalid release folder");
+    assert!(
+        module
+            .on_release(&Release {
+                id: "invalid".to_owned(),
+                path: invalid_release,
+            })
+            .await
+            .is_err()
+    );
+    assert_eq!(get(&app, "/places/osm:node:10").await.2["name"], "New Cafe");
+
+    std::fs::remove_dir_all(release_path).expect("remove release");
+    std::fs::remove_file(old_store).expect("remove old store");
+    std::fs::remove_file(replacement).expect("remove replacement store");
 }
 
 #[tokio::test]
@@ -593,4 +660,40 @@ async fn reviews_are_those_about_the_place_newest_first_with_a_summary() {
         get(&down, "/places/osm:node:10/reviews").await.0,
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+#[tokio::test]
+async fn places_in_a_box_come_nearest_its_middle_first() {
+    let store = write_store("box", STORE_SCHEMA_VERSION).await;
+    let app = app(&store).await;
+
+    let (status, cache, body) = get(&app, "/places?bbox=-9.2,38.7,-9.1,38.8").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
+    assert_eq!(body["more"], false);
+    let places = body["places"].as_array().expect("places");
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0]["id"], "osm:node:10");
+    assert_eq!(places[0]["kind"], "cafe");
+    assert_eq!(places[0]["opening_hours"], "Mo-Fr 08:00-19:00");
+    assert_eq!(places[0]["cuisine"], json!(["coffee_shop", "portuguese"]));
+    assert_eq!(body["attribution"][0]["licence"], "ODbL-1.0");
+
+    let (_, _, body) = get(&app, "/places?bbox=-9.2,38.7,-9.1,38.8&kind=park,museum").await;
+    assert_eq!(body["places"], json!([]));
+    let (_, _, body) = get(&app, "/places?bbox=150.5,-34.5,152,-33&kind=park&limit=1").await;
+    assert_eq!(body["places"][0]["id"], "osm:way:20");
+    assert!(body["places"][0].get("cuisine").is_none());
+
+    for bad in [
+        "/places",
+        "/places?bbox=-9.1,38.7,-9.2,38.8",
+        "/places?bbox=-12,38,-9,39",
+        "/places?bbox=a,b,c,d",
+        "/places?bbox=-9.2,38.7,-9.1,38.8&limit=0",
+        "/places?bbox=-9.2,38.7,-9.1,38.8&limit=501",
+    ] {
+        let (status, _, body) = get(&app, bad).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
 }

@@ -30,12 +30,19 @@ async fn server_with_accounts(folder: &std::path::Path) -> Router {
     router(app)
 }
 
+/// A folder of its own for each test. The tests run at once, and two can read the same clock
+/// time, so a counter keeps their folders apart: one test removing its folder never takes
+/// another's database with it.
 fn temporary_folder() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
-    let folder =
-        std::env::temp_dir().join(format!("wayline-legacy-{}-{nanos}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!(
+        "wayline-legacy-{}-{nanos}-{count}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&folder).expect("a temporary folder");
     folder
 }
@@ -193,4 +200,68 @@ async fn the_web_apps_geocode_path_answers_as_the_node_middleware_did() {
             .expect("a body");
         assert!(body.is_empty(), "{path} answered with a body");
     }
+}
+
+#[tokio::test]
+async fn v1_account_endpoints_share_database_with_legacy_routes() {
+    let folder = temporary_folder();
+    let router = server_with_accounts(&folder).await;
+
+    let mut create = Request::post("/api/wayline/v1/account")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "198.51.100.8")
+        .body(Body::from(
+            r#"{"username":"river","password":"a long enough password"}"#,
+        ))
+        .expect("a request");
+    create
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40_000))));
+    let created = router.clone().oneshot(create).await.expect("an answer");
+    assert_eq!(created.status().as_u16(), 201);
+    let cookie = created
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .expect("session cookie")
+        .to_owned();
+
+    let v1_me = router
+        .clone()
+        .oneshot(
+            Request::get("/api/wayline/v1/account")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("an answer");
+    assert_eq!(v1_me.status().as_u16(), 200);
+    let body = to_bytes(v1_me.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+    assert_eq!(body["account"]["username"], "river");
+    assert_eq!(body["account"]["has_password"], true);
+
+    let legacy_me = router
+        .clone()
+        .oneshot(
+            Request::get("/api/account/me")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await
+        .expect("an answer");
+    assert_eq!(legacy_me.status().as_u16(), 200);
+    let body = to_bytes(legacy_me.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+    assert_eq!(body["account"]["username"], "river");
+    assert_eq!(body["account"]["hasPassword"], true);
+
+    let _ = std::fs::remove_dir_all(folder);
 }
