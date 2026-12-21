@@ -273,7 +273,7 @@ The Rust server has its own accounts module, which reads the same `.data/account
 To move a live server off the Node accounts service:
 
 1. **Stop and disable** the Node accounts service (`npm run accounts`).
-2. **Enable the module** in the server config, pointing `database` at the same SQLite file and setting `osm_client_id` to the same registered app used by the web build (leaving `osm_client_id` empty keeps browser-only sign-in for editing, without creating or linking a Wayline account).
+2. **Enable the module** in the server config, pointing `database` at the same SQLite file, setting `osm_client_id` to the same registered app used by the web build, and setting `cookie_path` to the site's public path (for example, `/wayline/` when served behind a proxy under that path). Leaving `osm_client_id` empty keeps browser-only sign-in for editing, without creating or linking a Wayline account.
 
    On NixOS:
 
@@ -283,6 +283,7 @@ To move a live server off the Node accounts service:
      settings.modules.accounts = {
        database = "/srv/data/wayline/.data/accounts.db";
        osm_client_id = "<client id>";
+       cookie_path = "/wayline/";
      };
    };
    ```
@@ -293,6 +294,7 @@ To move a live server off the Node accounts service:
    [modules.accounts]
    database = "/srv/data/wayline/.data/accounts.db"
    osm_client_id = "<client id>"
+   cookie_path = "/wayline/"
    ```
 
 3. **Restart** `wayline` (or run `nixos-rebuild switch` on NixOS).

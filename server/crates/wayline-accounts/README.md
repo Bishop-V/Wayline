@@ -20,7 +20,7 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `POST /account/osm` | Finishes an OpenStreetMap sign-in, or links OpenStreetMap to the signed-in account when the body says `"link": true` |
 | `DELETE /account/osm` | Unlinks OpenStreetMap from an account that has a password |
 
-Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use `Path=/`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body).
+Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body).
 
 The server also mounts `Accounts::legacy_routes` at the web app's old paths, through `wayline-server/src/legacy.rs`:
 
@@ -42,7 +42,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 - `lib.rs`: the `Accounts` module
 - `config.rs`: the `[modules.accounts]` section
 - `service.rs`: what each request does, with the Node service's rules and words
-- `v1.rs`: the `/api/wayline/v1/account` routes, OpenAPI annotations and `Path=/` cookie
+- `v1.rs`: the `/api/wayline/v1/account` routes, OpenAPI annotations and session cookie
 - `web.rs`: the `/api/account/*` routes, cookie and JSON-only rule
 - `store.rs`: the `AccountStore` trait and `SqliteStore`
 - `password.rs`: scrypt hashes in the Node service's format
@@ -75,6 +75,7 @@ The same limits as the Node service: 30 failed sign-ins per visitor and 10 per u
 | `osm_website` | `https://www.openstreetmap.org` | Where OpenStreetMap sign-ins happen |
 | `osm_api` | `https://api.openstreetmap.org` | The OpenStreetMap API that says who signed in. Sign-ins on any other OpenStreetMap server are left to the browser. |
 | `osm_client_id` | empty | This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser. |
+| `cookie_path` | `/` | The public path the site is served under. The sign-in cookie is limited to it; use `/wayline/` when the site is served under that path. |
 | `secure_cookies` | `true` | Sends the cookie only over HTTPS. Browsers keep such cookies on `http://localhost` too, so turn it off only for plain HTTP elsewhere. |
 | `http` | shared defaults | Timeout, concurrency, circuit-breaker and response-size limits for OpenStreetMap calls. |
 

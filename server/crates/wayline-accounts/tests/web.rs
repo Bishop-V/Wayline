@@ -71,6 +71,7 @@ impl OsmServer for Shared {
 struct Site {
     router: Router,
     osm: Arc<FakeOsm>,
+    cookie_path: String,
 }
 
 impl Site {
@@ -80,10 +81,15 @@ impl Site {
     }
 
     async fn with_store(store: SqliteStore) -> Self {
+        Self::with_store_and_cookie_path(store, "/").await
+    }
+
+    async fn with_store_and_cookie_path(store: SqliteStore, cookie_path: &str) -> Self {
         let config = Config {
             osm_website: String::from("https://osm.example"),
             osm_api: String::from(OSM_API),
             osm_client_id: String::from("client"),
+            cookie_path: cookie_path.to_owned(),
             secure_cookies: false,
             ..Config::default()
         };
@@ -91,14 +97,15 @@ impl Site {
         let service = Service::new(store, Shared(Arc::clone(&osm)), config)
             .await
             .expect("the service starts");
-        Self::over(legacy_router(Arc::new(service)), osm)
+        Self::over(legacy_router(Arc::new(service)), osm, cookie_path)
     }
 
-    fn over(router: Router, osm: Arc<FakeOsm>) -> Self {
+    fn over(router: Router, osm: Arc<FakeOsm>, cookie_path: &str) -> Self {
         let visitor = Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7))));
         Self {
             router: router.layer(Extension(visitor)),
             osm,
+            cookie_path: cookie_path.to_owned(),
         }
     }
 
@@ -106,6 +113,7 @@ impl Site {
         Browser {
             router: self.router.clone(),
             cookie: String::new(),
+            cookie_path: self.cookie_path.clone(),
         }
     }
 
@@ -131,6 +139,7 @@ impl Site {
 struct Browser {
     router: Router,
     cookie: String,
+    cookie_path: String,
 }
 
 struct Reply {
@@ -175,7 +184,10 @@ impl Browser {
         {
             assert!(set.contains("HttpOnly"));
             assert!(set.contains("SameSite=Lax"));
-            assert!(!set.contains("Path="));
+            assert!(
+                set.contains(&format!("Path={};", self.cookie_path)),
+                "{set}"
+            );
             let value = set.split(';').next().unwrap_or_default();
             self.cookie = if value.ends_with('=') {
                 String::new()
@@ -289,6 +301,24 @@ async fn an_account_can_be_created_signed_out_of_and_signed_back_into() {
         .await;
     assert_eq!(back.status, 200);
     assert_eq!(back.body["account"]["username"], "Carmen");
+}
+
+#[tokio::test]
+async fn legacy_cookies_are_limited_to_the_configured_path() {
+    let store = SqliteStore::in_memory().await.expect("an in-memory store");
+    let site = Site::with_store_and_cookie_path(store, "/wayline/").await;
+    let mut call = site.browser();
+    assert_eq!(
+        call.post(
+            "register",
+            json!({ "username": "Carmen", "password": PASSWORD })
+        )
+        .await
+        .status,
+        200
+    );
+    call.post("sign-out", json!({})).await;
+    assert!(call.cookie.is_empty());
 }
 
 #[tokio::test]
@@ -670,7 +700,7 @@ async fn accounts_module_finishes_osm_sign_in_through_the_shared_client() {
     let accounts = Accounts::build(config, &shared)
         .await
         .expect("accounts module");
-    let site = Site::over(accounts.legacy_routes(), Arc::new(FakeOsm::default()));
+    let site = Site::over(accounts.legacy_routes(), Arc::new(FakeOsm::default()), "/");
     let mut browser = site.browser();
     let answer = browser
         .post(

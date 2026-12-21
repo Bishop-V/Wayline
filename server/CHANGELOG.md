@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- The accounts module limits its sign-in cookie to the configured public `cookie_path`.
 - `GET /api/wayline/v1/places?bbox=west,south,east,north` lists the places in a box from the place store, nearest its middle first, with their kind, opening hours and cuisine, optionally only some kinds (`kind=cafe,restaurant`) and up to `limit` (500), so the web app can browse places through the server.
 - `wayline init` now asks where to write map data and which extract to use, and can set the built web app folder and path in the generated settings file.
 - `wayline doctor` checks the data-sync folder, extract source, built data and required tools before a server goes public.

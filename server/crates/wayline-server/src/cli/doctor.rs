@@ -343,6 +343,23 @@ pub(crate) fn review(settings: &Settings) -> Vec<Finding> {
             ));
         }
     }
+    let accounts = settings.modules.get("accounts");
+    let accounts_enabled = accounts.is_some_and(|section| {
+        section.get("enabled").and_then(toml::Value::as_bool) != Some(false)
+    });
+    let cookie_path = accounts
+        .and_then(|section| section.get("cookie_path"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or("/");
+    if accounts_enabled && cookie_path == "/" && settings.web.base_path != "/" {
+        findings.push(Finding::new(
+            Level::Warning,
+            format!(
+                "accounts cookie_path is / but the web app is served under {}; set modules.accounts.cookie_path to the same path",
+                settings.web.base_path
+            ),
+        ));
+    }
     if !settings.web.root.is_empty() {
         let root = Path::new(&settings.web.root);
         if !root.join("index.html").is_file() {
@@ -677,6 +694,40 @@ privacy_policy_url = "https://maps.example.org/privacy"
 "#,
         ));
         assert_eq!(findings, vec![]);
+    }
+
+    #[test]
+    fn warns_when_accounts_cookie_path_does_not_match_the_web_path() {
+        let findings = review(&settings(
+            r#"
+[modules.accounts]
+enabled = true
+
+[web]
+base_path = "/wayline/"
+"#,
+        ));
+        let warning = "accounts cookie_path is / but the web app is served under /wayline/; set modules.accounts.cookie_path to the same path";
+        assert!(
+            findings
+                .iter()
+                .any(|finding| { finding.level == Level::Warning && finding.message == warning })
+        );
+
+        let disabled = review(&settings(
+            r#"
+[modules.accounts]
+enabled = false
+
+[web]
+base_path = "/wayline/"
+"#,
+        ));
+        assert!(
+            disabled
+                .iter()
+                .all(|finding| !finding.message.contains("accounts cookie_path"))
+        );
     }
 
     #[test]

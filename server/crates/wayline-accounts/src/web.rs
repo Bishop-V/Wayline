@@ -51,15 +51,15 @@ fn read_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-fn cookie_header(change: &CookieChange, secure: bool) -> Option<HeaderValue> {
-    // No Path: the browser scopes the cookie to the /api/account/ folder it came from, under
-    // any site prefix.
+fn cookie_header(change: &CookieChange, secure: bool, cookie_path: &str) -> Option<HeaderValue> {
     let (token, max_age) = match change {
         CookieChange::Keep => return None,
         CookieChange::Set(token) => (token.as_str(), SESSION_DAYS * 86_400),
         CookieChange::Clear => ("", 0),
     };
-    let mut cookie = format!("{COOKIE_NAME}={token}; Max-Age={max_age}; HttpOnly; SameSite=Lax");
+    let mut cookie = format!(
+        "{COOKIE_NAME}={token}; Path={cookie_path}; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+    );
     if secure {
         cookie.push_str("; Secure");
     }
@@ -151,7 +151,11 @@ async fn handle<S: AccountStore, O: OsmServer>(
         Ok(answer) => send(
             StatusCode::OK,
             &answer.body,
-            cookie_header(&answer.cookie, service.secure_cookies()),
+            cookie_header(
+                &answer.cookie,
+                service.secure_cookies(),
+                service.cookie_path(),
+            ),
         ),
         Err(refusal) => refused(&refusal),
     }

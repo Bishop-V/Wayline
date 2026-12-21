@@ -18,6 +18,8 @@ pub struct Config {
     /// This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the
     /// browser, without a Wayline account.
     pub osm_client_id: String,
+    /// The public path the site is served under, and the path limited to the sign-in cookie.
+    pub cookie_path: String,
     /// Sends the session cookie only over HTTPS. Browsers keep such cookies on
     /// `http://localhost` too, so turn this off only for a plain-HTTP address.
     pub secure_cookies: bool,
@@ -32,6 +34,7 @@ impl Default for Config {
             osm_website: String::from("https://www.openstreetmap.org"),
             osm_api: String::from("https://api.openstreetmap.org"),
             osm_client_id: String::new(),
+            cookie_path: String::from("/"),
             secure_cookies: true,
             http: UpstreamSettings::default(),
         }
@@ -61,6 +64,18 @@ impl Validate for Config {
         if self.osm_client_id.chars().any(char::is_whitespace) {
             return Err(String::from("osm_client_id can't contain spaces"));
         }
+        if !self.cookie_path.starts_with('/')
+            || !self.cookie_path.ends_with('/')
+            || self.cookie_path.chars().any(|character| {
+                character.is_whitespace() || matches!(character, ';' | '?' | '#' | '\\')
+            })
+            || self.cookie_path.contains("..")
+            || self.cookie_path.contains("//")
+        {
+            return Err(String::from(
+                "cookie_path must start and end with / and can't contain ;, spaces, ?, #, \\, .. or //",
+            ));
+        }
         self.http.validate()
     }
 }
@@ -82,5 +97,12 @@ mod tests {
             ..Config::default()
         };
         assert!(bad.validate().is_err());
+        for cookie_path in ["wayline", "/wayline", "/a;b/", "/../"] {
+            let bad = Config {
+                cookie_path: cookie_path.to_owned(),
+                ..Config::default()
+            };
+            assert!(bad.validate().is_err(), "accepted {cookie_path}");
+        }
     }
 }
