@@ -124,7 +124,8 @@ pub(crate) fn route_body(
             if index == 0
                 && let Some(heading) = request.heading
             {
-                location["heading"] = json!(heading.round());
+                let rounded = (heading.round() as u32) % 360;
+                location["heading"] = json!(rounded);
                 location["heading_tolerance"] = json!(45);
             }
             location
@@ -291,10 +292,20 @@ mod tests {
         );
         assert_eq!(body["units"], "miles");
         assert_eq!(body["alternates"], 2);
-        assert_eq!(body["locations"][0]["heading"], 88.0);
+        assert_eq!(body["locations"][0]["heading"], 88);
         assert!(body["locations"][1].get("heading").is_none());
         assert_eq!(body["format"], "osrm");
         assert_eq!(body["shape_format"], "polyline6");
+    }
+
+    #[test]
+    fn heading_360_normalizes_to_zero() {
+        for (input, expected) in [(360.0, 0), (359.8, 0), (90.4, 90)] {
+            let mut req = request(StreetMode::Drive);
+            req.heading = Some(input);
+            let body = route_body(&req, &[], "en-US").expect("valid");
+            assert_eq!(body["locations"][0]["heading"], expected, "input {input}");
+        }
     }
 
     #[test]

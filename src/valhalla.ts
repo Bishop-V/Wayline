@@ -5,10 +5,12 @@ import { decodePolyline, encodePolyline } from './navigation-core';
 import type { LonLat, OsrmRoute, OsrmStep } from './navigation-core';
 import type { Journey, Leg, Mode, RouteOptions, RouteStop, RouteTiming, Step } from './motis';
 import type { Place, Point } from './places';
+import { ServerProblem, ServerUnreachable, serverMeta, serverNavigationRoutes, thisSite } from './server-api';
+import type { RouteRequestBody } from './server-api';
 
-// Valhalla serves walking, cycling and driving routes with spoken and banner instructions.
-// The server proxies it at api/valhalla/ (see config/Caddyfile and docs/navigation.md).
-// When it is missing, Wayline keeps using MOTIS for these modes.
+// Street routes come from this site's Wayline server (/api/wayline/v1/routes/navigation) when its
+// routing module is on, with a fallback to the older api/valhalla/ proxy (see config/Caddyfile
+// and docs/navigation.md). When neither is available, Wayline keeps using MOTIS for these modes.
 
 export type StreetMode = Exclude<Mode, 'TRANSIT'>;
 type OsrmResponse = { code?: string; message?: string; routes?: OsrmRoute[] };
@@ -16,15 +18,26 @@ type ValhallaError = { error?: string; error_code?: number; message?: string; co
 
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const costing: Record<StreetMode, string> = { CAR: 'auto', BIKE: 'bicycle', WALK: 'pedestrian' };
+const serverModes: Record<StreetMode, RouteRequestBody['mode']> = { CAR: 'drive', BIKE: 'bike', WALK: 'walk' };
 const enabledModes = new Set<string>(routing.valhalla.enabled ? routing.valhalla.modes : []);
 let status: Promise<boolean> | undefined;
 
-/** Whether this server has a Valhalla service for the mode. Checked once per page load. */
-export function valhallaServes(mode: Mode): Promise<boolean> {
-  if (mode === 'TRANSIT' || !enabledModes.has(mode)) return Promise.resolve(false);
-  status ??= fetch(new URL('api/valhalla/status', base), { cache: 'no-store', headers: { Accept: 'application/json' } })
+async function checkStreetRouter() {
+  try {
+    const meta = await serverMeta(thisSite());
+    if (meta.modules.includes('routing')) return true;
+  } catch {
+    // Fall back to checking the legacy Valhalla proxy below.
+  }
+  return fetch(new URL('api/valhalla/status', base), { cache: 'no-store', headers: { Accept: 'application/json' } })
     .then((response) => response.ok && !!response.headers.get('content-type')?.includes('application/json'))
     .catch(() => false);
+}
+
+/** Whether this server has street routing for the mode. Checked once per page load. */
+export function valhallaServes(mode: Mode): Promise<boolean> {
+  if (mode === 'TRANSIT' || !enabledModes.has(mode)) return Promise.resolve(false);
+  status ??= checkStreetRouter();
   return status;
 }
 
@@ -44,8 +57,57 @@ export type RouteRequest = {
   alternates?: boolean;
 };
 
-/** Ask Valhalla for routes in the OSRM shape that Ferrostar also reads. */
-export async function valhallaRoutes({ points, mode, options, heading, alternates }: RouteRequest, signal?: AbortSignal) {
+function serverRouteRequest({ points, mode, options, heading, alternates }: RouteRequest): RouteRequestBody {
+  const preference = options?.preference;
+  const serverPreference =
+    mode === 'CAR' && preference === 'shortest' ? 'shortest'
+      : mode === 'BIKE' && preference === 'climbing' ? 'fewer-hills'
+        : mode === 'WALK' && preference === 'accessible' ? 'accessible'
+          : undefined;
+  const avoid = mode === 'CAR' && options?.avoid?.length
+    ? options.avoid.filter((item): item is 'tolls' | 'highways' | 'ferries' =>
+      item === 'tolls' || item === 'highways' || item === 'ferries')
+    : undefined;
+  return {
+    mode: serverModes[mode],
+    stops: points,
+    ...(heading != null ? { heading: ((Math.round(heading) % 360) + 360) % 360 } : {}),
+    ...(serverPreference ? { preference: serverPreference } : {}),
+    ...(avoid?.length ? { avoid } : {}),
+    ...(alternates && points.length === 2 ? { alternatives: true } : {}),
+    units: resolveDistanceUnits() === 'miles' ? 'imperial' : 'metric',
+    language: routing.valhalla.language,
+  };
+}
+
+/** Ask the Wayline server (or Valhalla directly as fallback) for routes in the OSRM shape that Ferrostar also reads. */
+export async function valhallaRoutes(request: RouteRequest, signal?: AbortSignal) {
+  try {
+    const answer = await serverNavigationRoutes(thisSite(), serverRouteRequest(request), { signal });
+    if (answer.routes.length) return answer.routes as unknown as OsrmRoute[];
+    throw new Error('No route found between these points.');
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+    if (error instanceof ServerProblem) {
+      if (error.slug === 'not-found' || error.slug === 'module-disabled') {
+        // Fall through to the legacy Valhalla proxy when this server has no routing module.
+      } else if (error.slug === 'no-route') {
+        throw new Error('No route found between these points.');
+      } else if (error.slug === 'outside-coverage') {
+        throw new Error(error.problem.detail ?? 'One of the places is outside the area this server routes in.');
+      } else if (error.slug === 'invalid-request' || error.slug === 'rate-limited') {
+        throw new Error(error.message);
+      } else {
+        throw new Error('The routing service is unavailable.');
+      }
+    } else if (!(error instanceof ServerUnreachable)) {
+      throw error;
+    }
+  }
+  return legacyValhallaRoutes(request, signal);
+}
+
+async function legacyValhallaRoutes({ points, mode, options, heading, alternates }: RouteRequest, signal?: AbortSignal) {
   const key = costing[mode];
   const body = {
     locations: points.map(([lon, lat], index) => ({

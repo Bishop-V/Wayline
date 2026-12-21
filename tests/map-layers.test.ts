@@ -110,6 +110,53 @@ test('travel time asks Valhalla for one area around the chosen place', () => {
   assert.equal(layers.isochroneRequest([0, 0], 'CAR', 30).costing, 'auto');
 });
 
+test('fetchTravelTimeArea asks the Wayline API first, falls back on 404/unreachable, and surfaces outside-coverage', async () => {
+  const seen: string[] = [];
+  const feature = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [] }, properties: { contour: 15 } };
+  const area = await layers.fetchTravelTimeArea([-0.1276, 51.5072], 'WALK', 15, undefined, async (input) => {
+    seen.push(String(input));
+    return Response.json({
+      type: 'FeatureCollection',
+      source: { server: 'maps.example.org', name: 'Example' },
+      providers: [],
+      features: [feature],
+    });
+  });
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /\/api\/wayline\/v1\/isochrones$/);
+  assert.equal(area.features.length, 1);
+
+  const fallbackSeen: string[] = [];
+  const fallback = await layers.fetchTravelTimeArea([-0.1276, 51.5072], 'CAR', 30, undefined, async (input) => {
+    const url = String(input);
+    fallbackSeen.push(url);
+    if (url.endsWith('/api/wayline/v1/isochrones')) {
+      return Response.json(
+        { type: '/api/wayline/v1/problems/module-disabled', title: 'Off', status: 404 },
+        { status: 404 },
+      );
+    }
+    return Response.json({ type: 'FeatureCollection', features: [feature] });
+  });
+  assert.equal(fallbackSeen.length, 2);
+  assert.match(fallbackSeen[0], /\/api\/wayline\/v1\/isochrones$/);
+  assert.match(fallbackSeen[1], /\/api\/valhalla\/isochrone$/);
+  assert.equal(fallback.features.length, 1);
+
+  const outsideSeen: string[] = [];
+  await assert.rejects(
+    layers.fetchTravelTimeArea([0, 0], 'WALK', 15, undefined, async (input) => {
+      outsideSeen.push(String(input));
+      return Response.json(
+        { type: '/api/wayline/v1/problems/outside-coverage', title: 'Outside', status: 422 },
+        { status: 422 },
+      );
+    }),
+    (error: unknown) => error instanceof Error && error.message === 'outside',
+  );
+  assert.equal(outsideSeen.length, 1);
+});
+
 test('the street-level layer is called Street photos, and an old saved choice carries over', () => {
   const choice = layers.detailChoices.find((detail) => detail.id === 'streetPhotos');
   assert.equal(choice?.label, 'Street photos');

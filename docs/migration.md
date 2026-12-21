@@ -637,7 +637,7 @@ The preview server passes `/api/wayline/` and `/.well-known/wayline-server` to `
 
 ## Street routes from the Wayline server
 
-The Wayline server can plan driving, cycling and walking routes through the same Valhalla service the site already runs. Nothing uses it yet: the apps keep calling `/api/valhalla/route` until the server's answers have been compared against it, so turning it on changes nothing for visitors.
+The Wayline server can plan driving, cycling and walking routes through the same Valhalla service the site already runs. The web app now asks it first for street routes, turn-by-turn guidance and travel time areas, and falls back to `/api/valhalla/*` when the routing module isn't on. Keep `/api/valhalla/*` in Caddy until Android also moves over.
 
 To turn it on, add the routing module to the server's settings. Point `valhalla_url` at the Valhalla service if it isn't on the same machine at port 8002:
 
