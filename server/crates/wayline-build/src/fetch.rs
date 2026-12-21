@@ -194,6 +194,70 @@ pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
         })
 }
 
+/// Downloads each `(url, path)` pair to its path, `concurrency` at a time, writing an empty file
+/// when the server has no such file (404). Gives how many were downloaded and how many were
+/// empty. Each file is written under a temporary name first.
+pub fn download_files(
+    jobs: Vec<(String, PathBuf)>,
+    concurrency: usize,
+) -> anyhow::Result<(usize, usize)> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            install_tls_provider();
+            let client = reqwest::Client::builder()
+                .user_agent(USER_AGENT)
+                .connect_timeout(Duration::from_secs(30))
+                .timeout(Duration::from_secs(120))
+                .redirect(https_redirects())
+                .build()
+                .context("setting up the download")?;
+            let limit = std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency.max(1)));
+            let mut tasks = tokio::task::JoinSet::new();
+            for (url, path) in jobs {
+                let client = client.clone();
+                let limit = limit.clone();
+                tasks.spawn(async move {
+                    let _turn = limit.acquire_owned().await?;
+                    let response = client
+                        .get(&url)
+                        .send()
+                        .await
+                        .with_context(|| format!("downloading {url}"))?;
+                    let status = response.status();
+                    let body = if status == reqwest::StatusCode::NOT_FOUND {
+                        None
+                    } else if status.is_success() {
+                        Some(
+                            response
+                                .bytes()
+                                .await
+                                .with_context(|| format!("downloading {url}"))?,
+                        )
+                    } else {
+                        anyhow::bail!("downloading {url}: the server answered {status}");
+                    };
+                    let found = body.is_some();
+                    write_atomically(&path, |part| {
+                        fs::write(part, body.as_deref().unwrap_or_default())?;
+                        Ok(())
+                    })?;
+                    anyhow::Ok(found)
+                });
+            }
+            let (mut downloaded, mut empty) = (0, 0);
+            while let Some(result) = tasks.join_next().await {
+                if result.context("a download stopped")?? {
+                    downloaded += 1;
+                } else {
+                    empty += 1;
+                }
+            }
+            Ok((downloaded, empty))
+        })
+}
+
 /// Puts rustls's *ring* provider in place, if none is yet. The server's HTTP client explains
 /// why it is *ring*.
 #[allow(deprecated)]
