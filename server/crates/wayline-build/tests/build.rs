@@ -237,6 +237,7 @@ async fn an_extract_becomes_places_and_a_place_store() {
             ("map-details", Outcome::Ran),
             ("indoor", Outcome::Ran),
             ("rail-lines", Outcome::Ran),
+            ("area-outlines", Outcome::Ran),
         ]
     );
 
@@ -492,6 +493,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("map-details", Outcome::Skipped),
             ("indoor", Outcome::Skipped),
             ("rail-lines", Outcome::Skipped),
+            ("area-outlines", Outcome::Skipped),
         ]
     );
 
@@ -511,6 +513,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("map-details", Outcome::Skipped),
             ("indoor", Outcome::Skipped),
             ("rail-lines", Outcome::Skipped),
+            ("area-outlines", Outcome::Skipped),
         ]
     );
 
@@ -530,6 +533,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("map-details", Outcome::Skipped),
             ("indoor", Outcome::Skipped),
             ("rail-lines", Outcome::Skipped),
+            ("area-outlines", Outcome::Skipped),
         ]
     );
     assert!(!context.work.join("search.part").exists());
@@ -558,6 +562,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("map-details", Outcome::Ran),
             ("indoor", Outcome::Ran),
             ("rail-lines", Outcome::Ran),
+            ("area-outlines", Outcome::Ran),
         ]
     );
     assert_eq!(read_places(&context.work).len(), 1);
@@ -592,6 +597,7 @@ fn stages_rerun_only_when_their_inputs_change() {
             ("map-details", Outcome::Ran),
             ("indoor", Outcome::Ran),
             ("rail-lines", Outcome::Ran),
+            ("area-outlines", Outcome::Ran),
         ]
     );
 }
