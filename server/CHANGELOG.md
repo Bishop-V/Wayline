@@ -6,25 +6,42 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Upgrade steps
+
+- None to keep a server running as it does now: `wayline-build`, the old site and the Node accounts service still work. Moving to `wayline data sync`, serving the site from `wayline serve` and moving accounts into the server are each optional, with steps in [the migration guide](../docs/migration.md).
+
 ### Added
 
-- The accounts module limits its sign-in cookie to the configured public `cookie_path`.
-- `GET /api/wayline/v1/places?bbox=west,south,east,north` lists the places in a box from the place store, nearest its middle first, with their kind, opening hours and cuisine, optionally only some kinds (`kind=cafe,restaurant`) and up to `limit` (500), so the web app can browse places through the server.
-- `wayline init` now asks where to write map data and which extract to use, and can set the built web app folder and path in the generated settings file.
-- `wayline doctor` checks the data-sync folder, extract source, built data and required tools before a server goes public.
-- `wayline data sync` builds the search index and place store from the new `[data]` settings: it downloads the extract when `extract_url` is set (again only when it changed), reruns only the stages whose inputs changed, writes a release folder with a `release.json` of every file's size and hash, and points `current` at it in one step. Point `modules.search.index` and `modules.places.store` at `current/search` and `current/places.sqlite` in the data folder. `wayline-build` still works as before.
-- A `basemap` stage in `wayline data sync`, set in `[data.basemap]`: it cuts the web app's basemap out of a larger PMTiles archive, such as Protomaps' world build, with the `pmtiles` program from `PATH`, and the release serves it at `maps/basemap/<archive>`. It reruns only when its settings change.
-- A `rail-lines` stage in `wayline data sync` builds the transit lines layer (`ctrain.geojson`) from the extract's light rail, subway and tram routes, for any city, in place of one city's open data download. The web map draws each line in its route's own `colour` when OpenStreetMap gives one.
-- An `indoor` stage in `wayline data sync` builds the indoor floors' rooms, areas and corridors (`indoor.geojson`), as `npm run data:prepare -- --pois` did, for the whole extract.
-- A `map-assets` stage in `wayline data sync` downloads the map's label fonts (every glyph range, as `npm run data:fonts` did) and icon sheets from Protomaps' basemap assets into the release, once per data folder. The server needs to reach `protomaps.github.io` and `raw.githubusercontent.com` for it.
-- A `map-details` stage in `wayline data sync` builds the traffic lights, parking lots and aisles, and public restrooms the web map loads in grid cells near street level, as `scripts/prepare-map-details.mjs` did, with no Osmium.
-- A `street-markings` stage in `wayline data sync` builds the lane lines, lane arrows and crosswalks the web map loads in grid cells near street level, as `scripts/prepare-street-markings.mjs` did, with no Osmium.
-- A `main-roads` stage in `wayline data sync` builds the zoomed-out highways archive that `scripts/prepare-main-roads.mjs` built, with no Osmium, and `wayline serve` serves files a data release makes for the web app (under `site/` in `current`) in front of the web app's own. Build the web app with `WAYLINE_MAIN_ROADS=server` to use it.
-- `wayline serve` serves the built web app beside the API on the same port when the new `[web]` settings name its folder (`root`) and, optionally, a `base_path`: map archives answer range requests, hashed files are cached for a year, and links into the app get `index.html`. The server never builds the app.
-- `web.fallback` names folders `wayline serve` tries, in order, for files that neither the data release nor the web app has, such as map files from an older build that `wayline data sync` doesn't make yet. The server won't start, and `wayline doctor` reports a problem, when one isn't a folder.
-- The web app can be built for a server that serves its own map data, with `WAYLINE_DATA=server`: the build needs no map files, asks for the basemap at `maps/basemap/<archive>` and for the main roads from the data release. The Nix flake builds it as `wayline-web`, the NixOS module serves it with `services.wayline.webApp`, and each release adds a `wayline-web-<version>-<basemap>.tar.gz` for every basemap in `config/basemaps`.
-- With no `areas.geojson` beside it, the web app draws the outline of a selected country, province, city or neighbourhood from the server's `GET /areas/{id}`, matched by name near the label and kept only when the label sits inside it, before it asks OpenStreetMap's Nominatim.
-- `SIGHUP` makes `wayline serve` load the release that `current` in the data folder points at, without a restart or dropped connections; if the new data won't open, the server keeps the old data and logs why. On NixOS, `systemctl reload wayline` sends it.
+- `wayline data sync` builds the search index and place store from the new `[data]` settings: it downloads the extract when `extract_url` is set (again only when it changed), reruns only the stages whose inputs changed, writes a release folder with a `release.json` of every file's size and hash, and points `current` at it in one step. Point `modules.search.index` and `modules.places.store` at `current/search` and `current/places.sqlite` in the data folder. `wayline-build` still works as before ([#191](https://github.com/Bishop-V/Wayline/pull/191)).
+- A `main-roads` stage in `wayline data sync` builds the zoomed-out highways archive that `scripts/prepare-main-roads.mjs` built, with no Osmium, and `wayline serve` serves files a data release makes for the web app (under `site/` in `current`) in front of the web app's own. Build the web app with `WAYLINE_MAIN_ROADS=server` to use it ([#197](https://github.com/Bishop-V/Wayline/pull/197)).
+- A `street-markings` stage in `wayline data sync` builds the lane lines, lane arrows and crosswalks the web map loads in grid cells near street level, as `scripts/prepare-street-markings.mjs` did, with no Osmium ([#197](https://github.com/Bishop-V/Wayline/pull/197)).
+- A `map-details` stage in `wayline data sync` builds the traffic lights, parking lots and aisles, and public restrooms the web map loads in grid cells near street level, as `scripts/prepare-map-details.mjs` did, with no Osmium ([#202](https://github.com/Bishop-V/Wayline/pull/202)).
+- An `indoor` stage in `wayline data sync` builds the indoor floors' rooms, areas and corridors (`indoor.geojson`), as `npm run data:prepare -- --pois` did, for the whole extract ([#205](https://github.com/Bishop-V/Wayline/pull/205)).
+- A `rail-lines` stage in `wayline data sync` builds the transit lines layer (`ctrain.geojson`) from the extract's light rail, subway and tram routes, for any city, in place of one city's open data download. The web map draws each line in its route's own `colour` when OpenStreetMap gives one ([#212](https://github.com/Bishop-V/Wayline/pull/212)).
+- A `map-assets` stage in `wayline data sync` downloads the map's label fonts (every glyph range, as `npm run data:fonts` did) and icon sheets from Protomaps' basemap assets into the release, once per data folder. The server needs to reach `protomaps.github.io` and `raw.githubusercontent.com` for it ([#203](https://github.com/Bishop-V/Wayline/pull/203)).
+- A `basemap` stage in `wayline data sync`, set in `[data.basemap]`: it cuts the web app's basemap out of a larger PMTiles archive, such as Protomaps' world build, with the `pmtiles` program from `PATH`, and the release serves it at `maps/basemap/<archive>`. It reruns only when its settings change ([#200](https://github.com/Bishop-V/Wayline/pull/200)).
+- `SIGHUP` makes `wayline serve` load the release that `current` in the data folder points at, without a restart or dropped connections; if the new data won't open, the server keeps the old data and logs why. On NixOS, `systemctl reload wayline` sends it ([#193](https://github.com/Bishop-V/Wayline/pull/193)).
+- `wayline init` now asks where to write map data and which extract to use, and can set the built web app folder and path in the generated settings file ([#199](https://github.com/Bishop-V/Wayline/pull/199)).
+- `wayline doctor` checks the data-sync folder, extract source, built data and required tools before a server goes public ([#196](https://github.com/Bishop-V/Wayline/pull/196)).
+- `wayline serve` serves the built web app beside the API on the same port when the new `[web]` settings name its folder (`root`) and, optionally, a `base_path`: map archives answer range requests, hashed files are cached for a year, and links into the app get `index.html`. The server never builds the app ([#192](https://github.com/Bishop-V/Wayline/pull/192)).
+- `web.fallback` names folders `wayline serve` tries, in order, for files that neither the data release nor the web app has, such as map files from an older build that `wayline data sync` doesn't make yet. The server won't start, and `wayline doctor` reports a problem, when one isn't a folder ([#201](https://github.com/Bishop-V/Wayline/pull/201)).
+- The web app can be built for a server that serves its own map data, with `WAYLINE_DATA=server`: the build needs no map files, asks for the basemap at `maps/basemap/<archive>` and for the main roads from the data release. The Nix flake builds it as `wayline-web`, the NixOS module serves it with `services.wayline.webApp`, and each release adds a `wayline-web-<version>-<basemap>.tar.gz` for every basemap in `config/basemaps` ([#201](https://github.com/Bishop-V/Wayline/pull/201)).
+- With no `areas.geojson` beside it, the web app draws the outline of a selected country, province, city or neighbourhood from the server's `GET /areas/{id}`, matched by name near the label and kept only when the label sits inside it, before it asks OpenStreetMap's Nominatim ([#215](https://github.com/Bishop-V/Wayline/pull/215)).
+- With `osm_client_id` set, the accounts module finishes OpenStreetMap sign-ins itself and creates or links the Wayline account; without it, signing in to OpenStreetMap stays in the browser, for editing only ([#183](https://github.com/Bishop-V/Wayline/pull/183)).
+- The accounts module limits its sign-in cookie to the configured public `cookie_path` ([#207](https://github.com/Bishop-V/Wayline/pull/207)).
+
+### Changed
+
+- The rate limiter counts IPv6 visitors by their `/64` network, so one visitor can't get around the limits by changing addresses inside their own network ([#154](https://github.com/Bishop-V/Wayline/pull/154)).
+
+### Fixed
+
+- A street route asked for with a heading that rounds to 360 sends 0 to Valhalla ([#209](https://github.com/Bishop-V/Wayline/pull/209)).
+
+### API
+
+- `GET /api/wayline/v1/places?bbox=west,south,east,north` lists the places in a box from the place store, nearest its middle first, with their kind, opening hours and cuisine, optionally only some kinds (`kind=cafe,restaurant`) and up to `limit` (500), so the web app can browse places through the server ([#208](https://github.com/Bishop-V/Wayline/pull/208)).
+- `/api/wayline/v1/account` creates accounts, signs in and out, changes the password, links or unlinks OpenStreetMap and deletes the account, from the accounts module, sharing the older account routes' store and session cookie ([#204](https://github.com/Bishop-V/Wayline/pull/204)).
 
 ## 0.2.0 - 2026-12-18
 
