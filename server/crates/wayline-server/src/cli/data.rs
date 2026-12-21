@@ -5,7 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use wayline_build::{
     stage::{Outcome, Stage},
-    stages::{self, Basemap, BasemapPlan, MapAssets},
+    stages::{self, Basemap, BasemapPlan, MapAssets, PlaceReviews},
     sync::{Extract, Plan, Report, sync},
 };
 use wayline_kit::DataSettings;
@@ -45,12 +45,13 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
     })
 }
 
-/// The stages named in the settings, in the build's order, or every stage. The `map-assets`
-/// stage, which downloads the map's fonts and icons, comes after the stages that read the
-/// extract, and the `basemap` stage is last when `[data.basemap]` names a source.
+/// The stages named in the settings, in the build's order, or every stage. The stages that
+/// download, `place-reviews` (Mangrove reviews of the places) and `map-assets` (the map's fonts
+/// and icons), come after the stages that read the extract, and the `basemap` stage is last when `[data.basemap]` names a source.
 pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
     let names = &data.stages;
     let mut all = stages::all();
+    all.push(&PlaceReviews::MANGROVE);
     all.push(&MapAssets::PROTOMAPS);
     if !data.basemap.source.is_empty() {
         let basemap = &data.basemap;

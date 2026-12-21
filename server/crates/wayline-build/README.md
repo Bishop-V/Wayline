@@ -17,6 +17,7 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | `indoor` | The extract | `site/maps/indoor.geojson`: rooms, areas and corridors with the floors they are on, for the indoor floors |
 | `rail-lines` | The extract | `site/maps/ctrain.geojson`: the light rail, subway and tram routes, each with its `ref`, `name` and `colour`, for the transit lines layer |
 | `area-outlines` | The extract | `site/maps/areas.geojson`: the outlines of cities, towns, villages (`place` or `admin_level` 6 and 8) and neighbourhoods (`place` or `admin_level` 10 and 11), each with its name, kind, label point and Wikidata item, for the selected-area outline and the nearby neighbourhoods list |
+| `place-reviews` | `places.jsonl` and Mangrove | `site/maps/place-reviews.json`: the Mangrove reviews inside the box around the places, matched by OpenStreetMap id or by name within 50 m, for the ratings in the web app's lists. When Mangrove can't be reached it keeps the earlier file, or writes an empty one. Only `wayline data sync` runs it |
 | `map-assets` | Nothing (downloads) | `site/maps/fonts/` and `site/maps/sprites/`: every glyph range of the map's label fonts and the light and dark icon sheets, from Protomaps' basemap assets. `wayline data sync` runs it; `wayline-build` does not |
 | `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
 
