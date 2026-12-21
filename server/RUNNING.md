@@ -212,7 +212,7 @@ osm_client_id = ""          # your OpenStreetMap app, for OpenStreetMap sign-in
 cookie_path = "/"           # the public path the site is served under, such as "/wayline/"
 ```
 
-Register your own OpenStreetMap app for `osm_client_id`; it needs no approval. Set `cookie_path` to the path your site is served under, so the sign-in cookie isn't sent to the rest of the domain. `wayline doctor` warns when it doesn't match `[web] base_path`. A server moving from the older Node accounts service keeps the same file: see [moving a server](../docs/migration.md#accounts-in-the-rust-server).
+Register your own OpenStreetMap app for `osm_client_id`; it needs no approval. Signed in to openstreetmap.org, open My Settings, then OAuth 2 applications, then Register new application. Give it your site's name, the redirect URI `https://<your site><base_path>osm-login.html` (such as `https://example.org/wayline/osm-login.html`), leave it not confidential, and tick only Read user preferences (`read_prefs`). Put the client ID it shows in `osm_client_id`; there is no secret to keep. Set `cookie_path` to the path your site is served under, so the sign-in cookie isn't sent to the rest of the domain. `wayline doctor` warns when it doesn't match `[web] base_path`. A server moving from the older Node accounts service keeps the same file: see [moving a server](../docs/migration.md#accounts-in-the-rust-server).
 
 ## Kinds of server
 

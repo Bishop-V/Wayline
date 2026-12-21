@@ -768,6 +768,12 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 
 From the release after 0.2.0, `wayline serve` can serve the site itself, built by Nix rather than on the server, which replaces `wayline-web.service` (`vite preview`) and the build steps in [5. Build the site](#5-build-the-site). The package has no map files: `wayline data sync` makes the basemap, main roads, street markings, map details, indoor floors, transit lines, area outlines, fonts and icons, the server answers for places, and the map files sync doesn't make yet (such as the photos, reviews and overviews under `maps/`) come from today's build until each moves into data sync. These steps follow [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync).
 
+Before you start:
+
+- **Room for the data.** A continent's basemap is about 36 GB, and sync keeps the release being built beside the current one. Put the `[data] folder` on a disk with room for that, such as `/srv/wayline-data` on a data disk, not necessarily the root disk.
+- **Search and places on.** The site leans on the server for search and place pages, so turn on both modules and point them at the data release: `roles = [ "search" "places" ];` on NixOS, or `enabled = true` under `[modules.search]` and `[modules.places]`, with `modules.search.index` at `<data folder>/current/search` and `modules.places.store` at `<data folder>/current/places.sqlite`.
+- **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
+
 1. **Keep today's map files.** Copy the `maps/` folder of the current build to a folder the service can read, outside `/home`, leaving out the basemap archive, which sync now cuts, and the place list and place details, so the app searches, browses and opens places through the server instead (the `places` and `search` modules need to be on). Running it again later also removes those files from an earlier copy:
 
    ```sh
@@ -818,8 +824,62 @@ From the release after 0.2.0, `wayline serve` can serve the site itself, built b
    ```
 
    If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running. The server won't start if a `fallback` folder is missing.
-4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet (Valhalla's `/api/valhalla/*` and the transit routes `/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`). Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send the remaining requests to `reverse_proxy 127.0.0.1:8100` in place of `root * dist` and the old Node routes.
-5. **Stop the old service** once the site works through the server: `sudo systemctl disable --now wayline-web`.
+4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla`, the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`), `/api/vehicles` and `/api/transit-alerts`. Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
+
+   ```caddy
+   {
+   	servers {
+   		trusted_proxies static private_ranges
+   		# Behind cloudflared, the visitor's address comes from Cloudflare's header.
+   		client_ip_headers Cf-Connecting-IP X-Forwarded-For
+   	}
+   }
+
+   example.org {
+   	@valhalla path /wayline/api/valhalla/route /wayline/api/valhalla/status /wayline/api/valhalla/isochrone
+   	handle @valhalla {
+   		uri strip_prefix /wayline/api/valhalla
+   		reverse_proxy 127.0.0.1:8002
+   	}
+
+   	@journeys path /wayline/api/v1/geocode /wayline/api/v1/reverse-geocode /wayline/api/v6/plan /wayline/api/v6/stoptimes
+   	handle @journeys {
+   		uri strip_prefix /wayline
+   		reverse_proxy 127.0.0.1:8097
+   	}
+
+   	# /wayline/api/vehicles and /wayline/api/transit-alerts as in config/Caddyfile, with `root` set to the old site's .data/realtime
+
+   	handle {
+   		reverse_proxy 127.0.0.1:8100 {
+   			header_up X-Forwarded-For {client_ip}
+   		}
+   	}
+   }
+   ```
+
+   Drop the `/wayline` parts for a site at `/`. The server counts each visitor by the last address in `X-Forwarded-For`; without `client_ip_headers` and `header_up X-Forwarded-For {client_ip}`, a site behind cloudflared puts every visitor in one rate-limit bucket.
+5. **Run MOTIS on its own.** If MOTIS ran under the old site's service (`npm run routing` or `vite preview`), give it a unit of its own first, so stopping the old site doesn't stop transit trip plans. It runs `motis server` in the folder that `npm run data:prepare -- --routing` built (`.data`, or `.data/metro` for the metro graph):
+
+   ```ini
+   # /etc/systemd/system/motis.service
+   [Unit]
+   Description=MOTIS transit routing
+   After=network-online.target
+
+   [Service]
+   WorkingDirectory=/srv/data/wayline/.data
+   ExecStart=/srv/data/wayline/.data/tools/motis server
+   Restart=on-failure
+   DynamicUser=yes
+   ReadWritePaths=/srv/data/wayline/.data
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   On NixOS, write the same as `systemd.services.motis`. Use the paths of your checkout and of the `motis` that `npm run tools:install` put there. Start it with `sudo systemctl enable --now motis` and check that `curl -s "http://127.0.0.1:8097/api/v1/geocode?text=station"` answers.
+6. **Stop the old service** once the site works through the server: `sudo systemctl disable --now wayline-web`.
 
 **Check:** the site loads, the map draws at every zoom (the browser's network panel shows `206` answers for `maps/basemap/north-america-20261201.pmtiles` and `maps/main-roads.pmtiles`), a search works, a place page opens with its details, and reloading a place's link opens the app. Going back is starting `wayline-web` again and restoring the Caddy block.
 
