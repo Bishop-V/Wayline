@@ -1634,17 +1634,30 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   display: flex;
   align-items: center;
   gap: 0.15rem;
+  margin-inline: var(--scroll-inset);
+  border-radius: 8px;
 }
-.recent-search-item > .result-row { flex: 1 1 auto; min-width: 0; }
+.recent-search-item:hover { background: var(--soft); }
+.recent-search-item > .result-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: calc(0.65rem - var(--scroll-inset)) 0.35rem;
+  border-radius: 8px;
+}
+.recent-search-item > .result-row:hover { background: transparent; }
 .recent-search-remove {
   flex: none;
   width: 2rem;
   height: 2rem;
-  margin-inline-end: 0.35rem;
+  min-width: 2rem;
+  min-height: 2rem;
+  margin-inline-end: 0.25rem;
+  background: transparent;
   color: var(--muted);
   opacity: 0;
   transition: opacity 0.12s ease;
 }
+.recent-search-remove:hover { background: transparent; }
 .recent-search-item:is(:hover, :focus-within) .recent-search-remove,
 .recent-search-remove:focus-visible { opacity: 1; }
 @media (pointer: coarse) {
