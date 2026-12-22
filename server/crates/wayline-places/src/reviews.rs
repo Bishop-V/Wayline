@@ -12,7 +12,7 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
-use wayline_kit::{Cache, Upstream, UpstreamError};
+use wayline_kit::{Cache, FAILURE_MEMORY, Upstream, UpstreamError};
 use wayline_model::{PlaceReview, RatingSummary, StarCount};
 
 /// How long a list is kept: a new review shows up within this.
@@ -80,7 +80,7 @@ pub(crate) fn write_url(subject: &Subject<'_>) -> String {
 pub(crate) struct Reviews {
     upstream: Upstream,
     url: String,
-    cache: Cache<String, Arc<Vec<PlaceReview>>>,
+    cache: Cache<String, Arc<Vec<PlaceReview>>, UpstreamError>,
 }
 
 impl Reviews {
@@ -88,7 +88,7 @@ impl Reviews {
         Self {
             upstream,
             url,
-            cache: Cache::new(cache_entries),
+            cache: Cache::new(cache_entries).remember_failures(FAILURE_MEMORY),
         }
     }
 
@@ -97,9 +97,18 @@ impl Reviews {
         &self,
         subject: &Subject<'_>,
     ) -> Result<Arc<Vec<PlaceReview>>, UpstreamError> {
-        if let Some((reviews, _)) = self.cache.get(&subject.id.to_owned()) {
-            return Ok(reviews);
-        }
+        // Visitors opening the same place at once share one lookup.
+        self.cache
+            .get_or_fetch(subject.id.to_owned(), || self.lookup(subject))
+            .await
+            .map(|(reviews, _)| reviews)
+    }
+
+    /// Asks Mangrove for the reviews, with how long to keep them.
+    async fn lookup(
+        &self,
+        subject: &Subject<'_>,
+    ) -> Result<(Arc<Vec<PlaceReview>>, Duration), UpstreamError> {
         let across = BOX / subject.lat.to_radians().cos().abs().max(0.01);
         let bbox = format!(
             "{:.6},{:.6},{:.6},{:.6}",
@@ -116,10 +125,7 @@ impl Reviews {
             .await?
             .ok()?;
         let answer: Answer = response.json()?;
-        let reviews = Arc::new(about(subject, answer.reviews));
-        self.cache
-            .insert(subject.id.to_owned(), Arc::clone(&reviews), FRESH_FOR);
-        Ok(reviews)
+        Ok((Arc::new(about(subject, answer.reviews)), FRESH_FOR))
     }
 }
 

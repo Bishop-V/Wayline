@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use wayline_kit::{ApiProblem, Cache, Upstream, UpstreamError};
+use wayline_kit::{ApiProblem, Cache, Flights, Upstream, UpstreamError};
 use wayline_model::{AirQuality, AirReading, Problem, ProblemKind, Provider};
 
 use crate::{
@@ -44,6 +44,9 @@ pub(crate) struct Readings {
     upstream: Upstream,
     url: String,
     cache: Cache<Cell, Reading>,
+    /// The sets of cells being asked for, so visitors asking for the same ones at once share
+    /// one call.
+    asking: Flights<Vec<Cell>>,
 }
 
 impl Readings {
@@ -52,6 +55,7 @@ impl Readings {
             upstream,
             url,
             cache: Cache::new(cache_entries),
+            asking: Flights::default(),
         }
     }
 
@@ -70,6 +74,20 @@ impl Readings {
                 None => missing.push(cell),
             }
         }
+        if missing.is_empty() {
+            return Ok(found);
+        }
+        let mut set = missing.clone();
+        set.sort_unstable();
+        let _asking = self.asking.hold(set).await;
+        // Whoever asked for the same cells first may have filled them in.
+        missing.retain(|cell| match self.cache.get(cell) {
+            Some((reading, _)) => {
+                found.insert(*cell, reading);
+                false
+            }
+            None => true,
+        });
         if missing.is_empty() {
             return Ok(found);
         }

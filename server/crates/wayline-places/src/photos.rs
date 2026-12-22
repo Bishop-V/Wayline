@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 
 use serde::Deserialize;
 use serde_json::Value;
-use wayline_kit::{Cache, Upstream, UpstreamError};
+use wayline_kit::{Cache, FAILURE_MEMORY, Upstream, UpstreamError};
 use wayline_model::PlacePhoto;
 
 /// The most photos in one list.
@@ -42,7 +42,7 @@ pub(crate) struct Photos {
     commons: Upstream,
     wikidata_url: String,
     commons_url: String,
-    cache: Cache<String, Arc<Vec<PlacePhoto>>>,
+    cache: Cache<String, Arc<Vec<PlacePhoto>>, UpstreamError>,
 }
 
 /// What a place offers to find its photos by.
@@ -123,7 +123,7 @@ impl Photos {
             commons,
             wikidata_url,
             commons_url,
-            cache: Cache::new(cache_entries),
+            cache: Cache::new(cache_entries).remember_failures(FAILURE_MEMORY),
         }
     }
 
@@ -139,6 +139,18 @@ impl Photos {
         if links.is_empty() {
             return Ok(Arc::new(Vec::new()));
         }
+        // Visitors opening the same place at once share one lookup.
+        self.cache
+            .get_or_fetch(id.to_owned(), || self.lookup(links))
+            .await
+            .map(|(photos, _)| photos)
+    }
+
+    /// Looks the photos up, with how long to keep them.
+    async fn lookup(
+        &self,
+        links: &Links,
+    ) -> Result<(Arc<Vec<PlacePhoto>>, Duration), UpstreamError> {
         let mut files = links.files.clone();
         let mut category = links.category.clone();
         let mut failure = None;
@@ -205,10 +217,7 @@ impl Photos {
             None => FRESH_FOR,
         };
         found.truncate(MOST_PHOTOS);
-        let photos = Arc::new(found);
-        self.cache
-            .insert(id.to_owned(), Arc::clone(&photos), fresh_for);
-        Ok(photos)
+        Ok((Arc::new(found), fresh_for))
     }
 
     /// The main images and Commons category a Wikidata item names.

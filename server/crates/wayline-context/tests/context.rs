@@ -58,6 +58,8 @@ async fn forecast(
         SYDNEY
     };
     record(&seen, query, headers, String::new());
+    // A provider takes a moment, so visitors arriving together all miss the cache.
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     let expires = httpdate::fmt_http_date(
         std::time::SystemTime::now() + std::time::Duration::from_secs(1800),
     );
@@ -79,6 +81,7 @@ async fn air(State(seen): State<Seen_>, RawQuery(query): RawQuery, headers: Head
         .is_some_and(|latitudes| latitudes.contains("%2C"));
     let body = if several { AIR_TWO } else { AIR_ONE };
     record(&seen, query, headers, String::new());
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     ([(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
@@ -241,6 +244,38 @@ async fn weather_rounds_the_position_and_reads_the_next_hour() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(seen.lock().unwrap_or_else(PoisonError::into_inner).calls, 1);
+}
+
+#[tokio::test]
+async fn visitors_arriving_together_share_one_call_to_the_provider() {
+    let (address, seen) = fake_provider().await;
+    let router = module(address).await;
+    let mut visits = Vec::new();
+    for _ in 0..20 {
+        let weather = router.clone();
+        visits.push(tokio::spawn(async move {
+            call(
+                &weather,
+                visitor("GET", "/weather?lat=-33.8688&lon=151.2093", Body::empty()),
+            )
+            .await
+            .0
+        }));
+        let air = router.clone();
+        visits.push(tokio::spawn(async move {
+            call(
+                &air,
+                visitor("GET", "/air-quality?lat=52.52&lon=13.405", Body::empty()),
+            )
+            .await
+            .0
+        }));
+    }
+    for visit in visits {
+        assert_eq!(visit.await.expect("the visit ends"), StatusCode::OK);
+    }
+    // One forecast and one air quality reading, for 40 visitors.
+    assert_eq!(seen.lock().unwrap_or_else(PoisonError::into_inner).calls, 2);
 }
 
 #[tokio::test]
