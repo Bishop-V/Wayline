@@ -140,19 +140,21 @@ export async function liveCommonsPhotos(place: PhotoPlace, reference: string | u
 const coverLookups = new Map<string, Promise<PlacePhoto[]>>();
 
 /**
- * Commons photos of a place found through its Wikidata item: its main image first, then its category and the files
- * that depict it. One lookup per item is shared by the place page, its hover card and Recents.
+ * The place's current Commons photos: from this site's Wayline server, or found through its Wikidata item. One lookup
+ * per place is shared by the place page, its hover card and Recents, so they lead with the same photo as the strip.
  */
 export function liveCoverPhotos(place: PhotoPlace): Promise<PlacePhoto[]> {
   const wikidata = validWikidata(place.wikidata);
-  if (!livePhotosEnabled || !wikidata) return Promise.resolve([]);
-  let lookup = coverLookups.get(wikidata);
+  const serverId = place.id === undefined ? undefined : serverPlaceId({ id: place.id, osm: place.osm });
+  const key = serverId ?? wikidata;
+  if (!livePhotosEnabled || !key) return Promise.resolve([]);
+  let lookup = coverLookups.get(key);
   if (!lookup) {
     lookup = liveCommonsPhotos({ id: place.id, osm: place.osm, wikidata }, undefined, []).catch(() => {
-      coverLookups.delete(wikidata);
+      coverLookups.delete(key);
       return [];
     });
-    coverLookups.set(wikidata, lookup);
+    coverLookups.set(key, lookup);
   }
   return lookup;
 }
