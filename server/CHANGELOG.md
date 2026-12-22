@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Changed
+
+- The place store keeps each place's position in an R*Tree as well, and places in a view are found from the middle of the view outward, so a large view no longer reads every place in its band of latitude: on the benchmark's 500,000 places, a view about 200 km across around a town takes 6 ms instead of 40 ms, and one about 10 km across 6 ms instead of 8 ms. The answers are the same. The next `wayline data sync` rebuilds the store; until then the server answers from the older store as before, and a 0.3.0 server can still read the new one.
+
 ### Added
 
 - Accounts keep a Mangrove review key, so every browser an account signs in on writes reviews as the same reviewer. `GET /api/wayline/v1/account/review-key` (`GET /api/account/review-key`) gives the signed-in account its keys, and `POST` gives an account its first one: a device makes it with its first review, and an account that already has one keeps it. A key has to be a whole P-256 key pair, and only one account on a server can hold it. The server keeps the key, readable by whoever runs it, but never signs with it; deleting the account deletes it ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
