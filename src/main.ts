@@ -24,6 +24,7 @@ import {
 import type { EmbedPreset } from './embed-code';
 import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
+import { createDroppedPin } from './dropped-pin';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -174,7 +175,19 @@ const wideBrowsePane = matchMedia('(min-width: 1200px)');
 const sidebarFits = matchMedia('(min-width: 900px)');
 const searchDetailBack = byId<HTMLButtonElement>('search-detail-back');
 const panelEdgeToggle = byId('panel-edge-toggle');
-const droppedPin = byId('dropped-pin');
+const droppedPin = createDroppedPin(byId('dropped-pin'), {
+  map: () => mapView,
+  focusMap: () => focusMap(),
+  coordinates: (point) => formatPoint(point),
+  area: async (point) => {
+    const area = await areaAt(point);
+    return area && { name: area.properties.place.name, open: () => void selectPlace(area.properties.place, true, area) };
+  },
+  address: (point, signal) => nearbyAddress(point, signal),
+  directions: (place) => directionsTo(place),
+  share: (place, button) => void share(place, button),
+  ...(addPlacesEnabled ? { addPlace: (point: Point) => addMissingPlace(point) } : {}),
+});
 const browseType = byId<HTMLSelectElement>('browse-type');
 const browseCategory = byId<HTMLSelectElement>('browse-category');
 const browseOpen = byId<HTMLInputElement>('browse-open-now');
@@ -253,7 +266,6 @@ let pendingRouteOrigin: symbol | undefined;
 let currentRouteSuggestions: AbortController | undefined;
 let routeSuggestionSide: Endpoint | undefined;
 let routeSuggestionTimer: number | undefined;
-let addressLookup: AbortController | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let selected: Place | undefined;
 let areaOrigin: Place | undefined;
@@ -311,7 +323,6 @@ let detailReturnFocus: HTMLElement | undefined;
 let resultsScrollBeforeDetail = 0;
 let searchBeforePlace: string | undefined;
 let searchClosePending = false;
-let droppedPoint: Point | undefined;
 let panelEdgeMotion: Animation | undefined;
 
 function beginSearchLoading(signal?: AbortSignal) {
@@ -458,7 +469,7 @@ function syncResultPins() {
 function switchView(next: View, openPanel = true) {
   if (draftingSearch) updateBrowse();
   closeNearbyChooser();
-  dismissDroppedPin();
+  droppedPin.dismiss();
   const changed = next !== view;
   if (changed) {
     cancelInitialLocationCentering();
@@ -875,16 +886,6 @@ function focusMap() {
   (map.querySelector<HTMLElement>('.maplibregl-canvas') ?? map).focus({ preventScroll: true });
 }
 
-function dismissDroppedPin(restoreFocus = false) {
-  if (droppedPin.hidden) return;
-  const wasFocused = droppedPin.contains(document.activeElement);
-  droppedPin.hidden = true;
-  addressLookup?.abort();
-  addressLookup = undefined;
-  mapView?.clearMark();
-  if (restoreFocus && wasFocused) focusMap();
-}
-
 /** The map and app hooks the place editor needs. The editor itself loads only when someone uses it. */
 function placeEditorHooks(): EditorHooks {
   return {
@@ -907,7 +908,7 @@ function placeEditorHooks(): EditorHooks {
     },
     beforeStart: () => {
       if (mapMenu.open) closeMapMenu();
-      dismissDroppedPin();
+      droppedPin.dismiss();
     },
   };
 }
@@ -925,48 +926,14 @@ function showDroppedPin(place: Place, fly: boolean) {
   measure.stop();
   cancelPlaceSelection();
   clearAreaTrail();
-  dismissDroppedPin();
+  droppedPin.dismiss();
   if (view !== 'explore') switchView('explore', !isPanelCollapsed());
   selected = undefined;
   byId('place-detail').hidden = true;
   syncBrowseSelection();
   if (!hasFullResults() && !isPanelCollapsed()) closeSearchPanel();
   else syncSearchPanelToggle();
-  const areaButton = byId<HTMLButtonElement>('dropped-pin-area');
-  areaButton.textContent = 'Dropped pin';
-  areaButton.disabled = true;
-  areaButton.onclick = null;
-  const address = byId('dropped-pin-address');
-  address.textContent = '';
-  address.hidden = true;
-  byId('dropped-pin-coordinates').textContent = formatPoint(place.point);
-  const directions = action('', 'corner-up-right', () => directionsTo(place), 'dropped-pin-directions');
-  directions.setAttribute('aria-label', 'Directions to dropped pin');
-  directions.dataset.tooltip = 'Directions';
-  const copy = action('', 'share-2', () => { void share(place, copy); });
-  copy.setAttribute('aria-label', 'Share dropped pin');
-  copy.dataset.tooltip = 'Share';
-  const add = addPlacesEnabled ? action('', 'map-pin-plus', () => addMissingPlace(place.point)) : undefined;
-  add?.setAttribute('aria-label', 'Add a missing place here');
-  if (add) add.dataset.tooltip = 'Add a missing place';
-  droppedPin.querySelector('.dropped-pin-actions')!.replaceChildren(directions, ...(add ? [add] : []), copy);
-  droppedPoint = place.point;
-  droppedPin.hidden = false;
-  mapView?.mark(place.point, fly);
-  if (fly) byId('dropped-pin-title').focus({ preventScroll: true });
-  const lookup = new AbortController();
-  addressLookup = lookup;
-  void areaAt(place.point).then((area) => {
-    if (!area || lookup.signal.aborted) return;
-    areaButton.textContent = area.properties.place.name;
-    areaButton.disabled = false;
-    areaButton.onclick = () => selectPlace(area.properties.place, true, area);
-  });
-  void nearbyAddress(place.point, lookup.signal).then((match) => {
-    if (!match || lookup.signal.aborted) return;
-    address.textContent = 'Near ' + match;
-    address.hidden = false;
-  }).catch(() => {});
+  droppedPin.show(place, fly);
 }
 
 // The map's right-click menu (long press on touch screens), with the same items as Google Maps' menu.
@@ -975,7 +942,7 @@ const contextMenu = createContextMenu(byId('map').parentElement!, (restoreFocus)
 const coarsePointer = matchMedia('(pointer: coarse)');
 const measure = createMeasureTool(byId('measure-panel'), {
   map: () => mapView,
-  beforeStart: () => dismissDroppedPin(),
+  beforeStart: () => droppedPin.dismiss(),
   focusMap: () => focusMap(),
   touch: () => coarsePointer.matches,
 });
@@ -1091,7 +1058,7 @@ function directionsToHere(place: Place) {
 
 /** Google's "Search nearby": the search box searches around this spot, with categories to pick from. */
 function searchNearbySpot(place: Place) {
-  dismissDroppedPin();
+  droppedPin.dismiss();
   if (view !== 'explore') switchView('explore');
   if (isPanelCollapsed()) setPanelOpen(true);
   closeNearbyChooser();
@@ -1958,7 +1925,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
       if (quick) photos = quick;
       else latePhotos = live;
     }
-    dismissDroppedPin();
+    droppedPin.dismiss();
     if (view === 'explore' && hasFullResults() && (hasSeparatePlacePane() || !visiblePlaceDetail())) {
       resultsScrollBeforeDetail = resultsList.scrollTop;
     }
@@ -2051,7 +2018,7 @@ function currentPanel(): AddressPanel {
   }
   // A collapsed side panel still has its place or list open, as in Google Maps, so the address keeps it.
   const panelShown = !resultsPanel.hidden || isPanelCollapsed();
-  if (!droppedPin.hidden && droppedPoint) return { kind: 'place', pin: droppedPoint };
+  if (droppedPin.active && droppedPin.point) return { kind: 'place', pin: droppedPin.point };
   const detail = view === 'explore' ? byId('place-detail') : view === 'saved' ? byId('saved-detail') : undefined;
   if (selected && panelShown && detail && !detail.hidden) {
     return { kind: 'place', pin: selected.point, reference: placeReference(selected) };
@@ -2099,7 +2066,7 @@ async function showAddressPanel(panel: AddressPanel, fly: boolean) {
       openView(panel.list);
       return;
     case 'search': {
-      dismissDroppedPin();
+      droppedPin.dismiss();
       if (view !== 'explore') switchView('explore');
       const showing = hasFullResults() ? submittedSearch ?? browseText(activeBrowse) : '';
       if (showing && panelKey({ kind: 'search', query: showing }) === panelKey(panel)) {
@@ -2111,7 +2078,7 @@ async function showAddressPanel(panel: AddressPanel, fly: boolean) {
       return;
     }
     default:
-      dismissDroppedPin();
+      droppedPin.dismiss();
       if (view === 'explore' && !hasFullResults() && visiblePlaceDetail()) closePlaceDetail(false);
       else clearSearchAndClosePanel();
   }
@@ -3829,7 +3796,6 @@ panelEdgeToggle.addEventListener('click', () => {
   }
   slidePanelFrame(resultsPanel.hidden, true, (expanded) => setPanelOpen(expanded, !expanded));
 });
-byId('dropped-pin-close').addEventListener('click', () => dismissDroppedPin(true));
 const menuTitle = byId('map-menu-title');
 const logoMotion = matchMedia('(prefers-reduced-motion: no-preference)');
 let logoHoverTimer: number | undefined;
@@ -4109,7 +4075,7 @@ byId('search-form').addEventListener('submit', (event) => {
   dismissSearchExtras();
   liveSearchMatches.replaceChildren();
   searchBeforePlace = undefined;
-  dismissDroppedPin();
+  droppedPin.dismiss();
   clearAreaTrail();
   if (view !== 'explore' || resultsPanel.hidden) switchView('explore');
   clearTimeout(searchTimer);
@@ -4209,7 +4175,7 @@ addPlaceButton.hidden = !addPlacesEnabled;
 addPlaceButton.addEventListener('click', () => addMissingPlace());
 byId('reset-map').addEventListener('click', () => {
   closeMapMenu();
-  dismissDroppedPin();
+  droppedPin.dismiss();
   mapView?.reset();
 });
 // Bus stops show as pins alone unless the person turns their names on; the choice is remembered.
@@ -4342,9 +4308,9 @@ window.addEventListener('keydown', (event) => {
       event.preventDefault();
       measure.stop(true);
     }
-    else if (!droppedPin.hidden) {
+    else if (droppedPin.active) {
       event.preventDefault();
-      dismissDroppedPin(true);
+      droppedPin.dismiss(true);
     }
     else if (!resultsPanel.hidden) {
       event.preventDefault();
@@ -4534,7 +4500,7 @@ async function startMap() {
     openEditorFromAddress();
     const panelWatch = new MutationObserver(scheduleAddressSync);
     panelWatch.observe(resultsPanel, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
-    panelWatch.observe(droppedPin, { attributes: true, attributeFilter: ['hidden'] });
+    panelWatch.observe(droppedPin.element, { attributes: true, attributeFilter: ['hidden'] });
     mapView?.onMoveEnd(scheduleAddressSync);
     scheduleAddressSync();
     mapReadyForLocation = true;
