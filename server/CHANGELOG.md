@@ -6,9 +6,12 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-22
+
 ### Upgrade steps
 
-- None to keep a server running as it does now: `wayline-build`, the old site and the Node accounts service still work. Moving to `wayline data sync`, serving the site from `wayline serve` and moving accounts into the server are each optional, with steps in [the migration guide](../docs/migration.md).
+- None are needed to keep a server running as it does now. Moving to `wayline data sync`, serving the site from `wayline serve` and moving accounts into the server are each optional, with steps in [the migration guide](../docs/migration.md).
+- **On NixOS**, to have later versions and data come from `wayline update` and `wayline data sync` with no further change to the system, set `services.wayline.manageWithCli = true` (and `routing.enable` and `transit.enable` to have it run Valhalla and MOTIS from the data release), as in [handing the server to the `wayline` command](../docs/migration.md#handing-the-server-to-the-wayline-command-030).
 - To update with `wayline update` from now on (without containers or Nix), install this release once with `sudo ./wayline update --to <version> --no-restart` from its archive, change the unit's `ExecStart` to `/opt/wayline/current/wayline`, as in `deploy/wayline.service`, and link `/usr/local/bin/wayline` to it. Set `update.web` and `web.root = "/opt/wayline/current/web"` to have it install the web app too.
 
 ### Added
