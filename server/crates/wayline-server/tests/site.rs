@@ -111,6 +111,45 @@ async fn serves_the_pages_and_files() {
 }
 
 #[tokio::test]
+async fn sends_the_copies_the_build_compressed_ahead() {
+    let router = site("compressed", "/").await;
+    let assets = std::env::temp_dir()
+        .join(format!("wayline-site-compressed-{}", std::process::id()))
+        .join("assets");
+    // Stand-ins: the server sends the copy as it is, so its bytes show which file went out.
+    fs::write(assets.join("index-B4x9kQ2a.js.br"), b"brotli copy").expect("a copy");
+    let ask = |encoding: &'static str| {
+        let mut request = Request::get("/assets/index-B4x9kQ2a.js");
+        if !encoding.is_empty() {
+            request = request.header(header::ACCEPT_ENCODING, encoding);
+        }
+        request.body(Body::empty()).expect("a valid request")
+    };
+
+    let brotli = send(&router, ask("gzip, br")).await;
+    assert_eq!(brotli.status(), StatusCode::OK);
+    assert_eq!(header_of(&brotli, header::CONTENT_ENCODING), "br");
+    assert_eq!(header_of(&brotli, header::VARY), "accept-encoding");
+    assert!(header_of(&brotli, header::CONTENT_TYPE).contains("javascript"));
+    assert!(header_of(&brotli, header::CACHE_CONTROL).contains("immutable"));
+    assert_eq!(body(brotli).await, b"brotli copy");
+
+    // With no copy for gzip, the file is compressed as it is sent, as before.
+    let gzip = send(&router, ask("gzip")).await;
+    assert_eq!(header_of(&gzip, header::CONTENT_ENCODING), "gzip");
+    assert_eq!(header_of(&gzip, header::VARY), "accept-encoding");
+    assert_ne!(body(gzip).await, b"brotli copy");
+
+    let plain = send(&router, ask("")).await;
+    assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
+    assert_eq!(header_of(&plain, header::VARY), "accept-encoding");
+    assert_eq!(
+        body(plain).await,
+        "console.log('wayline');".repeat(20).into_bytes()
+    );
+}
+
+#[tokio::test]
 async fn map_archives_answer_range_requests() {
     let router = site("ranges", "/").await;
     let request = Request::get("/maps/region.3f2a9c01d4e5f6a7b8c9d0e1f2a3b4c5.pmtiles")
