@@ -26,6 +26,7 @@ import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
 import { saveJourney } from './route-gpx';
+import { createTripClock } from './trip-clock';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -3197,61 +3198,18 @@ function setRouteStopCount(count: number) {
   while (routeStops.length < Math.min(count, maxDestinations)) appendRouteStop();
 }
 
-/**
- * Trip times use the clock where the trip starts: the region's own inside it, and the device's
- * elsewhere, because Wayline doesn't know every city's time zone.
- */
-let tripZone = timeZoneAt([region.center[0], region.center[1]]) ?? deviceTimeZone();
-function clockFormat(dated = false) {
-  return zonedDateFormat('en-CA', {
-    ...(dated ? { month: 'short', day: 'numeric' } : {}),
-    hour: 'numeric', minute: '2-digit', hourCycle: clock24h ? 'h23' : 'h12',
-  }, tripZone);
-}
-let clock = clockFormat();
-let datedClock = clockFormat(true);
-const time = (value: string) => clock.format(Date.parse(value));
-const zonedDateFormatter = () => zonedDateFormat('sv-SE', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-}, tripZone);
-let zonedDate = zonedDateFormatter();
-const regionDateTime = (utc: number) => zonedDate.format(utc).replace(' ', 'T');
-function useTripClock(point: Point) {
-  const zone = timeZoneAt(point) ?? deviceTimeZone();
-  if (zone === tripZone) return;
-  tripZone = zone;
-  clock = clockFormat();
-  datedClock = clockFormat(true);
-  zonedDate = zonedDateFormatter();
-}
+// Trip times use the clock where the trip starts (see trip-clock.ts).
+const tripClock = createTripClock((point) => timeZoneAt(point) ?? deviceTimeZone(), [region.center[0], region.center[1]], () => clock24h);
+const time = (value: string) => tripClock.time(value);
 function syncRouteTiming() {
   const scheduled = routeTiming.value !== 'now';
   byId('route-date-field').hidden = !scheduled;
   routeDate.disabled = !scheduled;
   routeDate.required = scheduled;
-  if (scheduled && !routeDate.value) routeDate.value = regionDateTime(Date.now());
-}
-function routeInstant(value: string) {
-  const desired = Date.parse(value + ':00Z');
-  if (!Number.isFinite(desired)) throw new Error('Choose a date and time.');
-  let instant = desired;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const local = regionDateTime(instant);
-    if (local === value) return new Date(instant).toISOString();
-    instant += desired - Date.parse(local + ':00Z');
-  }
-  throw new Error('Choose a valid date and time.');
-}
-function journeyTimeRange(startTime: string, endTime: string) {
-  const start = Date.parse(startTime);
-  const end = Date.parse(endTime);
-  if (regionDateTime(start).slice(0, 10) !== regionDateTime(end).slice(0, 10)) {
-    return datedClock.format(start) + ' – ' + datedClock.format(end);
-  }
-  return time(startTime) + ' – ' + time(endTime);
+  if (scheduled && !routeDate.value) routeDate.value = tripClock.localDateTime(Date.now());
 }
 function routeTime(start: string, end?: string, className = '') {
-  const node = element('time', className, end ? journeyTimeRange(start, end) : time(start));
+  const node = element('time', className, end ? tripClock.range(start, end) : time(start));
   node.dateTime = start;
   node.dataset.routeTime = end ?? '';
   return node;
@@ -3500,14 +3458,14 @@ async function runDirections() {
   const options = routeOptionsFor(currentMode, preference);
   let trip: { key: string; places: Place[]; schedule: RouteTiming } | undefined;
   try {
-    useTripClock(biasPoint());
+    tripClock.useZoneAt(biasPoint());
     const timing = routeTiming.value;
     const schedule = timing === 'depart' || timing === 'arrive'
-      ? { kind: timing, time: routeInstant(routeDate.value) } as const : { kind: 'now' } as const;
+      ? { kind: timing, time: tripClock.instant(routeDate.value) } as const : { kind: 'now' } as const;
     const sides = routeSides();
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
-    useTripClock(places[0].point);
+    tripClock.useZoneAt(places[0].point);
     places.forEach((place, index) => {
       setEndpoint(sides[index], place);
       rememberRoutePlace(place);
@@ -4205,11 +4163,10 @@ clockSwitch.checked = clock24h;
 clockSwitch.addEventListener('change', () => {
   clock24h = clockSwitch.checked;
   storeLocal('clock-24h', clock24h);
-  clock = clockFormat();
-  datedClock = clockFormat(true);
+  tripClock.refresh();
   for (const node of document.querySelectorAll<HTMLTimeElement>('time[data-route-time], time[data-locality-time]')) {
     const end = node.dataset.routeTime;
-    node.textContent = end ? journeyTimeRange(node.dateTime, end) : time(node.dateTime);
+    node.textContent = end ? tripClock.range(node.dateTime, end) : time(node.dateTime);
   }
   for (const hours of document.querySelectorAll<HTMLDetailsElement>('details[data-opening-hours]')) {
     renderHoursSchedule(hours, hours.dataset.openingHours!);
