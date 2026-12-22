@@ -155,12 +155,21 @@ function mergeDuplicates(a: Place, b: Place) {
   };
 }
 
+/**
+ * The house number of an address typed number first ("12 Main Street") or street first ("Bahnhofstrasse 12", as
+ * much of Europe writes it), or nothing when the text doesn't read as an address.
+ */
+export function typedHouseNumber(normalized: string) {
+  return normalized.match(/^(\d+[a-z]?) .*[a-z]/)?.[1] ?? normalized.match(/[a-z].* (\d+[a-z]?)$/)?.[1];
+}
+
 function rankMatches(input: string, center: Point, places: Place[]) {
   const query = field(normalize(input));
   if (!query.value) return [];
   const intent = explicitIntents.find(({ words }) => words.test(query.value));
   const distanceTo = proximityTo(center);
-  const addressQuery = /^\d+[a-z]? .+/.test(query.value) ? field(normalizeAddress(input)) : undefined;
+  const houseNumber = typedHouseNumber(query.value);
+  const addressQuery = houseNumber ? field(normalizeAddress(input)) : undefined;
   // Seen from inside the indexed region, its own places come before same-named ones elsewhere; seen from anywhere
   // else, nearness decides, as the region then has nothing nearby to prefer.
   const fromIndex = Boolean(coverageAt(center, 'search'));
@@ -176,7 +185,7 @@ function rankMatches(input: string, center: Point, places: Place[]) {
       tier = Math.min(tier, ...names.map((name) => matchTier(query, field(`${name.value} ${intent.keyword}`))));
     }
     if (addressQuery) {
-      if (place.kind === 'address' && place.houseNumber && normalize(place.houseNumber) !== addressQuery.words[0]) continue;
+      if (place.kind === 'address' && place.houseNumber && normalize(place.houseNumber) !== houseNumber) continue;
       tier = Math.min(tier, ...address.map((value) => matchTier(addressQuery, value)));
     }
     // The worldwide geocoder matches names more loosely (other spellings and languages), so keep what it found last.
@@ -235,7 +244,7 @@ const longestWord = (value: string) => value.split(' ').reduce((best, word) => w
 export async function searchPlaces(query: string, center: Point, remote: Place[] = [], limit = 12, area?: PlaceBounds | NearbySearchArea) {
   const normalized = normalize(query);
   if (!normalized) return [];
-  const address = /^\d+[a-z]? .+/.test(normalized);
+  const address = Boolean(typedHouseNumber(normalized));
   const anchor = longestWord(normalized);
   const addressAnchor = address && longestWord(normalizeAddress(query));
   const intent = explicitIntents.find(({ words }) => words.test(normalized));

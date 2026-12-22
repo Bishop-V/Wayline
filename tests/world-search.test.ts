@@ -192,3 +192,13 @@ test('typing suggestions fall back when the Wayline suggestion endpoint is unava
     globalThis.fetch = async () => new Response('', { status: 404 });
   }
 });
+
+test('an address typed street first finds the place there, as one typed number first does', async () => {
+  const bakery = place('osm:node/31', 'Corner Bakery', near(inRegion, 0.01), { kind: 'bakery', houseNumber: '12', street: 'Harbourstrasse' });
+  const florist = place('osm:node/32', 'Rose Florist', near(inRegion, 0.011), { kind: 'florist', houseNumber: '14', street: 'Harbourstrasse' });
+  for (const typed of ['Harbourstrasse 12', '12 Harbourstrasse']) {
+    assert.deepEqual((await search.searchPlaces(typed, inRegion, [florist, bakery], 5)).map(({ id }) => id), ['osm:node/31'], typed);
+  }
+  assert.equal(search.typedHouseNumber('harbourstrasse 12b'), '12b');
+  assert.equal(search.typedHouseNumber('12 34'), undefined);
+});
