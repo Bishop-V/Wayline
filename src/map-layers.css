@@ -130,6 +130,7 @@
   .travel-time-bar { left: var(--layers-left); bottom: calc(var(--map-controls-bottom) + var(--layers-size) + 0.5rem); max-width: calc(100% - var(--layers-left) - 3.5rem); }
 }
 
-.air-quality-legend { max-width: 15rem; flex-direction: column; align-items: flex-start; gap: 0.2rem; font-size: 0.75rem; }
+.air-quality-legend { max-width: min(17rem, calc(100vw - 1.5rem)); flex-direction: column; align-items: flex-start; gap: 0.2rem; font-size: 0.75rem; white-space: normal; }
+.air-quality-legend span { white-space: normal; overflow-wrap: break-word; }
 .air-quality-legend b { width: 0.65rem !important; height: 0.65rem !important; border-radius: 50% !important; }
 .train-legend small { color: var(--muted); font-size: 0.7rem; }

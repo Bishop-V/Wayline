@@ -4,10 +4,10 @@ import region from '../config/region.json';
 import type { FeatureCollection } from 'geojson';
 import type { MapView } from './map-renderer';
 import type { Point } from './places';
-import { onlineBasemap } from './region';
+import { coverageAt, onlineBasemap } from './region';
 import { byId, element, externalLink, icon } from './ui';
 import {
-  aqiBands, aqiScaleAt, chooseType, detailChoices, fetchTravelTimeArea, layerSources, quickChoices, readLayerState, satellitePreview, toggleDetail,
+  aqiBands, aqiScaleAt, chooseType, detailChoices, fetchTravelTimeArea, layerSources, quickChoices, readLayerState, satellitePreview, showRegionalTransitLegend, toggleDetail,
 } from './map-layers';
 import type { AqiScale, LayerChoice, MapDetail, MapLayerState, MapType, TravelMinutes, TravelMode } from './map-layers';
 
@@ -156,7 +156,9 @@ export function setupMapLayers(options: MapLayersOptions) {
 
   function renderTrainLegend() {
     const lines = transit?.lightRail?.lines;
-    trainLegend.hidden = !state.transit || !lines;
+    const map = options.map();
+    const inTransitCoverage = map ? Boolean(coverageAt(map.center(), 'transit')) : false;
+    trainLegend.hidden = !showRegionalTransitLegend(state.transit, Boolean(lines), inTransitCoverage);
     if (trainLegend.hidden || trainLegend.childElementCount) return;
     trainLegend.setAttribute('aria-label', transit?.lightRail?.label ?? 'Rail lines');
     const named = Object.values(lines!).map((color) => {
@@ -205,6 +207,10 @@ export function setupMapLayers(options: MapLayersOptions) {
     labels.disabled = state.type !== 'satellite';
     globe.checked = state.globe && !globe.disabled;
     transitOptions.hidden = !state.transit;
+    if (!state.transit) {
+      const liveToggle = byId<HTMLButtonElement>('toggle-live');
+      if (liveToggle.getAttribute('aria-pressed') === 'true') liveToggle.click();
+    }
     renderTrainLegend();
     renderAirLegend();
     document.documentElement.dataset.mapType = state.type;
@@ -302,10 +308,11 @@ export function setupMapLayers(options: MapLayersOptions) {
   syncTools();
   return {
     /** Call once the map exists, and whenever it is replaced. */
-    attach() { apply(); refreshPreview(); },
+    attach() { apply(); refreshPreview(); renderTrainLegend(); },
     /** The view moved or the selection changed: refresh the button's picture and follow a new travel time origin. */
     moved() {
       refreshPreview();
+      renderTrainLegend();
       renderAirLegend();
       const origin = options.origin()?.point;
       const same = origin && travel.from && origin[0] === travel.from[0] && origin[1] === travel.from[1];
