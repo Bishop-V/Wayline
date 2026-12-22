@@ -101,6 +101,9 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Check the web app in a browser, against a made-up town
         run: npm run test:browser
+      - name: Print the place sheet pictures (temporary)
+        if: always()
+        run: for f in $(find test-results -name 'place-sheet-*.png' -path '*phone*'); do echo "PIC $f"; base64 -w0 "$f"; echo; echo "ENDPIC"; done
       - name: Keep the pictures the checks take
         if: always()
         uses: actions/upload-artifact@v7
