@@ -25,6 +25,8 @@ const usefulMoreFields = new Set(['takeaway', 'delivery', 'outdoor_seating', 'di
 const skippedFields = new Set(['payment_multi', 'payment_multi_fee', 'currency_multi', 'fuel_multi', 'recycling_accepts', 'sport', 'vending']);
 const simpleTypes = new Set(['check', 'defaultCheck', 'combo', 'typeCombo', 'semiCombo', 'multiCombo']);
 const maxQuestions = 5;
+// The other simple details a type can have, offered under "Add a detail" in Suggest an edit.
+const maxMore = 15;
 // Long lists such as cuisines keep their most common choices, in iD's order.
 const maxOptions = 30;
 
@@ -85,12 +87,19 @@ for (const [id, preset] of Object.entries(presets)) {
     const simple = simpleField(field);
     if (simple && !questions.includes(simple)) questions.push(simple);
   }
+  const more = [];
+  for (const field of [...resolveFields(preset.fields), ...resolveFields(preset.moreFields)]) {
+    if (more.length >= maxMore) break;
+    const simple = simpleField(field);
+    if (simple && !questions.includes(simple) && !more.includes(simple)) more.push(simple);
+  }
   const terms = [...(text.terms ?? []), ...(text.aliases ?? [])].map((term) => term.toLowerCase())
     .filter((term, index, all) => term && all.indexOf(term) === index);
   const type = { id, name: text.name, tags: preset.tags };
   if (terms.length) type.terms = terms;
   if (preset.addTags && JSON.stringify(preset.addTags) !== JSON.stringify(preset.tags)) type.add = preset.addTags;
   if (questions.length) type.fields = questions;
+  if (more.length) type.more = more;
   // Places with opening hours are ones people visit: ask for hours, phone, website and step-free entry too.
   if (candidates.includes('opening_hours')) type.visit = 1;
   types.push(type);

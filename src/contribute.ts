@@ -9,7 +9,9 @@ import type { LoadedElement, Point, TagChanges, TagDifference } from './osm-api'
 import { hoursEditor } from './hours-editor';
 import { loadPlaceTypes, typeForTags } from './place-types';
 import type { PlaceTypes } from './place-types';
-import { currentAnswers, questionChanges, questionControl, questionLabels, questionValueText } from './type-questions';
+import {
+  answered, currentAnswers, questionChanges, questionControl, questionLabels, questionValueText, select,
+} from './type-questions';
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
 import { action, element, externalLink, icon, iconAction } from './ui';
@@ -407,7 +409,6 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     const country = phone?.countryAt(place.point);
     const phoneChecks: (() => PhoneModule.PhoneResult)[] = [];
     const type = placeTypes && typeForTags(placeTypes, loaded.tags);
-    const questions = placeTypes && type ? (type.fields ?? []).map((id) => placeTypes.fields[id]).filter((question) => question !== undefined) : [];
     const labels = placeTypes && type ? { ...keyLabels, ...questionLabels(placeTypes, type) } : keyLabels;
     const inputs: [key: string, read: () => string][] = [];
     let first: HTMLElement | undefined;
@@ -460,15 +461,35 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       form.append(wrapper);
     }
     const answerReads: (() => TagChanges)[] = [];
-    if (placeTypes && type && questions.length) {
+    if (placeTypes && type) {
       const answers = currentAnswers(placeTypes, type, loaded.tags);
-      form.append(element('p', 'place-editor-kind', 'More about this ' + type.name.toLowerCase()));
-      for (const id of type.fields ?? []) {
+      const known = (id: string) => placeTypes.fields[id] !== undefined;
+      const more = (type.more ?? []).filter(known);
+      // Details the place already has show as questions, so they can be changed; the rest wait under "Add a detail".
+      const shown = [...(type.fields ?? []).filter(known), ...more.filter((id) => answered(placeTypes.fields[id], loaded.tags))];
+      const offered = more.filter((id) => !shown.includes(id));
+      const ask = (id: string, before?: HTMLElement) => {
         const question = placeTypes.fields[id];
-        if (!question) continue;
         const [control, read] = questionControl(question, answers[id]);
-        form.append(control);
+        if (before) form.insertBefore(control, before);
+        else form.append(control);
         answerReads.push(() => questionChanges(question, read(), loaded.tags));
+        return control;
+      };
+      if (shown.length || offered.length) form.append(element('p', 'place-editor-kind', 'More about this ' + type.name.toLowerCase()));
+      for (const id of shown) ask(id);
+      if (offered.length) {
+        const picker = select([['', 'Choose a detail'], ...offered.map((id): [string, string] => [id, placeTypes.fields[id].label])]);
+        const adder = labelled('Add a detail', picker);
+        form.append(adder);
+        picker.addEventListener('change', () => {
+          const id = picker.value;
+          if (!id) return;
+          ask(id, adder).querySelector<HTMLElement>('select, input')?.focus();
+          [...picker.options].find((option) => option.value === id)?.remove();
+          picker.value = '';
+          adder.hidden = picker.options.length <= 1;
+        });
       }
     }
     // Other mappers read this with the edit, so the person writes it themselves; it starts empty.

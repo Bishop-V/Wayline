@@ -452,6 +452,55 @@ test('Suggest an edit has no Menu field for places that serve no food', async ()
   localStorage.clear();
 });
 
+test('each type of place lists its other details apart from the questions it asks', async () => {
+  const loaded = await types.loadPlaceTypes();
+  const restaurant = loaded.types.find(({ id }) => id === 'amenity/restaurant')!;
+  assert.ok(restaurant.more?.includes('reservation'));
+  assert.ok(restaurant.more!.length <= 15);
+  for (const id of restaurant.fields ?? []) assert.ok(!restaurant.more!.includes(id), `${id} is asked already`);
+  for (const id of restaurant.more!) assert.ok(loaded.fields[id], `${id} has its question`);
+});
+
+test('Suggest an edit adds a detail that fits the place, and shows the ones it already has as questions', async () => {
+  signIn();
+  requests = [];
+  const xml = '<osm><node id="15" visible="true" version="1" lat="51.0447" lon="-114.0719"><tag k="amenity" v="restaurant"/>'
+    + '<tag k="name" v="Kama"/><tag k="air_conditioning" v="yes"/></node></osm>';
+  routes = [
+    [/^GET .*\/api\/0\.6\/node\/15$/, () => new Response(xml)],
+    [/^PUT .*\/changeset\/create$/, () => new Response('559')],
+    [/^POST .*\/changeset\/559\/upload$/, () => new Response('<diffResult/>')],
+    [/^PUT .*\/changeset\/559\/close$/, () => new Response('')],
+  ];
+  const place = { id: 'osm:node/15', osm: 'node/15', name: 'Kama', point: [-114.0719, 51.0447] as [number, number], kind: 'restaurant' };
+  contribute.openContribution(place, 'edit');
+  await until(() => /Add a detail/.test(document.body.textContent ?? ''), 'the detail picker');
+  const form = document.querySelector<HTMLFormElement>('.contribute-dialog form')!;
+  const labelFor = (text: string) => [...form.querySelectorAll('label')].find((label) => label.textContent?.startsWith(text));
+  // The place already has air conditioning, so that shows as a question with its answer and isn't offered again.
+  assert.equal(labelFor('Air Conditioning')!.querySelector('select')!.value, 'yes');
+  const picker = labelFor('Add a detail')!.querySelector('select')!;
+  const offered = [...picker.options].map((option) => option.textContent);
+  assert.ok(!offered.includes('Air Conditioning'));
+  assert.ok(offered.includes('Reservations'));
+  picker.value = 'reservation';
+  picker.dispatchEvent(new Event('change'));
+  const reservations = labelFor('Reservations')!.querySelector('select')!;
+  assert.ok(![...picker.options].some((option) => option.value === 'reservation'), 'a detail is offered once');
+  reservations.value = 'recommended';
+  const comment = [...form.querySelectorAll<HTMLInputElement>('input')].find((input) => input.required && input.placeholder.startsWith('For example'))!;
+  comment.value = 'Reservations recommended, from the sign at the door';
+  form.requestSubmit();
+  await until(() => Boolean(buttonNamed('Save to OpenStreetMap')), 'the review');
+  assert.match(document.querySelector('.contribute-changes')!.textContent!, /ReservationsAdded: Recommended/);
+  buttonNamed('Save to OpenStreetMap')!.click();
+  await until(() => requests.some(({ url }) => url.endsWith('/changeset/559/close')), 'the upload');
+  const upload = requests.find(({ url }) => url.endsWith('/changeset/559/upload'))!.body;
+  assert.match(upload, /<tag k="reservation" v="recommended"\/>/);
+  assert.match(upload, /<tag k="air_conditioning" v="yes"\/>/);
+  localStorage.clear();
+});
+
 test('"Report a data problem" from the map menu leaves a note at that spot', async () => {
   requests = [];
   routes = [[/^POST .*\/api\/0\.6\/notes\.json$/, () => new Response(JSON.stringify({ properties: { id: 77 } }))]];
