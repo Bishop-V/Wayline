@@ -308,12 +308,27 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
       void refresh();
     }
   });
-  dialog.addEventListener('close', () => setStatus(''));
+  // The dialog opens with show(), not showModal(), and shuts the map out with `inert` itself. A modal dialog sits
+  // in the browser's top layer, and password managers that draw their sign-in suggestions there (Bitwarden) take
+  // a page that keeps a modal open over a password field, with several other dialogs on the page, for one that is
+  // fighting them, and turn their suggestions off. Out of the top layer, their suggestions show above it as usual.
+  const app = document.getElementById('app');
+  dialog.addEventListener('close', () => {
+    setStatus('');
+    if (app) app.inert = false;
+  });
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dialog.close();
+  });
   void refresh();
 
   return function openAccount() {
     render();
-    dialog.showModal();
+    if (app) app.inert = true;
+    dialog.show();
     void refresh();
   };
 }

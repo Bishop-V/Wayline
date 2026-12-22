@@ -105,3 +105,15 @@
 .account-choice { display: flex; align-items: center; gap: 0.5rem; clear: both; padding: 0.2rem 0; font-size: 0.875rem; }
 .account-choice:has(input:disabled) { color: var(--muted); }
 .account-picture-choice .account-note { margin-top: 0.4rem; }
+
+/* Opened with show() rather than showModal() (see account.ts), so it places itself and draws its own backdrop. */
+#account[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: fit-content;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  box-shadow: 0 0 0 100vmax #000b;
+}
