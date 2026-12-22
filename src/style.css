@@ -146,6 +146,12 @@
 }
 .side-panel { padding: var(--side-card-inset); overflow: hidden; border: 0; border-radius: var(--side-panel-radius); background: var(--side-panel-frame); }
 .side-card { border-radius: var(--side-card-radius); background: var(--panel); }
+.place-sheet-handle {
+  position: absolute; z-index: 3; inset: 0 0 auto; display: none; height: 1.25rem;
+  padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none;
+}
+.place-sheet-handle::before { content: ''; display: block; width: 2.25rem; height: 0.25rem; margin: 0.5rem auto 0; border-radius: 999px; background: var(--border); }
+#app[data-place-sheet-dragging] .place-sheet-handle { cursor: grabbing; }
 .results-panel { top: var(--second-row); left: var(--dock-left); display: flex; width: var(--dock-width); max-height: calc(100% - var(--second-row) - 2.25rem); box-shadow: var(--shadow); }
 .sidebar-body { flex: 1; min-width: 0; min-height: 0; padding: 0.75rem 0.875rem 0.8rem; overflow: auto; overscroll-behavior: contain; }
 .panel-edge-toggle { position: absolute; z-index: 2; top: 50%; left: var(--map-content-left); display: none; place-items: center; width: 18px; height: 50px; padding: 0; transform: translateY(-50%); border: 0; border-radius: 0 8px 8px 0; background: var(--side-panel-frame); color: var(--control-icon); }
@@ -206,9 +212,6 @@
 
   @media (max-width: 600px) {
     & .category-bar { visibility: hidden; }
-    &:not([data-browsing-category], [data-search-draft]):not(:has(.results-panel[inert], .results-panel > .sidebar-body > section:not([hidden]) > .place-detail[data-area-trail]:not([hidden]))) .map-shell {
-      visibility: hidden;
-    }
   }
 }
 #app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #view-recents:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
@@ -1439,14 +1442,20 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   #app[data-panel-open="true"] { --map-controls-bottom: calc(var(--panel-height, var(--sheet-height)) + 1.8rem); }
   .map-status { top: var(--after-categories); left: var(--dock-left); right: var(--edge); max-width: var(--dock-width); }
   .map-legends { top: var(--after-categories); max-width: var(--dock-width); }
-  #app:is([data-browsing-category], :has(.place-detail[data-area-trail]:not([hidden]))):has(.results-panel:not([hidden]) > .sidebar-body > section:not([hidden]) > .place-detail:not([hidden])) {
+  /* On phones a place opens as a sheet over the map, which its handle drags up to full height (place-sheet.ts). */
+  #app:has(.results-panel:not([hidden]) > .sidebar-body > section:not([hidden]) > .place-detail:not([hidden])) {
+    --place-sheet-height: var(--place-sheet-drag, 50dvh);
+    &[data-place-sheet="full"] { --place-sheet-height: var(--place-sheet-drag, calc(100dvh - var(--second-row))); }
     & #results-panel {
       inset: auto 0 0 var(--sidebar-offset);
       width: auto;
-      height: var(--sheet-height);
+      height: var(--place-sheet-height);
+      max-height: calc(100dvh - var(--second-row));
+      padding-top: 1.25rem;
       border-top: 1px solid var(--border);
     }
-    & .map-footer { bottom: var(--sheet-height); }
+    & .place-sheet-handle { display: block; }
+    & .map-footer { bottom: var(--place-sheet-height); }
   }
 }
 

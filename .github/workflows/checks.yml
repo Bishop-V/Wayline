@@ -101,6 +101,14 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Check the web app in a browser, against a made-up town
         run: npm run test:browser
+      - name: Keep the pictures the checks take
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-check-pictures
+          path: test-results/**/*.png
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Keep the report of failed checks
         if: failure()
         uses: actions/upload-artifact@v7

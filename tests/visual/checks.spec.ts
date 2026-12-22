@@ -136,3 +136,34 @@ test('the copy message shows in full', async ({ page }) => {
   const toast = page.locator('#clipboard-toast[data-visible]');
   await onScreen(page, toast);
 });
+
+test('on a phone a place opens as a sheet over the map, and its handle drags it to full height and back', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  await openCafe(page);
+  const handle = page.locator('#place-sheet-handle');
+  if (!isMobile) {
+    await expect(handle, 'wide screens show the place in a side pane, with no handle').toBeHidden();
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const panel = page.locator('#results-panel');
+  const top = async () => (await panel.boundingBox())!.y;
+  await expect(page.locator('.map-shell')).toBeVisible();
+  await expect(handle).toBeVisible();
+  await expect.poll(top, { message: 'the sheet starts half way up' }).toBeGreaterThan(viewport.height * 0.4);
+  expect(await top()).toBeLessThan(viewport.height * 0.6);
+  await page.screenshot({ path: testInfo.outputPath('place-sheet-half.png') });
+
+  await handle.click();
+  await expect(handle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(top, { message: 'a tap opens it to full height, under the search bar' }).toBeLessThan(viewport.height * 0.2);
+  await page.screenshot({ path: testInfo.outputPath('place-sheet-full.png') });
+
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + viewport.height * 0.5, { steps: 8 });
+  await page.mouse.up();
+  await expect(handle).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(top, { message: 'dragging it down settles it at half height' }).toBeGreaterThan(viewport.height * 0.4);
+});
