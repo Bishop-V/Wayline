@@ -28,14 +28,24 @@ function areaSize({ bbox: [west, south, east, north] }: MapArea) {
   return (east - west) * (north - south);
 }
 
+/**
+ * The site's areas, or none. A site without the file (a 404) answers once; after a dropped connection or a server
+ * error, the next call asks again.
+ */
 export function loadAreas() {
-  areas ??= fetch(asset('areas.geojson')).then(async (response) => {
+  if (areas) return areas;
+  const request: Promise<MapArea[]> = fetch(asset('areas.geojson')).then(async (response) => {
+    if (response.status >= 500) throw new Error('Areas are unavailable just now');
     if (!response.ok) return [];
     const data: FeatureCollection<Polygon | MultiPolygon, MapArea['properties']> = await response.json();
     return (data.features as MapArea[]).sort((a, b) =>
       Number(isNeighbourhood(b.properties.place)) - Number(isNeighbourhood(a.properties.place)) || areaSize(a) - areaSize(b));
-  }).catch(() => []);
-  return areas;
+  }).catch(() => {
+    if (areas === request) areas = undefined;
+    return [];
+  });
+  areas = request;
+  return request;
 }
 
 export async function centredNeighbourhoods() {

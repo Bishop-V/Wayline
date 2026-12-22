@@ -14,7 +14,10 @@ export function cellLoader<P>({ directory, regionalFile, maxCells, firstPointCel
   directory: string; regionalFile: string; maxCells: number; firstPointCells: boolean;
 }): Cells<P> {
   type Collection = FeatureCollection<Geometry, P>;
+  // A file the site doesn't have (a 404) is missing for good; a dropped connection or a server error is asked again.
+  class Missing extends Error {}
   const read = (file: string) => fetch(asset(file)).then(async (response) => {
+    if (response.status === 404) throw new Missing('Map overlay is missing');
     if (!response.ok) throw new Error('Map overlay is unavailable');
     return (await response.json() as Collection).features;
   });
@@ -22,18 +25,32 @@ export function cellLoader<P>({ directory, regionalFile, maxCells, firstPointCel
   let regional: Promise<Feature<Geometry, P>[]> | undefined;
   const cells = new Map<string, Promise<Feature<Geometry, P>[]>>();
   const regionalFeatures = () => {
-    regional ??= read(regionalFile).catch(() => []);
-    return regional;
+    if (regional) return regional;
+    const request: Promise<Feature<Geometry, P>[]> = read(regionalFile).catch((error: unknown) => {
+      if (!(error instanceof Missing) && regional === request) regional = undefined;
+      return [];
+    });
+    regional = request;
+    return request;
   };
-  return async ([west, south, east, north]) => {
-    grid ??= fetch(asset(directory + '/cells.json'))
+  const loadGrid = () => {
+    if (grid) return grid;
+    const request: Promise<{ size: number; cells: Set<string> } | undefined> = fetch(asset(directory + '/cells.json'))
       .then(async (response) => {
+        if (response.status >= 500) throw new Error('Map overlay is unavailable just now');
         if (!response.ok) return undefined;
         const manifest = await response.json() as { size: number; cells: string[] };
         return { size: manifest.size, cells: new Set(manifest.cells) };
       })
-      .catch(() => undefined);
-    const index = await grid;
+      .catch(() => {
+        if (grid === request) grid = undefined;
+        return undefined;
+      });
+    grid = request;
+    return request;
+  };
+  return async ([west, south, east, north]) => {
+    const index = await loadGrid();
     if (!index) return { key: 'regional', features: await regionalFeatures() };
     const margin = firstPointCells ? 1 : 0;
     const [left, bottom] = [Math.floor(west / index.size) - margin, Math.floor(south / index.size) - margin];
