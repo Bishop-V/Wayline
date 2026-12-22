@@ -756,5 +756,36 @@ async fn every_browser_of_an_account_gets_the_same_review_key() {
     .await;
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
+    // Bringing another reviewer keeps the first as an old key; stopping keeps both.
+    let brought = review_jwk();
+    let (status, _, _, swapped) = json_body(
+        send(
+            &router,
+            Method::PUT,
+            "/account/review-key",
+            Some(&first_browser),
+            Some(json!({ "key": brought })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(swapped["current"]["key"]["x"], brought["x"]);
+    assert_eq!(swapped["old"][0], first["current"]);
+    let (status, _, _, stopped) = json_body(
+        send(
+            &router,
+            Method::DELETE,
+            "/account/review-key",
+            Some(&second_browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(stopped.get("current").is_none());
+    assert_eq!(stopped["old"].as_array().map(Vec::len), Some(2));
+
     let _ = std::fs::remove_dir_all(dir);
 }

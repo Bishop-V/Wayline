@@ -4,13 +4,18 @@
 import './account.css';
 import {
   addCredentials, changePassword, createAccount, currentAccount, deleteAccount, maximumPictureBytes, minimumPassword,
-  pictureTypes, setPicture, signInWithPassword, signOutOfAccount, unlinkOsm, uploadPicture, type WaylineAccount,
+  pictureTypes, retireReviewKey, setPicture, signInWithPassword, signOutOfAccount, unlinkOsm, uploadPicture, useReviewKey,
+  type AccountReviewKeys, type WaylineAccount,
 } from './account-api';
+import { keyFile, mapCompleteKey, readKeyFile, reviewerPage, type ReviewJwk } from './mangrove';
+import { accountReviewKeys, setReviewKeys } from './review-key';
 import { drawAccountPicture, osmProfileUrl } from './account-picture';
 import { accountName } from './account-picture-rules';
 import osmLogo from './openstreetmap-logo.svg';
-import { loginAvailable, onSessionChange, signedInUser, signIn as signInToOsm, signOut as signOutOfOsm, testServer } from './osm-api';
-import { element, icon, message } from './ui';
+import {
+  loginAvailable, onSessionChange, ownPreferences, signedInUser, signIn as signInToOsm, signOut as signOutOfOsm, testServer,
+} from './osm-api';
+import { element, externalLink, icon, message } from './ui';
 
 type Field = { name: string; label: string; type?: 'text' | 'password'; autocomplete: AutoFill; hint?: string };
 
@@ -295,9 +300,92 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     return osm;
   }
 
-  /** Account settings: picture, OpenStreetMap, password, deleting the account. */
+  /**
+   * The account's reviewer on Mangrove: the key its reviews are signed with, which the person can bring from a key
+   * file or MapComplete, download, or stop using.
+   */
+  function reviewSection(current: WaylineAccount) {
+    const section = element('section', 'account-section account-reviews');
+    section.hidden = true;
+    const draw = (known: AccountReviewKeys) => {
+      section.hidden = false;
+      const name = accountName(current);
+      const actions = element('div', 'account-review-actions');
+      const file = element('input');
+      file.type = 'file';
+      file.accept = '.json,application/json';
+      file.hidden = true;
+      const change = (run: () => Promise<AccountReviewKeys>) => {
+        setStatus('');
+        section.inert = true;
+        run().then((result) => {
+          setReviewKeys(current.id, result);
+          section.inert = false;
+          draw(result);
+        }, (error: unknown) => {
+          section.inert = false;
+          setStatus(message(error));
+        });
+      };
+      const switchTo = (key: ReviewJwk, where: string) => {
+        if (known.current && !window.confirm(`Use the Mangrove reviewer from ${where} for your reviews from now on? `
+          + 'Reviews you wrote as your current reviewer stay on Mangrove, but no longer count as yours here. '
+          + 'You can still edit or delete them in Wayline. Download your current key first if you want to keep it.')) return;
+        change(() => useReviewKey(key));
+      };
+      file.addEventListener('change', () => {
+        const chosen = file.files?.[0];
+        file.value = '';
+        if (!chosen) return;
+        chosen.text().then((text) => switchTo(readKeyFile(text), 'that file'))
+          .catch((error: unknown) => setStatus(message(error)));
+      });
+      actions.append(file, button(known.current ? 'Use another Mangrove key' : 'Use a Mangrove key file', () => file.click()));
+      if (current.osm && signedInUser()?.id === current.osm.id) {
+        actions.append(button('Use your MapComplete reviewer', () => {
+          setStatus('');
+          ownPreferences().then((preferences) => {
+            const key = mapCompleteKey(preferences);
+            if (!key) setStatus('Your OpenStreetMap account has no MapComplete reviewer.');
+            else switchTo(key, 'MapComplete');
+          }, (error: unknown) => setStatus(message(error)));
+        }));
+      }
+      if (known.current) {
+        const key = known.current.key;
+        actions.append(button('Download your key', () => {
+          const link = element('a');
+          link.href = URL.createObjectURL(new Blob([keyFile(key)], { type: 'application/json' }));
+          link.download = 'mangrove-key.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }));
+        actions.append(button('Stop using this key', () => {
+          if (!window.confirm('Stop using this Mangrove reviewer? Your next review starts a new one. '
+            + 'Reviews you wrote stay on Mangrove, and you can still edit or delete them in Wayline.')) return;
+          change(retireReviewKey);
+        }));
+      }
+      const line = element('p');
+      if (known.current) {
+        line.append(`Your reviews on Mangrove are signed as one reviewer, under the name ${name}. `,
+          externalLink('Your reviews on Mangrove', reviewerPage(known.current.publicKey)));
+      } else {
+        line.append('Your first review gives your account a reviewer on Mangrove, the open review site. '
+          + 'If you already review there, you can use that reviewer instead.');
+      }
+      section.replaceChildren(element('h3', '', 'Reviews'), line, actions, element('p', 'account-note',
+        'Whoever runs this Wayline server can read your review key, and could post reviews in your name with it. '
+        + 'Your reviews and the name on them are public.'));
+    };
+    // A server without review keys (the older accounts service) leaves the section out.
+    accountReviewKeys(current.id).then(draw, () => section.remove());
+    return section;
+  }
+
+  /** Account settings: picture, OpenStreetMap, reviews, password, deleting the account. */
   function settings(current: WaylineAccount) {
-    const parts: HTMLElement[] = [...pictureSection(current), osmSection(current)];
+    const parts: HTMLElement[] = [...pictureSection(current), osmSection(current), reviewSection(current)];
     if (current.username) {
       const password = element('details', 'account-section');
       password.append(element('summary', '', 'Change password'),

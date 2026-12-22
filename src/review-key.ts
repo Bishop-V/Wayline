@@ -39,6 +39,12 @@ export async function signingKey(accountId: number): Promise<AccountReviewKey> {
   return made.current;
 }
 
+/** Keeps the keys a change answered with. */
+export function setReviewKeys(accountId: number, known: AccountReviewKeys) {
+  owner = accountId;
+  keys = Promise.resolve(known);
+}
+
 /** Forgets the keys, as when someone signs out. */
 export function forgetReviewKeys() {
   keys = undefined;

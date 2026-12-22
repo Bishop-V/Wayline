@@ -121,3 +121,48 @@ export function reviewerPage(kid: string) {
   // Spaces as %20 rather than +, which some readers of a query keep as a plus.
   return `https://mangrove.reviews/list?kid=${encodeURIComponent(kid)}`;
 }
+
+/** Reads a review key the person brings as a file, in Mangrove's format, the one MapComplete imports and exports. */
+export function readKeyFile(text: string): ReviewJwk {
+  let key: unknown;
+  try {
+    key = JSON.parse(text);
+  } catch {
+    throw new Error('That file isn’t a Mangrove key file.');
+  }
+  if (!key || typeof key !== 'object') throw new Error('That file isn’t a Mangrove key file.');
+  const { kty, crv, x, y, d, metadata } = key as Record<string, unknown>;
+  const part = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+  if (metadata !== keyMetadata || kty !== 'EC' || crv !== 'P-256' || !part(x) || !part(y) || !part(d)) {
+    throw new Error('That file isn’t a Mangrove key file.');
+  }
+  return { kty, crv, x: x as string, y: y as string, d: d as string, metadata: keyMetadata };
+}
+
+/** A review key as a file in Mangrove's format, for taking the reviewer to another app or server. */
+export function keyFile(key: ReviewJwk) {
+  return JSON.stringify({ kty: key.kty, crv: key.crv, x: key.x, y: key.y, d: key.d, metadata: keyMetadata });
+}
+
+/**
+ * The MapComplete reviewer kept in someone's OpenStreetMap preferences, if they have one. MapComplete saves it under a
+ * name ending in `mangroveidentity`, and splits values too long for one preference into numbered parts.
+ */
+export function mapCompleteKey(preferences: Record<string, string>): ReviewJwk | undefined {
+  const names = Object.keys(preferences).filter((name) => name === 'mangroveidentity' || name.endsWith('-mangroveidentity'));
+  for (const name of names) {
+    const whole = [preferences[name]];
+    for (const [lengthName, partName] of [[`${name}-combined-length`, `${name}-combined-`], [`${name}-length`, `${name}-`]]) {
+      const count = Number(preferences[lengthName]);
+      if (Number.isInteger(count) && count > 0 && count <= 64) {
+        whole.push(Array.from({ length: count }, (_, index) => preferences[partName + index] ?? '').join(''));
+      }
+    }
+    for (const text of whole) {
+      try {
+        return readKeyFile(text ?? '');
+      } catch { /* Try the next way it may be kept. */ }
+    }
+  }
+  return undefined;
+}

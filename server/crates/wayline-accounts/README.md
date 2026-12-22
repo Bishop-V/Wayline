@@ -24,6 +24,8 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `PUT /account/picture/image` | Uploads a picture: PNG, JPEG, WebP or GIF, up to 5 MB, sent as the body with its picture type |
 | `GET /account/review-key` | The account's Mangrove review keys: the one that signs new reviews, and older ones kept so their reviews can still be edited or deleted |
 | `POST /account/review-key` | Gives the account its first review key; an account that already has one keeps it, and the answer carries that one |
+| `PUT /account/review-key` | Makes a key the person brings the one that signs new reviews, keeping the old one |
+| `DELETE /account/review-key` | Stops the current key signing new reviews, keeping it |
 
 Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body, and a picture upload, which is sent with its picture type). An account's `picture_source` says which picture it shows: `letter`, `osm` or `upload`. Its older `picture` field stays `letter` or `osm`, so an uploaded picture shows there as `letter`.
 
@@ -43,6 +45,8 @@ The server also mounts `Accounts::legacy_routes` at the web app's old paths, thr
 | `POST /api/account/picture/upload` | Uploads a picture, sent as the body with its picture type |
 | `GET /api/account/review-key` | The account's Mangrove review keys |
 | `POST /api/account/review-key` | Gives the account its first review key |
+| `POST /api/account/review-key/use` | Makes a key the person brings the one that signs new reviews |
+| `POST /api/account/review-key/retire` | Stops the current key signing new reviews |
 | `GET /api/account/picture/image` | The account's own picture (PNG), to its owner only |
 
 Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, which the web app looks for. Refusals carry `{"error": "words to show"}`, not a problem body. Every `POST` must be sent as `application/json` and not from another site.

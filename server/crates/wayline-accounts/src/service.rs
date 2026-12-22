@@ -32,6 +32,19 @@ use crate::{
 
 const DAY_MS: i64 = 86_400_000;
 
+/// The key in a request body, checked.
+fn checked_review_key(body: &Map<String, Value>) -> Result<review_key::ReviewKey, Refusal> {
+    review_key::check(body.get("key").unwrap_or(&Value::Null)).map_err(|error| {
+        Refusal::new(
+            400,
+            match error {
+                KeyError::NotAKey => "That isn’t a Mangrove review key.",
+                KeyError::Mismatched => "That Mangrove review key is damaged.",
+            },
+        )
+    })
+}
+
 /// The account's review keys as the web app reads them.
 fn review_keys_body(keys: &[StoredReviewKey]) -> Value {
     let describe = |key: &StoredReviewKey| {
@@ -833,15 +846,7 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         body: &Map<String, Value>,
     ) -> Result<Answer, Refusal> {
         let session = Self::require(session)?;
-        let key = review_key::check(body.get("key").unwrap_or(&Value::Null)).map_err(|error| {
-            Refusal::new(
-                400,
-                match error {
-                    KeyError::NotAKey => "That isn’t a Mangrove review key.",
-                    KeyError::Mismatched => "That Mangrove review key is damaged.",
-                },
-            )
-        })?;
+        let key = checked_review_key(body)?;
         if !self
             .store
             .add_review_key(
@@ -857,6 +862,45 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
                 "That Mangrove reviewer belongs to another account here.",
             ));
         }
+        self.review_keys(Some(session)).await
+    }
+
+    /// `POST review-key/use`: makes a Mangrove key the person already has (from a key file or
+    /// MapComplete) the one that signs the account's new reviews. The key it had before is kept,
+    /// so its reviews can still be edited or deleted from Wayline.
+    pub(crate) async fn use_review_key(
+        &self,
+        session: Option<&Session>,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let key = checked_review_key(body)?;
+        if !self
+            .store
+            .use_review_key(
+                session.account_id,
+                &key.public_key,
+                &key.private_jwk,
+                now_ms(),
+            )
+            .await?
+        {
+            return Err(Refusal::new(
+                409,
+                "That Mangrove reviewer belongs to another account here.",
+            ));
+        }
+        self.review_keys(Some(session)).await
+    }
+
+    /// `POST review-key/retire`: stops the current key signing new reviews. It is kept, so its
+    /// reviews can still be edited or deleted, and the next review makes a new one.
+    pub(crate) async fn retire_review_key(
+        &self,
+        session: Option<&Session>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        self.store.retire_review_key(session.account_id).await?;
         self.review_keys(Some(session)).await
     }
 

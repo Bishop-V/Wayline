@@ -95,3 +95,7 @@ export type AccountReviewKeys = { current: AccountReviewKey | null; old: Account
 export const reviewKeys = async () => await request('review-key') as AccountReviewKeys;
 /** Gives the account its first review key. If it already has one, the answer carries that one instead. */
 export const addReviewKey = async (key: ReviewJwk) => await request('review-key', { key }) as AccountReviewKeys;
+/** Makes a key the person already has the one that signs the account's new reviews. The old one is kept. */
+export const useReviewKey = async (key: ReviewJwk) => await request('review-key/use', { key }) as AccountReviewKeys;
+/** Stops the current key signing new reviews. It is kept, so its reviews can still be changed. */
+export const retireReviewKey = async () => await request('review-key/retire', {}) as AccountReviewKeys;

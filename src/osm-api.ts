@@ -242,6 +242,13 @@ async function request(path: string, init: RequestInit = {}, signedIn = true) {
   return response;
 }
 
+/** The signed-in person's own OpenStreetMap preferences, which only they can read. */
+export async function ownPreferences() {
+  const response = await request('/api/0.6/user/preferences.json');
+  const data = await response.json() as { preferences?: Record<string, string> };
+  return data.preferences ?? {};
+}
+
 /** Leaves a public OpenStreetMap Note. Notes from people who are not signed in are anonymous. */
 export async function createNote([lon, lat]: Point, text: string) {
   const body = new URLSearchParams({ lat: lat.toFixed(7), lon: lon.toFixed(7), text });

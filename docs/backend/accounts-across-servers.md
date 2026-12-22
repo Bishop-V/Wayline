@@ -175,6 +175,17 @@ With a key file or a MapComplete key, every device writes as that reviewer from 
 
 Account settings can also **export the key** as a file in the same format, so the person can take their reviewer to another Mangrove app or another home server.
 
+### Changing the reviewer
+
+**Decided:** an account has no Mangrove reviewer until its first review, which makes one, and the person can change it at any time in account settings: to a key file, to their MapComplete reviewer, or back to none, so that the next review makes a new one.
+
+- **Before a change** the settings say what happens and offer to download the current key first.
+- **After a change** the old reviewer's reviews stay on Mangrove, signed as they were, with the name they were written with. They no longer count as this person's: anyone else sees them as an ordinary Mangrove review, with its name linking to that reviewer's page on Mangrove and nothing that leads to the Wayline account.
+- **The old key is kept privately** with the account, so the person can still edit or delete those reviews from Wayline. Nobody else can see that it was theirs.
+- **One account per key.** Only one account on a server can hold a key, current or old, and bringing one means sending its private half, which proves the person holds it.
+
+In the web app today, every reviewer's name links to their page on Mangrove. When reviews by Wayline accounts show the account's picture, only the account's current key counts.
+
 A key is a secret, so Wayline only takes one from a file the person picks or from their own OpenStreetMap preferences after they agree, never from a form field or a link.
 
 ## The fediverse, later

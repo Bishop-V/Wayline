@@ -10,6 +10,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 - Accounts keep a Mangrove review key, so every browser an account signs in on writes reviews as the same reviewer. `GET /api/wayline/v1/account/review-key` (`GET /api/account/review-key`) gives the signed-in account its keys, and `POST` gives an account its first one: a device makes it with its first review, and an account that already has one keeps it. A key has to be a whole P-256 key pair, and only one account on a server can hold it. The server keeps the key, readable by whoever runs it, but never signs with it; deleting the account deletes it ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
 - `GET /api/wayline/v1/places/{id}/reviews` gives each review's `kid`, the public key that names its reviewer on Mangrove, so the web app can link a name to the reviewer's page and find a signed-in person's own reviews to edit or delete.
+- `PUT /api/wayline/v1/account/review-key` (`POST /api/account/review-key/use`) makes a key the person brings the one that signs the account's new reviews, and `DELETE` (`POST /api/account/review-key/retire`) stops the current one. Either way the old key stays with the account, so its reviews can still be edited or deleted.
 
 ### Changed
 
