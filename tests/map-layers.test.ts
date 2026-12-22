@@ -164,3 +164,10 @@ test('the street-level layer is called Street photos, and an old saved choice ca
   const old = layers.readLayerState({ streetView: true });
   assert.equal(old.streetPhotos, choice?.available);
 });
+
+test('regional transit legend only shows when transit is on inside coverage with configured lines', () => {
+  assert.equal(layers.showRegionalTransitLegend(true, true, true), true);
+  assert.equal(layers.showRegionalTransitLegend(true, true, false), false);
+  assert.equal(layers.showRegionalTransitLegend(true, false, true), false);
+  assert.equal(layers.showRegionalTransitLegend(false, true, true), false);
+});

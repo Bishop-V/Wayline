@@ -246,3 +246,8 @@ export async function fetchTravelTimeArea(
   if (!response.ok || !type.includes('json')) throw new Error(response.status === 400 ? 'outside' : 'unavailable');
   return await response.json() as FeatureCollection;
 }
+
+/** True when the regional rail-line legend should be shown for the current map centre. */
+export function showRegionalTransitLegend(transitOn: boolean, hasLines: boolean, inTransitCoverage: boolean): boolean {
+  return transitOn && hasLines && inTransitCoverage;
+}
