@@ -15,7 +15,6 @@
     "routing": "node scripts/serve-routing.mjs",
     "transit:gateway": "node scripts/transit-gateway.mjs",
     "transit:vehicles": "node scripts/live-vehicles.mjs",
-    "accounts": "node scripts/accounts.mjs",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.ts scripts/*.test.mjs",
     "api:types": "openapi-typescript server/openapi.json -o clients/typescript/schema.d.ts",
