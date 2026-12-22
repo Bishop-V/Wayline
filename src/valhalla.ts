@@ -7,6 +7,7 @@ import type { Journey, Leg, Mode, RouteOptions, RouteStop, RouteTiming, Step } f
 import type { Place, Point } from './places';
 import { ServerProblem, ServerUnreachable, serverMeta, serverNavigationRoutes, thisSite } from './server-api';
 import type { RouteRequestBody } from './server-api';
+import { lookupTimeLimit, routeTimeLimit, timeLimit } from './time-limit';
 
 // Street routes come from this site's Wayline server (/api/wayline/v1/routes/navigation) when its
 // routing module is on, with a fallback to the older api/valhalla/ proxy (see config/Caddyfile
@@ -29,7 +30,7 @@ async function checkStreetRouter() {
   } catch {
     // Fall back to checking the legacy Valhalla proxy below.
   }
-  return fetch(new URL('api/valhalla/status', base), { cache: 'no-store', headers: { Accept: 'application/json' } })
+  return fetch(new URL('api/valhalla/status', base), { cache: 'no-store', headers: { Accept: 'application/json' }, signal: timeLimit(lookupTimeLimit) })
     .then((response) => response.ok && !!response.headers.get('content-type')?.includes('application/json'))
     .catch(() => false);
 }
@@ -83,7 +84,7 @@ function serverRouteRequest({ points, mode, options, heading, alternates }: Rout
 /** Ask the Wayline server (or Valhalla directly as fallback) for routes in the OSRM shape that Ferrostar also reads. */
 export async function valhallaRoutes(request: RouteRequest, signal?: AbortSignal) {
   try {
-    const answer = await serverNavigationRoutes(thisSite(), serverRouteRequest(request), { signal });
+    const answer = await serverNavigationRoutes(thisSite(), serverRouteRequest(request), { signal: timeLimit(routeTimeLimit, signal) });
     if (answer.routes.length) return answer.routes as unknown as OsrmRoute[];
     throw new Error('No route found between these points.');
   } catch (error) {
@@ -126,7 +127,7 @@ async function legacyValhallaRoutes({ points, mode, options, heading, alternates
     ...(alternates && points.length === 2 ? { alternates: 2 } : {}),
   };
   const response = await fetch(new URL('api/valhalla/route', base), {
-    method: 'POST', signal, cache: 'no-store',
+    method: 'POST', signal: timeLimit(routeTimeLimit, signal), cache: 'no-store',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }).catch((error) => {

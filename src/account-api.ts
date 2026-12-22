@@ -1,6 +1,7 @@
 // Talks to this server's Wayline accounts service at api/account/. The session cookie is HttpOnly, so scripts never see it.
 
 import type { ReviewJwk } from './mangrove';
+import { lookupTimeLimit, timeLimit } from './time-limit';
 
 export type WaylineAccount = {
   id: number;
@@ -36,7 +37,8 @@ export class AccountError extends Error {
 async function request(path: string, body?: Record<string, unknown> | Blob): Promise<Record<string, unknown>> {
   let response: Response;
   try {
-    response = await fetch(new URL(path, root), body === undefined ? { credentials: 'same-origin' } : {
+    // Reads have a time limit; a change doesn't, as one that timed out might still have been saved.
+    response = await fetch(new URL(path, root), body === undefined ? { credentials: 'same-origin', signal: timeLimit(lookupTimeLimit) } : {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': body instanceof Blob ? body.type : 'application/json' },
