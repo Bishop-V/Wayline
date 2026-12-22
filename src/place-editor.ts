@@ -15,6 +15,7 @@ import {
 } from './place-types';
 import type { Answers, PlaceType, PlaceTypes, TypeQuestion } from './place-types';
 import { labelled, questionControl, select } from './type-questions';
+import { osmButtonLogo } from './osm-logo';
 import { element, externalLink, icon, iconAction } from './ui';
 import { countryAt, phoneBox } from './phone';
 import type { PhoneResult } from './phone';
@@ -542,10 +543,12 @@ export function openAddDialog(hooks: EditorHooks, point: Point) {
       }, 'primary-button');
       controls.push(save);
     } else if (loginAvailable) {
-      controls.push(button('Sign in with OpenStreetMap', () => {
+      const signInButton = button('Sign in with OpenStreetMap', () => {
         signIn().catch((error: unknown) => setStatus(contributionError(error)));
         setStatus('Finish signing in in the OpenStreetMap window.');
-      }, 'primary-button'));
+      }, 'primary-button');
+      signInButton.prepend(osmButtonLogo());
+      controls.push(signInButton);
     }
     if (!user && notesEnabled) {
       const note = button('Send as a note instead', () => sendNote(noteText(loaded, full), note));
@@ -684,10 +687,12 @@ export function openMoveDialog(hooks: EditorHooks, place: PlaceToMove, point: Po
       }, 'primary-button');
       controls.push(save);
     } else if (!user && movable && !tooFar && loginAvailable) {
-      controls.push(button('Sign in with OpenStreetMap', () => {
+      const signInButton = button('Sign in with OpenStreetMap', () => {
         signIn().catch((error: unknown) => setStatus(contributionError(error)));
         setStatus('Finish signing in in the OpenStreetMap window.');
-      }, 'primary-button'));
+      }, 'primary-button');
+      signInButton.prepend(osmButtonLogo());
+      controls.push(signInButton);
     }
     if (notesEnabled && (!user || !movable || tooFar)) {
       const note = button('Send a note instead', () => {
