@@ -90,7 +90,7 @@ Median first, slowest 1% in brackets. Every request was answered. Pages, scripts
 
 Memory: about 18 MB resident when idle after start, 80 to 110 MB under these loads, and 65 to 70 MB through six rounds of mixed searches, views, place pages and pages at 50 at once, with no steady growth. The place store (200 MB) and search index (60 MB) are memory-mapped, so the system's file cache holds them and they don't count as the server's own memory.
 
-**What your host needs:** for a region of up to about half a million places, 1 CPU and 512 MB of memory serve a few hundred visitors an hour comfortably; 2 CPUs and 1 GB leave room for bursts and for `wayline data sync`, whose own needs depend on the extract. Valhalla and MOTIS need their own memory on top.
+**What your host needs:** for a region of up to about half a million places, 1 CPU and 512 MB of memory should be enough for a small community server (this is worked out from the numbers above, which came from a larger machine); 2 CPUs and 1 GB leave room for bursts and for `wayline data sync`, whose own needs depend on the extract. Valhalla and MOTIS need their own memory on top.
 
 ## Stability rules
 
