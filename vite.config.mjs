@@ -133,6 +133,37 @@ export default defineConfig(async ({ command, mode }) => {
     },
     plugins: [
       {
+        // The map's code starts downloading only when the main script reaches the map, after the main script itself
+        // has downloaded and run. Asking for it in the page head lets both download together.
+        name: 'wayline-preload-map',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html, { bundle, path }) {
+            if (!bundle || !/(^|\/)index\.html$/.test(path)) return html;
+            const chunks = Object.values(bundle);
+            const map = chunks.find((item) => item.type === 'chunk' && item.facadeModuleId?.endsWith('/src/map-view.ts'));
+            if (!map) return html;
+            const scripts = new Set();
+            const add = (fileName) => {
+              const chunk = bundle[fileName];
+              if (!chunk || chunk.type !== 'chunk' || scripts.has(fileName) || chunk.isEntry) return;
+              scripts.add(fileName);
+              chunk.imports.forEach(add);
+            };
+            add(map.fileName);
+            const styles = [...(map.viteMetadata?.importedCss ?? [])];
+            const worker = chunks.find((item) => item.type === 'asset' && /maplibre-gl-worker-[^/]*\.m?js$/.test(item.fileName));
+            const links = [
+              ...[...scripts].filter((file) => !html.includes(file)).map((file) => ({ rel: 'modulepreload', crossorigin: '', href: './' + file })),
+              ...styles.filter((file) => !html.includes(file)).map((file) => ({ rel: 'preload', as: 'style', href: './' + file })),
+              ...(worker ? [{ rel: 'prefetch', href: './' + worker.fileName }] : []),
+            ];
+            return { html, tags: links.map((attrs) => ({ tag: 'link', attrs, injectTo: 'head' })) };
+          },
+        },
+      },
+      {
         name: 'wayline-versioned-archive',
         async writeBundle({ dir }) {
           if (serverData) return;

@@ -73,6 +73,49 @@ jobs:
             test-results/
           if-no-files-found: ignore
 
+  startup-timing:
+    name: Startup timing (temporary)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: browser-checks
+      - name: Build the server program
+        working-directory: server
+        run: cargo build -p wayline-server
+      - run: npm ci
+      - name: Build this branch and main
+        env:
+          WAYLINE_DATA: server
+          WAYLINE_BASEMAP: world
+        run: |
+          npx vite build --outDir /tmp/head-web --emptyOutDir
+          git worktree add /tmp/base origin/main
+          (cd /tmp/base && npm ci && npx vite build --outDir /tmp/base-web --emptyOutDir)
+      - run: npx playwright install --with-deps chromium
+      - name: Time the map's start on a slow phone
+        run: |
+          for round in 1 2; do
+            for side in base head; do
+              WAYLINE_WEB=/tmp/$side-web WAYLINE_DEMO_PORT=8199 node tests/visual/demo-server.mjs > /tmp/$side.log 2>&1 &
+              server=$!
+              for i in $(seq 1 60); do curl -sf http://127.0.0.1:8199/api/wayline/v1/meta > /dev/null && break; sleep 1; done
+              echo "$side round $round: $(node tests/visual/measure-startup.mjs http://127.0.0.1:8199/ 5)" | tee -a "$GITHUB_STEP_SUMMARY"
+              kill $server; wait $server || true
+            done
+          done
+
   server:
     name: Server
     runs-on: ubuntu-latest
