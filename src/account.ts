@@ -20,6 +20,16 @@ const newPassword = (label = 'Password'): Field => ({
 });
 const currentPassword = (label = 'Password'): Field => ({ name: 'current', label, type: 'password', autocomplete: 'current-password' });
 
+type AccountListener = (account: WaylineAccount | null | undefined) => void;
+const accountListeners = new Set<AccountListener>();
+let shownAccount: WaylineAccount | null | undefined;
+
+/** Calls `listener` with the signed-in account now and whenever it changes: null when signed out, undefined without accounts. */
+export function onAccountChange(listener: AccountListener) {
+  accountListeners.add(listener);
+  listener(shownAccount);
+}
+
 function button(text: string, click: () => void, className = 'text-button') {
   const node = element('button', className, text);
   node.type = 'button';
@@ -320,6 +330,10 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   }
 
   function renderButton() {
+    if (account !== shownAccount) {
+      shownAccount = account;
+      for (const listener of accountListeners) listener(account);
+    }
     topButton.hidden = account === undefined;
     topButton.classList.toggle('signed-in', Boolean(account));
     const drawn = account ? `${account.id} ${account.picture ?? ''} ${account.pictureVersion ?? ''} ${accountName(account)}` : String(account);

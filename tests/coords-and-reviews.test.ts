@@ -129,7 +129,7 @@ test('placeReviews reads a place\'s reviews from this site\'s Wayline server', a
     id: 'osm:node:42',
     summary: { average: 4, count: 1, stars: [] },
     reviews: [
-      { signature: 'new', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: '2026-12-01T10:00:00Z', license: 'CC-BY-4.0', url: 'https://mangrove.reviews/list?signature=new' },
+      { signature: 'new', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: '2026-12-01T10:00:00Z', license: 'CC-BY-4.0', url: 'https://mangrove.reviews/list?signature=new', kid: 'pem-sam' },
       { signature: 'unrated', rating: null, opinion: 'Quiet in the mornings', nickname: null, issued: null, license: 'CC-BY-SA-4.0', url: 'https://mangrove.reviews/list?signature=unrated' },
       { signature: 'other-licence', rating: 40, license: 'CC0-1.0', url: 'https://mangrove.reviews/list?signature=other-licence' },
     ],
@@ -139,7 +139,7 @@ test('placeReviews reads a place\'s reviews from this site\'s Wayline server', a
   const found = await reviews.placeReviews(cafe, { fetch: answering(200, answer, seen) });
   assert.match(seen[0], /\/api\/wayline\/v1\/places\/osm%3Anode%3A42\/reviews$/);
   assert.deepEqual(found, [
-    { signature: 'new', license: 'CC-BY-4.0', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: Date.parse('2026-12-01T10:00:00Z') / 1000 },
+    { signature: 'new', license: 'CC-BY-4.0', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: Date.parse('2026-12-01T10:00:00Z') / 1000, kid: 'pem-sam' },
     { signature: 'unrated', license: 'CC-BY-SA-4.0', opinion: 'Quiet in the mornings' },
   ]);
 });
@@ -155,4 +155,20 @@ test('placeReviews falls back to the site\'s prepared reviews when the server ha
   } finally {
     globalThis.fetch = before;
   }
+});
+
+test('a review this page just wrote, changed or took down shows straight away', () => {
+  const place = { ...cafe, id: 'osm:node:77', osm: 'node/77' };
+  const listed: Review[] = [
+    { signature: 'old', license: 'CC-BY-4.0', rating: 60 },
+    { signature: 'theirs', license: 'CC-BY-4.0', rating: 100 },
+  ];
+  assert.deepEqual(reviews.withRecentChanges(place, listed), listed);
+  reviews.noteReviewChange(place, { removed: 'old', added: { signature: 'edited', license: 'CC-BY-4.0', rating: 80 } });
+  assert.deepEqual(reviews.withRecentChanges(place, listed).map((review: Review) => review.signature), ['edited', 'theirs']);
+  // Once the server lists the change itself, it isn't shown twice.
+  assert.deepEqual(reviews.withRecentChanges(place, [{ signature: 'edited', license: 'CC-BY-4.0', rating: 80 }, listed[1]])
+    .map((review: Review) => review.signature), ['edited', 'theirs']);
+  reviews.noteReviewChange(place, { removed: 'edited' });
+  assert.deepEqual(reviews.withRecentChanges(place, listed).map((review: Review) => review.signature), ['theirs']);
 });

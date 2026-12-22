@@ -269,6 +269,10 @@ fn about(subject: &Subject<'_>, found: Vec<Value>) -> Vec<PlaceReview> {
                 license: license.to_owned(),
                 // The signature has only letters, digits, `_` and `-`, so needs no escaping.
                 url: format!("https://mangrove.reviews/list?signature={signature}"),
+                kid: review["kid"]
+                    .as_str()
+                    .filter(|kid| kid.starts_with("-----BEGIN PUBLIC KEY-----") && kid.len() <= 512)
+                    .map(str::to_owned),
             },
         ));
     }
@@ -406,6 +410,31 @@ mod tests {
         assert_eq!(kept[1].issued.as_deref(), Some("2023-11-14T22:13:20Z"));
         assert_eq!(kept[1].license, "CC-BY-4.0");
         assert_eq!(kept[1].url, "https://mangrove.reviews/list?signature=a");
+        assert_eq!(kept[1].kid, None);
+    }
+
+    #[test]
+    fn names_the_reviewer_by_public_key() {
+        let mut with_key = review(
+            "a",
+            "geo:38.7101,-9.1601?q=Cafe%20Estrela",
+            json!({}),
+            1_700_000_000,
+        );
+        with_key["kid"] = json!("-----BEGIN PUBLIC KEY-----MFkw-----END PUBLIC KEY-----");
+        let mut odd_key = review(
+            "b",
+            "geo:38.7101,-9.1601?q=Cafe%20Estrela",
+            json!({}),
+            1_700_000_000,
+        );
+        odd_key["kid"] = json!("not a key");
+        let kept = about(&CAFE, vec![with_key, odd_key]);
+        assert_eq!(
+            kept[0].kid.as_deref(),
+            Some("-----BEGIN PUBLIC KEY-----MFkw-----END PUBLIC KEY-----")
+        );
+        assert_eq!(kept[1].kid, None);
     }
 
     #[test]
