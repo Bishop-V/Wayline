@@ -322,7 +322,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   function renderButton() {
     topButton.hidden = account === undefined;
     topButton.classList.toggle('signed-in', Boolean(account));
-    const drawn = account ? `${account.id} ${account.picture ?? ''} ${account.osm?.id ?? ''} ${accountName(account)}` : String(account);
+    const drawn = account ? `${account.id} ${account.picture ?? ''} ${account.pictureVersion ?? ''} ${accountName(account)}` : String(account);
     if (topButton.dataset.drawn === drawn) return;
     topButton.dataset.drawn = drawn;
     if (account) {
