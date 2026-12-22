@@ -202,3 +202,16 @@ fallback = []
 # commons_url = "https://commons.wikimedia.org/w/api.php"
 # mangrove_url = "https://api.mangrove.reviews/reviews"
 # cache_entries = 10000          # places whose photo lists, and review lists, are kept
+
+[update]
+# Where `wayline update` installs releases: releases/<version>/ holds the program and the web
+# app, and current points at the one in use. Run the server as <folder>/current/wayline and set
+# web.root to <folder>/current/web. Nothing updates unless someone runs `wayline update`.
+folder = "/opt/wayline"
+# The basemap whose build of the web app to install with each release, such as "north-america"
+# (the release's wayline-web-<version>-<basemap>.tar.gz). Empty installs only the program.
+web = ""
+# The systemd service `wayline update` restarts. Empty restarts nothing.
+service = "wayline"
+# How many releases stay installed, the current one included, so one can be put back.
+keep = 3

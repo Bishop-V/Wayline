@@ -25,8 +25,8 @@ use crate::cli::{data, doctor, init, say, show, update};
 #[derive(Debug, Parser)]
 #[command(name = "wayline", version, about)]
 struct Args {
-    /// The settings file. Without it, `./wayline.toml` is used if it exists, and otherwise every
-    /// setting is at its default.
+    /// The settings file. Without it, `./wayline.toml` is used if it exists, then
+    /// `/etc/wayline/wayline.toml`, and otherwise every setting is at its default.
     #[arg(
         long,
         short,
@@ -56,6 +56,9 @@ enum Command {
     Serve,
     /// Prints the API's OpenAPI description.
     Spec,
+    /// Installs the latest release (or `--to` a version) into `update.folder`, restarts the
+    /// server, and puts the last release back if the new one doesn't come up.
+    Update(cli::install::UpdateArgs),
     /// Prints the program's version and the API version it serves.
     Version(VersionArgs),
 }
@@ -78,11 +81,16 @@ struct VersionArgs {
 /// The file in the current folder that is used when no settings file is named.
 const DEFAULT_CONFIG: &str = "wayline.toml";
 
-/// Which settings file to read: the one named, else `./wayline.toml` if it exists, else none.
+/// The settings file a server installed on the host keeps, used when no other is found.
+const SYSTEM_CONFIG: &str = "/etc/wayline/wayline.toml";
+
+/// Which settings file to read: the one named, else `./wayline.toml` if it exists, else
+/// `/etc/wayline/wayline.toml` if it exists, else none.
 fn settings_path(named: Option<PathBuf>) -> Option<PathBuf> {
     named.or_else(|| {
-        let local = PathBuf::from(DEFAULT_CONFIG);
-        local.is_file().then_some(local)
+        [PathBuf::from(DEFAULT_CONFIG), PathBuf::from(SYSTEM_CONFIG)]
+            .into_iter()
+            .find(|path| path.is_file())
     })
 }
 
@@ -145,6 +153,9 @@ async fn main() -> ExitCode {
         },
         Command::Doctor => doctor::run(settings, path.as_deref()).await,
         Command::Data(DataCommand::Sync(sync)) => data::run(&settings.data, &sync),
+        Command::Update(update) => {
+            ExitCode::from(cli::install::run(&settings, path.as_deref(), &update).await)
+        }
         _ => serve(settings, path).await,
     }
 }

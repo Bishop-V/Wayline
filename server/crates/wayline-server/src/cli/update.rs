@@ -32,6 +32,19 @@ pub(crate) fn releases_url() -> Option<String> {
     ))
 }
 
+/// The address releases are listed under, such as GitHub's `.../releases`: `releases_url()`
+/// without its `/latest`.
+pub(crate) fn releases_base() -> Option<String> {
+    let latest = releases_url()?;
+    Some(
+        latest
+            .strip_suffix("/latest")
+            .unwrap_or(&latest)
+            .trim_end_matches('/')
+            .to_owned(),
+    )
+}
+
 /// The page for one release.
 fn release_page(version: &Version) -> String {
     format!(
