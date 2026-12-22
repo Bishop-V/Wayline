@@ -1866,9 +1866,12 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   position: fixed;
   z-index: 40;
   display: grid;
+  /* One column that can't grow past the popover, so the new list row and Done always fit inside it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
-  width: min(18rem, calc(100vw - 16px));
+  width: min(20rem, calc(100vw - 16px));
   max-height: min(28rem, calc(100dvh - 16px));
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 0.6rem 0;
   border: 1px solid var(--border);
@@ -1898,6 +1901,7 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
 .save-picker-status { margin: 0 1rem; font-size: 0.8125rem; }
 .save-picker-status:empty { display: none; }
 .save-picker-done { justify-self: end; margin-inline-end: 0.6rem; }
+.save-picker-new > button { flex: none; white-space: nowrap; }
 .saved-lists, .saved-places { list-style: none; padding: 0; margin: 0.35rem 0 0.6rem; }
 .saved-list-row, .saved-place-row { display: flex; align-items: center; gap: 0.25rem; }
 :is(.saved-list-row, .saved-place-row) + :is(.saved-list-row, .saved-place-row) { border-top: 1px solid var(--border); }
