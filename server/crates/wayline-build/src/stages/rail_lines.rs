@@ -21,8 +21,11 @@ use crate::{
 };
 
 /// The file this stage writes, inside the work folder; served beside the web app at
-/// `/maps/ctrain.geojson`, the name the web map asks for.
-pub const RAIL_LINES_FILE: &str = "site/maps/ctrain.geojson";
+/// `/maps/rail-lines.geojson`, the name the web map asks for.
+pub const RAIL_LINES_FILE: &str = "site/maps/rail-lines.geojson";
+/// The same file under the name web apps from 0.3.0 and before ask for. Written beside it for
+/// one release, so an older web app still finds its lines.
+pub const OLD_RAIL_LINES_FILE: &str = "site/maps/ctrain.geojson";
 
 const ROUTES: [&str; 3] = ["light_rail", "subway", "tram"];
 /// Member roles that are stops or platforms rather than track.
@@ -51,7 +54,8 @@ impl Stage for RailLines {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: named rail-lines.geojson, with the old name beside it.
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -59,7 +63,10 @@ impl Stage for RailLines {
     }
 
     fn outputs(&self, context: &Context) -> Vec<PathBuf> {
-        vec![context.work_file(RAIL_LINES_FILE)]
+        vec![
+            context.work_file(RAIL_LINES_FILE),
+            context.work_file(OLD_RAIL_LINES_FILE),
+        ]
     }
 
     fn release_files(&self, context: &Context) -> Vec<PathBuf> {
@@ -82,6 +89,10 @@ impl Stage for RailLines {
             )?;
             Ok(())
         })?;
+        let old = context.work_file(OLD_RAIL_LINES_FILE);
+        let _ = fs::remove_file(&old);
+        fs::copy(context.work_file(RAIL_LINES_FILE), &old)
+            .with_context(|| format!("writing {}", old.display()))?;
         tracing::info!(routes = count, "prepared rail lines");
         Ok(())
     }

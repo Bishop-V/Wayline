@@ -7,7 +7,7 @@ use std::fs;
 use support::{node, relation, way};
 use wayline_build::{
     stage::{Context, Stage as _},
-    stages::{RAIL_LINES_FILE, RailLines},
+    stages::{OLD_RAIL_LINES_FILE, RAIL_LINES_FILE, RailLines},
 };
 
 #[test]
@@ -48,6 +48,12 @@ fn the_stage_draws_each_route_from_its_track() {
     };
     RailLines.run(&context).expect("the stage runs");
     let text = fs::read_to_string(context.work_file(RAIL_LINES_FILE)).expect("the file");
+    assert!(RAIL_LINES_FILE.ends_with("/rail-lines.geojson"));
+    // Older web apps ask for the old name, so the same lines are there too.
+    assert_eq!(
+        fs::read_to_string(context.work_file(OLD_RAIL_LINES_FILE)).expect("the old name"),
+        text
+    );
     let collection: serde_json::Value = serde_json::from_str(&text).expect("GeoJSON");
     let features = collection["features"].as_array().expect("features");
     assert_eq!(features.len(), 1, "{text}");

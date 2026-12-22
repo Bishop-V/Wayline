@@ -11,6 +11,7 @@ import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapStyle, neighbourhoodFilter } from './map-style';
 import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
+import { loadRailLines } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
@@ -273,21 +274,23 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
 
   function updateTrainLayer() {
     if (!map.getSource(routeId)) return;
-    if (!map.getSource('ctrain')) {
+    if (!map.getSource('rail-lines')) {
       if (!showTrains) return;
-      map.addSource('ctrain', { type: 'geojson', data: asset('ctrain.geojson') });
+      map.addSource('rail-lines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
-        id: 'ctrain-line', type: 'line', source: 'ctrain',
+        id: 'rail-lines', type: 'line', source: 'rail-lines',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 4],
-          'line-color': ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], '#784c78'],
-            ['match', ['get', 'route_short_name'], '201', '#ba2f50', '202', '#255b9f', '#784c78']],
+          'line-color': ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], '#784c78'], '#784c78'],
           'line-opacity': 0.9,
         },
       }, 'active-route-outline');
+      void loadRailLines().then((lines) => {
+        (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(lines);
+      }).catch(() => undefined);
     }
-    map.setLayoutProperty('ctrain-line', 'visibility', showTrains ? 'visible' : 'none');
+    map.setLayoutProperty('rail-lines', 'visibility', showTrains ? 'visible' : 'none');
   }
 
   function addRouteLayer() {
