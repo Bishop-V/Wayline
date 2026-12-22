@@ -37,6 +37,8 @@ To run a public Wayline server with the one `wayline` program, follow [Running a
 
 The [live visual checks](.github/workflows/live-visual.yml) run against the deployed site; run them locally with `npm run test:visual`.
 
+The browser checks run on every pull request against a made-up town (`tests/visual/fixtures`) that `wayline serve` serves from a debug build: search suggestions, the place page photo, the right-click menu, Save to a list, the account menu, Escape and the copy message, at desktop and phone size. Run them with `cargo build -p wayline-server` in `server/`, `WAYLINE_DATA=server npm run build`, then `npm run test:browser`.
+
 ## Documentation
 
 - [Vision](docs/vision.md): what Wayline is for and the principles behind it.

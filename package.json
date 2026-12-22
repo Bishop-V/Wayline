@@ -9,6 +9,7 @@
     "build": "vite build && node scripts/offline-assets.mjs",
     "preview": "vite preview",
     "test:visual": "playwright test --project=visual",
+    "test:browser": "playwright test --config playwright.checks.config.ts",
     "tools:install": "node scripts/install-tools.mjs",
     "data:prepare": "node scripts/prepare-data.mjs",
     "routing": "node scripts/serve-routing.mjs",
