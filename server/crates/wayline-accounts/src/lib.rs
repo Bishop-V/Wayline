@@ -9,6 +9,7 @@ mod attempts;
 mod config;
 mod osm;
 mod password;
+mod picture;
 mod service;
 mod store;
 mod time;
@@ -101,6 +102,8 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::osm_sign_in,
             v1::unlink_osm,
             v1::set_picture,
+            v1::get_picture_image,
+            v1::upload_picture,
         ),
         components(schemas(
             wayline_model::Account,

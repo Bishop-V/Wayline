@@ -21,6 +21,7 @@ use crate::{
     attempts::Attempts,
     osm::{CodeExchange, OsmFailure, OsmServer, OsmUser},
     password::{self, MAXIMUM_PASSWORD, MINIMUM_PASSWORD, browser_length},
+    picture::{self, PictureError},
     store::{
         AccountId, AccountStore, LinkOutcome, OsmLink, Picture, StoreError, StoredAccount,
         StoredSession,
@@ -47,8 +48,12 @@ pub struct AccountView {
     pub osm: Option<OsmView>,
     /// When the account was made, in UTC ISO 8601.
     pub created_at: String,
-    /// Which picture the account shows: `letter` or `osm`. Only its owner sees it.
+    /// Which picture the account shows: `letter`, `osm` or `upload`. Only its owner sees it.
     pub picture: &'static str,
+    /// When the stored picture last changed, in milliseconds since 1970, to tell a new picture
+    /// from a cached one. Absent for the letter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture_version: Option<i64>,
 }
 
 /// A linked OpenStreetMap account as the web app sees it.
@@ -66,10 +71,16 @@ impl From<StoredAccount> for AccountView {
             id: account.id,
             username: account.username,
             has_password: account.password.is_some(),
-            // The OpenStreetMap picture needs a link; unlinking clears the choice anyway.
-            picture: match account.picture {
-                Picture::Osm if account.osm.is_some() => "osm",
+            // The OpenStreetMap picture needs a link; unlinking clears the choice anyway. A
+            // choice with no stored image shows the letter.
+            picture: match (account.picture, account.picture_at) {
+                (Picture::Osm, Some(_)) if account.osm.is_some() => "osm",
+                (Picture::Upload, Some(_)) => "upload",
                 _ => "letter",
+            },
+            picture_version: match account.picture {
+                Picture::Letter => None,
+                Picture::Osm | Picture::Upload => account.picture_at,
             },
             osm: account.osm.map(|link| OsmView {
                 id: link.id,
@@ -92,7 +103,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(status: u16, message: impl Into<Cow<'static, str>>) -> Self {
+    pub(crate) fn new(status: u16, message: impl Into<Cow<'static, str>>) -> Self {
         Self {
             status,
             message: message.into(),
@@ -201,6 +212,21 @@ fn text(body: &Map<String, Value>, key: &str) -> String {
         Some(Value::Bool(flag)) => flag.to_string(),
         _ => String::new(),
     }
+}
+
+fn link_first() -> Refusal {
+    Refusal::new(
+        400,
+        "Link your OpenStreetMap account first to use its picture.",
+    )
+}
+
+/// Prepares a picture off the async threads. `None` when the work itself failed.
+async fn prepare_picture(original: Vec<u8>) -> Result<Vec<u8>, Option<PictureError>> {
+    tokio::task::spawn_blocking(move || picture::prepare(&original))
+        .await
+        .map_err(|_| None)?
+        .map_err(Some)
 }
 
 fn check_username(value: &str) -> Result<String, Refusal> {
@@ -679,32 +705,98 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         Ok(Answer::of(json!({ "account": account })))
     }
 
-    /// `POST picture`: which picture the account shows, `letter` or `osm`. Wayline keeps only
-    /// the choice; the app draws the letter or loads the picture from OpenStreetMap.
+    /// `POST picture`: which picture the account shows, `letter` or `osm`. Choosing `osm`
+    /// copies the picture from the linked OpenStreetMap profile now; choosing it again copies
+    /// it again. The letter keeps no picture at all.
     pub(crate) async fn picture(
         &self,
         session: Option<&Session>,
         body: &Map<String, Value>,
     ) -> Result<Answer, Refusal> {
         let session = Self::require(session)?;
-        let picture = match text(body, "picture").as_str() {
-            "letter" => Picture::Letter,
-            "osm" => Picture::Osm,
+        match text(body, "picture").as_str() {
+            "letter" => {
+                self.store
+                    .set_picture(session.account_id, Picture::Letter, &[], now_ms())
+                    .await?;
+            }
+            "osm" => {
+                let link = self
+                    .store
+                    .account(session.account_id)
+                    .await?
+                    .and_then(|account| account.osm)
+                    .ok_or_else(link_first)?;
+                let original = match self.osm.picture(link.id).await {
+                    Ok(Some(original)) => original,
+                    Ok(None) => {
+                        return Err(Refusal::new(
+                            400,
+                            "Your OpenStreetMap profile has no picture yet. Add one there, then try again.",
+                        ));
+                    }
+                    Err(_) => {
+                        return Err(Refusal::new(
+                            502,
+                            "OpenStreetMap couldn’t send your picture. Try again later.",
+                        ));
+                    }
+                };
+                let image = prepare_picture(original).await.map_err(|_| {
+                    Refusal::new(502, "Your OpenStreetMap picture couldn’t be read.")
+                })?;
+                if !self
+                    .store
+                    .set_picture(session.account_id, Picture::Osm, &image, now_ms())
+                    .await?
+                {
+                    return Err(link_first());
+                }
+            }
             _ => {
                 return Err(Refusal::new(
                     400,
-                    "Choose a letter or your OpenStreetMap picture.",
+                    "Choose the letter or your OpenStreetMap picture, or upload one.",
                 ));
             }
-        };
-        if !self.store.set_picture(session.account_id, picture).await? {
-            return Err(Refusal::new(
-                400,
-                "Link your OpenStreetMap account first to use its picture.",
-            ));
         }
         let account = self.describe(session.account_id).await?;
         Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `POST picture/upload`: a picture the person uploaded, as the request body. It is stored
+    /// only as the server's own small PNG copy, with nothing of the original's metadata.
+    pub(crate) async fn upload_picture(
+        &self,
+        session: Option<&Session>,
+        original: Vec<u8>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let image = prepare_picture(original)
+            .await
+            .map_err(|error| match error {
+                Some(PictureError::TooLarge) => Refusal::new(413, "Pictures can be up to 5 MB."),
+                _ => Refusal::new(400, "Choose a PNG, JPEG, WebP or GIF picture."),
+            })?;
+        self.store
+            .set_picture(session.account_id, Picture::Upload, &image, now_ms())
+            .await?;
+        let account = self.describe(session.account_id).await?;
+        Ok(Answer::of(json!({ "account": account })))
+    }
+
+    /// `GET picture/image`: the signed-in account's own picture and when it changed. Nobody
+    /// else's picture can be read.
+    pub(crate) async fn picture_image(
+        &self,
+        session: Option<&Session>,
+    ) -> Result<Option<(Vec<u8>, i64)>, Refusal> {
+        let session = Self::require(session)?;
+        let account = self.store.account(session.account_id).await?;
+        if account.is_none_or(|account| account.picture == Picture::Letter) {
+            return Ok(None);
+        }
+        Ok(self.store.picture_image(session.account_id).await?)
     }
 
     /// `POST credentials`: turns an OpenStreetMap-only account into a full Wayline account.

@@ -1,11 +1,12 @@
-// The Account dialog: sign in with OpenStreetMap or a username and password, link OpenStreetMap to an account,
-// and turn an OpenStreetMap-only sign-in into a full Wayline account.
+// The Account dialog. Signed out, it holds the sign-in and create-account forms. Signed in, it opens as a small menu
+// under the account button (picture, name, Manage your account, Sign out), and Manage your account turns it into the
+// account settings: picture, OpenStreetMap link, password and deleting the account.
 import './account.css';
 import {
-  addCredentials, changePassword, createAccount, currentAccount, deleteAccount, minimumPassword, setPicture,
-  signInWithPassword, signOutOfAccount, unlinkOsm, type AccountPicture, type WaylineAccount,
+  addCredentials, changePassword, createAccount, currentAccount, deleteAccount, maximumPictureBytes, minimumPassword,
+  pictureTypes, setPicture, signInWithPassword, signOutOfAccount, unlinkOsm, uploadPicture, type WaylineAccount,
 } from './account-api';
-import { drawAccountPicture, forgetOsmPicture, osmProfileUrl } from './account-picture';
+import { drawAccountPicture, osmProfileUrl } from './account-picture';
 import { accountName } from './account-picture-rules';
 import osmLogo from './openstreetmap-logo.svg';
 import { loginAvailable, onSessionChange, signedInUser, signIn as signInToOsm, signOut as signOutOfOsm, testServer } from './osm-api';
@@ -33,10 +34,14 @@ function button(text: string, click: () => void, className = 'text-button') {
 export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonElement) {
   const body = dialog.querySelector<HTMLElement>('.account-body')!;
   const status = dialog.querySelector<HTMLElement>('.account-status')!;
+  const title = dialog.querySelector<HTMLElement>('#account-title')!;
+  const back = dialog.querySelector<HTMLButtonElement>('.account-back')!;
   // Wayline accounts sign in on the main OpenStreetMap server; ?osm=test keeps OpenStreetMap in the browser only.
   const osmAccounts = loginAvailable && !testServer;
   let account: WaylineAccount | null | undefined;
   let mode: 'sign-in' | 'create' = 'sign-in';
+  /** Signed in: the small menu, or the account settings. */
+  let view: 'menu' | 'settings' = 'menu';
 
   const setStatus = (text = '') => { status.textContent = text; };
 
@@ -89,7 +94,6 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
 
   /** Signs out of OpenStreetMap too when the browser's OpenStreetMap sign-in belongs to this account. */
   async function forgetOsm(previous: WaylineAccount | null | undefined) {
-    forgetOsmPicture();
     if (previous?.osm && signedInUser()?.id === previous.osm.id) await signOutOfOsm();
   }
 
@@ -144,18 +148,46 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
         await forgetOsm(current);
         account = null;
         mode = 'sign-in';
+        dialog.close();
         render();
       }, (error: unknown) => setStatus(message(error)));
-    }, 'text-button account-sign-out');
+    }, 'account-menu-row');
   }
 
-  /** Who is signed in, with the account's picture. */
-  function who(current: WaylineAccount, text: string) {
-    const head = element('div', 'account-who');
+  function openSettings() {
+    view = 'settings';
+    setStatus('');
+    render();
+    placeDialog();
+    body.querySelector<HTMLElement>('button, a, summary')?.focus();
+  }
+
+  /** The signed-in menu: picture, name, Manage your account and Sign out, like a map app's account menu. */
+  function menu(current: WaylineAccount) {
+    const card = element('div', 'account-card');
+    const pictureWrap = element('div', 'account-card-picture');
     const picture = element('span', 'account-picture-large');
     drawAccountPicture(picture, current);
-    head.append(picture, element('p', '', text));
-    return head;
+    const edit = element('button', 'account-picture-edit');
+    edit.type = 'button';
+    edit.setAttribute('aria-label', 'Change picture');
+    edit.dataset.tooltip = 'Change picture';
+    edit.append(icon('pencil'));
+    edit.addEventListener('click', openSettings);
+    pictureWrap.append(picture, edit);
+    const names = element('div', 'account-card-names');
+    names.append(element('p', 'account-card-name', accountName(current)));
+    names.append(element('p', 'account-card-handle', current.username
+      ? `@${current.username}` : 'Signed in with OpenStreetMap'));
+    card.append(pictureWrap, names);
+    const manage = button('Manage your account', openSettings, 'account-manage');
+    const signOut = signOutButton(current);
+    signOut.prepend(icon('log-out'));
+    const privacy = button('Privacy', () => {
+      dialog.close();
+      document.querySelector<HTMLElement>('[data-about]')?.click();
+    }, 'text-button account-privacy');
+    return [card, manage, signOut, privacy];
   }
 
   /** The linked OpenStreetMap account: the logo and name link to its profile on openstreetmap.org. */
@@ -175,92 +207,116 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     return link;
   }
 
-  /** The picture choice, on servers that keep it: the older Node accounts service sends no `picture`. */
+  /** Runs a picture change, keeping the section from a second press until it's done. */
+  function changePicture(section: HTMLElement, run: () => Promise<WaylineAccount | null>) {
+    section.inert = true;
+    setStatus('');
+    run().then((result) => {
+      account = result;
+      render();
+    }, (error: unknown) => {
+      section.inert = false;
+      setStatus(message(error));
+    });
+  }
+
+  /** The picture: upload one, copy the OpenStreetMap one, or go back to the letter. Older servers keep none. */
   function pictureSection(current: WaylineAccount): HTMLElement[] {
     if (current.picture === undefined) return [];
-    const section = element('fieldset', 'account-section account-picture-choice');
-    section.append(element('legend', '', 'Picture'));
-    const choices: [AccountPicture, string][] = [['letter', 'First letter of your name'], ['osm', 'Your OpenStreetMap picture']];
-    const chosen = current.osm && current.picture === 'osm' ? 'osm' : 'letter';
-    for (const [value, label] of choices) {
-      const row = element('label', 'account-choice');
-      const input = element('input');
-      input.type = 'radio';
-      input.name = 'account-picture';
-      input.value = value;
-      input.checked = value === chosen;
-      input.disabled = value === 'osm' && !current.osm;
-      input.addEventListener('change', () => {
-        if (!input.checked) return;
-        section.inert = true;
-        setStatus('');
-        // Picking the OpenStreetMap picture again looks it up again, in case it just changed there.
-        forgetOsmPicture();
-        setPicture(value).then((result) => {
-          account = result;
-          render();
-        }, (error: unknown) => {
-          section.inert = false;
-          setStatus(message(error));
-          render();
-        });
-      });
-      row.append(input, document.createTextNode(` ${label}`));
-      section.append(row);
+    const section = element('section', 'account-section account-picture-settings');
+    const preview = element('span', 'account-picture-large');
+    drawAccountPicture(preview, current);
+    const actions = element('div', 'account-picture-actions');
+    const file = element('input');
+    file.type = 'file';
+    file.accept = pictureTypes.join(',');
+    file.hidden = true;
+    file.addEventListener('change', () => {
+      const chosen = file.files?.[0];
+      file.value = '';
+      if (!chosen) return;
+      if (!pictureTypes.includes(chosen.type)) {
+        setStatus('Choose a PNG, JPEG, WebP or GIF picture.');
+        return;
+      }
+      if (chosen.size > maximumPictureBytes) {
+        setStatus('Pictures can be up to 5 MB.');
+        return;
+      }
+      changePicture(section, () => uploadPicture(chosen));
+    });
+    actions.append(file, button('Upload a picture', () => file.click()));
+    if (current.osm) {
+      actions.append(button(current.picture === 'osm' ? 'Get your OpenStreetMap picture again' : 'Use your OpenStreetMap picture',
+        () => changePicture(section, () => setPicture('osm'))));
     }
-    section.append(element('p', 'account-note', current.osm
-      ? 'Only you see your picture. Wayline keeps just this choice. Your OpenStreetMap picture loads from OpenStreetMap, and changes when you change it there.'
-      : 'Only you see your picture. Link OpenStreetMap to use the picture from your profile there.'));
+    if (current.picture !== 'letter') {
+      actions.append(button('Remove picture', () => changePicture(section, () => setPicture('letter'))));
+    }
+    const row = element('div', 'account-picture-row');
+    row.append(preview, actions);
+    section.append(element('h3', '', 'Picture'), row,
+      element('p', 'account-note', 'Only you can see your picture. Wayline keeps its own small copy, without any details from the original file.'));
     return [section];
   }
 
-  function osmOnly(current: WaylineAccount) {
-    const port = element('section', 'account-section');
-    port.append(
-      element('h3', '', 'Make it a Wayline account'),
-      element('p', '', 'Add a username and password so you can also sign in without OpenStreetMap. It stays the same account, and OpenStreetMap stays linked.'),
-      form([username('username'), newPassword()], 'Add username and password',
-        ({ username: name, password }) => addCredentials(name, password),
-        () => setStatus('Your account now has a username and password.')),
-    );
-    const osm = element('section', 'account-section');
-    osm.append(element('h3', '', 'OpenStreetMap'));
-    if (current.osm) osm.append(osmProfile(current.osm.name), element('p', '', 'You sign in with it and edit places.'));
-    return [
-      who(current, `Signed in with OpenStreetMap as ${current.osm?.name ?? 'your OpenStreetMap account'}.`),
-      osm, ...pictureSection(current), port, signOutButton(current), deleteSection(current),
-    ];
-  }
-
-  function full(current: WaylineAccount) {
+  function osmSection(current: WaylineAccount) {
     const osm = element('section', 'account-section');
     osm.append(element('h3', '', 'OpenStreetMap'));
     if (current.osm) {
       osm.append(osmProfile(current.osm.name));
       const line = element('p', '', 'You can sign in with it and edit places. ');
-      line.append(button('Unlink', () => {
-        setStatus('');
-        unlinkOsm().then(async (result) => {
-          await forgetOsm(current);
-          account = result;
-          render();
-        }, (error: unknown) => setStatus(message(error)));
-      }));
+      if (current.username) {
+        line.append(button('Unlink', () => {
+          setStatus('');
+          unlinkOsm().then(async (result) => {
+            await forgetOsm(current);
+            account = result;
+            render();
+          }, (error: unknown) => setStatus(message(error)));
+        }));
+      }
       osm.append(line);
     } else if (osmAccounts) {
       osm.append(element('p', '', 'Link your OpenStreetMap account to sign in with it and to edit places.'), osmButton('Link OpenStreetMap', true));
     } else {
       osm.append(element('p', '', 'Linking OpenStreetMap isn’t available on this server.'));
     }
-    const password = element('details', 'account-section');
-    password.append(element('summary', '', 'Change password'),
-      form([currentPassword('Current password'), newPassword('New password')], 'Change password',
-        ({ current: old, password: next }) => changePassword(old, next),
-        () => setStatus('Your password is changed, and other devices are signed out.')));
-    return [
-      who(current, `Signed in as ${current.username}.`),
-      osm, ...pictureSection(current), password, signOutButton(current), deleteSection(current),
-    ];
+    return osm;
+  }
+
+  /** Account settings: picture, OpenStreetMap, password, deleting the account. */
+  function settings(current: WaylineAccount) {
+    const parts: HTMLElement[] = [...pictureSection(current), osmSection(current)];
+    if (current.username) {
+      const password = element('details', 'account-section');
+      password.append(element('summary', '', 'Change password'),
+        form([currentPassword('Current password'), newPassword('New password')], 'Change password',
+          ({ current: old, password: next }) => changePassword(old, next),
+          () => setStatus('Your password is changed, and other devices are signed out.')));
+      parts.push(password);
+    } else {
+      const port = element('details', 'account-section');
+      port.append(
+        element('summary', '', 'Add a username and password'),
+        element('p', '', 'So you can also sign in without OpenStreetMap. It stays the same account, and OpenStreetMap stays linked.'),
+        form([username('username'), newPassword()], 'Add username and password',
+          ({ username: name, password }) => addCredentials(name, password),
+          () => setStatus('Your account now has a username and password.')),
+      );
+      parts.push(port);
+    }
+    parts.push(deleteSection(current));
+    return parts;
+  }
+
+  /** The menu sits under the account button; everything else sits in the middle of the window. */
+  function placeDialog() {
+    const where = account && view === 'menu' ? 'menu' : 'centre';
+    dialog.dataset.view = where;
+    back.hidden = !(account && view === 'settings');
+    title.textContent = !account ? (mode === 'create' ? 'Create an account' : 'Sign in') : view === 'settings' ? 'Your account' : 'Account';
+    title.classList.toggle('sr-only', where === 'menu');
   }
 
   function renderButton() {
@@ -287,8 +343,8 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     renderButton();
     if (account === undefined) body.replaceChildren(element('p', 'muted', 'Loading your account…'));
     else if (account === null) body.replaceChildren(...signedOut());
-    else if (!account.username) body.replaceChildren(...osmOnly(account));
-    else body.replaceChildren(...full(account));
+    else body.replaceChildren(...(view === 'menu' ? menu(account) : settings(account)));
+    placeDialog();
   }
 
   async function refresh() {
@@ -317,6 +373,17 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     setStatus('');
     if (app) app.inert = false;
   });
+  back.addEventListener('click', () => {
+    view = 'menu';
+    setStatus('');
+    render();
+    body.querySelector<HTMLElement>('.account-manage')?.focus();
+  });
+  // A press outside the menu closes it, as a menu does. The map is inert meanwhile, so the press lands on the page.
+  document.addEventListener('pointerdown', (event) => {
+    if (dialog.open && dialog.dataset.view === 'menu' && !dialog.contains(event.target as Node)
+      && !topButton.contains(event.target as Node)) dialog.close();
+  });
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
@@ -326,6 +393,11 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   void refresh();
 
   return function openAccount() {
+    if (dialog.open) {
+      dialog.close();
+      return;
+    }
+    view = 'menu';
     render();
     if (app) app.inert = true;
     dialog.show();

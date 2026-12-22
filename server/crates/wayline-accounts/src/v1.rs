@@ -61,6 +61,10 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         .route("/account/password", post(change_password::<S, O>))
         .route("/account/picture", put(set_picture::<S, O>))
         .route(
+            "/account/picture/image",
+            get(get_picture_image::<S, O>).put(upload_picture::<S, O>),
+        )
+        .route(
             "/account/osm",
             post(osm_sign_in::<S, O>).delete(unlink_osm::<S, O>),
         )
@@ -226,8 +230,10 @@ fn map_account(value: &Value) -> Option<Account> {
     let created_at = value.get("createdAt")?.as_str()?.to_owned();
     let picture = match value.get("picture").and_then(Value::as_str) {
         Some("osm") => AccountPicture::Osm,
+        Some("upload") => AccountPicture::Upload,
         _ => AccountPicture::Letter,
     };
+    let picture_version = value.get("pictureVersion").and_then(Value::as_i64);
     Some(Account {
         id,
         username,
@@ -235,6 +241,7 @@ fn map_account(value: &Value) -> Option<Account> {
         osm,
         created_at,
         picture,
+        picture_version,
     })
 }
 
@@ -704,9 +711,9 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
 
 /// Choose the account's picture
 ///
-/// Sets which picture the signed-in account shows: its letter, or the picture on its linked
-/// OpenStreetMap profile. The server keeps only this choice, never an image, and the account
-/// is shown to nobody but its owner.
+/// Sets which picture the signed-in account shows: its letter, or a copy of the picture on its
+/// linked OpenStreetMap profile, which the server fetches now. The letter keeps no picture, and
+/// the account is shown to nobody but its owner. Uploads go to `PUT /account/picture/image`.
 #[utoipa::path(
     put,
     path = "/api/wayline/v1/account/picture",
@@ -714,10 +721,11 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
     request_body = SetPictureRequest,
     responses(
         (status = 200, description = "Picture chosen", body = AccountState),
-        (status = 400, description = "Malformed body, or `osm` without a linked OpenStreetMap account", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "Malformed body, `osm` without a linked OpenStreetMap account or with no picture there, or `upload`", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+        (status = 502, description = "OpenStreetMap couldn't send the picture", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
@@ -734,6 +742,7 @@ pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
     let picture = match req.picture {
         AccountPicture::Letter => "letter",
         AccountPicture::Osm => "osm",
+        AccountPicture::Upload => "upload",
     };
     let fields = json_map([("picture", Value::String(picture.to_owned()))]);
     let answer = service
@@ -750,4 +759,86 @@ pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
             service.cookie_path(),
         ),
     )
+}
+
+/// Read the account's picture
+///
+/// The signed-in account's own picture, as the server's PNG copy. Nobody else's picture can be
+/// read. `404` when the account shows its letter.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/account/picture/image",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "The picture", content_type = "image/png", body = Vec<u8>),
+        (status = 304, description = "Unchanged since the `ETag` sent in `If-None-Match`"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "The account shows its letter", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn get_picture_image<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    match service
+        .picture_image(session.as_ref())
+        .await
+        .map_err(problem_from_refusal)?
+    {
+        Some((image, changed_at)) => Ok(crate::web::picture_response(image, changed_at, &headers)),
+        None => Err(ApiProblem(Problem::of(ProblemKind::NotFound))),
+    }
+}
+
+/// Upload a picture for the account
+///
+/// The body is the picture itself, sent as `image/png`, `image/jpeg`, `image/webp` or
+/// `image/gif`, up to 5 MB. The server keeps only its own copy: turned upright, cropped square,
+/// at most 256 pixels, as PNG, with none of the original's metadata.
+#[utoipa::path(
+    put,
+    path = "/api/wayline/v1/account/picture/image",
+    tag = "accounts",
+    request_body(content = Vec<u8>, content_type = "image/png", description = "The picture: PNG, JPEG, WebP or GIF"),
+    responses(
+        (status = 200, description = "Picture stored", body = AccountState),
+        (status = 400, description = "Not a picture that can be read", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be a picture type, from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Larger than 5 MB", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn upload_picture<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    if !crate::web::is_picture_type(&headers) {
+        return Err(ApiProblem(
+            Problem::of(ProblemKind::Forbidden).with_detail("That request was refused."),
+        ));
+    }
+    let bytes = to_bytes(body, crate::picture::MAX_PICTURE_BYTES + 1)
+        .await
+        .map_err(|_| {
+            ApiProblem(
+                Problem::of(ProblemKind::TooLarge).with_detail("Pictures can be up to 5 MB."),
+            )
+        })?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let answer = service
+        .upload_picture(session.as_ref(), bytes.to_vec())
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(StatusCode::OK, &state, None)
 }

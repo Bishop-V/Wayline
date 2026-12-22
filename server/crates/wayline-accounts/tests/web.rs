@@ -66,6 +66,21 @@ impl OsmServer for Shared {
             _ => Err(OsmFailure::NoDetails),
         }
     }
+
+    /// Bo has a profile picture; nobody else does.
+    async fn picture(&self, osm_id: i64) -> Result<Option<Vec<u8>>, OsmFailure> {
+        Ok((osm_id == 202).then(|| png(600, 400)))
+    }
+}
+
+/// A PNG of one colour, `width` by `height`.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbaImage::from_pixel(width, height, image::Rgba([30, 120, 200, 255]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .expect("a PNG");
+    out.into_inner()
 }
 
 struct Site {
@@ -149,6 +164,41 @@ struct Reply {
 }
 
 impl Browser {
+    /// Sends `bytes` as the body, with `content_type`, and answers the status and the body.
+    async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        content_type: Option<&str>,
+        bytes: Vec<u8>,
+    ) -> (u16, Vec<u8>, Option<String>) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(format!("/api/account/{path}"));
+        if let Some(content_type) = content_type {
+            request = request.header(header::CONTENT_TYPE, content_type);
+        }
+        if !self.cookie.is_empty() {
+            request = request.header(header::COOKIE, &self.cookie);
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::from(bytes)).expect("a request"))
+            .await
+            .expect("an answer");
+        let status = response.status().as_u16();
+        let kind = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body");
+        (status, body.to_vec(), kind)
+    }
+
     async fn get(&mut self, path: &str) -> Reply {
         self.send(path, None, &[]).await
     }
@@ -484,12 +534,29 @@ async fn an_account_can_link_openstreetmap_folding_in_an_openstreetmap_only_acco
     assert_eq!(editing.body["token"], "token-code-ada");
     assert_eq!(editing.body["account"]["osm"], Value::Null);
 
-    // A linked account can show its OpenStreetMap picture; Wayline keeps only the choice.
+    // A linked account can show a copy of its OpenStreetMap picture, kept on the server.
     assert_eq!(linked.body["account"]["picture"], "letter");
+    assert_eq!(
+        call.raw("GET", "picture/image", None, Vec::new()).await.0,
+        404
+    );
     let chosen = call.post("picture", json!({ "picture": "osm" })).await;
     assert_eq!(chosen.status, 200);
     assert_eq!(chosen.body["account"]["picture"], "osm");
+    assert!(chosen.body["account"]["pictureVersion"].is_i64());
     assert_eq!(call.get("me").await.body["account"]["picture"], "osm");
+    let (status, image, kind) = call.raw("GET", "picture/image", None, Vec::new()).await;
+    assert_eq!((status, kind.as_deref()), (200, Some("image/png")));
+    let stored = image::load_from_memory(&image).expect("a picture");
+    assert_eq!((stored.width(), stored.height()), (256, 256));
+    // Nobody else can read it.
+    assert_eq!(
+        site.browser()
+            .raw("GET", "picture/image", None, Vec::new())
+            .await
+            .0,
+        401
+    );
     let refused = thief.post("picture", json!({ "picture": "osm" })).await;
     assert_eq!(refused.status, 400);
     assert_eq!(
@@ -503,6 +570,10 @@ async fn an_account_can_link_openstreetmap_folding_in_an_openstreetmap_only_acco
     let unlinked = call.post("osm/unlink", json!({})).await;
     assert_eq!(unlinked.body["account"]["osm"], Value::Null);
     assert_eq!(unlinked.body["account"]["picture"], "letter");
+    assert_eq!(
+        call.raw("GET", "picture/image", None, Vec::new()).await.0,
+        404
+    );
     assert_eq!(
         site.browser().post("osm", osm("code-bo")).await.body["account"]["username"],
         Value::Null
@@ -837,4 +908,91 @@ async fn a_file_from_the_node_service_works_unchanged() {
     if let Some(folder) = path.parent() {
         let _ = std::fs::remove_dir_all(folder);
     }
+}
+
+#[tokio::test]
+async fn pictures_can_be_uploaded_and_come_back_small_and_square() {
+    let site = Site::new().await;
+    let mut call = site.browser();
+    assert_eq!(
+        call.raw("POST", "picture/upload", Some("image/png"), png(10, 10))
+            .await
+            .0,
+        401
+    );
+    call.post(
+        "register",
+        json!({ "username": "dana", "password": PASSWORD }),
+    )
+    .await;
+
+    // Only picture types, so a form on another site can't send one.
+    assert_eq!(
+        call.raw("POST", "picture/upload", Some("text/plain"), png(10, 10))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        call.raw(
+            "POST",
+            "picture/upload",
+            Some("image/png"),
+            b"not a picture".to_vec()
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        call.raw(
+            "POST",
+            "picture/upload",
+            Some("image/png"),
+            vec![0; 5 * 1024 * 1024 + 10]
+        )
+        .await
+        .0,
+        413
+    );
+
+    let (status, body, _) = call
+        .raw("POST", "picture/upload", Some("image/png"), png(900, 300))
+        .await;
+    assert_eq!(status, 200);
+    let body: Value = serde_json::from_slice(&body).expect("JSON");
+    assert_eq!(body["account"]["picture"], "upload");
+    let (status, image, _) = call.raw("GET", "picture/image", None, Vec::new()).await;
+    assert_eq!(status, 200);
+    let stored = image::load_from_memory(&image).expect("a picture");
+    assert_eq!((stored.width(), stored.height()), (256, 256));
+
+    // An account with no OpenStreetMap picture is told so; the letter drops the upload.
+    assert_eq!(
+        call.post("picture", json!({ "picture": "upload" }))
+            .await
+            .status,
+        400
+    );
+    let letter = call.post("picture", json!({ "picture": "letter" })).await;
+    assert_eq!(letter.body["account"]["picture"], "letter");
+    assert!(letter.body["account"].get("pictureVersion").is_none());
+    assert_eq!(
+        call.raw("GET", "picture/image", None, Vec::new()).await.0,
+        404
+    );
+}
+
+#[tokio::test]
+async fn an_openstreetmap_profile_with_no_picture_is_reported() {
+    let site = Site::new().await;
+    let mut call = site.browser();
+    call.post("osm", osm("code-ada")).await;
+    let refused = call.post("picture", json!({ "picture": "osm" })).await;
+    assert_eq!(refused.status, 400);
+    assert!(
+        refused.body["error"]
+            .as_str()
+            .is_some_and(|text| text.contains("no picture yet"))
+    );
 }

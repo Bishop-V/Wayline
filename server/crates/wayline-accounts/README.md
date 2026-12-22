@@ -19,7 +19,9 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `POST /account/password` | A new password; signs out the account's other browsers |
 | `POST /account/osm` | Finishes an OpenStreetMap sign-in, or links OpenStreetMap to the signed-in account when the body says `"link": true` |
 | `DELETE /account/osm` | Unlinks OpenStreetMap from an account that has a password |
-| `PUT /account/picture` | Chooses the account's picture: `letter`, or `osm` for the linked OpenStreetMap profile's picture |
+| `PUT /account/picture` | Chooses the account's picture: `letter`, or `osm` to copy the linked OpenStreetMap profile's picture now |
+| `GET /account/picture/image` | The account's own picture (PNG), to its owner only |
+| `PUT /account/picture/image` | Uploads a picture: PNG, JPEG, WebP or GIF, up to 5 MB, sent as the body with its picture type |
 
 Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body).
 
@@ -36,6 +38,8 @@ The server also mounts `Accounts::legacy_routes` at the web app's old paths, thr
 | `POST /api/account/password` | A new password; signs out the account's other browsers |
 | `POST /api/account/delete` | Deletes the account |
 | `POST /api/account/picture` | Chooses the account's picture, `letter` or `osm` |
+| `POST /api/account/picture/upload` | Uploads a picture, sent as the body with its picture type |
+| `GET /api/account/picture/image` | The account's own picture (PNG), to its owner only |
 
 Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, which the web app looks for. Refusals carry `{"error": "words to show"}`, not a problem body. Every `POST` must be sent as `application/json` and not from another site.
 
@@ -54,7 +58,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 
 ## Storage
 
-`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. Version 2 adds `accounts.picture`: `NULL` for the account's letter, `osm` for its OpenStreetMap picture. Only the choice is stored; the web app draws the letter and loads the OpenStreetMap picture itself, and linking or unlinking OpenStreetMap clears it. The OpenStreetMap picture is set in one statement that checks for the link, so an unlink from another browser can't leave it behind. The file's schema version is SQLite's `user_version`: at start the store applies, in one transaction, each step in `MIGRATIONS` the file hasn't had, and refuses a file made by a newer program. A change to the tables is a new step at the end of that list, never an edit to a released one, and goes in the server's [changelog](../../CHANGELOG.md). Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
+`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. Version 2 adds `accounts.picture`: `NULL` for the account's letter, `osm` or `upload`. Version 3 adds `account_pictures`, one PNG per account that has a picture, deleted with the account. `picture.rs` makes that PNG from whatever came in: decoded within size limits, turned upright, cropped square, at most 256 pixels, written anew, so no metadata survives. The OpenStreetMap picture is copied through the shared HTTP client from the public profile, following redirects only to openstreetmap.org, its picture storage or Gravatar, over HTTPS. It is set in one transaction that checks for the link, so an unlink from another browser can't leave it behind, and linking or unlinking OpenStreetMap drops it. The letter keeps no image. The file's schema version is SQLite's `user_version`: at start the store applies, in one transaction, each step in `MIGRATIONS` the file hasn't had, and refuses a file made by a newer program. A change to the tables is a new step at the end of that list, never an edit to a released one, and goes in the server's [changelog](../../CHANGELOG.md). Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
 
 ## Limits
 
@@ -67,7 +71,7 @@ The same limits as the Node service: 30 failed sign-ins per visitor and 10 per u
 
 ## Depends on
 
-`wayline-kit`, `wayline-model`, axum, utoipa, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, serde_json and tokio.
+`wayline-kit`, `wayline-model`, axum, utoipa, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, image (PNG, JPEG, WebP and GIF only), url, serde_json and tokio.
 
 ## Settings
 

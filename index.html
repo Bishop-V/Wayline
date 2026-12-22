@@ -438,7 +438,7 @@
       </div>
     </dialog>
     <dialog id="account" class="account" aria-labelledby="account-title">
-      <div class="dialog-head"><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>
+      <div class="dialog-head"><button type="button" class="icon-button account-back" aria-label="Back" hidden><i data-lucide="arrow-left"></i></button><h2 id="account-title">Account</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close account"><i data-lucide="x"></i></button></form></div>
       <div class="account-body"></div>
       <p class="account-status" role="status"></p>
     </dialog>
@@ -448,7 +448,7 @@
       <p id="map-provenance" hidden></p>
       <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
       <p>MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
-      <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, the name and number of any OpenStreetMap account you link, and whether your account shows its first letter or your OpenStreetMap picture. It doesn’t keep your OpenStreetMap password or sign-in, or any picture. Only you see your account’s picture. If you choose your OpenStreetMap picture, your browser asks OpenStreetMap for your public profile and loads the picture from where OpenStreetMap keeps it.</p>
+      <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, the name and number of any OpenStreetMap account you link, and your account’s picture if you choose one: a small copy the server makes of a picture you upload or of your OpenStreetMap profile’s picture, without any details from the original file. Only you can see it, and it goes when you remove it or delete your account. The server doesn’t keep your OpenStreetMap password or sign-in.</p>
       <p>OpenStreetMap and its magnifying-glass logo are trademarks of the OpenStreetMap Foundation. Wayline isn’t endorsed by or affiliated with the OpenStreetMap Foundation.</p>
       <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. Search suggestions for this area run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Searches for places beyond this area go to this site’s server, which asks <a href="https://photon.komoot.io/">Photon</a> with only the search words and a rounded map position, never your IP address. Weather requests use the approximate map center.</p>
       <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>

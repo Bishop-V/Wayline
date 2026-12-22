@@ -39,23 +39,31 @@ pub struct Account {
     /// Which picture the account shows. Only the account's owner sees it.
     #[serde(default)]
     pub picture: AccountPicture,
+    /// When the stored picture last changed, in milliseconds since 1970, to tell a new picture
+    /// from a cached one. Absent for the letter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_version: Option<i64>,
 }
 
-/// Which picture an account shows. The server keeps only this choice, never an image.
+/// Which picture an account shows. A picture other than the letter is kept on the server as
+/// its own small PNG copy, with no metadata, and served only to the account's owner.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountPicture {
     /// The first letter of the account's name, drawn by the app.
     #[default]
     Letter,
-    /// The picture on the linked OpenStreetMap profile, which the app loads from OpenStreetMap.
+    /// A copy of the picture on the linked OpenStreetMap profile, made when it was chosen.
     Osm,
+    /// A picture the owner uploaded.
+    Upload,
 }
 
-/// Request body for choosing the account's picture.
+/// Request body for choosing the account's picture. Uploads go to `PUT /account/picture/image`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct SetPictureRequest {
-    /// The picture to show. `osm` needs a linked OpenStreetMap account.
+    /// `letter`, or `osm` to copy the linked OpenStreetMap profile's picture now. `osm` needs
+    /// a linked OpenStreetMap account.
     pub picture: AccountPicture,
 }
 

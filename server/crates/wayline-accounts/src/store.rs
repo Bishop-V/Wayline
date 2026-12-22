@@ -31,6 +31,8 @@ pub struct StoredAccount {
     pub osm: Option<OsmLink>,
     /// The picture the account shows.
     pub picture: Picture,
+    /// When the stored picture last changed, in milliseconds since 1970 (UTC), if one is stored.
+    pub picture_at: Option<i64>,
 }
 
 /// Which picture an account shows. Wayline keeps only this choice, never an image.
@@ -39,8 +41,10 @@ pub enum Picture {
     /// The first letter of the account's name, drawn by the app.
     #[default]
     Letter,
-    /// The picture on the linked OpenStreetMap profile, which the app loads from OpenStreetMap.
+    /// A copy of the picture on the linked OpenStreetMap profile, made when it was chosen.
     Osm,
+    /// A picture the person uploaded.
+    Upload,
 }
 
 impl Picture {
@@ -49,12 +53,14 @@ impl Picture {
         match self {
             Self::Letter => None,
             Self::Osm => Some("osm"),
+            Self::Upload => Some("upload"),
         }
     }
 
     fn read(value: Option<&str>) -> Self {
         match value {
             Some("osm") => Self::Osm,
+            Some("upload") => Self::Upload,
             _ => Self::Letter,
         }
     }
@@ -177,13 +183,22 @@ pub trait AccountStore: Send + Sync + 'static {
     fn rename_osm(&self, osm: &OsmLink) -> impl Future<Output = StoreResult<()>> + Send;
     /// Removes an account's OpenStreetMap link, and its OpenStreetMap picture with it.
     fn unlink_osm(&self, id: AccountId) -> impl Future<Output = StoreResult<()>> + Send;
-    /// Records which picture an account shows, in one step. The OpenStreetMap picture is
-    /// recorded only while the account has an OpenStreetMap link; answers whether it was.
+    /// Records which picture an account shows, with the prepared image for an OpenStreetMap
+    /// or uploaded picture, in one step. The letter keeps no image. The OpenStreetMap picture
+    /// is recorded only while the account has an OpenStreetMap link; answers whether the
+    /// choice was recorded.
     fn set_picture(
         &self,
         id: AccountId,
         picture: Picture,
+        image: &[u8],
+        now: i64,
     ) -> impl Future<Output = StoreResult<bool>> + Send;
+    /// The account's stored picture (a PNG) and when it last changed.
+    fn picture_image(
+        &self,
+        id: AccountId,
+    ) -> impl Future<Output = StoreResult<Option<(Vec<u8>, i64)>>> + Send;
     /// The session with this cookie hash.
     fn session(
         &self,
@@ -262,10 +277,22 @@ const MIGRATIONS: &[Migration] = &[
         statements: &["ALTER TABLE accounts ADD COLUMN picture TEXT"],
         record: "PRAGMA user_version = 2",
     },
+    Migration {
+        version: 3,
+        // The picture an account shows when it isn't the letter: a PNG the server made from an
+        // upload or from the OpenStreetMap profile's picture, at most 256 pixels square and with
+        // no metadata. It goes with the account.
+        statements: &["CREATE TABLE IF NOT EXISTS account_pictures (
+        account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        image BLOB NOT NULL,
+        updated_at INTEGER NOT NULL
+    )"],
+        record: "PRAGMA user_version = 3",
+    },
 ];
 
 /// The schema version this program writes: the last step's.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
 /// from the start, so two servers starting at once take turns. Refuses a file made by a newer
@@ -307,11 +334,33 @@ async fn apply_missing(connection: &mut sqlx::SqliteConnection) -> anyhow::Resul
 macro_rules! account_where {
     ($clause:literal) => {
         concat!(
-            "SELECT a.id, a.username, a.password, a.created_at, a.picture, l.osm_id, l.osm_name
-    FROM accounts a LEFT JOIN osm_links l ON l.account_id = a.id WHERE ",
+            "SELECT a.id, a.username, a.password, a.created_at, a.picture, p.updated_at AS picture_at,
+    l.osm_id, l.osm_name
+    FROM accounts a LEFT JOIN osm_links l ON l.account_id = a.id
+    LEFT JOIN account_pictures p ON p.account_id = a.id WHERE ",
             $clause
         )
     };
+}
+
+/// Goes back to the letter if the account shows its OpenStreetMap picture, and drops that copy.
+async fn forget_osm_picture(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: AccountId,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM account_pictures WHERE account_id = ?
+    AND EXISTS (SELECT 1 FROM accounts WHERE id = ? AND picture = 'osm')",
+    )
+    .bind(id)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ? AND picture = 'osm'")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 /// Accounts in one SQLite file.
@@ -382,6 +431,7 @@ fn read_account(row: &sqlx::sqlite::SqliteRow) -> Result<StoredAccount, sqlx::Er
     let osm_id: Option<i64> = row.try_get("osm_id")?;
     let osm_name: Option<String> = row.try_get("osm_name")?;
     let picture: Option<String> = row.try_get("picture")?;
+    let picture_at: Option<i64> = row.try_get("picture_at")?;
     Ok(StoredAccount {
         id: row.try_get("id")?,
         username: row.try_get("username")?,
@@ -392,6 +442,7 @@ fn read_account(row: &sqlx::sqlite::SqliteRow) -> Result<StoredAccount, sqlx::Er
             name: osm_name.unwrap_or_default(),
         }),
         picture: Picture::read(picture.as_deref()),
+        picture_at,
     })
 }
 
@@ -524,12 +575,9 @@ impl AccountStore for SqliteStore {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        // A new link starts from the letter, so a choice left from an earlier link (or from
-        // a service that didn't clear it) never shows another account's picture unasked.
-        sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // An OpenStreetMap picture left from an earlier link (or from a service that didn't
+        // clear it) is that account's, so a new link goes back to the letter. An upload stays.
+        forget_osm_picture(&mut tx, id).await?;
         tx.commit().await?;
         Ok(LinkOutcome::Linked)
     }
@@ -549,24 +597,22 @@ impl AccountStore for SqliteStore {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ? AND picture = 'osm'")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        forget_osm_picture(&mut tx, id).await?;
         tx.commit().await?;
         Ok(())
     }
 
-    async fn set_picture(&self, id: AccountId, picture: Picture) -> StoreResult<bool> {
-        // One statement, so an unlink from another browser can't slip in between a check and
+    async fn set_picture(
+        &self,
+        id: AccountId,
+        picture: Picture,
+        image: &[u8],
+        now: i64,
+    ) -> StoreResult<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        // One transaction, so an unlink from another browser can't slip in between a check and
         // the write and leave the OpenStreetMap picture chosen with no link.
-        let done = match picture {
-            Picture::Letter => {
-                sqlx::query("UPDATE accounts SET picture = NULL WHERE id = ?")
-                    .bind(id)
-                    .execute(&self.pool)
-                    .await?
-            }
+        let chosen = match picture {
             Picture::Osm => {
                 sqlx::query(
                     "UPDATE accounts SET picture = ? WHERE id = ?
@@ -575,11 +621,51 @@ impl AccountStore for SqliteStore {
                 .bind(picture.stored())
                 .bind(id)
                 .bind(id)
-                .execute(&self.pool)
+                .execute(&mut *tx)
                 .await?
             }
+            Picture::Letter | Picture::Upload => {
+                sqlx::query("UPDATE accounts SET picture = ? WHERE id = ?")
+                    .bind(picture.stored())
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?
+            }
         };
-        Ok(done.rows_affected() > 0)
+        if chosen.rows_affected() == 0 {
+            return Ok(false);
+        }
+        if picture == Picture::Letter {
+            sqlx::query("DELETE FROM account_pictures WHERE account_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO account_pictures (account_id, image, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT (account_id) DO UPDATE SET image = excluded.image, updated_at = excluded.updated_at",
+            )
+            .bind(id)
+            .bind(image)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn picture_image(&self, id: AccountId) -> StoreResult<Option<(Vec<u8>, i64)>> {
+        let row =
+            sqlx::query("SELECT image, updated_at FROM account_pictures WHERE account_id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row
+            .map(|row| -> Result<(Vec<u8>, i64), sqlx::Error> {
+                Ok((row.try_get("image")?, row.try_get("updated_at")?))
+            })
+            .transpose()?)
     }
 
     async fn session(&self, hash: &str) -> StoreResult<Option<StoredSession>> {
@@ -748,30 +834,50 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_openstreetmap_picture_needs_a_link_and_a_new_link_starts_from_the_letter() {
+    async fn pictures_follow_the_choice_and_the_openstreetmap_link() {
         let store = SqliteStore::in_memory().await.expect("a store");
         let id = store.create("ada", "hash", 1).await.expect("an account");
-        let picture = |store: &SqliteStore| {
+        let state = |store: &SqliteStore| {
             let store = store.clone();
             async move {
-                store
-                    .account(id)
+                let account = store.account(id).await.expect("read").expect("found");
+                let image = store
+                    .picture_image(id)
                     .await
                     .expect("read")
-                    .expect("found")
-                    .picture
+                    .map(|(image, _)| image);
+                (account.picture, image)
             }
         };
-        assert!(!store.set_picture(id, Picture::Osm).await.expect("set"));
-        assert_eq!(picture(&store).await, Picture::Letter);
+        assert!(
+            !store
+                .set_picture(id, Picture::Osm, b"osm", 2)
+                .await
+                .expect("set")
+        );
+        assert_eq!(state(&store).await, (Picture::Letter, None));
 
         let first = OsmLink {
             id: 1,
             name: String::from("One"),
         };
         store.link_osm(id, &first, 2).await.expect("linked");
-        assert!(store.set_picture(id, Picture::Osm).await.expect("set"));
-        assert_eq!(picture(&store).await, Picture::Osm);
+        assert!(
+            store
+                .set_picture(id, Picture::Osm, b"osm", 3)
+                .await
+                .expect("set")
+        );
+        assert_eq!(state(&store).await, (Picture::Osm, Some(b"osm".to_vec())));
+        assert_eq!(
+            store
+                .account(id)
+                .await
+                .expect("read")
+                .expect("found")
+                .picture_at,
+            Some(3)
+        );
 
         // A link removed without clearing the choice, as the Node service does it.
         sqlx::query("DELETE FROM osm_links WHERE account_id = ?")
@@ -783,13 +889,59 @@ mod tests {
             id: 2,
             name: String::from("Two"),
         };
-        store.link_osm(id, &second, 3).await.expect("linked again");
-        assert_eq!(picture(&store).await, Picture::Letter);
+        store.link_osm(id, &second, 4).await.expect("linked again");
+        assert_eq!(state(&store).await, (Picture::Letter, None));
 
-        assert!(store.set_picture(id, Picture::Osm).await.expect("set"));
+        // An upload stays through unlinking and linking.
+        assert!(
+            store
+                .set_picture(id, Picture::Upload, b"mine", 5)
+                .await
+                .expect("set")
+        );
         store.unlink_osm(id).await.expect("unlinked");
-        assert_eq!(picture(&store).await, Picture::Letter);
-        assert!(store.set_picture(id, Picture::Letter).await.expect("set"));
+        store.link_osm(id, &first, 6).await.expect("linked");
+        assert_eq!(
+            state(&store).await,
+            (Picture::Upload, Some(b"mine".to_vec()))
+        );
+
+        // The OpenStreetMap picture goes with the link; the letter keeps no image.
+        assert!(
+            store
+                .set_picture(id, Picture::Osm, b"osm", 7)
+                .await
+                .expect("set")
+        );
+        store.unlink_osm(id).await.expect("unlinked");
+        assert_eq!(state(&store).await, (Picture::Letter, None));
+        assert!(
+            store
+                .set_picture(id, Picture::Upload, b"mine", 8)
+                .await
+                .expect("set")
+        );
+        assert!(
+            store
+                .set_picture(id, Picture::Letter, b"", 9)
+                .await
+                .expect("set")
+        );
+        assert_eq!(state(&store).await, (Picture::Letter, None));
+
+        // Deleting the account deletes its picture.
+        assert!(
+            store
+                .set_picture(id, Picture::Upload, b"mine", 10)
+                .await
+                .expect("set")
+        );
+        store.delete(id).await.expect("deleted");
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM account_pictures")
+            .fetch_one(&store.pool)
+            .await
+            .expect("a count");
+        assert_eq!(left, 0);
     }
 
     #[tokio::test]
