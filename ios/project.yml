@@ -1,0 +1,42 @@
+# XcodeGen project for the iOS app: run `xcodegen` in this folder to make Wayline.xcodeproj.
+name: Wayline
+options:
+  bundleIdPrefix: io.github.bishop-v
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  WaylineCore:
+    path: Core
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 6.31.0
+targets:
+  Wayline:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: App
+      # The map style the web build writes for both apps (npm run android:style).
+      - path: ../android/app/src/main/assets/styles
+        type: folder
+        buildPhase: resources
+      # The web app's region, so all three apps read the same map extent and coverage.
+      - path: ../config/region.json
+        buildPhase: resources
+    dependencies:
+      - package: WaylineCore
+      - package: MapLibre
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.bishop-v.wayline
+        INFOPLIST_FILE: App/Info.plist
+        # The server the app talks to. Override with: xcodebuild WAYLINE_SERVER=https://example.org/wayline/
+        WAYLINE_SERVER: https://phobos-station.uk/wayline/
+        TARGETED_DEVICE_FAMILY: "1,2"
