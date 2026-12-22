@@ -25,6 +25,7 @@ import type { EmbedPreset } from './embed-code';
 import { formatCoordinates } from './map-measure';
 import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
+import { saveJourney } from './route-gpx';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -3332,7 +3333,7 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
       origin: routeInputs.from.value,
       destination: routeInputs[routeStops.at(-1)!].value,
       back: () => returnToJourneys?.(),
-      download: () => saveJourney(journey, currentMode),
+      download: () => saveJourney(journey, currentMode, region.transit?.credit),
       share: (button) => void shareDirections(button),
       start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
     });
@@ -3384,25 +3385,6 @@ function beginNavigation(journey: Journey) {
   });
 }
 
-function saveJourney(journey: Journey, currentMode: Mode) {
-  const segments = journey.legs.map((leg) => decodeLine(leg.legGeometry))
-    .filter((line) => line.length > 1)
-    .map((line) => '<trkseg>' + line.map(([lon, lat]) => '<trkpt lat="' + lat + '" lon="' + lon + '"/>').join('') + '</trkseg>');
-  if (!segments.length) return;
-  const file = new Blob([
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Wayline" xmlns="http://www.topografix.com/GPX/1/1">',
-    '<metadata><name>Wayline route</name><desc>Map data from OpenStreetMap contributors.'
-      + (currentMode === 'TRANSIT' && region.transit?.credit ? ' ' + region.transit.credit.replace(/[<>&]/g, '') : '') + '</desc></metadata>',
-    '<trk><name>Wayline route</name>' + segments.join('') + '</trk></gpx>',
-  ], { type: 'application/gpx+xml' });
-  const url = URL.createObjectURL(file);
-  const link = element('a');
-  link.download = 'wayline-' + currentMode.toLowerCase() + '.gpx';
-  link.href = url;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
 async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
   const field = routeInputs[side].value.trim();
   const preset = endpoints[side] ?? parseCoordinates(field);
