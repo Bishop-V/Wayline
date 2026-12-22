@@ -47,10 +47,52 @@ let
       service = "wayline";
     };
   };
+  dataFolder = cfg.settings.data.folder or "";
+  # The routing and transit services serve the data release `wayline data sync` built, which
+  # restarts them after each new one.
+  serviceSettings = {
+    data = lib.foldl' lib.recursiveUpdate { } [
+      (lib.optionalAttrs cfg.routing.enable { routing.enabled = true; })
+      (lib.optionalAttrs cfg.transit.enable {
+        transit = {
+          enabled = true;
+          motis = cfg.transit.motis;
+        };
+      })
+      {
+        restart =
+          lib.optional cfg.routing.enable "wayline-routing"
+          ++ lib.optional cfg.transit.enable "wayline-transit";
+      }
+    ];
+  };
   defaults = lib.foldl' lib.recursiveUpdate { modules = roleSettings; } [
     webSettings
     updateSettings
+    (lib.optionalAttrs (cfg.routing.enable || cfg.transit.enable) serviceSettings)
   ];
+
+  # The lockdown the data services share: they only read the data folder.
+  dataServiceConfig = {
+    Restart = "on-failure";
+    DynamicUser = true;
+    NoNewPrivileges = true;
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateTmp = true;
+    PrivateDevices = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectControlGroups = true;
+    RestrictNamespaces = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    RestrictAddressFamilies = [
+      "AF_INET"
+      "AF_INET6"
+      "AF_UNIX"
+    ];
+  };
   settings = lib.recursiveUpdate defaults cfg.settings;
 
   # The release the host starts with, laid out as `wayline update` lays out the ones it
@@ -192,6 +234,28 @@ in
       '';
     };
 
+    routing.enable = lib.mkEnableOption ''
+      the `wayline-routing` service: Valhalla's `valhalla_service`, serving the road graph that
+      `wayline data sync` builds into `data.folder` (its `routing` stage, switched on with this).
+      It starts once a sync has built the graph, and data sync restarts it after each new release
+    '';
+
+    transit.enable = lib.mkEnableOption ''
+      the `wayline-transit` service: `motis server`, serving the transit data that
+      `wayline data sync` builds into `data.folder` (its `transit` stage, switched on with this).
+      It starts once a sync has built the data, and data sync restarts it after each new release
+    '';
+
+    transit.motis = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "/srv/motis/motis";
+      description = ''
+        The full path of the `motis` program, which nixpkgs doesn't package. Both the service
+        and the `transit` stage of `wayline data sync` run it.
+      '';
+    };
+
     tools = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = [ pkgs.pmtiles ];
@@ -217,6 +281,14 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
+        assertion = !(cfg.routing.enable || cfg.transit.enable) || dataFolder != "";
+        message = "services.wayline.routing and services.wayline.transit serve data from settings.data.folder, which isn't set.";
+      }
+      {
+        assertion = !cfg.transit.enable || lib.hasPrefix "/" cfg.transit.motis;
+        message = "services.wayline.transit.motis must be the full path of the motis program.";
+      }
+      {
         assertion = listenHasPort;
         message = "services.wayline.settings.server.listen must be an address and port, like \"127.0.0.1:8100\"; got \"${listen}\".";
       }
@@ -224,7 +296,11 @@ in
 
     services.wayline.package = lib.mkDefault pkgs.wayline;
 
-    environment.systemPackages = [ cfg.package ] ++ lib.optional cli (lib.hiPrio wrapper) ++ cfg.tools;
+    environment.systemPackages =
+      [ cfg.package ]
+      ++ lib.optional cli (lib.hiPrio wrapper)
+      ++ cfg.tools
+      ++ lib.optional cfg.routing.enable pkgs.valhalla;
     environment.etc = lib.mkIf (!cli) { "wayline/wayline.toml".source = configFile; };
 
     # Managed by the CLI: /opt/wayline/current starts as the package, and the settings file is
@@ -295,6 +371,27 @@ in
         UMask = "0077";
       }
       // lib.optionalAttrs (cfg.memoryMax != null) { MemoryMax = cfg.memoryMax; };
+    };
+
+    systemd.services.wayline-routing = lib.mkIf cfg.routing.enable {
+      description = "Valhalla, serving Wayline's road graph";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      unitConfig.ConditionPathExists = "${dataFolder}/current/routing/valhalla.json";
+      serviceConfig = dataServiceConfig // {
+        ExecStart = "${pkgs.valhalla}/bin/valhalla_service ${dataFolder}/current/routing/valhalla.json 1";
+      };
+    };
+
+    systemd.services.wayline-transit = lib.mkIf cfg.transit.enable {
+      description = "MOTIS, serving Wayline's transit data";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      unitConfig.ConditionPathExists = "${dataFolder}/current/transit/config.yml";
+      serviceConfig = dataServiceConfig // {
+        ExecStart = "${cfg.transit.motis} server";
+        WorkingDirectory = "${dataFolder}/current/transit";
+      };
     };
 
     networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [ listenPort ];

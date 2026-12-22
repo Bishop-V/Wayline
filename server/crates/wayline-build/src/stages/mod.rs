@@ -13,8 +13,10 @@ mod place_reviews;
 mod place_store;
 mod places;
 pub mod rail_lines;
+pub mod routing;
 mod search_index;
 pub mod street_markings;
+pub mod transit;
 
 pub use addresses::{ADDRESSES_FILE, Addresses};
 pub use admin_areas::{AREAS_FILE, AdminAreas};
@@ -28,8 +30,10 @@ pub use place_reviews::{PLACE_REVIEWS_FILE, PlaceReviews};
 pub use place_store::{PLACE_STORE_FILE, PLACE_STORE_SCHEMA_VERSION, PlaceStore};
 pub use places::{PLACES_FILE, Places};
 pub use rail_lines::{RAIL_LINES_FILE, RailLines};
+pub use routing::{ROUTING_CONFIG_FILE, ROUTING_TILES_FILE, Routing, RoutingPlan};
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
 pub use street_markings::{STREET_MARKINGS_FOLDER, StreetMarkings};
+pub use transit::{TRANSIT_FOLDER, Transit, TransitPlan};
 
 use crate::stage::Stage;
 

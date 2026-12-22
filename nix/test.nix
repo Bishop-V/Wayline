@@ -41,7 +41,11 @@ in
       enable = true;
       inherit package webApp;
       manageWithCli = true;
+      routing.enable = true;
+      transit.enable = true;
+      transit.motis = "/run/motis/motis";
       settings.server.identity = identity;
+      settings.data.folder = "/var/lib/wayline-data";
     };
   };
 
@@ -76,5 +80,11 @@ in
     version = cli.succeed("cat /opt/wayline/current/VERSION").strip()
     cli.succeed(f"wayline version | grep -qx 'wayline {version}'")
     cli.succeed("wayline-build --version")
+    # Routing and transit wait for the data a sync builds, which then restarts them.
+    cli.succeed("grep -q 'wayline-routing' /etc/wayline/wayline.toml")
+    cli.succeed("grep -q 'wayline-transit' /etc/wayline/wayline.toml")
+    cli.fail("systemctl is-active wayline-routing")
+    cli.succeed("systemctl show -p ConditionResult wayline-transit | grep -q no")
+    cli.succeed("command -v valhalla_service")
   '';
 }

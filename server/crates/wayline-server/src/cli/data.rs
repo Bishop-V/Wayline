@@ -5,7 +5,10 @@ use std::{path::PathBuf, process::ExitCode};
 
 use wayline_build::{
     stage::{Outcome, Stage},
-    stages::{self, Basemap, BasemapPlan, MainRoads, MapAssets, PlaceReviews},
+    stages::{
+        self, Basemap, BasemapPlan, MainRoads, MapAssets, PlaceReviews, Routing, RoutingPlan,
+        Transit, TransitPlan,
+    },
     sync::{Extract, Plan, Report, sync},
 };
 use wayline_kit::DataSettings;
@@ -61,6 +64,19 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
             data.main_roads.source.clone(),
         )));
         *slot = stage;
+    }
+    // The command runs once and exits, so stages made from settings simply live as long as it does.
+    if data.routing.enabled {
+        all.push(Box::leak(Box::new(Routing::new(RoutingPlan {
+            listen: data.routing.listen.clone(),
+        }))));
+    }
+    if data.transit.enabled {
+        all.push(Box::leak(Box::new(Transit::new(TransitPlan {
+            motis: data.transit.motis.clone(),
+            listen: data.transit.listen.clone(),
+            feeds: data.transit.feeds.clone(),
+        }))));
     }
     all.push(&PlaceReviews::MANGROVE);
     all.push(&MapAssets::PROTOMAPS);
@@ -121,8 +137,13 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
     match result {
         Ok(report) => {
             say(&summary(&report));
-            if report.published && !args.no_reload && !service.is_empty() {
-                say(&reload(service));
+            if report.published && !args.no_reload {
+                if !service.is_empty() {
+                    say(&reload(service));
+                }
+                for unit in &data.restart {
+                    say(&restart(unit));
+                }
             }
             ExitCode::SUCCESS
         }
@@ -151,6 +172,19 @@ fn reload(service: &str) -> String {
         Ok(status) if status.success() => format!("asked {service} to load the new release"),
         _ => format!(
             "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
+        ),
+    }
+}
+
+/// Restarts a unit that serves data from `current`, and says what happened.
+fn restart(unit: &str) -> String {
+    match std::process::Command::new("systemctl")
+        .args(["restart", unit])
+        .status()
+    {
+        Ok(status) if status.success() => format!("restarted {unit} on the new release"),
+        _ => format!(
+            "couldn't restart {unit}; run `systemctl restart {unit}` to serve the new release"
         ),
     }
 }
