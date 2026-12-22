@@ -130,6 +130,8 @@ pub fn sync(plan: &Plan, stages: &[&dyn Stage]) -> anyhow::Result<Report> {
         .with_context(|| format!("creating {}", plan.folder.display()))?;
     // One sync at a time per folder: a second one stops rather than racing the first.
     let _lock = Lock::take(&plan.folder.join(".sync.lock"))?;
+    clean_partial_files(&plan.folder.join(WORK_FOLDER))?;
+    clean_partial_files(&plan.folder.join(INPUTS_FOLDER))?;
 
     let extract = match &plan.extract {
         Extract::File(path) => {
@@ -157,6 +159,8 @@ pub fn sync(plan: &Plan, stages: &[&dyn Stage]) -> anyhow::Result<Report> {
 
     let releases = plan.folder.join(RELEASES_FOLDER);
     fs::create_dir_all(&releases).with_context(|| format!("creating {}", releases.display()))?;
+    ensure_dir_traversable(&plan.folder)?;
+    ensure_dir_traversable(&releases)?;
     if !plan.force
         && let Some(current) = current_release(&plan.folder)?
         && read_manifest(&releases.join(&current)).is_ok_and(|m| m.fingerprint == fingerprint)
@@ -309,6 +313,57 @@ fn ensure_readable(path: &Path) -> anyhow::Result<()> {
 
 #[cfg(not(unix))]
 fn ensure_readable(_path: &Path) -> anyhow::Result<()> {
+    Ok(())
+}
+
+/// Ensures a directory is traversable and listable (`+rx`) by the server user, even when sync
+/// runs under a strict umask.
+#[cfg(unix)]
+fn ensure_dir_traversable(path: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut permissions = metadata.permissions();
+    let mode = permissions.mode();
+    let wanted = mode | 0o555;
+    if mode != wanted {
+        permissions.set_mode(wanted);
+        fs::set_permissions(path, permissions)
+            .with_context(|| format!("setting permissions on {}", path.display()))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn ensure_dir_traversable(_path: &Path) -> anyhow::Result<()> {
+    Ok(())
+}
+
+/// Removes leftover `*.part` files and directories left behind by a previous sync that was
+/// killed (for example, by OOM or SIGKILL).
+fn clean_partial_files(folder: &Path) -> anyhow::Result<()> {
+    if !folder.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(folder).with_context(|| format!("reading {}", folder.display()))? {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .with_context(|| format!("reading {}", path.display()))?;
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|s| s.ends_with(".part")) {
+            if file_type.is_dir() {
+                fs::remove_dir_all(&path)
+                    .with_context(|| format!("removing {}", path.display()))?;
+            } else {
+                fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+            }
+            tracing::info!(path = %path.display(), "removed leftover partial file");
+        } else if file_type.is_dir() {
+            clean_partial_files(&path)?;
+        }
+    }
     Ok(())
 }
 

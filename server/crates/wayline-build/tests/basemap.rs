@@ -134,10 +134,29 @@ fn local_basemap_is_linked_when_it_already_fits() {
         bbox: Some([-12.0, 38.0, 8.0, 54.0]),
         max_zoom: Some(15),
     });
+    assert!(fitting.tools().is_empty());
     fitting.run(&context).expect("link fitting basemap");
     assert!(
         context
             .work_file("site/maps/basemap/fitting.pmtiles")
+            .is_file()
+    );
+
+    // Covers requested bbox (e.g., world or continent header bounds): linked directly without calling pmtiles.
+    let wide_source = folder.join("continent.pmtiles");
+    write_test_pmtiles(&wide_source, 0, 15, [-180.0, -85.0, 180.0, 85.0]);
+    let covering = Basemap::new(BasemapPlan {
+        source: wide_source.display().to_string(),
+        archive: "covering.pmtiles".into(),
+        boundaries: Vec::new(),
+        bbox: Some([-120.0, 45.0, -100.0, 60.0]),
+        max_zoom: Some(15),
+    });
+    assert!(covering.tools().is_empty());
+    covering.run(&context).expect("link covering basemap");
+    assert!(
+        context
+            .work_file("site/maps/basemap/covering.pmtiles")
             .is_file()
     );
 

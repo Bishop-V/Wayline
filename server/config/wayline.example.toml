@@ -82,7 +82,7 @@ stages = []
 # served at maps/basemap/<archive>. Empty `source` switches the stage off.
 #
 # The archive to cut from: an https:// address, such as https://build.protomaps.com/20261201.pmtiles,
-# or a file on this machine. A local archive that already fits the requested area and zoom is
+# or a file on this machine. A local archive that already covers or fits the requested area and zoom is
 # hard-linked (or copied) directly without running `pmtiles extract`.
 source = ""
 # The file name, ending in .pmtiles: the `archive` of the basemap the web app was built with
