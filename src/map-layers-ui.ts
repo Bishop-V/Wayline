@@ -171,12 +171,23 @@ export function setupMapLayers(options: MapLayersOptions) {
     trainLegend.append(...named);
     if (transit?.credit) trainLegend.append(element('small', '', transit.credit));
   }
+  let airLegendRequest = 0;
   function renderAirLegend() {
-    airLegend.hidden = !state.airQuality;
-    if (airLegend.hidden || !layerSources.airQuality) return;
+    if (!state.airQuality || !layerSources.airQuality) {
+      airLegend.hidden = true;
+      return;
+    }
     const map = options.map();
-    const scale = map ? aqiScaleAt(map.center()) : 'us';
-    if (scale === airLegendScale) return;
+    const request = ++airLegendRequest;
+    // The legend waits for the scale, so it never shows the wrong one while the country borders load.
+    void (map ? aqiScaleAt(map.center()) : Promise.resolve<AqiScale>('us')).then((scale) => {
+      if (request !== airLegendRequest || !state.airQuality) return;
+      drawAirLegend(scale);
+      airLegend.hidden = false;
+    });
+  }
+  function drawAirLegend(scale: AqiScale) {
+    if (scale === airLegendScale || !layerSources.airQuality) return;
     airLegendScale = scale;
     airLegend.replaceChildren(element('strong', '', `Air quality (${scale === 'european' ? 'European' : 'US'} AQI)`));
     let minimum = 0;

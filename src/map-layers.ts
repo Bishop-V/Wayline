@@ -2,7 +2,6 @@
 // The data sources live in config/map-layers.json, so a server can swap any of them for its own.
 import settings from '../config/map-layers.json';
 import contribute from '../config/contribute.json';
-import { iso1A2Code } from '@rapideditor/country-coder';
 import type { FeatureCollection } from 'geojson';
 import type { Point } from './places';
 import { ServerProblem, ServerUnreachable, serverAirQuality, serverIsochrones, thisSite } from './server-api';
@@ -114,9 +113,25 @@ const europeanCountries = new Set([
   'GE', 'GG', 'GI', 'GR', 'HR', 'HU', 'IE', 'IM', 'IS', 'IT', 'JE', 'LI', 'LT', 'LU', 'LV', 'MC', 'MD', 'ME', 'MK',
   'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'RS', 'RU', 'SE', 'SI', 'SJ', 'SK', 'SM', 'TR', 'UA', 'VA', 'XK',
 ]);
-export function aqiScaleAt(point: Point): AqiScale {
-  const country = iso1A2Code([point[0], point[1]]);
-  return country && europeanCountries.has(country) ? 'european' : 'us';
+// The country borders are large, so they load the first time the air quality layer needs them.
+let countryCoder: Promise<typeof import('@rapideditor/country-coder')> | undefined;
+function loadCountryCoder() {
+  countryCoder ??= import('@rapideditor/country-coder').catch((error: unknown) => {
+    countryCoder = undefined;
+    throw error;
+  });
+  return countryCoder;
+}
+
+/** The AQI scale used at a point: European in Europe, US elsewhere and whenever the borders can't be loaded. */
+export async function aqiScaleAt(point: Point): Promise<AqiScale> {
+  try {
+    const { iso1A2Code } = await loadCountryCoder();
+    const country = iso1A2Code([point[0], point[1]]);
+    return country && europeanCountries.has(country) ? 'european' : 'us';
+  } catch {
+    return 'us';
+  }
 }
 
 // Air quality: a grid of readings over the view, coloured on the local AQI scale.
@@ -169,8 +184,9 @@ export async function airQualityAt(points: Point[], signal?: AbortSignal, server
     if (signal?.aborted) throw error;
     indexes = await providerAirQuality(points, signal);
   }
+  const scales = await Promise.all(points.map(aqiScaleAt));
   return points.flatMap((point, index) => {
-    const scale = aqiScaleAt(point);
+    const scale = scales[index];
     const aqi = indexes[index]?.[scale === 'european' ? 'european_aqi' : 'us_aqi'];
     return typeof aqi === 'number' && Number.isFinite(aqi) ? [{ point, aqi: Math.round(aqi), scale }] : [];
   });
