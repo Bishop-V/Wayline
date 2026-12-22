@@ -15,6 +15,16 @@ function connected(graph: Graph, way: OsmWay) {
   return way.nodes.some((node) => graph.parentWays(node).some((other) => other.id !== way.id && roads(other)));
 }
 
+/**
+ * Whether two roads are at the same level, so crossing without a shared node is a mistake. In OpenStreetMap no layer
+ * means layer 0, and bridge=no or tunnel=no means it isn't one.
+ */
+export function sameLevel(a: Record<string, string | undefined>, b: Record<string, string | undefined>) {
+  const layer = (tags: Record<string, string | undefined>) => Number(tags.layer?.trim() || 0);
+  const raised = (tags: Record<string, string | undefined>) => [tags.bridge, tags.tunnel].some((value) => value && value !== 'no');
+  return layer(a) === layer(b) && !raised(a) && !raised(b);
+}
+
 function crossings(graph: Graph, way: OsmWay) {
   const points = way.nodes.map((id) => graph.node(id)?.loc);
   const found = new Set<string>();
@@ -25,7 +35,7 @@ function crossings(graph: Graph, way: OsmWay) {
   const [w, s, e, n] = box(points);
   for (const other of graph.entities()) {
     if (other.type !== 'way' || other.id === way.id || !roads(other) || found.has(other.id)) continue;
-    if (other.tags.layer !== way.tags.layer || other.tags.bridge || other.tags.tunnel || way.tags.bridge || way.tags.tunnel) continue;
+    if (!sameLevel(other.tags, way.tags)) continue;
     const others = other.nodes.map((id) => graph.node(id)?.loc);
     const [ow, os, oe, on] = box(others);
     if (oe < w || ow > e || on < s || os > n) continue;
