@@ -1997,7 +1997,7 @@ export interface operations {
                     "application/json": components["schemas"]["AccountState"];
                 };
             };
-            /** @description Malformed body, `osm` without a linked OpenStreetMap account or with no picture there */
+            /** @description Malformed body, `osm` without a linked OpenStreetMap account with no picture there, or a picture that can't be read */
             400: {
                 headers: {
                     [name: string]: unknown;

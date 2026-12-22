@@ -743,7 +743,7 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
                     }
                 };
                 let image = prepare_picture(original).await.map_err(|_| {
-                    Refusal::new(502, "Your OpenStreetMap picture couldn’t be read.")
+                    Refusal::new(400, "Your OpenStreetMap picture couldn’t be read.")
                 })?;
                 if !self
                     .store

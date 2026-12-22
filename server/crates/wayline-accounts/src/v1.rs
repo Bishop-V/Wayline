@@ -727,7 +727,7 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
     request_body = SetPictureRequest,
     responses(
         (status = 200, description = "Picture chosen", body = AccountState),
-        (status = 400, description = "Malformed body, `osm` without a linked OpenStreetMap account or with no picture there", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "Malformed body, `osm` without a linked OpenStreetMap account with no picture there, or a picture that can't be read", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
