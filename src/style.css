@@ -824,6 +824,21 @@
 .detail-review-list li + li { margin-top: 0.7rem; border-top: 1px solid var(--border); }
 .detail-review-opinion { line-height: 1.5; white-space: pre-wrap; }
 .detail-review-credit { color: var(--muted); }
+.detail-reviews-heading .text-button { font-size: 0.8125rem; font-weight: 600; }
+.detail-review-form { display: grid; gap: 0.6rem; margin-top: 0.7rem; font-size: 0.875rem; }
+.detail-review-form p { margin: 0; }
+.detail-review-form-stars { display: flex; gap: 0.15rem; margin: 0; padding: 0; border: 0; }
+.detail-review-form-stars legend { padding: 0; margin-bottom: 0.3rem; font-weight: 600; }
+.detail-review-form-stars label { position: relative; display: grid; padding: 0.1rem; border-radius: 6px; cursor: pointer; }
+.detail-review-form-stars input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.detail-review-form-stars label:has(input:focus-visible) { outline: 2px solid var(--detail-icon); }
+.detail-review-form-stars .lucide { width: 1.6rem; height: 1.6rem; color: var(--muted); }
+.detail-review-form-stars label:has(input:checked) .lucide, .detail-review-form-stars label:has(~ label input:checked) .lucide { color: light-dark(#a9680c, #ffd17a); fill: currentColor; }
+.detail-review-form-opinion { display: grid; gap: 0.3rem; font-weight: 600; }
+.detail-review-form-opinion textarea { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; resize: vertical; }
+.detail-review-form-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.detail-review-form-status:empty { display: none; }
+.detail-review-own { display: flex; gap: 1rem; font-size: 0.8125rem; }
 .station-stop-codes { margin-top: 0.35rem; color: var(--muted); font-size: 0.8125rem; }
 .station-summary { display: grid; gap: 0.75rem; border-top: 1px solid var(--border); padding: 0.95rem var(--detail-gutter); font-size: 0.875rem; }
 .station-lines { display: grid; gap: 0.65rem; }

@@ -17,6 +17,8 @@ export type Review = {
   nickname?: string;
   issued?: number;
   license: keyof typeof reviewLicenses;
+  /** The reviewer's public key, which names the reviewer on Mangrove. */
+  kid?: string;
 };
 type ReviewIndex = Record<string, Review[]>;
 let index: Promise<ReviewIndex> | undefined;
@@ -96,6 +98,7 @@ export function reviewsFromServer(answer: PlaceReviews): Review[] {
     if (typeof review.rating === 'number') shown.rating = review.rating;
     if (review.opinion) shown.opinion = review.opinion;
     if (review.nickname) shown.nickname = review.nickname;
+    if (review.kid) shown.kid = review.kid;
     const issued = review.issued ? Date.parse(review.issued) : NaN;
     if (Number.isFinite(issued)) shown.issued = Math.floor(issued / 1000);
     return [shown];
@@ -117,6 +120,34 @@ export async function placeReviews(place: Place, options: { fetch?: typeof fetch
     }
   }
   return reviewsFor(await loadReviews(), place);
+}
+
+/** How long this page shows its own review changes over the server's list, which takes up to 15 minutes to show them. */
+const showChangesFor = 20 * 60 * 1000;
+const recentChanges = new Map<string, { added: Review[]; removed: Set<string>; until: number }>();
+const changeKey = (place: Place) => serverPlaceId(place) ?? place.id;
+
+/** Records a review this page just wrote, changed or took down, so the place shows it straight away. */
+export function noteReviewChange(place: Place, change: { added?: Review; removed?: string }) {
+  const key = changeKey(place);
+  const known = recentChanges.get(key);
+  const changes = known && known.until > Date.now() ? known : { added: [], removed: new Set<string>(), until: 0 };
+  changes.until = Date.now() + showChangesFor;
+  if (change.removed) {
+    changes.removed.add(change.removed);
+    changes.added = changes.added.filter((review) => review.signature !== change.removed);
+  }
+  if (change.added) changes.added.push(change.added);
+  recentChanges.set(key, changes);
+}
+
+/** A place's reviews with this page's own recent changes applied. */
+export function withRecentChanges(place: Place, reviews: readonly Review[]): Review[] {
+  const changes = recentChanges.get(changeKey(place));
+  if (!changes || changes.until <= Date.now()) return [...reviews];
+  const kept = reviews.filter((review) => !changes.removed.has(review.signature));
+  const known = new Set(kept.map((review) => review.signature));
+  return [...changes.added.filter((review) => !known.has(review.signature)), ...kept];
 }
 
 export async function placeRatings() {

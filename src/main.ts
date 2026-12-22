@@ -7,7 +7,7 @@ import type { MapArea } from './areas';
 import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
-import { setupAccount } from './account';
+import { onAccountChange, setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
@@ -65,7 +65,18 @@ import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
-import { originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, reviewSummary, sortReviews } from './reviews';
+import {
+  noteReviewChange, originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, reviewSummary, sortReviews,
+  withRecentChanges,
+} from './reviews';
+import type { Review } from './reviews';
+import {
+  maximumOpinion, newReview, placeSubject, reviewDeletion, reviewEdit, reviewerPage, signPayload, submitReview,
+} from './mangrove';
+import type { ReviewDraft } from './mangrove';
+import { forgetReviewKeys, ownReviewers, signingKey } from './review-key';
+import type { AccountReviewKey, WaylineAccount } from './account-api';
+import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
@@ -1546,15 +1557,128 @@ function placeDetailTabs(detail: HTMLElement, panels: Record<DetailTab, HTMLElem
   } };
 }
 
+/** The signed-in Wayline account: null when signed out, undefined when this server has no accounts. */
+let reviewAccount: WaylineAccount | null | undefined;
+
+/**
+ * The form for writing a review of a place, or changing one of the account's own. It signs the review in this browser
+ * with the account's review key and sends it straight to Mangrove.
+ */
+function reviewForm(place: Place, account: WaylineAccount, done: (posted: boolean) => void,
+  existing?: { review: Review; key: AccountReviewKey }) {
+  const nickname = accountName(account);
+  const form = element('form', 'detail-review-form');
+  const stars = element('fieldset', 'detail-review-form-stars');
+  stars.append(element('legend', '', existing ? 'Your rating' : 'Rate ' + place.name));
+  const current = existing?.review.rating === undefined ? 0 : Math.min(5, Math.max(1, Math.round(existing.review.rating / 20)));
+  for (let value = 1; value <= 5; value++) {
+    const label = element('label');
+    const input = element('input');
+    input.type = 'radio';
+    input.name = 'stars';
+    input.value = String(value);
+    input.required = true;
+    input.checked = value === current;
+    input.setAttribute('aria-label', `${value} ${value === 1 ? 'star' : 'stars'}`);
+    label.append(input, icon('star'));
+    stars.append(label);
+  }
+  const opinionLabel = element('label', 'detail-review-form-opinion', 'Your review (optional)');
+  const opinion = element('textarea');
+  opinion.name = 'opinion';
+  opinion.maxLength = maximumOpinion;
+  opinion.rows = 4;
+  opinion.value = existing?.review.opinion ?? '';
+  opinionLabel.append(opinion);
+  const note = element('p', 'muted', `Your rating and review will be public on Mangrove, the open review site, under the name ${nickname}.`);
+  const status = element('p', 'detail-review-form-status');
+  status.setAttribute('role', 'status');
+  const buttons = element('div', 'detail-review-form-buttons');
+  const send = element('button', 'primary-button', existing ? 'Save changes' : 'Post review');
+  send.type = 'submit';
+  const cancel = element('button', 'text-button', 'Cancel');
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => done(false));
+  buttons.append(send, cancel);
+  form.append(stars, opinionLabel, note, buttons, status);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const chosen = Number(new FormData(form).get('stars'));
+    if (!(chosen >= 1 && chosen <= 5)) return;
+    const draft: ReviewDraft = { stars: chosen as ReviewDraft['stars'], opinion: opinion.value };
+    form.inert = true;
+    status.textContent = '';
+    void (async () => {
+      const key = existing?.key ?? await signingKey(account.id);
+      const payload = existing ? reviewEdit(existing.review.signature, draft, nickname)
+        : newReview(placeSubject(place.name, place.point), draft, nickname, osmFeature(place));
+      const signature = await submitReview(await signPayload(key.key, payload));
+      noteReviewChange(place, {
+        removed: existing?.review.signature,
+        added: {
+          signature, rating: draft.stars * 20, nickname, issued: payload.iat, license: 'CC-BY-4.0', kid: key.publicKey,
+          ...(payload.opinion ? { opinion: payload.opinion } : {}),
+        },
+      });
+      done(true);
+    })().catch((error: unknown) => {
+      form.inert = false;
+      status.textContent = message(error);
+    });
+  });
+  return form;
+}
+
+/** Takes one of the account's own reviews down from Mangrove, once the person confirms. */
+async function deleteOwnReview(place: Place, review: Review, key: AccountReviewKey) {
+  if (!window.confirm(`Delete your review of ${place.name}? It comes off Mangrove too.`)) return false;
+  await submitReview(await signPayload(key.key, reviewDeletion(review.signature)));
+  noteReviewChange(place, { removed: review.signature });
+  return true;
+}
+
 async function renderPlaceReviews(panel: HTMLElement, place: Place) {
   const url = reviewPlaceUrl(place);
-  const reviews = url ? await placeReviews(place).catch(() => []) : [];
+  const account = reviewAccount;
+  const [found, own] = await Promise.all([
+    url ? placeReviews(place).catch(() => []) : Promise.resolve([]),
+    account ? ownReviewers(account.id).catch(() => new Map<string, AccountReviewKey>()) : Promise.resolve(new Map<string, AccountReviewKey>()),
+  ]);
+  const reviews = withRecentChanges(place, found);
   if (!panel.isConnected) return;
+  const again = () => {
+    panel.querySelector('.detail-reviews')?.remove();
+    void renderPlaceReviews(panel, place);
+  };
   const section = element('section', 'detail-reviews');
   const heading = element('div', 'detail-reviews-heading');
   heading.append(element('h3', '', 'Reviews'));
-  if (url) heading.append(externalLink('Add a review on Mangrove', url));
-  section.append(heading);
+  const formSlot = element('div');
+  if (url && account === undefined) heading.append(externalLink('Add a review on Mangrove', url));
+  else if (url) {
+    const write = element('button', 'text-button', 'Write a review');
+    write.type = 'button';
+    write.addEventListener('click', () => {
+      // Read now, since the person may have signed in after the reviews were drawn.
+      const writer = reviewAccount;
+      if (!writer) {
+        openAccount();
+        return;
+      }
+      write.hidden = true;
+      formSlot.replaceChildren(reviewForm(place, writer, (posted) => {
+        if (posted) again();
+        else {
+          formSlot.replaceChildren();
+          write.hidden = false;
+          write.focus();
+        }
+      }));
+      formSlot.querySelector<HTMLInputElement>('input')?.focus();
+    });
+    heading.append(write);
+  }
+  section.append(heading, formSlot);
   if (!reviews.length) {
     section.append(element('p', 'muted', 'No reviews available.'));
     panel.append(section);
@@ -1599,10 +1723,15 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     section.append(summaryBlock);
   }
   const list = element('ul', 'detail-review-list');
+  let currentOrder: ReviewSort = 'newest';
   const renderItems = (order: ReviewSort) => {
+    currentOrder = order;
     list.replaceChildren(...sortReviews(reviews, order).map((review) => {
       const item = element('li');
-      const author = element('strong', '', review.nickname || 'Mangrove reviewer');
+      const name = review.nickname || 'Mangrove reviewer';
+      const author = element('strong');
+      // Names link to the reviewer's page on Mangrove, which lists everything the same key signed.
+      author.append(review.kid ? externalLink(name, reviewerPage(review.kid)) : name);
       const byline = element('div', 'detail-review-byline');
       byline.append(author);
       if (review.rating !== undefined) {
@@ -1621,6 +1750,24 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
       const license = reviewLicenses[review.license];
       credit.append(externalLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', externalLink(license.name, license.url));
       item.append(credit);
+      const key = review.kid ? own.get(review.kid) : undefined;
+      if (account && key) {
+        const mine = element('div', 'detail-review-own');
+        const edit = element('button', 'text-button', 'Edit');
+        edit.type = 'button';
+        edit.addEventListener('click', () => {
+          item.replaceChildren(reviewForm(place, account, (posted) => (posted ? again() : renderItems(currentOrder)), { review, key }));
+          item.querySelector<HTMLInputElement>('input:checked, input')?.focus();
+        });
+        const remove = element('button', 'text-button', 'Delete');
+        remove.type = 'button';
+        remove.addEventListener('click', () => {
+          deleteOwnReview(place, review, key).then((deleted) => { if (deleted) again(); },
+            (error: unknown) => window.alert(message(error)));
+        });
+        mine.append(edit, remove);
+        item.append(mine);
+      }
       return item;
     }));
   };
@@ -3752,6 +3899,10 @@ const accountDialog = byId<HTMLDialogElement>('account');
 const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
 const accountButton = byId<HTMLButtonElement>('account-button');
 const openAccount = setupAccount(accountDialog, accountButton);
+onAccountChange((account) => {
+  if (account?.id !== reviewAccount?.id) forgetReviewKeys();
+  reviewAccount = account;
+});
 accountButton.addEventListener('click', () => openAccount());
 for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
 shortcutsDialog.addEventListener('click', (event) => {

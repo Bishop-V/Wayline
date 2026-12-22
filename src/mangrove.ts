@@ -30,3 +30,94 @@ export async function publicKeyPem(key: ReviewJwk) {
   const spki = new Uint8Array(await crypto.subtle.exportKey('spki', publicKey));
   return `-----BEGIN PUBLIC KEY-----${bytesToBase64(spki)}-----END PUBLIC KEY-----`;
 }
+
+/** Where reviews are sent and read. */
+export const mangroveApi = 'https://api.mangrove.reviews';
+
+/**
+ * What Wayline sends as a review's `client_id`. It is the same for every Wayline server, so a review doesn't say
+ * which server its writer has an account on.
+ */
+export const reviewClient = 'https://github.com/Bishop-V/Wayline';
+
+/** The longest opinion Mangrove takes. */
+export const maximumOpinion = 500;
+
+/** A review's content, as the person wrote it. */
+export type ReviewDraft = { stars: 1 | 2 | 3 | 4 | 5; opinion: string };
+
+/** Where a review of a place points on Mangrove: a `geo:` subject at the place, with its name and 30 metres of uncertainty. */
+export function placeSubject(name: string, [lon, lat]: readonly [number, number]) {
+  return `geo:${lat.toFixed(6)},${lon.toFixed(6)}?q=${encodeURIComponent(name)}&u=30`;
+}
+
+function base64Url(bytes: Uint8Array) {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const textBytes = (text: string) => new TextEncoder().encode(text);
+
+/** Signs a Mangrove payload with the reviewer's key, as Mangrove's own library does: a JWT signed with ES256. */
+export async function signPayload(key: ReviewJwk, payload: Record<string, unknown>) {
+  const header = {
+    alg: 'ES256',
+    kid: await publicKeyPem(key),
+    jwk: JSON.stringify({ kty: key.kty, crv: key.crv, x: key.x, y: key.y }),
+    enc: 'utf-8',
+  };
+  const signingInput = `${base64Url(textBytes(JSON.stringify(header)))}.${base64Url(textBytes(JSON.stringify(payload)))}`;
+  const privateKey = await crypto.subtle.importKey('jwk', { kty: key.kty, crv: key.crv, x: key.x, y: key.y, d: key.d },
+    algorithm, false, ['sign']);
+  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, textBytes(signingInput)));
+  return `${signingInput}.${base64Url(signature)}`;
+}
+
+const metadata = (nickname: string, osm?: string) => ({
+  client_id: reviewClient,
+  nickname,
+  ...(osm ? { osm_id: osm } : {}),
+});
+
+const content = (draft: ReviewDraft) => ({
+  rating: draft.stars * 20,
+  ...(draft.opinion.trim() ? { opinion: draft.opinion.trim().slice(0, maximumOpinion) } : {}),
+});
+
+const now = () => Math.floor(Date.now() / 1000);
+
+/** A new review of a place. `osm` is its OpenStreetMap object as Mangrove names it, such as `node/123`. */
+export function newReview(subject: string, draft: ReviewDraft, nickname: string, osm?: string) {
+  return { sub: subject, ...content(draft), iat: now(), metadata: metadata(nickname, osm) };
+}
+
+/** A change to one of the reviewer's own reviews, which keeps its place. */
+export function reviewEdit(signature: string, draft: ReviewDraft, nickname: string) {
+  return { sub: `urn:maresi:${signature}`, action: 'edit', ...content(draft), iat: now(), metadata: metadata(nickname) };
+}
+
+/** Takes one of the reviewer's own reviews down. */
+export function reviewDeletion(signature: string) {
+  return { sub: `urn:maresi:${signature}`, action: 'delete', iat: now() };
+}
+
+/** Sends a signed review to Mangrove and answers its signature, which identifies it there. */
+export async function submitReview(jwt: string, options: { fetch?: typeof fetch } = {}) {
+  let response: Response;
+  try {
+    response = await (options.fetch ?? fetch)(`${mangroveApi}/submit/${jwt}`, { method: 'PUT' });
+  } catch {
+    throw new Error('Mangrove couldn’t be reached. Check your connection and try again.');
+  }
+  const answer = await response.json().catch(() => undefined) as unknown;
+  if (!response.ok || answer !== true) {
+    const said = typeof answer === 'string' && answer.length < 200 ? ` Mangrove said: ${answer}` : '';
+    throw new Error(`Mangrove didn’t take the review.${said}`);
+  }
+  return jwt.slice(jwt.lastIndexOf('.') + 1);
+}
+
+/** The reviewer's page on Mangrove, which lists every review the key signed. */
+export function reviewerPage(kid: string) {
+  // Spaces as %20 rather than +, which some readers of a query keep as a plus.
+  return `https://mangrove.reviews/list?kid=${encodeURIComponent(kid)}`;
+}

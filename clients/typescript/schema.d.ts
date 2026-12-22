@@ -1075,6 +1075,11 @@ export interface components {
         PlaceReview: {
             /** @description When it was written, as an RFC 3339 time in UTC. */
             issued?: string | null;
+            /**
+             * @description The reviewer's public key, which names the reviewer on Mangrove (a review's `kid`): PEM
+             *     on one line. Every review a reviewer signs carries the same one.
+             */
+            kid?: string | null;
             /** @description Its licence, as an SPDX id such as `CC-BY-4.0`. */
             license: string;
             /** @description The name the reviewer gave. */

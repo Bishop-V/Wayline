@@ -202,6 +202,10 @@ pub struct PlaceReview {
     pub license: String,
     /// The review on Mangrove's site.
     pub url: String,
+    /// The reviewer's public key, which names the reviewer on Mangrove (a review's `kid`): PEM
+    /// on one line. Every review a reviewer signs carries the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kid: Option<String>,
 }
 
 /// How many reviews gave one number of stars.

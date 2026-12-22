@@ -13,6 +13,8 @@ Once signed in, the account's picture takes the place of **Sign in** at the top 
 
 - **Pictures.** An account shows the first letter of its name on a colour until the person picks a picture in the account settings: **Upload a picture** (PNG, JPEG, WebP or GIF, up to 5 MB), or **Use your OpenStreetMap picture**, which copies the picture on their linked OpenStreetMap profile at that moment. Either way the server keeps only its own copy: turned upright, cropped square, at most 256 pixels, saved as PNG, with nothing from the original file's metadata (camera, place, time). It is served only to the account's owner, and the browser loads it only from this server. **Remove picture** goes back to the letter and deletes the copy, and so does unlinking OpenStreetMap when the picture came from there. Deleting the account deletes it too.
 
+- **Reviews.** Signed in, **Write a review** on a place's Reviews tab takes a star rating and optional text and posts it to Mangrove, publicly, under the account's username (or its OpenStreetMap name). The form says so before it's posted. The person's own reviews show **Edit** and **Delete**. Signed out, the button opens **Sign in**. A server without accounts keeps the link to write the review on Mangrove's site.
+
 People can also change their password (which signs out their other devices), sign out, and delete their account. Signing in to OpenStreetMap from a place page to edit it doesn't change which Wayline account is signed in or what it's linked to.
 
 ## How it works
