@@ -266,16 +266,21 @@ impl PlaceStore {
         kinds: &[String],
         limit: usize,
     ) -> anyhow::Result<(Vec<StoredSummary>, bool)> {
-        let (rows, more) = if self.rtree && !small(bounds) {
-            let nearest = self.nearest_rows(bounds, kinds, limit).await?;
+        let nearest = if self.rtree && !small(bounds) {
+            self.nearest_rows(bounds, kinds, limit).await?
+        } else {
+            None
+        };
+        let (rows, more) = if let Some(nearest) = nearest {
             let more = nearest.len() > limit;
             let rows = self
                 .summary_rows(nearest.iter().take(limit).map(|near| near.row))
                 .await?;
             (rows, more)
         } else {
-            // A small view's band of latitude holds few places, so the plain index is quicker,
-            // and a store built before `places_rtree` has only that.
+            // A small view's band of latitude holds few places, so the plain index is quicker;
+            // so it is when the nearest places reach across most of the view, and a store
+            // built before `places_rtree` has only that.
             let mut rows = self.summary_rows_in(bounds, kinds, limit).await?;
             let more = rows.len() > limit;
             rows.truncate(limit);
@@ -313,13 +318,14 @@ impl PlaceStore {
     /// The `limit + 1` places in `bounds` nearest its middle, found through `places_rtree`:
     /// it looks in a small window around the middle first and widens it until the places it
     /// found are certain to be the nearest, so a large view reads only the places near its
-    /// middle instead of every place in it.
+    /// middle instead of every place in it. `None` when the window would have to cover a
+    /// quarter of the view or more, where reading the whole view is quicker.
     async fn nearest_rows(
         &self,
         bounds: [f64; 4],
         kinds: &[String],
         limit: usize,
-    ) -> anyhow::Result<Vec<Near>> {
+    ) -> anyhow::Result<Option<Vec<Near>>> {
         let [west, south, east, north] = bounds;
         let (lon, lat) = ((west + east) / 2.0, (south + north) / 2.0);
         // Distances are in degrees of latitude, with longitude scaled as `places_in` sorts.
@@ -333,17 +339,18 @@ impl PlaceStore {
                 east.min(lon + reach / squeeze),
                 north.min(lat + reach),
             ];
-            let rows = self.rows_in(bounds, window, kinds, limit).await?;
-            if window == bounds {
-                return Ok(rows);
+            let area = |[w, s, e, n]: [f64; 4]| (e - w) * (n - s);
+            if area(window) * 4.0 >= area(bounds) {
+                return Ok(None);
             }
+            let rows = self.rows_in(bounds, window, kinds, limit).await?;
             match rows.get(limit) {
                 // Every place nearer than the one past the limit is within `reach` of the
                 // middle, so inside the window: these are the nearest.
                 Some(last) => {
                     let distance = ((last.lon - lon) * squeeze).hypot(last.lat - lat);
                     if distance <= reach {
-                        return Ok(rows);
+                        return Ok(Some(rows));
                     }
                     reach = distance.max(reach * 2.0);
                 }

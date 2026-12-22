@@ -31,12 +31,13 @@ Places in a large view is the slowest by far: the store's index on latitude and 
 
 ## Places in view with an R*Tree
 
-The place store now keeps positions in an R*Tree too, and places in a view are found from its middle outward. Same machine and data:
+The place store now keeps positions in an R*Tree too, and places in a view are found from its middle outward. Times vary a lot from one hour to the next on a shared machine, so these come from the old and new programs run one after the other, three times each, on the same data (medians of the three medians):
 
 | Question | Before | After |
 | --- | --- | --- |
-| Places in a small view (about 1 km) | 0.89 ms | 0.91 ms |
-| Places in a medium view (about 10 km) | 13.68 ms | 10.57 ms |
-| Places in a large view (about 200 km) | 50.46 ms | 10.60 ms |
+| Places in a small view (about 1 km) | 0.36 ms | 0.39 ms |
+| Places in a medium view (about 10 km) | 7.80 ms | 5.73 ms |
+| Places in a large view (about 200 km) | 39.88 ms | 5.60 ms |
+| Places in a large view between towns | 2.13 ms | 2.56 ms |
 
-A small view still reads through the index on latitude and longitude, which is quicker there. 2,000 random views, with and without kinds and with limits from 1 to 500, gave the same places in the same order both ways.
+A small view, and a view where the nearest places reach across most of it (as between towns), still read through the index on latitude and longitude, which is quicker there; the second costs a few small looks first. 3,000 random views, with and without kinds and with limits from 1 to 500, gave the same places in the same order both ways.

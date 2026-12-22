@@ -8,7 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
-- The place store keeps each place's position in an R*Tree as well, and places in a view are found from the middle of the view outward, so a large view no longer reads every place in its band of latitude: on the benchmark's 500,000 places, a view about 200 km across takes 11 ms instead of 50 ms, and one about 10 km across 11 ms instead of 14 ms. The answers are the same. The next `wayline data sync` rebuilds the store; until then the server answers from the older store as before, and a 0.3.0 server can still read the new one.
+- The place store keeps each place's position in an R*Tree as well, and places in a view are found from the middle of the view outward, so a large view no longer reads every place in its band of latitude: on the benchmark's 500,000 places, a view about 200 km across around a town takes 6 ms instead of 40 ms, and one about 10 km across 6 ms instead of 8 ms. The answers are the same. The next `wayline data sync` rebuilds the store; until then the server answers from the older store as before, and a 0.3.0 server can still read the new one.
 
 ### Added
 
