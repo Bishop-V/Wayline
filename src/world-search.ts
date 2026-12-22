@@ -80,7 +80,10 @@ export function serverResultPlace(result: SearchResult): Place | undefined {
   const area = unique(result.areas.slice(0, 2), name).join(', ');
   return {
     id: osm ? 'osm:' + osm : ['world', name, lon.toFixed(5), lat.toFixed(5)].join(':'),
-    name, point: [lon, lat], kind, source: 'world',
+    name, point: [lon, lat], kind,
+    // The server's own index is this site's data, ranked with the region's places; only what it got from the
+    // worldwide geocoder counts as from beyond the area.
+    ...(result.found_in === 'worldwide' ? { source: 'world' as const } : {}),
     ...(osm ? { osm } : {}),
     ...(area ? { area } : {}),
     ...(result.type === 'address' ? { address: name } : {}),

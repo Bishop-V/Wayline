@@ -20,6 +20,8 @@ export const onlineBasemap = import.meta.env.WAYLINE_ONLINE_BASEMAP as {
   wrap: boolean;
 } | null;
 /** Motorways, trunk and primary roads for the zoomed-out map, when the server has built them. */
+/** Whether this site was built for a Wayline server that serves its places through its API, with no place files under maps/. */
+export const serverData = import.meta.env.WAYLINE_SERVER_DATA === true;
 export const mainRoadsArchive = import.meta.env.WAYLINE_MAIN_ROADS ? asset(import.meta.env.WAYLINE_MAIN_ROADS as string) : undefined;
 export const photoAsset = (file: string) => new URL('place-photos/' + file, base).href;
 

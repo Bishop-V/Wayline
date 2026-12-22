@@ -129,6 +129,7 @@ export default defineConfig(async ({ command, mode }) => {
       'import.meta.env.WAYLINE_ARCHIVE': JSON.stringify(archiveName),
       'import.meta.env.WAYLINE_ONLINE_BASEMAP': JSON.stringify(onlineBasemap),
       'import.meta.env.WAYLINE_MAIN_ROADS': JSON.stringify(mainRoads),
+      'import.meta.env.WAYLINE_SERVER_DATA': JSON.stringify(serverData),
     },
     plugins: [
       {
