@@ -109,6 +109,8 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::add_review_key,
             v1::use_review_key,
             v1::retire_review_key,
+            v1::reviewer_pictures,
+            v1::reviewer_picture,
         ),
         components(schemas(
             wayline_model::Account,
@@ -120,6 +122,9 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::ReviewJwk,
             wayline_model::ReviewKey,
             wayline_model::ReviewKeys,
+            wayline_model::ReviewerPicture,
+            wayline_model::ReviewerPictures,
+            wayline_model::ReviewerPicturesRequest,
             wayline_model::ChangePasswordRequest,
             wayline_model::DeleteAccountRequest,
             wayline_model::OsmSignInRequest,

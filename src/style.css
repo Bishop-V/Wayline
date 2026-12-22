@@ -839,6 +839,8 @@
 .detail-review-form-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .detail-review-form-status:empty { display: none; }
 .detail-review-own { display: flex; gap: 1rem; font-size: 0.8125rem; }
+.detail-review-byline strong { display: inline-flex; align-items: center; gap: 0.4rem; }
+.detail-review-picture { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; flex: none; }
 .station-stop-codes { margin-top: 0.35rem; color: var(--muted); font-size: 0.8125rem; }
 .station-summary { display: grid; gap: 0.75rem; border-top: 1px solid var(--border); padding: 0.95rem var(--detail-gutter); font-size: 0.875rem; }
 .station-lines { display: grid; gap: 0.65rem; }

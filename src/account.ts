@@ -271,7 +271,8 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     const row = element('div', 'account-picture-row');
     row.append(preview, actions);
     section.append(element('h3', '', 'Picture'), row,
-      element('p', 'account-note', 'Only you can see your picture. Wayline keeps its own small copy, without any details from the original file.'));
+      element('p', 'account-note', 'Your picture shows with your reviews once you write one. Until then, only you can see it. '
+        + 'Wayline keeps its own small copy, without any details from the original file.'));
     return [section];
   }
 
@@ -375,8 +376,8 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
           + 'If you already review there, you can use that reviewer instead.');
       }
       section.replaceChildren(element('h3', '', 'Reviews'), line, actions, element('p', 'account-note',
-        'Whoever runs this Wayline server can read your review key, and could post reviews in your name with it. '
-        + 'Your reviews and the name on them are public.'));
+        'Your reviews and the name on them are public, and while you have a reviewer, Wayline shows your profile picture with them. '
+        + 'Whoever runs this Wayline server can read your review key, and could post reviews in your name with it.'));
     };
     // A server without review keys (the older accounts service) leaves the section out.
     accountReviewKeys(current.id).then(draw, () => section.remove());

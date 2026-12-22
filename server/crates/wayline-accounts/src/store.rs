@@ -235,6 +235,17 @@ pub trait AccountStore: Send + Sync + 'static {
     ) -> impl Future<Output = StoreResult<bool>> + Send;
     /// Stops the account's current review key signing new reviews, keeping it as an old one.
     fn retire_review_key(&self, id: AccountId) -> impl Future<Output = StoreResult<()>> + Send;
+    /// Of these reviewers' public keys, the ones that are some account's current review key while
+    /// that account shows a picture, with when the picture last changed.
+    fn reviewer_pictures(
+        &self,
+        public_keys: &[String],
+    ) -> impl Future<Output = StoreResult<Vec<(String, i64)>>> + Send;
+    /// The picture of the account whose current review key this is, and when it last changed.
+    fn reviewer_picture(
+        &self,
+        public_key: &str,
+    ) -> impl Future<Output = StoreResult<Option<(Vec<u8>, i64)>>> + Send;
     /// The account's review keys, the current one first.
     fn review_keys(
         &self,
@@ -821,6 +832,42 @@ impl AccountStore for SqliteStore {
         Ok(())
     }
 
+    async fn reviewer_pictures(&self, public_keys: &[String]) -> StoreResult<Vec<(String, i64)>> {
+        let mut found = Vec::new();
+        for key in public_keys {
+            let changed: Option<i64> = sqlx::query_scalar(
+                "SELECT p.updated_at FROM review_keys k
+    JOIN accounts a ON a.id = k.account_id
+    JOIN account_pictures p ON p.account_id = k.account_id
+    WHERE k.is_current = 1 AND a.picture IS NOT NULL AND k.public_key = ?",
+            )
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+            if let Some(changed) = changed {
+                found.push((key.clone(), changed));
+            }
+        }
+        Ok(found)
+    }
+
+    async fn reviewer_picture(&self, public_key: &str) -> StoreResult<Option<(Vec<u8>, i64)>> {
+        let row = sqlx::query(
+            "SELECT p.image, p.updated_at FROM review_keys k
+    JOIN accounts a ON a.id = k.account_id
+    JOIN account_pictures p ON p.account_id = k.account_id
+    WHERE k.is_current = 1 AND a.picture IS NOT NULL AND k.public_key = ?",
+        )
+        .bind(public_key)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row
+            .map(|row| -> Result<(Vec<u8>, i64), sqlx::Error> {
+                Ok((row.try_get("image")?, row.try_get("updated_at")?))
+            })
+            .transpose()?)
+    }
+
     async fn review_keys(&self, id: AccountId) -> StoreResult<Vec<StoredReviewKey>> {
         let rows = sqlx::query(
             "SELECT public_key, private_key, is_current, added_at FROM review_keys
@@ -1197,6 +1244,42 @@ mod tests {
                 .iter()
                 .all(|key| !key.current)
         );
+
+        // A picture shows with reviews only under the account's current key.
+        let keys = |list: &[&str]| list.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+        assert!(
+            store
+                .use_review_key(ada, "pem-1", "jwk-1", 9)
+                .await
+                .expect("use")
+        );
+        assert!(
+            store
+                .reviewer_pictures(&keys(&["pem-1"]))
+                .await
+                .expect("read")
+                .is_empty()
+        );
+        assert!(
+            store
+                .set_picture(ada, Picture::Upload, b"png", 10)
+                .await
+                .expect("set")
+        );
+        assert_eq!(
+            store
+                .reviewer_pictures(&keys(&["pem-1", "pem-3", "other"]))
+                .await
+                .expect("read"),
+            [(String::from("pem-1"), 10)]
+        );
+        assert_eq!(
+            store.reviewer_picture("pem-1").await.expect("read"),
+            Some((b"png".to_vec(), 10))
+        );
+        assert_eq!(store.reviewer_picture("pem-3").await.expect("read"), None);
+        store.retire_review_key(ada).await.expect("retired");
+        assert_eq!(store.reviewer_picture("pem-1").await.expect("read"), None);
 
         // Deleting the account deletes its keys.
         store.delete(ada).await.expect("deleted");

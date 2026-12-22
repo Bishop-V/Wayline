@@ -213,3 +213,12 @@ export const serverNavigationRoutes = (server: string | URL, body: RouteRequestB
 /** Travel time areas as a GeoJSON feature collection, from `/isochrones`. */
 export const serverIsochrones = (server: string | URL, body: IsochroneRequestBody, options?: Options) =>
   postJson(server, '/api/wayline/v1/isochrones', body, options);
+
+/** Which reviewers are accounts on this server showing a picture with their reviews, from `/reviewers/pictures`. */
+export const serverReviewerPictures = (server: string | URL, kids: string[], options?: Options) =>
+  postJson(server, '/api/wayline/v1/reviewers/pictures', { kids }, options);
+
+/** Where a reviewer's picture is served, with its version so a changed picture isn't taken from a cache. */
+export function reviewerPictureAddress(server: string | URL, kid: string, version: number) {
+  return buildUrl(server, '/api/wayline/v1/reviewers/picture', { query: { kid, v: String(version) } }).href;
+}
