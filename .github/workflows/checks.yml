@@ -14,6 +14,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which parts a pull request touches, so the slow jobs run only when their part changed.
+  # A job whose part didn't change still runs and passes, without doing the work, so required
+  # checks never wait on it. Pushes to main and manual runs check everything.
+  changes:
+    name: Changed parts
+    runs-on: ubuntu-latest
+    outputs:
+      server: ${{ steps.scope.outputs.server }}
+      nix: ${{ steps.scope.outputs.nix }}
+      android: ${{ steps.scope.outputs.android }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare with the target branch
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            for part in server nix android; do echo "$part=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          changed=$(git diff --name-only FETCH_HEAD HEAD)
+          workflow='^\.github/workflows/checks\.yml$'
+          touches() {
+            if printf '%s\n' "$changed" | grep -qE "$1|$workflow"; then
+              echo "$2=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$2=false" >> "$GITHUB_OUTPUT"
+              echo "Nothing the $2 job reads changed, so it passes without running."
+            fi
+          }
+          touches '^server/' server
+          # The web app's package pins the hash of its dependencies, so they count for Nix.
+          touches '^(server/|nix/|flake\.(nix|lock)$|package(-lock)?\.json$)' nix
+          # The app reads config/region.json at build time.
+          touches '^(android/|config/)' android
+
   web:
     name: Web app
     runs-on: ubuntu-latest
@@ -36,30 +72,50 @@ jobs:
 
   server:
     name: Server
+    needs: changes
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: server
     steps:
       - uses: actions/checkout@v5
+        if: needs.changes.outputs.server == 'true'
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.server == 'true'
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        if: needs.changes.outputs.server == 'true'
         with:
           workspaces: server
       - run: cargo xtask check
+        if: needs.changes.outputs.server == 'true'
       - uses: EmbarkStudios/cargo-deny-action@v2
+        if: needs.changes.outputs.server == 'true'
         with:
           manifest-path: server/Cargo.toml
 
   container:
     name: Server container image
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        if: needs.changes.outputs.server == 'true'
+      - uses: docker/setup-buildx-action@v3
+        if: needs.changes.outputs.server == 'true'
+      # The Dockerfile builds the dependencies in a layer of their own, which the cache keeps
+      # until Cargo.lock changes.
       - name: Build the image
-        run: docker build -t wayline:ci server
+        if: needs.changes.outputs.server == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          load: true
+          tags: wayline:ci
+          cache-from: type=gha,scope=server-image
+          cache-to: type=gha,mode=max,scope=server-image
       - name: Check the program runs and writes valid settings
+        if: needs.changes.outputs.server == 'true'
         run: |
           docker run --rm wayline:ci version
           mkdir -p settings && chmod 777 settings
@@ -68,44 +124,32 @@ jobs:
 
   nix:
     name: Nix package and NixOS module
+    needs: changes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
       # The Rust build and the virtual machine take a while, so a pull request runs them only
       # when it changes the server, the Nix files, the web app's dependencies (whose hash the
       # web app's package pins) or this workflow.
-      - name: Decide whether the Nix files are affected
-        id: scope
-        run: |
-          if [ "${{ github.event_name }}" != pull_request ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch --depth=1 origin "${{ github.base_ref }}"
-          if git diff --name-only FETCH_HEAD HEAD | grep -qE '^(server/|nix/|flake\.(nix|lock)$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No server or Nix files changed, so the Nix build is skipped."
-          fi
+      - uses: actions/checkout@v5
+        if: needs.changes.outputs.nix == 'true'
       - name: Let the NixOS test use KVM
-        if: steps.scope.outputs.run == 'true'
+        if: needs.changes.outputs.nix == 'true'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: cachix/install-nix-action@v31
-        if: steps.scope.outputs.run == 'true'
+        if: needs.changes.outputs.nix == 'true'
         with:
           extra_nix_config: system-features = nixos-test benchmark big-parallel kvm
       - name: Build the package
-        if: steps.scope.outputs.run == 'true'
+        if: needs.changes.outputs.nix == 'true'
         run: nix build .#wayline -L
       - name: Build the web app package
-        if: steps.scope.outputs.run == 'true'
+        if: needs.changes.outputs.nix == 'true'
         run: nix build .#wayline-web -L
       - name: Run the NixOS module in a virtual machine
-        if: steps.scope.outputs.run == 'true'
+        if: needs.changes.outputs.nix == 'true'
         run: nix build .#checks.x86_64-linux.nixos -L
 
   api-changes:
@@ -134,27 +178,33 @@ jobs:
 
   android:
     name: Android app
+    needs: changes
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: android
     steps:
       - uses: actions/checkout@v5
+        if: needs.changes.outputs.android == 'true'
       - uses: actions/setup-java@v5
+        if: needs.changes.outputs.android == 'true'
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v5
+        if: needs.changes.outputs.android == 'true'
       - name: Test shared code and build the app
+        if: needs.changes.outputs.android == 'true'
         run: ./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug
       - name: Keep the test APK
+        if: needs.changes.outputs.android == 'true'
         uses: actions/upload-artifact@v5
         with:
           name: wayline-android-debug
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 14
       - name: Keep the lint report
-        if: always()
+        if: always() && needs.changes.outputs.android == 'true'
         uses: actions/upload-artifact@v5
         with:
           name: android-lint-report
