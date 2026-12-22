@@ -1,4 +1,3 @@
-import tzLookup from '@photostructure/tz-lookup';
 import region from '../config/region.json';
 
 type Point = readonly [number, number];
@@ -19,8 +18,14 @@ const within = ([west, south, east, north]: Bounds, [lon, lat]: Point) =>
 export function timeZoneAt(point: Point): string | undefined {
   const area = areas.find((candidate) => within(candidate.bounds, point));
   if (area) return area.timeZone ?? region.timeZone;
-  try { return tzLookup(point[1], point[0]); } catch { return undefined; }
+  try { return worldZones?.(point[1], point[0]); } catch { return undefined; }
 }
+
+// The world's time zone borders are a large table that only places outside the region's coverage need, so it
+// downloads beside the app instead of holding up its start. Anything shown for such a place waits for it.
+let worldZones: ((lat: number, lon: number) => string) | undefined;
+export const timeZonesReady: Promise<void> = import('@photostructure/tz-lookup')
+  .then((module) => { worldZones = module.default; }, () => undefined);
 
 /** The device's own time zone, for trips and times outside the configured region. */
 export const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

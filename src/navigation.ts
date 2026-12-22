@@ -9,6 +9,7 @@ import {
 } from './navigation-core';
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import type { Place } from './places';
+import { simulationSpeed } from './navigation-support';
 import { createRouteSearchPanel } from './route-search';
 import { element, icon, iconAction, setControlLabel } from './ui';
 import { routeToJourney, valhallaRoutes } from './valhalla';
@@ -60,17 +61,6 @@ function durationText(seconds: number) {
 
 function distanceText(metres: number) {
   return metres >= 1000 ? (metres / 1000).toFixed(metres >= 10_000 ? 0 : 1) + ' km' : formatSpokenDistance(metres);
-}
-
-/** True when this browser can follow a route: it needs a location source and a Valhalla route. */
-export function canNavigate(journey: Journey) {
-  return !!journey.navigation && ('geolocation' in navigator || simulationSpeed() > 0);
-}
-
-function simulationSpeed() {
-  const value = new URLSearchParams(location.search).get('simulate');
-  if (value === null) return 0;
-  return Math.min(20, Math.max(0.25, Number(value) || 1));
 }
 
 export function stopNavigation() {

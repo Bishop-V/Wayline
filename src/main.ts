@@ -80,7 +80,7 @@ import type { AccountReviewKey, WaylineAccount } from './account-api';
 import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
-import { canNavigate, startNavigation, stopNavigation } from './navigation';
+import { canNavigate } from './navigation-support';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
 import { areaForecast, weatherCell } from './weather';
@@ -3445,6 +3445,8 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     }
     drawJourneyOnMap();
   };
+  // Fetch the navigation code once a route offers Start, so pressing it doesn't wait for the download.
+  if (journeys.some(canNavigate)) void loadNavigation();
   journeys.forEach((journey, index) => {
     const { card, button, preview } = createJourneyCard(journey, {
       currentMode, scheduled, number: index + 1, routeTime,
@@ -3457,7 +3459,13 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
   chooseJourney(journeys[0], false);
 }
 
-function beginNavigation(journey: Journey) {
+let navigation: typeof import('./navigation') | undefined;
+function loadNavigation() {
+  return import('./navigation').then((module) => navigation = module);
+}
+
+async function beginNavigation(journey: Journey) {
+  const { startNavigation } = navigation ?? await loadNavigation();
   startNavigation(journey, {
     map: () => mapView,
     time,
@@ -3500,7 +3508,7 @@ async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
 }
 function resetRoute() {
   modeTimes.keep(tripKey());
-  stopNavigation();
+  navigation?.stopNavigation();
   pendingRouteOrigin = undefined;
   currentRoute?.abort();
   currentRoute = undefined;
