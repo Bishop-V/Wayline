@@ -244,6 +244,8 @@ city-bus = "https://transit.example.org/gtfs.zip"
 restart = ["wayline-routing", "wayline-transit"]   # the services sync restarts after a new release
 ```
 
+The graph and MOTIS's walks are built from `data.extract`. For routes that reach further than the extract, give either stage a wider extract of its own as `source` (a `.osm.pbf` file or `https://` address). A graph for a continent takes hours to build, so a graph that's already built (for example by Valhalla's Docker image) can be served as it is: set `data.routing.graph` to the full path of its tile extract (`.tar`) or tile folder. Sync then only writes Valhalla's settings for it, and reruns when the graph's file changes. The file must be readable by every user and outside `/home` and `/root`, because the NixOS service reads it as a user of its own.
+
 On NixOS, `routing.enable` and `transit.enable` (with `transit.motis`, the path of the `motis` program, which nixpkgs doesn't package) run those services, switch the stages on and fill in `restart`. They start once a sync has built the data.
 
 ## Accounts

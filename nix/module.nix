@@ -304,14 +304,25 @@ in
     environment.etc = lib.mkIf (!cli) { "wayline/wayline.toml".source = configFile; };
 
     # Managed by the CLI: /opt/wayline/current starts as the package, and the settings file is
-    # written once. `L` and `C` leave what is already there alone.
-    systemd.tmpfiles.rules = lib.mkIf cli [
-      "d ${programFolder} 0755 root root -"
-      "d ${programFolder}/releases 0755 root root -"
-      "L ${programFolder}/current - - - - ${firstRelease}"
-      "d /etc/wayline 0755 root root -"
-      "C /etc/wayline/wayline.toml 0644 root root - ${configFile}"
-    ];
+    # written once. This runs on every boot and switch, also when a host moves over from Nix
+    # managing it, and leaves what the CLI or the host's admin already put there alone: only a
+    # missing file or a settings link into the Nix store is replaced.
+    system.activationScripts.wayline = lib.mkIf cli {
+      deps = [ "etc" ];
+      text = ''
+        mkdir -p ${programFolder}/releases /etc/wayline
+        if [ ! -e ${programFolder}/current ] && [ ! -L ${programFolder}/current ]; then
+          ln -s ${firstRelease} ${programFolder}/current
+        fi
+        settings=/etc/wayline/wayline.toml
+        case "$(readlink "$settings" 2>/dev/null)" in
+          /etc/static/* | /nix/store/*) rm -f "$settings" ;;
+        esac
+        if [ ! -e "$settings" ]; then
+          install -m 0644 ${configFile} "$settings"
+        fi
+      '';
+    };
     # Keeps the first release in the system, so it isn't collected while `current` may point at it.
     system.extraDependencies = lib.mkIf cli [ firstRelease ];
 

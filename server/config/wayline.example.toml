@@ -110,6 +110,12 @@ source = ""
 # runs as `valhalla_service <data.folder>/current/routing/valhalla.json`.
 enabled = false
 listen = "127.0.0.1:8002"
+# A wider extract to build the graph from, so routes reach past data.extract: a .osm.pbf file or
+# an https:// address. Empty builds from data.extract.
+source = ""
+# Or a graph built elsewhere, served where it is with no build: the full path of its tile
+# extract (.tar) or tile folder, readable by every user. Set source or graph, not both.
+graph = ""
 
 [data.transit]
 # Build MOTIS's data for transit trips with `motis import`. MOTIS then runs as `motis server`
@@ -118,6 +124,9 @@ enabled = false
 # The motis program: a full path, or a name on PATH.
 motis = "motis"
 listen = "127.0.0.1:8097"
+# A wider extract for walks and transfers, a .osm.pbf file or https:// address. Empty uses
+# data.extract.
+source = ""
 
 [data.transit.feeds]
 # GTFS timetables by name, each an https:// address or a file, downloaded on every sync.

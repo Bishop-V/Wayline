@@ -8,8 +8,8 @@ use support::node;
 use wayline_build::{
     stage::{Context, Stage as _},
     stages::{
-        TRANSIT_FOLDER, Transit, TransitPlan,
-        routing::serve_config,
+        ROUTING_CONFIG_FILE, Routing, RoutingPlan, TRANSIT_FOLDER, Transit, TransitPlan,
+        routing::{existing_config, serve_config},
         transit::{motis_config, plain_feed_name},
     },
 };
@@ -28,6 +28,99 @@ fn valhalla_reads_the_graph_through_current() {
     );
     assert_eq!(config["mjolnir"]["concurrency"], 2);
     assert!(serve_config(b"{}", Path::new("/x")).is_err());
+}
+
+#[test]
+fn valhalla_serves_a_graph_built_elsewhere_where_it_is() {
+    let built = br#"{"mjolnir":{"tile_dir":"/data/valhalla","tile_extract":"/data/valhalla/tiles.tar"},"httpd":{}}"#;
+    let config = existing_config(
+        built,
+        Path::new("/srv/valhalla/tiles.tar"),
+        Path::new("/srv/valhalla/tiles"),
+    )
+    .expect("settings");
+    assert_eq!(config["mjolnir"]["tile_extract"], "/srv/valhalla/tiles.tar");
+    assert_eq!(config["mjolnir"]["tile_dir"], "/srv/valhalla/tiles");
+}
+
+#[test]
+fn a_graph_built_elsewhere_reruns_the_stage_only_when_it_changes() {
+    let folder = std::env::temp_dir().join(format!("wayline-graph-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let graph = folder.join("tiles.tar");
+    fs::write(&graph, b"graph").expect("a graph");
+    let context = Context {
+        extract: folder.join("area.osm.pbf"),
+        work: folder.join("work"),
+    };
+    let stage = Routing::new(RoutingPlan {
+        listen: "127.0.0.1:8002".to_owned(),
+        source: String::new(),
+        graph: graph.display().to_string(),
+    });
+    assert_eq!(stage.tools(), ["valhalla_build_config"]);
+    assert_eq!(
+        stage.outputs(&context),
+        [context.work_file(ROUTING_CONFIG_FILE)]
+    );
+    // The extract isn't read, and the large graph isn't hashed: only the request is.
+    assert_eq!(
+        stage.inputs(&context),
+        [context.work_file("routing-request.json")]
+    );
+    stage.prepare(&context).expect("the request is written");
+    let first = fs::read(context.work_file("routing-request.json")).expect("a request");
+    stage.prepare(&context).expect("the request is written");
+    let same = fs::read(context.work_file("routing-request.json")).expect("a request");
+    assert_eq!(first, same);
+    fs::write(&graph, b"a larger graph").expect("a new graph");
+    stage.prepare(&context).expect("the request is written");
+    let changed = fs::read(context.work_file("routing-request.json")).expect("a request");
+    assert_ne!(first, changed);
+
+    let missing = Routing::new(RoutingPlan {
+        graph: folder.join("none.tar").display().to_string(),
+        ..RoutingPlan::default()
+    });
+    assert!(missing.prepare(&context).is_err());
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn routing_and_transit_read_a_source_of_their_own() {
+    let context = Context {
+        extract: "/srv/area.osm.pbf".into(),
+        work: "/srv/work".into(),
+    };
+    let routing = Routing::new(RoutingPlan {
+        source: "/srv/continent.osm.pbf".to_owned(),
+        ..RoutingPlan::default()
+    });
+    assert_eq!(
+        routing.inputs(&context)[0],
+        Path::new("/srv/continent.osm.pbf")
+    );
+    let downloaded = Routing::new(RoutingPlan {
+        source: "https://example.org/continent.osm.pbf".to_owned(),
+        ..RoutingPlan::default()
+    });
+    assert_eq!(
+        downloaded.inputs(&context)[0],
+        Path::new("/srv/work/routing-source/extract.osm.pbf")
+    );
+    let plain = Routing::new(RoutingPlan::default());
+    assert_eq!(plain.inputs(&context)[0], Path::new("/srv/area.osm.pbf"));
+    let transit = Transit::new(TransitPlan {
+        motis: "motis".to_owned(),
+        listen: "127.0.0.1:8097".to_owned(),
+        feeds: BTreeMap::new(),
+        source: "/srv/province.osm.pbf".to_owned(),
+    });
+    assert_eq!(
+        transit.inputs(&context)[0],
+        Path::new("/srv/province.osm.pbf")
+    );
 }
 
 #[test]
@@ -77,6 +170,7 @@ fn the_transit_stage_runs_motis_import_on_the_inputs() {
         motis: motis.display().to_string(),
         listen: "127.0.0.1:8097".to_owned(),
         feeds: BTreeMap::from([("bus".to_owned(), feed.display().to_string())]),
+        source: String::new(),
     });
     stage.prepare(&context).expect("the timetables are fetched");
     stage.run(&context).expect("the stage runs");
