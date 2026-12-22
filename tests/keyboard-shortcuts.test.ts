@@ -67,3 +67,14 @@ test('keys belong to an open dialog, such as Share, and not to the page behind i
   assert.equal(dialogOpen(page(false)), false);
   assert.deepEqual(asked, ['dialog[open]', 'dialog[open]']);
 });
+
+test('/, . and , work on keyboards that type them with Shift', () => {
+  // German: / is Shift+7. French: / is Shift+: and . is Shift+;.
+  assert.equal(matchKeyboardShortcut(keyEvent({ key: '/', code: 'Digit7', shiftKey: true })), 'search');
+  assert.equal(matchKeyboardShortcut(keyEvent({ key: '/', code: 'Period', shiftKey: true })), 'search');
+  assert.equal(matchKeyboardShortcut(keyEvent({ key: '.', code: 'Comma', shiftKey: true })), 'toggle-menu');
+  assert.equal(matchKeyboardShortcut(keyEvent({ key: ',', shiftKey: true })), 'toggle-panel');
+  assert.equal(matchKeyboardShortcut(keyEvent({ key: '/', code: 'Digit7', ctrlKey: true, shiftKey: true })), 'help');
+  // On a US keyboard Shift with these keys types other characters, which stay unmatched.
+  assert.equal(matchKeyboardShortcut(keyEvent({ key: '>', code: 'Period', shiftKey: true })), undefined);
+});

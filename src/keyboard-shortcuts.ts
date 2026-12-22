@@ -73,16 +73,16 @@ export function matchKeyboardShortcut(event: KeyEventLike): ShortcutAction | und
   if (isTypingTarget(event.target)) return undefined;
 
   const mod = event.ctrlKey || event.metaKey;
-  if (mod && !event.shiftKey && (event.key === '/' || event.code === 'Slash')) {
+  // Many keyboards type /, . and , with Shift (/ is Shift+7 in Germany, Shift+: in France), so the key typed counts,
+  // with or without Shift.
+  if (mod && (event.key === '/' || (!event.shiftKey && event.code === 'Slash'))) {
     return 'help';
   }
   if (!mod) {
     if (event.key === '?') return 'help';
-    if (!event.shiftKey) {
-      if (event.key === '/') return 'search';
-      if (event.key === '.') return 'toggle-menu';
-      if (event.key === ',') return 'toggle-panel';
-    }
+    if (event.key === '/') return 'search';
+    if (event.key === '.') return 'toggle-menu';
+    if (event.key === ',') return 'toggle-panel';
     return undefined;
   }
   if (mod && event.shiftKey) {
