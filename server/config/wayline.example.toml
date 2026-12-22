@@ -72,6 +72,9 @@ extract = ""
 extract_url = ""
 # Releases to keep, the current one included, so the one before can be put back.
 keep_releases = 2
+# systemd units to restart after a new release, such as the services that serve the routing
+# and transit data from current. The server itself is reloaded through update.service.
+restart = []
 # Build only these stages, in the build's order. Empty means every stage.
 stages = []
 
@@ -100,6 +103,25 @@ boundaries = []
 # .osm.pbf or .pmtiles). Useful when `data.extract` is a city or metro extract and zoomed-out
 # highways should cover a wider region. Empty uses `data.extract`.
 source = ""
+
+[data.routing]
+# Build Valhalla's road graph for street routes and travel time areas, with
+# valhalla_build_config, valhalla_build_tiles and valhalla_build_extract from PATH. Valhalla then
+# runs as `valhalla_service <data.folder>/current/routing/valhalla.json`.
+enabled = false
+listen = "127.0.0.1:8002"
+
+[data.transit]
+# Build MOTIS's data for transit trips with `motis import`. MOTIS then runs as `motis server`
+# inside <data.folder>/current/transit.
+enabled = false
+# The motis program: a full path, or a name on PATH.
+motis = "motis"
+listen = "127.0.0.1:8097"
+
+[data.transit.feeds]
+# GTFS timetables by name, each an https:// address or a file, downloaded on every sync.
+# city-bus = "https://transit.example.org/gtfs.zip"
 
 [web]
 # The built web app (the `dist` folder `npm run build` writes, or the one CI or Nix builds),

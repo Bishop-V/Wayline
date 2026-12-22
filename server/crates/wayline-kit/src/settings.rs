@@ -122,6 +122,68 @@ pub struct DataSettings {
     /// Optional separate source (`.osm.pbf` or `.pmtiles`, local file or `https://`) for the
     /// `main-roads` stage. Empty reads `data.extract`.
     pub main_roads: MainRoadsSettings,
+    /// Valhalla's road graph, for street routes and travel time areas. Off unless switched on.
+    pub routing: RoutingDataSettings,
+    /// MOTIS's data, for transit trips. Off unless switched on.
+    pub transit: TransitDataSettings,
+    /// systemd units `wayline data sync` restarts after it publishes a new release, such as the
+    /// services that serve the routing and transit data from `current`.
+    pub restart: Vec<String>,
+}
+
+/// The `[data.routing]` section: the `routing` stage builds Valhalla's graph from the extract
+/// with `valhalla_build_config`, `valhalla_build_tiles` and `valhalla_build_extract` from `PATH`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoutingDataSettings {
+    /// Build the graph.
+    pub enabled: bool,
+    /// Where `valhalla_service` listens, written into its settings.
+    pub listen: String,
+}
+
+impl Default for RoutingDataSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            listen: "127.0.0.1:8002".to_owned(),
+        }
+    }
+}
+
+/// The `[data.transit]` section: the `transit` stage builds MOTIS's data from the extract and
+/// GTFS timetables with `motis import`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TransitDataSettings {
+    /// Build the data.
+    pub enabled: bool,
+    /// The `motis` program: a full path, or a name found on `PATH`.
+    pub motis: String,
+    /// Where MOTIS listens, written into its settings.
+    pub listen: String,
+    /// GTFS timetables by name (letters, digits, `-` and `_`), each an `https://` address or a
+    /// file. Without any, MOTIS routes on streets only.
+    pub feeds: BTreeMap<String, String>,
+}
+
+impl Default for TransitDataSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            motis: "motis".to_owned(),
+            listen: "127.0.0.1:8097".to_owned(),
+            feeds: BTreeMap::new(),
+        }
+    }
+}
+
+fn plain_unit(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@'))
+        && !name.starts_with('-')
 }
 
 /// The `[data.main_roads]` section: lets the `main-roads` stage read a wider-area `.osm.pbf`
@@ -222,6 +284,9 @@ impl Default for DataSettings {
             stages: Vec::new(),
             basemap: BasemapSettings::default(),
             main_roads: MainRoadsSettings::default(),
+            routing: RoutingDataSettings::default(),
+            transit: TransitDataSettings::default(),
+            restart: Vec::new(),
         }
     }
 }
@@ -267,6 +332,38 @@ impl Validate for DataSettings {
         }
         self.basemap.validate()?;
         self.main_roads.validate()?;
+        let address = |listen: &str, key: &str| {
+            listen
+                .parse::<std::net::SocketAddr>()
+                .map(|_| ())
+                .map_err(|_| {
+                    format!("{key}: {listen} must be an address and port, like 127.0.0.1:8002")
+                })
+        };
+        address(&self.routing.listen, "data.routing.listen")?;
+        address(&self.transit.listen, "data.transit.listen")?;
+        for (name, source) in &self.transit.feeds {
+            let plain = !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+            if !plain {
+                return Err(format!(
+                    "data.transit.feeds: {name} must be letters, digits, - and _ only"
+                ));
+            }
+            if source.starts_with("http://") {
+                return Err(format!(
+                    "data.transit.feeds.{name} must be an https:// address or a file"
+                ));
+            }
+        }
+        if self.transit.enabled && self.transit.motis.is_empty() {
+            return Err("data.transit.motis must name the motis program".into());
+        }
+        if let Some(unit) = self.restart.iter().find(|unit| !plain_unit(unit)) {
+            return Err(format!("data.restart: {unit} must be a systemd unit name"));
+        }
         Ok(())
     }
 }

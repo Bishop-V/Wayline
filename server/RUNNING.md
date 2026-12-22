@@ -227,6 +227,25 @@ valhalla_url = "http://127.0.0.1:8002"
 
 `/readyz` and `wayline doctor` say when Valhalla can't be reached; the rest of the server keeps working.
 
+`wayline data sync` can build Valhalla's graph too, with Valhalla's own programs from `PATH`, and keep it with the rest of the data:
+
+```toml
+[data.routing]
+enabled = true                # valhalla_service then runs with <data.folder>/current/routing/valhalla.json
+
+[data.transit]
+enabled = true                # MOTIS then runs as `motis server` inside <data.folder>/current/transit
+motis = "/srv/motis/motis"
+
+[data.transit.feeds]
+city-bus = "https://transit.example.org/gtfs.zip"
+
+[data]
+restart = ["wayline-routing", "wayline-transit"]   # the services sync restarts after a new release
+```
+
+On NixOS, `routing.enable` and `transit.enable` (with `transit.motis`, the path of the `motis` program, which nixpkgs doesn't package) run those services, switch the stages on and fill in `restart`. They start once a sync has built the data.
+
 ## Accounts
 
 The accounts module keeps usernames, passwords and OpenStreetMap sign-ins in one SQLite file:
