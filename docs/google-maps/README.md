@@ -19,6 +19,7 @@ Last checked: **2026-12-14** (live signed-out desktop check of `google.com/maps`
 | [Contributions](contributions.md) | Suggest an edit, add a place, road edits, reviews, Local Guides, edit status |
 | [Accessibility and keyboard](accessibility-and-keyboard.md) | Screen readers, keyboard map mode, shortcuts, wheelchair information |
 | [Settings, Timeline and offline](settings-timeline-offline.md) | Units, theme, language, history, incognito, Timeline, offline maps |
+| [Account button and profile picture](account.md) | Sign in at the top right, the profile picture or initial, who sees it |
 | [Observations](observations.md) | What has been seen directly in Google Maps (screenshots and live browser checks), and what Wayline did about each |
 | [Google's developer docs](developer-docs.md) | What Google's Maps Platform documentation shows about place types, basemap styling, zoom limits, search, place cards, routes, search along a route, air quality and AI answers |
 | [Changes in 2025 and 2026](changes-2025-2026.md) | Gemini, Ask Maps, Immersive Navigation, the high-visibility map style |

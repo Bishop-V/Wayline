@@ -19,6 +19,7 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `POST /account/password` | A new password; signs out the account's other browsers |
 | `POST /account/osm` | Finishes an OpenStreetMap sign-in, or links OpenStreetMap to the signed-in account when the body says `"link": true` |
 | `DELETE /account/osm` | Unlinks OpenStreetMap from an account that has a password |
+| `PUT /account/picture` | Chooses the account's picture: `letter`, or `osm` for the linked OpenStreetMap profile's picture |
 
 Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body).
 
@@ -34,6 +35,7 @@ The server also mounts `Accounts::legacy_routes` at the web app's old paths, thr
 | `POST /api/account/credentials` | Gives an OpenStreetMap-only account a username and password |
 | `POST /api/account/password` | A new password; signs out the account's other browsers |
 | `POST /api/account/delete` | Deletes the account |
+| `POST /api/account/picture` | Chooses the account's picture, `letter` or `osm` |
 
 Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, which the web app looks for. Refusals carry `{"error": "words to show"}`, not a problem body. Every `POST` must be sent as `application/json` and not from another site.
 
@@ -52,7 +54,7 @@ Answers are JSON with `Cache-Control: no-store` and `X-Wayline-Accounts: 1`, whi
 
 ## Storage
 
-`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. The file's schema version is SQLite's `user_version`: at start the store applies, in one transaction, each step in `MIGRATIONS` the file hasn't had, and refuses a file made by a newer program. A change to the tables is a new step at the end of that list, never an edit to a released one, and goes in the server's [changelog](../../CHANGELOG.md). Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
+`SqliteStore` uses the Node service's tables as they are (`accounts`, `osm_links`, `sessions`), with times in milliseconds since 1970. Version 2 adds `accounts.picture`: `NULL` for the account's letter, `osm` for its OpenStreetMap picture. Only the choice is stored; the web app draws the letter and loads the OpenStreetMap picture itself, and linking or unlinking OpenStreetMap clears it. The OpenStreetMap picture is set in one statement that checks for the link, so an unlink from another browser can't leave it behind. The file's schema version is SQLite's `user_version`: at start the store applies, in one transaction, each step in `MIGRATIONS` the file hasn't had, and refuses a file made by a newer program. A change to the tables is a new step at the end of that list, never an edit to a released one, and goes in the server's [changelog](../../CHANGELOG.md). Its queries use only SQL that PostgreSQL also accepts, so a PostgreSQL store for a bigger server is another `AccountStore`, not a rewrite. Usernames are compared in lower case. Sessions are stored only as the SHA-256 of the cookie.
 
 ## Limits
 

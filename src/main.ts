@@ -3740,8 +3740,9 @@ mapMenu.addEventListener('close', () => {
 });
 const accountDialog = byId<HTMLDialogElement>('account');
 const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
-const openAccountButton = byId<HTMLButtonElement>('open-account');
-const openAccount = setupAccount(accountDialog, openAccountButton);
+const accountButton = byId<HTMLButtonElement>('account-button');
+const openAccount = setupAccount(accountDialog, accountButton);
+accountButton.addEventListener('click', () => openAccount());
 for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
@@ -3762,7 +3763,6 @@ byId('shortcuts-list').replaceChildren(...shortcutGroups.map((group) => {
   section.append(element('h3', '', group.title), list);
   return section;
 }));
-openAccountButton.addEventListener('click', () => closeMapMenu(openAccount));
 byId('share-map').addEventListener('click', () => closeMapMenu(() => shareView()));
 byId('open-settings').addEventListener('click', () => closeMapMenu(() => settings.showModal()));
 byId('open-shortcuts').addEventListener('click', () => closeMapMenu(() => shortcutsDialog.showModal()));

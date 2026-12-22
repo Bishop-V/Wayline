@@ -36,6 +36,27 @@ pub struct Account {
     pub osm: Option<AccountOsm>,
     /// When the account was created, in UTC ISO 8601.
     pub created_at: String,
+    /// Which picture the account shows. Only the account's owner sees it.
+    #[serde(default)]
+    pub picture: AccountPicture,
+}
+
+/// Which picture an account shows. The server keeps only this choice, never an image.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountPicture {
+    /// The first letter of the account's name, drawn by the app.
+    #[default]
+    Letter,
+    /// The picture on the linked OpenStreetMap profile, which the app loads from OpenStreetMap.
+    Osm,
+}
+
+/// Request body for choosing the account's picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SetPictureRequest {
+    /// The picture to show. `osm` needs a linked OpenStreetMap account.
+    pub picture: AccountPicture,
 }
 
 impl fmt::Debug for Account {

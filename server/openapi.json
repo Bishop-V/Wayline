@@ -514,6 +514,78 @@
         }
       }
     },
+    "/api/wayline/v1/account/picture": {
+      "put": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Choose the account's picture",
+        "description": "Sets which picture the signed-in account shows: its letter, or the picture on its linked\nOpenStreetMap profile. The server keeps only this choice, never an image, and the account\nis shown to nobody but its owner.",
+        "operationId": "set_picture",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPictureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Picture chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, or `osm` without a linked OpenStreetMap account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/account/sessions": {
       "post": {
         "tags": [
@@ -1712,6 +1784,10 @@
               }
             ]
           },
+          "picture": {
+            "$ref": "#/components/schemas/AccountPicture",
+            "description": "Which picture the account shows. Only the account's owner sees it."
+          },
           "username": {
             "type": [
               "string",
@@ -1739,6 +1815,14 @@
             "description": "The OpenStreetMap display name."
           }
         }
+      },
+      "AccountPicture": {
+        "type": "string",
+        "description": "Which picture an account shows. The server keeps only this choice, never an image.",
+        "enum": [
+          "letter",
+          "osm"
+        ]
       },
       "AccountState": {
         "type": "object",
@@ -3534,6 +3618,19 @@
           "username": {
             "type": "string",
             "description": "The chosen username."
+          }
+        }
+      },
+      "SetPictureRequest": {
+        "type": "object",
+        "description": "Request body for choosing the account's picture.",
+        "required": [
+          "picture"
+        ],
+        "properties": {
+          "picture": {
+            "$ref": "#/components/schemas/AccountPicture",
+            "description": "The picture to show. `osm` needs a linked OpenStreetMap account."
           }
         }
       },

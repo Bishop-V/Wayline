@@ -7,7 +7,12 @@ export type WaylineAccount = {
   hasPassword: boolean;
   osm: { id: number; name: string } | null;
   createdAt: string;
+  /** Which picture the account shows. Older servers leave it out, which means the letter. */
+  picture?: AccountPicture;
 };
+
+/** The account's first letter, or the picture on its linked OpenStreetMap profile. */
+export type AccountPicture = 'letter' | 'osm';
 
 /** Passwords need at least this many characters. Keep it in step with scripts/accounts.mjs. */
 export const minimumPassword = 10;
@@ -55,4 +60,6 @@ export const signOutOfAccount = () => call('sign-out', {});
 export const addCredentials = (username: string, password: string) => call('credentials', { username, password });
 export const changePassword = (current: string, password: string) => call('password', { current, password });
 export const unlinkOsm = () => call('osm/unlink', {});
+/** Chooses the account's picture. The server keeps only this choice, never an image. */
+export const setPicture = (picture: AccountPicture) => call('picture', { picture });
 export const deleteAccount = (password?: string) => call('delete', { password });

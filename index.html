@@ -105,6 +105,7 @@
         </div>
         <button id="filter-next" class="category-scroll" type="button" aria-label="More filters" aria-controls="browse-filters" hidden><i data-lucide="chevron-right"></i></button>
       </div>
+      <button id="account-button" class="account-button" type="button" aria-haspopup="dialog" aria-controls="account" hidden>Sign in</button>
       <button id="search-tag" class="search-tag" type="button" hidden></button>
       <nav id="map-sidebar" class="map-sidebar" aria-label="Map sidebar">
         <button id="sidebar-menu-button" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
@@ -368,7 +369,6 @@
           <button type="button" id="edit-map" hidden><i data-lucide="pencil"></i> Edit the map</button>
           <button type="button" id="share-map" aria-haspopup="dialog" aria-controls="share-dialog"><i data-lucide="share-2"></i> Share or embed map</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
-          <button id="open-account" type="button" aria-haspopup="dialog" aria-controls="account" hidden><i data-lucide="circle-user"></i> Account</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
           <button id="open-shortcuts" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog"><i data-lucide="keyboard"></i> Keyboard shortcuts</button>
           <button type="button" data-about><i data-lucide="info"></i> About this map</button>
@@ -448,7 +448,8 @@
       <p id="map-provenance" hidden></p>
       <p>The downloadable <a href="./maps/places.json">place index</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
       <p>MOTIS uses OpenStreetMap for street routing and <a href="https://data.calgary.ca/Transportation-Transit/Calgary-Transit-Scheduling-Data/npk7-z3bj">the City of Calgary’s schedule data</a> for transit. Transit results use published schedules. Contains information licensed under the <a href="https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa">Open Government Licence – City of Calgary</a>.</p>
-      <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, and the name and number of any OpenStreetMap account you link. It doesn’t keep your OpenStreetMap password or sign-in.</p>
+      <p>If you make a Wayline account, this site’s server keeps your username, a scrambled copy of your password, the name and number of any OpenStreetMap account you link, and whether your account shows its first letter or your OpenStreetMap picture. It doesn’t keep your OpenStreetMap password or sign-in, or any picture. Only you see your account’s picture. If you choose your OpenStreetMap picture, your browser asks OpenStreetMap for your public profile and loads the picture from where OpenStreetMap keeps it.</p>
+      <p>OpenStreetMap and its magnifying-glass logo are trademarks of the OpenStreetMap Foundation. Wayline isn’t endorsed by or affiliated with the OpenStreetMap Foundation.</p>
       <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. Search suggestions for this area run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Searches for places beyond this area go to this site’s server, which asks <a href="https://photon.komoot.io/">Photon</a> with only the search words and a rounded map position, never your IP address. Weather requests use the approximate map center.</p>
       <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>
       <p>Map layers you turn on load their pictures straight from their providers, which see the area you're looking at: satellite from EOX, terrain shading from Mapzen's tiles on Amazon, fire hotspots from NASA, air quality from Open-Meteo, and street-level coverage from Panoramax. Travel time sends the chosen place to this site's routing server.</p>

@@ -19,15 +19,15 @@ use axum::{
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use wayline_kit::{ApiProblem, Visitor};
 use wayline_model::{
-    Account, AccountOsm, AccountState, ChangePasswordRequest, DeleteAccountRequest,
+    Account, AccountOsm, AccountPicture, AccountState, ChangePasswordRequest, DeleteAccountRequest,
     OsmSignInRequest, OsmSignInResponse, Problem, ProblemKind, RegisterAccountRequest,
-    SetCredentialsRequest, SignInRequest,
+    SetCredentialsRequest, SetPictureRequest, SignInRequest,
 };
 
 use crate::{
@@ -59,6 +59,7 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
             delete(delete_current_session::<S, O>),
         )
         .route("/account/password", post(change_password::<S, O>))
+        .route("/account/picture", put(set_picture::<S, O>))
         .route(
             "/account/osm",
             post(osm_sign_in::<S, O>).delete(unlink_osm::<S, O>),
@@ -223,12 +224,17 @@ fn map_account(value: &Value) -> Option<Account> {
     let has_password = value.get("hasPassword")?.as_bool()?;
     let osm = value.get("osm").and_then(map_account_osm);
     let created_at = value.get("createdAt")?.as_str()?.to_owned();
+    let picture = match value.get("picture").and_then(Value::as_str) {
+        Some("osm") => AccountPicture::Osm,
+        _ => AccountPicture::Letter,
+    };
     Some(Account {
         id,
         username,
         has_password,
         osm,
         created_at,
+        picture,
     })
 }
 
@@ -682,6 +688,56 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
         .map_err(problem_from_refusal)?;
     let answer = service
         .unlink(session.as_ref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let state = map_account_state(&answer.body)?;
+    send_json(
+        StatusCode::OK,
+        &state,
+        cookie_header(
+            &answer.cookie,
+            service.secure_cookies(),
+            service.cookie_path(),
+        ),
+    )
+}
+
+/// Choose the account's picture
+///
+/// Sets which picture the signed-in account shows: its letter, or the picture on its linked
+/// OpenStreetMap profile. The server keeps only this choice, never an image, and the account
+/// is shown to nobody but its owner.
+#[utoipa::path(
+    put,
+    path = "/api/wayline/v1/account/picture",
+    tag = "accounts",
+    request_body = SetPictureRequest,
+    responses(
+        (status = 200, description = "Picture chosen", body = AccountState),
+        (status = 400, description = "Malformed body, or `osm` without a linked OpenStreetMap account", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let req: SetPictureRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let picture = match req.picture {
+        AccountPicture::Letter => "letter",
+        AccountPicture::Osm => "osm",
+    };
+    let fields = json_map([("picture", Value::String(picture.to_owned()))]);
+    let answer = service
+        .picture(session.as_ref(), &fields)
         .await
         .map_err(problem_from_refusal)?;
     let state = map_account_state(&answer.body)?;
