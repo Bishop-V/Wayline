@@ -10,8 +10,6 @@ const WINDOW: Duration = Duration::from_secs(60);
 /// The secret behind the visitor keys is replaced this often, so a key can't follow a visitor
 /// from one day to the next.
 const ROTATE: Duration = Duration::from_secs(24 * 60 * 60);
-/// Maximum distinct visitor keys tracked in a single window so floods cannot grow memory unbounded.
-const MAX_VISITORS: usize = 50_000;
 /// When clearing a map larger than this after a window reset, release the excess allocation.
 const SHRINK_THRESHOLD: usize = 4_096;
 
@@ -114,12 +112,6 @@ impl RateLimiter {
             .as_secs()
             .max(1);
         let key = state.hasher.hash_one(visitor_key(visitor));
-        if !state.counts.contains_key(&key) && state.counts.len() >= MAX_VISITORS {
-            return Decision::Limited {
-                limit: self.per_minute,
-                retry_after_secs: reset_secs,
-            };
-        }
         let count = state.counts.entry(key).or_insert(0);
         if *count >= self.per_minute {
             return Decision::Limited {
@@ -217,21 +209,21 @@ mod tests {
     }
 
     #[test]
-    fn caps_visitors_and_shrinks_after_window_reset() {
+    fn shrinks_after_window_reset() {
         use std::sync::PoisonError;
 
         let limiter = RateLimiter::new(5);
         let start = Instant::now();
-        {
-            let mut state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
-            for i in 0..super::MAX_VISITORS {
-                state.counts.insert(i as u64, 1);
-            }
-        }
         assert!(matches!(
             limiter.check_at(ONE, start),
-            Decision::Limited { .. }
+            Decision::Allowed { .. }
         ));
+        {
+            let mut state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
+            for i in 0..50_000_u64 {
+                state.counts.insert(i, 1);
+            }
+        }
         let later = start + Duration::from_secs(61);
         assert!(matches!(
             limiter.check_at(ONE, later),
