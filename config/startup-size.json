@@ -1,0 +1,4 @@
+{
+  "comment": "The most a first visit may download before the web app starts: every script and stylesheet index.html loads or preloads, and the scripts they import, gzipped. scripts/startup-size.mjs checks it in the browser checks. Raise it only on purpose, when something new truly has to be there before the app starts.",
+  "gzippedBytes": 220000
+}
