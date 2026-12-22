@@ -168,3 +168,32 @@ test('a single result never becomes a dot', async () => {
   assert.equal(frame.dotKeys.size, 0);
   assert.equal(frame.pins.length, 1);
 });
+
+test('saved places show from the zoom other place pins show at, unless one is selected', async () => {
+  const saved = { id: 'nodes:40', name: 'Saved Golf Club', point: [10, 50] as [number, number], kind: 'golf_course' };
+  const mark = { key: 'favourites', glyph: { character: 'S' }, color: '#d93025', list: 'Favourites' };
+  let zoom = 8;
+  let resolveFrame: ((frame: PinFrame) => void) | undefined;
+  const nextFrame = () => new Promise<PinFrame>((resolve) => { resolveFrame = resolve; });
+  const placement = renderer.poiPlacement(() => ({
+    zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
+    project: () => ({ x: 400, y: 300 }), labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+  }), (frame) => {
+    resolveFrame?.(frame);
+    resolveFrame = undefined;
+  });
+  const far = nextFrame();
+  placement.setSaved([{ place: saved, mark }]);
+  assert.equal((await far).pins.length, 0, 'zoomed out, a saved place has no pin');
+
+  zoom = 12;
+  const near = nextFrame();
+  placement.scheduleLayout();
+  assert.deepEqual((await near).pins.map(({ id }) => id), [saved.id]);
+
+  zoom = 8;
+  const chosen = nextFrame();
+  placement.select(saved);
+  assert.deepEqual((await chosen).pins.map(({ id }) => id), [saved.id], 'a selected saved place shows at any zoom');
+});

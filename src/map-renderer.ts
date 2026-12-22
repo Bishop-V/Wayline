@@ -796,8 +796,9 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     }
     // Dots before names, so every result shows: a name finds room round the dots, but a dot has nowhere else to go.
     const dotKeys = foreground.finishDots();
-    // Places on lists shown on the map come next, ahead of other places, at every zoom, but never over a map label.
-    for (const { place } of saved) {
+    // Places on lists shown on the map come next, ahead of other places, from the zoom other place pins show at, but
+    // never over a map label. Zoomed out further they wait, unless one is selected or a search result.
+    for (const { place } of zoom < poiOverlayZoom ? [] : saved) {
       const id = placeKey(place);
       if (id === selectedKey || resultKeys.has(id) || !foreground.canPlace(id)) continue;
       const pin = { place, ...project(place.point) };
