@@ -1329,7 +1329,7 @@ function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
     // Hours too complex to read here, such as ones for public holidays, still say whether the
     // place is open when the server has worked it out.
     const server = serverHours.get(hours);
-    const status = server && serverHoursStatus(server, new Date(), clock24h);
+    const status = server && serverHoursStatus(server, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone));
     const label = element('span');
     if (status) renderHoursStatus(label, status);
     else label.textContent = 'Opening hours';
@@ -4313,7 +4313,7 @@ clockSwitch.addEventListener('change', () => {
   }
   for (const label of document.querySelectorAll<HTMLElement>('[data-server-opening-status]')) {
     const server = JSON.parse(label.dataset.serverOpeningStatus!) as ServerOpenState;
-    const status = serverHoursStatus(server, now, clock24h);
+    const status = serverHoursStatus(server, now, clock24h, zoneFromData(label.dataset.hoursZone));
     if (status) renderHoursStatus(label, status);
   }
 });
