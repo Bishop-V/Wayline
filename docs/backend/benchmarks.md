@@ -28,3 +28,15 @@ Each question runs on its own, one after another, so the times are for one reque
 | A place page | 0.28 ms | 0.47 ms | 1 |
 
 Places in a large view is the slowest by far: the store's index on latitude and longitude can only narrow a box by latitude, so it reads every place in that band of the country, then sorts them by distance.
+
+## Places in view with an R*Tree
+
+The place store now keeps positions in an R*Tree too, and places in a view are found from its middle outward. Same machine and data:
+
+| Question | Before | After |
+| --- | --- | --- |
+| Places in a small view (about 1 km) | 0.89 ms | 0.91 ms |
+| Places in a medium view (about 10 km) | 13.68 ms | 10.57 ms |
+| Places in a large view (about 200 km) | 50.46 ms | 10.60 ms |
+
+A small view still reads through the index on latitude and longitude, which is quicker there. 2,000 random views, with and without kinds and with limits from 1 to 500, gave the same places in the same order both ways.
