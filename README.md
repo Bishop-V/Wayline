@@ -39,6 +39,8 @@ The [live visual checks](.github/workflows/live-visual.yml) run against the depl
 
 The browser checks run on every pull request against a made-up town (`tests/visual/fixtures`) that `wayline serve` serves from a debug build: search suggestions, the place page photo, the right-click menu, Save to a list, the account menu, Escape and the copy message, at desktop and phone size. Run them with `cargo build -p wayline-server` in `server/`, `WAYLINE_DATA=server WAYLINE_BASEMAP=world npm run build`, then `npm run test:browser`.
 
+The same job adds up what a first visit downloads before the app starts, gzipped, and fails when it goes over the limit in `config/startup-size.json`. Check a build with `node scripts/startup-size.mjs`. Code that the first screen doesn't need can load later with `import()`; raise the limit only on purpose.
+
 ## Documentation
 
 - [Vision](docs/vision.md): what Wayline is for and the principles behind it.

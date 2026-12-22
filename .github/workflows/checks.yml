@@ -95,6 +95,8 @@ jobs:
         env:
           WAYLINE_DATA: server
           WAYLINE_BASEMAP: world
+      - name: Check how much a first visit downloads before the app starts
+        run: node scripts/startup-size.mjs
       - name: Install the test browser
         run: npx playwright install --with-deps chromium
       - name: Check the web app in a browser, against a made-up town
