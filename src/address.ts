@@ -32,7 +32,8 @@ export function cameraParam(camera: AddressCamera) {
 
 function parseCamera(raw: string | null): AddressCamera | undefined {
   const parts = raw?.split('/') ?? [];
-  if (parts.length !== 3) return;
+  // An empty part would read as 0 and move the map to zoom 0 or to 0, 0.
+  if (parts.length !== 3 || parts.some((part) => !part.trim())) return;
   const [zoom, lat, lon] = parts.map(Number);
   if (![zoom, lat, lon].every(Number.isFinite) || zoom < 0 || zoom > 24 || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
   return { zoom, center: [lon, lat] };

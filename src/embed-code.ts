@@ -30,7 +30,8 @@ export function parseMapHash(hash: string): { zoom: number; center: [number, num
   const raw = new URLSearchParams(clean).get('map') ?? (clean.startsWith('map=') ? clean.slice(4) : undefined);
   if (!raw) return undefined;
   const parts = raw.split('/');
-  if (parts.length !== 3) return undefined;
+  // An empty part would read as 0 and move the map to zoom 0 or to 0, 0.
+  if (parts.length !== 3 || parts.some((part) => !part.trim())) return undefined;
   const zoom = Number(parts[0]);
   const lat = Number(parts[1]);
   const lon = Number(parts[2]);

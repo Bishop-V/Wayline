@@ -66,3 +66,10 @@ test('moving inside a panel keeps its key; opening another changes it', () => {
   assert.notEqual(panelKey({ kind: 'place', pin: [1, 2], reference: 'node/1' }), panelKey({ kind: 'place', pin: [1, 2], reference: 'node/2' }));
   assert.notEqual(panelKey({ kind: 'none' }), panelKey({ kind: 'place', pin: [1, 2] }));
 });
+
+test('a map= hash with an empty part is ignored, not read as zoom 0 or 0, 0', () => {
+  for (const hash of ['#map=12//', '#map=/51/-114', '#map=12/51/', '#map=12/ /-114']) {
+    assert.equal(parseMapHash(hash), undefined, hash);
+    assert.equal(parseAddress(hash).camera, undefined, hash);
+  }
+});
