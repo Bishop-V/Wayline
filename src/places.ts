@@ -2,7 +2,7 @@ import type { Polygon } from 'geojson';
 import type { PracticalDetails } from './good-to-know';
 import { baseOsmReference, normalize, oneEdit, osmFeature, osmReference, placeCell } from './place-index-fields';
 export { normalize, osmFeature, samePlace } from './place-index-fields';
-import { asset, photoAsset } from './region';
+import { asset, photoAsset, serverData } from './region';
 import { openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { serverPlace, serverPlacesIn, thisSite } from './server-api';
@@ -77,6 +77,8 @@ let photos: Promise<Record<string, PlacePhotoEntry | PlacePhotoEntry[]>> | undef
 let overviews: Promise<Record<string, PlaceOverview | undefined>> | undefined;
 
 async function readData<T>(file: string): Promise<T> {
+  // A site built for a Wayline server has none of these files; its server answers for places instead.
+  if (serverData) throw new Error('Local place data is unavailable');
   const response = await fetch(asset(file));
   if (!response.ok) throw new Error('Local place data is unavailable');
   return response.json() as Promise<T>;

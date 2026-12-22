@@ -118,6 +118,16 @@ test('a Wayline server result becomes a place with its OpenStreetMap feature, ki
   assert.equal(world.serverResultPlace(serverResult({ id: 'osm:node:1', name: ' ', lat, lon }) as never), undefined);
 });
 
+test('suggestions from the server\'s own index stay when worldwide matches are merged in', async () => {
+  const [lon, lat] = near(inRegion, 0.01);
+  const own = world.serverResultPlace(serverResult({ id: 'osm:node:21', name: 'Corner Grocer', kind: 'supermarket', lat, lon, found_in: 'index' }) as never);
+  assert.equal(own?.source, undefined);
+  const other = world.serverResultPlace(serverResult({ id: 'osm:node:22', name: 'Corner Grocer', kind: 'supermarket', lat: lat + 0.02, lon, found_in: 'index' }) as never);
+  const beyond = place('osm:node/23', 'Corner Grocer', farAway, { kind: 'supermarket', source: 'world' });
+  assert.deepEqual((await search.searchPlaces('Corner Grocer', inRegion, [own!, other!, beyond], 5)).map(({ id }) => id),
+    ['osm:node/21', 'osm:node/22', 'osm:node/23']);
+});
+
 test('worldwide search asks the Wayline server first, and the older geocoder only when the server has no search', async () => {
   const [lon, lat] = farAway;
   const asked: string[] = [];
