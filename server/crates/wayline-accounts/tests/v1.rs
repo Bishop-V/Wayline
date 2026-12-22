@@ -60,6 +60,14 @@ impl OsmServer for FakeOsm {
             .find_map(|(key, user)| key.ends_with(&suffix).then(|| user.clone()))
             .ok_or(OsmFailure::NoDetails)
     }
+    async fn picture(&self, _osm_id: i64) -> Result<Option<Vec<u8>>, OsmFailure> {
+        let picture = image::RgbaImage::from_pixel(40, 40, image::Rgba([200, 30, 30, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(picture)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .expect("a PNG");
+        Ok(Some(out.into_inner()))
+    }
 }
 
 fn temp_db() -> (std::path::PathBuf, std::path::PathBuf) {
@@ -116,6 +124,10 @@ impl OsmServer for SharedOsm {
 
     async fn user(&self, token: &str) -> Result<OsmUser, OsmFailure> {
         self.0.user(token).await
+    }
+
+    async fn picture(&self, osm_id: i64) -> Result<Option<Vec<u8>>, OsmFailure> {
+        self.0.picture(osm_id).await
     }
 }
 
@@ -416,6 +428,42 @@ async fn v1_osm_sign_in_credentials_link_and_unlink() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["account"]["picture"], "osm");
+    assert_eq!(body["account"]["picture_source"], "osm");
+    assert!(body["account"]["picture_version"].is_i64());
+    let resp = send(
+        &router,
+        Method::GET,
+        "/account/picture/image",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
+    assert!(
+        resp.headers()[header::CACHE_CONTROL]
+            .to_str()
+            .is_ok_and(|value| value.starts_with("private"))
+    );
+
+    // An uploaded picture shows as the letter to older clients, and as `upload` in picture_source
+    let upload = osm.picture(0).await.expect("picture").expect("bytes");
+    let mut req = Request::builder()
+        .method(Method::PUT)
+        .uri("/account/picture/image")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(upload))
+        .expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 10,
+        )))));
+    let (status, _, _, body) =
+        json_body(router.clone().oneshot(req).await.expect("response")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["picture"], "letter");
+    assert_eq!(body["account"]["picture_source"], "upload");
 
     // Linking a second OSM account while already linked returns link_error
     let (status, _, _, body) = json_body(

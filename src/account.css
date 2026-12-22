@@ -10,14 +10,12 @@
 .account-field input { width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 400; }
 .account-or { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); font-size: 0.8125rem; }
 .account-or::before, .account-or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
-.account-who { font-weight: 600; }
 .account-note { color: var(--muted); font-size: 0.8125rem; }
 .account-section { padding-top: 0.85rem; border-top: 1px solid var(--border); }
 .account-section h3 { margin: 0; font-size: 0.9375rem; }
 .account-section p { margin-top: 0.4rem; }
 .account-section > .account-form, .account-section > .primary-button { margin-top: 0.75rem; }
 .account-section summary { cursor: pointer; font-weight: 600; font-size: 0.9375rem; }
-.account-sign-out { display: block; }
 .account-status:empty { display: none; }
 .account-status { font-size: 0.875rem; }
 
@@ -89,8 +87,6 @@
   user-select: none;
 }
 .account-picture > img { width: 100%; height: 100%; object-fit: cover; }
-.account-who { display: flex; align-items: center; gap: 0.75rem; }
-.account-who p { margin: 0; }
 .account-picture-large > .account-picture, .account-picture-large.account-picture { width: 3rem; height: 3rem; font-size: 1.375rem; }
 
 /* The linked OpenStreetMap account. */
@@ -99,12 +95,6 @@
 .account-osm-name { color: var(--detail-icon); }
 .account-osm-logo { flex: none; width: 2rem; height: 2rem; }
 
-.account-picture-choice { margin: 0; min-width: 0; border: 0; border-top: 1px solid var(--border); padding: 0.85rem 0 0; }
-.account-picture-choice legend { float: left; width: 100%; padding: 0; margin-bottom: 0.4rem; font-size: 0.9375rem; font-weight: 600; }
-.account-picture-choice[inert] { opacity: 0.7; }
-.account-choice { display: flex; align-items: center; gap: 0.5rem; clear: both; padding: 0.2rem 0; font-size: 0.875rem; }
-.account-choice:has(input:disabled) { color: var(--muted); }
-.account-picture-choice .account-note { margin-top: 0.4rem; }
 
 /* Opened with show() rather than showModal() (see account.ts), so it places itself and draws its own backdrop. */
 #account[open] {
@@ -117,3 +107,60 @@
   overflow: auto;
   box-shadow: 0 0 0 100vmax #000b;
 }
+/* Signed in, it first opens as a menu under the account button, with no backdrop. */
+#account[open][data-view="menu"] {
+  inset: calc(var(--edge) + (var(--search-height) + 2.5rem) / 2 + 0.5rem) calc(env(safe-area-inset-right, 0px) + var(--edge)) auto auto;
+  width: min(20rem, calc(100% - 2 * var(--edge)));
+  margin: 0;
+  box-shadow: var(--popover-shadow);
+}
+#account[data-view="menu"] .dialog-head { justify-content: flex-end; margin-bottom: -0.5rem; }
+.account-back { margin-inline-end: -0.25rem; }
+.account-back:not([hidden]) + h2 { margin-inline-end: auto; }
+
+/* The menu: picture, name, Manage your account, Sign out. */
+.account-card { display: flex; align-items: center; gap: 0.85rem; }
+.account-card-picture { position: relative; flex: none; }
+.account-picture-edit {
+  position: absolute;
+  right: -0.2rem;
+  bottom: -0.2rem;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--ink);
+  cursor: pointer;
+}
+.account-picture-edit .lucide { width: 0.9rem; height: 0.9rem; }
+.account-card-names { min-width: 0; }
+.account-card-names p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-card-name { font-size: 1.0625rem; font-weight: 600; }
+.account-card-handle { color: var(--muted); font-size: 0.875rem; }
+.account-manage {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--control-height);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.account-manage:hover, .account-menu-row:hover { background: var(--soft); }
+.account-menu-row { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 42px; padding: 0.55rem 0.65rem; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
+.account-body > .account-privacy { display: flex; margin-inline: auto; color: var(--muted); font-weight: 400; font-size: 0.8125rem; }
+
+/* Settings: the picture and what can be done with it. */
+.account-picture-row { display: flex; align-items: center; gap: 0.85rem; margin-top: 0.6rem; }
+.account-picture-actions { display: grid; justify-items: start; gap: 0.1rem; min-width: 0; }
+.account-picture-settings[inert] { opacity: 0.7; }
+.account-card .account-picture-large.account-picture { width: 4rem; height: 4rem; font-size: 1.75rem; }

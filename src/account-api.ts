@@ -9,10 +9,16 @@ export type WaylineAccount = {
   createdAt: string;
   /** Which picture the account shows. Older servers leave it out, which means the letter. */
   picture?: AccountPicture;
+  /** When the stored picture last changed, so a new one isn't taken from the browser's cache. */
+  pictureVersion?: number;
 };
 
-/** The account's first letter, or the picture on its linked OpenStreetMap profile. */
-export type AccountPicture = 'letter' | 'osm';
+/** The account's first letter, a copy of its OpenStreetMap profile's picture, or one it uploaded. */
+export type AccountPicture = 'letter' | 'osm' | 'upload';
+
+/** Picture uploads the server takes, and how large. */
+export const pictureTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const maximumPictureBytes = 5 * 1024 * 1024;
 
 /** Passwords need at least this many characters. Keep it in step with scripts/accounts.mjs. */
 export const minimumPassword = 10;
@@ -25,14 +31,14 @@ export class AccountError extends Error {
   }
 }
 
-async function call(path: string, body?: Record<string, unknown>) {
+async function call(path: string, body?: Record<string, unknown> | Blob) {
   let response: Response;
   try {
     response = await fetch(new URL(path, root), body === undefined ? { credentials: 'same-origin' } : {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: { 'Content-Type': body instanceof Blob ? body.type : 'application/json' },
+      body: body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new AccountError(0, 'Wayline could not be reached. Check your connection.');
@@ -60,6 +66,13 @@ export const signOutOfAccount = () => call('sign-out', {});
 export const addCredentials = (username: string, password: string) => call('credentials', { username, password });
 export const changePassword = (current: string, password: string) => call('password', { current, password });
 export const unlinkOsm = () => call('osm/unlink', {});
-/** Chooses the account's picture. The server keeps only this choice, never an image. */
-export const setPicture = (picture: AccountPicture) => call('picture', { picture });
+/** Shows the letter, or copies the linked OpenStreetMap profile's picture to this server now. */
+export const setPicture = (picture: Exclude<AccountPicture, 'upload'>) => call('picture', { picture });
+/** Uploads a picture. The server keeps only its own small copy, with no metadata. */
+export const uploadPicture = (file: Blob) => call('picture/upload', file);
+/** Where the signed-in account's own picture is served, or undefined for the letter. */
+export function pictureAddress(account: WaylineAccount) {
+  if (!account.picture || account.picture === 'letter' || account.pictureVersion === undefined) return undefined;
+  return new URL(`picture/image?v=${account.pictureVersion}`, root).href;
+}
 export const deleteAccount = (password?: string) => call('delete', { password });

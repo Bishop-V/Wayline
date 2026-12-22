@@ -24,6 +24,7 @@ use wayline_kit::Visitor;
 use crate::{
     attempts::visitor_key,
     osm::OsmServer,
+    picture::MAX_PICTURE_BYTES,
     service::{Answer, CookieChange, Refusal, SESSION_DAYS, Service},
     store::AccountStore,
 };
@@ -147,6 +148,16 @@ async fn handle<S: AccountStore, O: OsmServer>(
             IpAddr::V4(Ipv4Addr::UNSPECIFIED)
         }
     };
+    match (method.as_str(), route.as_str()) {
+        ("GET", "picture/image") => return picture_image(&service, &headers).await,
+        ("POST", "picture/upload") => {
+            return match upload_picture(&service, &headers, body).await {
+                Ok(answer) => send(StatusCode::OK, &answer.body, None),
+                Err(refusal) => refused(&refusal),
+            };
+        }
+        _ => {}
+    }
     match answer(&service, &route, visitor, &method, &headers, body).await {
         Ok(answer) => send(
             StatusCode::OK,
@@ -159,6 +170,99 @@ async fn handle<S: AccountStore, O: OsmServer>(
         ),
         Err(refusal) => refused(&refusal),
     }
+}
+
+/// The picture types an upload may be sent as. None of them is one a form on another site can
+/// send without a preflight, so they keep other sites out as the JSON-only rule does.
+pub(crate) fn is_picture_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|value| value.trim().to_ascii_lowercase())
+        .is_some_and(|value| {
+            matches!(
+                value.as_str(),
+                "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+            )
+        })
+}
+
+/// The signed-in account's own picture: only to that account, never cached for others.
+pub(crate) fn picture_response(image: Vec<u8>, changed_at: i64, headers: &HeaderMap) -> Response {
+    let tag = format!("\"{changed_at}\"");
+    let unchanged = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.split(',').any(|candidate| candidate.trim() == tag));
+    let mut response = if unchanged {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        (StatusCode::OK, image).into_response()
+    };
+    let out = response.headers_mut();
+    out.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    out.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    out.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    out.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    if let Ok(value) = HeaderValue::from_str(&tag) {
+        out.insert(header::ETAG, value);
+    }
+    response
+}
+
+async fn picture_image<S: AccountStore, O: OsmServer>(
+    service: &Service<S, O>,
+    headers: &HeaderMap,
+) -> Response {
+    let found = async {
+        let session = service.session(read_cookie(headers).as_deref()).await?;
+        service.picture_image(session.as_ref()).await
+    }
+    .await;
+    match found {
+        Ok(Some((image, changed_at))) => picture_response(image, changed_at, headers),
+        Ok(None) => refused(&Refusal {
+            status: 404,
+            message: "No picture.".into(),
+            fallback: false,
+        }),
+        Err(refusal) => refused(&refusal),
+    }
+}
+
+async fn upload_picture<S: AccountStore, O: OsmServer>(
+    service: &Service<S, O>,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<Answer, Refusal> {
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|value| value.as_bytes() == b"cross-site");
+    if cross_site || !is_picture_type(headers) {
+        return Err(Refusal {
+            status: 403,
+            message: "That request was refused.".into(),
+            fallback: false,
+        });
+    }
+    let bytes = to_bytes(body, MAX_PICTURE_BYTES + 1)
+        .await
+        .map_err(|_| Refusal::new(413, "Pictures can be up to 5 MB."))?;
+    service.sweep().await?;
+    let session = service.session(read_cookie(headers).as_deref()).await?;
+    service
+        .upload_picture(session.as_ref(), bytes.to_vec())
+        .await
 }
 
 async fn answer<S: AccountStore, O: OsmServer>(

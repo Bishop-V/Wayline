@@ -111,11 +111,38 @@ export interface paths {
         get?: never;
         /**
          * Choose the account's picture
-         * @description Sets which picture the signed-in account shows: its letter, or the picture on its linked
-         *     OpenStreetMap profile. The server keeps only this choice, never an image, and the account
-         *     is shown to nobody but its owner.
+         * @description Sets which picture the signed-in account shows: its letter, or a copy of the picture on its
+         *     linked OpenStreetMap profile, which the server fetches now. The letter keeps no picture, and
+         *     the account is shown to nobody but its owner. Uploads go to `PUT /account/picture/image`.
          */
         put: operations["set_picture"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/account/picture/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the account's picture
+         * @description The signed-in account's own picture, as the server's PNG copy. Nobody else's picture can be
+         *     read. `404` when the account shows its letter.
+         */
+        get: operations["get_picture_image"];
+        /**
+         * Upload a picture for the account
+         * @description The body is the picture itself, sent as `image/png`, `image/jpeg`, `image/webp` or
+         *     `image/gif`, up to 5 MB. The server keeps only its own copy: turned upright, cropped square,
+         *     at most 256 pixels, as PNG, with none of the original's metadata.
+         */
+        put: operations["upload_picture"];
         post?: never;
         delete?: never;
         options?: never;
@@ -594,8 +621,23 @@ export interface components {
              */
             id: number;
             osm?: components["schemas"]["AccountOsm"] | null;
-            /** @description Which picture the account shows. Only the account's owner sees it. */
+            /**
+             * @description `osm` when the account shows a copy of its OpenStreetMap picture, otherwise `letter`.
+             *     Kept for older clients: an uploaded picture shows here as `letter`, so read
+             *     `picture_source` instead.
+             */
             picture?: components["schemas"]["AccountPicture"];
+            /**
+             * @description Which picture the account shows: its letter, a copy of its OpenStreetMap picture, or one
+             *     it uploaded. Only the account's owner sees it.
+             */
+            picture_source?: components["schemas"]["PictureSource"];
+            /**
+             * Format: int64
+             * @description When the stored picture last changed, in milliseconds since 1970, to tell a new picture
+             *     from a cached one. Absent for the letter.
+             */
+            picture_version?: number | null;
             /** @description The username, or `null` for an OpenStreetMap-only account. */
             username?: string | null;
         };
@@ -610,7 +652,8 @@ export interface components {
             name: string;
         };
         /**
-         * @description Which picture an account shows. The server keeps only this choice, never an image.
+         * @description The letter, or the linked OpenStreetMap profile's picture: what can be chosen with
+         *     `PUT /account/picture`.
          * @enum {string}
          */
         AccountPicture: "letter" | "osm";
@@ -893,6 +936,12 @@ export interface components {
             /** @description The OpenStreetMap user who signed in. */
             user: components["schemas"]["AccountOsm"];
         };
+        /**
+         * @description Which picture an account shows. A picture other than the letter is kept on the server as
+         *     its own small PNG copy, with no metadata, and served only to the account's owner.
+         * @enum {string}
+         */
+        PictureSource: "letter" | "osm" | "upload";
         /** @description The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data. */
         PlaceDetails: {
             /** @description Its address on one line, when the map data has one. */
@@ -1388,9 +1437,12 @@ export interface components {
             /** @description The chosen username. */
             username: string;
         };
-        /** @description Request body for choosing the account's picture. */
+        /** @description Request body for choosing the account's picture. Uploads go to `PUT /account/picture/image`. */
         SetPictureRequest: {
-            /** @description The picture to show. `osm` needs a linked OpenStreetMap account. */
+            /**
+             * @description `letter`, or `osm` to copy the linked OpenStreetMap profile's picture now. `osm` needs
+             *     a linked OpenStreetMap account.
+             */
             picture: components["schemas"]["AccountPicture"];
         };
         /** @description Request body for signing in with a username and password. */
@@ -1945,7 +1997,7 @@ export interface operations {
                     "application/json": components["schemas"]["AccountState"];
                 };
             };
-            /** @description Malformed body, or `osm` without a linked OpenStreetMap account */
+            /** @description Malformed body, `osm` without a linked OpenStreetMap account with no picture there, or a picture that can't be read */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1973,6 +2025,121 @@ export interface operations {
                 };
             };
             /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description OpenStreetMap couldn't send the picture */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_picture_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": number[];
+                };
+            };
+            /** @description Unchanged since the `ETag` sent in `If-None-Match` */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The account shows its letter */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upload_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The picture: PNG, JPEG, WebP or GIF */
+        requestBody: {
+            content: {
+                "image/png": number[];
+            };
+        };
+        responses: {
+            /** @description Picture stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountState"];
+                };
+            };
+            /** @description Not a picture that can be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be a picture type, from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Larger than 5 MB */
             413: {
                 headers: {
                     [name: string]: unknown;

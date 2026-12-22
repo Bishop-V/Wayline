@@ -166,6 +166,12 @@ Zoom numbers here are Google's. MapLibre's zoom is one lower for the same scale,
 |---|---|---|
 | On the web, Save on a place page opens a small menu of your lists rather than saving straight away. Ash's screenshot shows Want to go, Favorites, Travel plans, Starred places and Saved places, each with its icon and the word Private under its name, a tick beside each list the place is on, and a New list row at the bottom. | 2026-12-14 | **Matches** ([saved-lists-ui.ts](../../src/saved-lists-ui.ts)). Save opens a picker of every list with its icon, name, "Private" and how many places it holds, a tick box for each, and a New list box. Wayline's starter lists are Favourites, Want to go, Trips and Saved places. |
 
+## Account
+
+| Seen in Google Maps | Seen | Wayline today |
+|---|---|---|
+| Clicking the profile picture at the top right (desktop web, signed in) opens a dark rounded card under it, with a close button: a large picture with a pencil badge, the name and the account's address, a "Manage your … Account" button, "Add another account", "Sign out", an upgrade offer, and Privacy Policy and Terms of Service links at the bottom. Seen in Ash's screenshot. | 2026-12-21 | **Partly** ([account.ts](../../src/account.ts)): picture with a pencil, name and `@username`, **Manage your account**, **Sign out** and a **Privacy** link, in Wayline's own panel style. No second accounts, offers or terms. |
+
 ## Keyboard
 
 | Seen in Google Maps | Seen | Wayline today |

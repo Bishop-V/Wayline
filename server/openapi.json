@@ -520,7 +520,7 @@
           "accounts"
         ],
         "summary": "Choose the account's picture",
-        "description": "Sets which picture the signed-in account shows: its letter, or the picture on its linked\nOpenStreetMap profile. The server keeps only this choice, never an image, and the account\nis shown to nobody but its owner.",
+        "description": "Sets which picture the signed-in account shows: its letter, or a copy of the picture on its\nlinked OpenStreetMap profile, which the server fetches now. The letter keeps no picture, and\nthe account is shown to nobody but its owner. Uploads go to `PUT /account/picture/image`.",
         "operationId": "set_picture",
         "requestBody": {
           "content": {
@@ -544,7 +544,7 @@
             }
           },
           "400": {
-            "description": "Malformed body, or `osm` without a linked OpenStreetMap account",
+            "description": "Malformed body, `osm` without a linked OpenStreetMap account with no picture there, or a picture that can't be read",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -575,6 +575,142 @@
           },
           "413": {
             "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "OpenStreetMap couldn't send the picture",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/picture/image": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Read the account's picture",
+        "description": "The signed-in account's own picture, as the server's PNG copy. Nobody else's picture can be\nread. `404` when the account shows its letter.",
+        "operationId": "get_picture_image",
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `ETag` sent in `If-None-Match`"
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The account shows its letter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Upload a picture for the account",
+        "description": "The body is the picture itself, sent as `image/png`, `image/jpeg`, `image/webp` or\n`image/gif`, up to 5 MB. The server keeps only its own copy: turned upright, cropped square,\nat most 256 pixels, as PNG, with none of the original's metadata.",
+        "operationId": "upload_picture",
+        "requestBody": {
+          "description": "The picture: PNG, JPEG, WebP or GIF",
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Picture stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a picture that can be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be a picture type, from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 5 MB",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1786,7 +1922,19 @@
           },
           "picture": {
             "$ref": "#/components/schemas/AccountPicture",
-            "description": "Which picture the account shows. Only the account's owner sees it."
+            "description": "`osm` when the account shows a copy of its OpenStreetMap picture, otherwise `letter`.\nKept for older clients: an uploaded picture shows here as `letter`, so read\n`picture_source` instead."
+          },
+          "picture_source": {
+            "$ref": "#/components/schemas/PictureSource",
+            "description": "Which picture the account shows: its letter, a copy of its OpenStreetMap picture, or one\nit uploaded. Only the account's owner sees it."
+          },
+          "picture_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the stored picture last changed, in milliseconds since 1970, to tell a new picture\nfrom a cached one. Absent for the letter."
           },
           "username": {
             "type": [
@@ -1818,7 +1966,7 @@
       },
       "AccountPicture": {
         "type": "string",
-        "description": "Which picture an account shows. The server keeps only this choice, never an image.",
+        "description": "The letter, or the linked OpenStreetMap profile's picture: what can be chosen with\n`PUT /account/picture`.",
         "enum": [
           "letter",
           "osm"
@@ -2470,6 +2618,15 @@
             "description": "The OpenStreetMap user who signed in."
           }
         }
+      },
+      "PictureSource": {
+        "type": "string",
+        "description": "Which picture an account shows. A picture other than the letter is kept on the server as\nits own small PNG copy, with no metadata, and served only to the account's owner.",
+        "enum": [
+          "letter",
+          "osm",
+          "upload"
+        ]
       },
       "PlaceDetails": {
         "type": "object",
@@ -3623,14 +3780,14 @@
       },
       "SetPictureRequest": {
         "type": "object",
-        "description": "Request body for choosing the account's picture.",
+        "description": "Request body for choosing the account's picture. Uploads go to `PUT /account/picture/image`.",
         "required": [
           "picture"
         ],
         "properties": {
           "picture": {
             "$ref": "#/components/schemas/AccountPicture",
-            "description": "The picture to show. `osm` needs a linked OpenStreetMap account."
+            "description": "`letter`, or `osm` to copy the linked OpenStreetMap profile's picture now. `osm` needs\na linked OpenStreetMap account."
           }
         }
       },

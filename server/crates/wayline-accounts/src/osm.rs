@@ -72,6 +72,36 @@ pub trait OsmServer: Send + Sync + 'static {
 
     /// Reads who an access token belongs to.
     fn user(&self, token: &str) -> impl Future<Output = Result<OsmUser, OsmFailure>> + Send;
+
+    /// The picture on an OpenStreetMap user's public profile, as OpenStreetMap sends it, or
+    /// none when the profile has no picture. Servers that can't reach OpenStreetMap answer
+    /// [`OsmFailure::Unreachable`].
+    fn picture(
+        &self,
+        _osm_id: i64,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, OsmFailure>> + Send {
+        async { Err(OsmFailure::Unreachable) }
+    }
+}
+
+/// Whether a profile picture may be fetched from `url`: only over HTTPS, and only from
+/// OpenStreetMap, the storage it keeps profile pictures in, or Gravatar, which OpenStreetMap
+/// links to for people who chose it. Each redirect is checked again, so a picture address can't
+/// send the server anywhere else.
+fn picture_source_allowed(url: &url::Url, own_hosts: &[&str]) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let under = |domain: &str| host == domain || host.ends_with(&[".", domain].concat());
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && (own_hosts.iter().any(|own| host == *own)
+            || under("openstreetmap.org")
+            || under("gravatar.com")
+            || (host.starts_with("openstreetmap-user-avatars.")
+                && host.ends_with(".amazonaws.com")))
 }
 
 /// Finishes OpenStreetMap sign-ins through the shared outbound HTTP client.
@@ -122,6 +152,26 @@ struct UserDetails {
     id: i64,
     display_name: String,
 }
+
+#[derive(Deserialize)]
+struct PublicUserResponse {
+    user: PublicUser,
+}
+
+#[derive(Deserialize)]
+struct PublicUser {
+    #[serde(default)]
+    img: Option<PublicImage>,
+}
+
+#[derive(Deserialize)]
+struct PublicImage {
+    #[serde(default)]
+    href: Option<String>,
+}
+
+/// Redirects followed while fetching a profile picture.
+const PICTURE_REDIRECTS: usize = 4;
 
 impl OsmServer for HttpOsmServer {
     fn available(&self) -> bool {
@@ -186,6 +236,71 @@ impl OsmServer for HttpOsmServer {
             name: details.display_name,
         })
     }
+
+    async fn picture(&self, osm_id: i64) -> Result<Option<Vec<u8>>, OsmFailure> {
+        let response = self
+            .upstream
+            .get(&format!("{}/api/0.6/user/{osm_id}.json", self.api))
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .send()
+            .await
+            .map_err(|_| OsmFailure::Unreachable)?;
+        if response.status().is_client_error() {
+            return Err(OsmFailure::NoDetails);
+        }
+        if !response.status().is_success() {
+            return Err(OsmFailure::Unreachable);
+        }
+        let href = response
+            .json::<PublicUserResponse>()
+            .map_err(|_| OsmFailure::NoDetails)?
+            .user
+            .img
+            .and_then(|img| img.href);
+        let Some(href) = href else {
+            return Ok(None);
+        };
+        let own_hosts: Vec<String> = [&self.website, &self.api]
+            .iter()
+            .filter_map(|base| {
+                url::Url::parse(base)
+                    .ok()?
+                    .host_str()
+                    .map(str::to_ascii_lowercase)
+            })
+            .collect();
+        let own_hosts: Vec<&str> = own_hosts.iter().map(String::as_str).collect();
+        let mut next = url::Url::parse(&href).map_err(|_| OsmFailure::NoDetails)?;
+        for _ in 0..=PICTURE_REDIRECTS {
+            if !picture_source_allowed(&next, &own_hosts) {
+                return Err(OsmFailure::NoDetails);
+            }
+            let response = self
+                .upstream
+                .get(next.as_str())
+                .send()
+                .await
+                .map_err(|_| OsmFailure::Unreachable)?;
+            let status = response.status();
+            if status.is_redirection() {
+                let location = response
+                    .headers()
+                    .get(axum::http::header::LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .ok_or(OsmFailure::NoDetails)?;
+                next = next.join(location).map_err(|_| OsmFailure::NoDetails)?;
+                continue;
+            }
+            if status.is_client_error() {
+                return Ok(None);
+            }
+            if !status.is_success() {
+                return Err(OsmFailure::Unreachable);
+            }
+            return Ok(Some(response.body().to_vec()));
+        }
+        Err(OsmFailure::NoDetails)
+    }
 }
 
 /// Leaves OpenStreetMap sign-ins to the browser, which can still sign in for editing without a
@@ -204,6 +319,38 @@ impl OsmServer for BrowserOnly {
 
     async fn user(&self, _token: &str) -> Result<OsmUser, OsmFailure> {
         Err(OsmFailure::Unreachable)
+    }
+}
+
+#[cfg(test)]
+mod picture_source_tests {
+    use super::picture_source_allowed;
+
+    fn allowed(address: &str) -> bool {
+        picture_source_allowed(
+            &url::Url::parse(address).expect("an address"),
+            &["osm.example.org"],
+        )
+    }
+
+    #[test]
+    fn pictures_come_only_from_openstreetmap_its_storage_or_gravatar_over_https() {
+        assert!(allowed(
+            "https://www.openstreetmap.org/rails/active_storage/x/avatar.png"
+        ));
+        assert!(allowed(
+            "https://openstreetmap-user-avatars.s3.dualstack.eu-west-1.amazonaws.com/abc"
+        ));
+        assert!(allowed("https://www.gravatar.com/avatar/abc.jpg?s=100"));
+        assert!(allowed("https://osm.example.org/avatar.png"));
+        assert!(!allowed("http://www.openstreetmap.org/avatar.png"));
+        assert!(!allowed("https://www.openstreetmap.org:8443/avatar.png"));
+        assert!(!allowed("https://user@www.openstreetmap.org/avatar.png"));
+        assert!(!allowed("https://openstreetmap.org.example.com/avatar.png"));
+        assert!(!allowed("https://evilopenstreetmap.org/avatar.png"));
+        assert!(!allowed("https://other-bucket.s3.amazonaws.com/abc"));
+        assert!(!allowed("https://127.0.0.1/avatar.png"));
+        assert!(!allowed("https://localhost/avatar.png"));
     }
 }
 
