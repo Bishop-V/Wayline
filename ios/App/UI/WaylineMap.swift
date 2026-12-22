@@ -100,7 +100,7 @@ struct WaylineMap: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, MLNMapViewDelegate {
-        let region: Region
+        nonisolated let region: Region
         var map: WaylineMap?
         private var loadedStyleURL: URL?
         private var style: MLNStyle?
@@ -134,38 +134,46 @@ struct WaylineMap: UIViewRepresentable {
         }
 
         // MARK: Map events
+        // MapLibre calls these on the main thread.
 
-        func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-            addWaylineLayers(style, dark: mapView.traitCollection.userInterfaceStyle == .dark)
-            self.style = style
-            drawnRoute = nil
-            update(mapView)
+        nonisolated func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            MainActor.assumeIsolated {
+                addWaylineLayers(style, dark: mapView.traitCollection.userInterfaceStyle == .dark)
+                self.style = style
+                drawnRoute = nil
+                update(mapView)
+            }
         }
 
-        func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        nonisolated func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
             let gestures: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]
-            if !reason.intersection(gestures).isEmpty { userMoved = true }
+            guard !reason.intersection(gestures).isEmpty else { return }
+            MainActor.assumeIsolated { userMoved = true }
         }
 
-        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
-            saveView(center: LonLat(mapView.centerCoordinate.longitude, mapView.centerCoordinate.latitude), zoom: mapView.zoomLevel)
+        nonisolated func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            MainActor.assumeIsolated {
+                saveView(center: LonLat(mapView.centerCoordinate.longitude, mapView.centerCoordinate.latitude), zoom: mapView.zoomLevel)
+            }
         }
 
         /// Keeps the map's centre over the region, as the web and Android maps do.
-        func mapView(_ mapView: MLNMapView, shouldChangeFrom oldCamera: MLNMapCamera, to newCamera: MLNMapCamera) -> Bool {
+        nonisolated func mapView(_ mapView: MLNMapView, shouldChangeFrom oldCamera: MLNMapCamera, to newCamera: MLNMapCamera) -> Bool {
             let center = newCamera.centerCoordinate
             return region.mapBounds.contains(LonLat(center.longitude, center.latitude))
         }
 
-        func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) {
-            // When the first position arrives, move to it once: a short ease when close, straight there when far.
-            guard let map, !centeredOnLocation, !userMoved, map.selected == nil, map.journeys.isEmpty,
-                  let location = userLocation?.location
-            else { return }
+        nonisolated func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) {
+            guard let location = userLocation?.location else { return }
             let point = LonLat(location.coordinate.longitude, location.coordinate.latitude)
-            guard region.onMap(point) else { return }
-            centeredOnLocation = true
-            moveToLocation(mapView, point)
+            MainActor.assumeIsolated {
+                // When the first position arrives, move to it once: a short ease when close, straight there when far.
+                guard let map, !centeredOnLocation, !userMoved, map.selected == nil, map.journeys.isEmpty,
+                      region.onMap(point)
+                else { return }
+                centeredOnLocation = true
+                moveToLocation(mapView, point)
+            }
         }
 
         @objc func longPressed(_ recognizer: UILongPressGestureRecognizer) {

@@ -1,25 +1,47 @@
 # Wayline for iOS
 
-A native iOS app for Wayline, written in Swift with SwiftUI and [MapLibre Native](https://maplibre.org/projects/native/). It is built in step with the [Android app](../android/README.md): the same features, the same server, and the same map.
+A native iOS app for Wayline, written in Swift with SwiftUI and [MapLibre Native](https://maplibre.org/projects/native/). It is built in step with the [Android app](../android/README.md): the same features, the same server and the same map.
 
-The app itself is still to come. This folder holds its shared code so far.
-
-## Layout
-
-- `Core/`: a Swift package without UI for the server API, trip models, place details, opening hours, map style and region rules. Its files and tests have the same names and cases as `android/core`, so a change to one has an obvious place in the other.
+This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts) and transit departures, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
 
 ## What it shares with the other apps
 
-- **Map style:** the app reads the web style from `android/app/src/main/assets/styles/`, the same files the Android app uses. `npm run android:style` writes them.
-- **Region:** `config/region.json`, as on the web and Android.
+- **Map style:** the app bundles the web style from `android/app/src/main/assets/styles/`, the same files the Android app uses. `npm run android:style` writes them.
+- **Region:** the app bundles `config/region.json`, so the map extent and the areas with search, routing and transit match the web and Android apps.
 - **Server endpoints:** the same ones the Android app uses, all in `Core/Sources/WaylineCore/WaylineApi.swift`.
 
-## Checks
+## Building
 
-You need a Mac with Xcode 16 or newer.
+You need a Mac with Xcode 16 or newer, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) to make the project from `project.yml`.
 
 ```sh
-swift test --package-path ios/Core
+cd ios
+swift test --package-path Core
+brew install xcodegen
+xcodegen
+open Wayline.xcodeproj
 ```
 
-Without a Mac, open a pull request: the **iOS app** workflow runs the same checks on GitHub when `ios/` or a file it shares changes.
+To build from the command line, as the checks do:
+
+```sh
+xcodebuild build -project Wayline.xcodeproj -scheme Wayline \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+```
+
+The app uses the public demo server by default. To point it at your own server, add `WAYLINE_SERVER=https://example.org/wayline/` to the `xcodebuild` command, or change that build setting in `project.yml`.
+
+Without a Mac, open a pull request: the **iOS app** workflow runs the tests and builds the app on GitHub when `ios/` or a file it shares changes.
+
+## Layout
+
+- `Core/`: a Swift package without UI for the server API, trip models, place details, opening hours, map style and region rules. Its files and tests have the same names and cases as `android/core`.
+- `App/`: the iOS app. `UI/WaylineMap.swift` wraps MapLibre, `UI/MapViewModel.swift` holds the screen's state, and `UI/WaylineScreen.swift` lays out the search bar, sheets and buttons, each named after its Android twin.
+
+## Privacy
+
+The app has no proprietary SDKs, analytics or tracking. Location comes from Core Location and is only used on the device and in the requests the person makes, such as a trip from where they are.
+
+## Not yet
+
+Offline map downloads, turn-by-turn guidance, photos and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.

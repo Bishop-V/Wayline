@@ -46,6 +46,7 @@ Run the checks that match your changes before opening or merging a pull request 
   - `cd android && ./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`
 - **iOS changes (`ios/`):** needs a Mac with Xcode; without one, the iOS app workflow runs these on pull requests.
   - `swift test --package-path ios/Core`
+  - `cd ios && xcodegen && xcodebuild build -project Wayline.xcodeproj -scheme Wayline -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`
 
 For server changes, read the crate's `README.md` and [Extending the server](docs/backend/extending.md) for the relevant workflow.
 

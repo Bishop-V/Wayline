@@ -20,7 +20,7 @@ Wrong data on the map, such as a missing shop or the wrong opening hours, belong
    - Web: `npm run check`, `npm test` and `npm run build`.
    - Server (`server/`): `cargo xtask check`.
    - Android (`android/`): `./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`.
-   - iOS (`ios/`, on a Mac with Xcode): `swift test --package-path ios/Core`.
+   - iOS (`ios/`, on a Mac with Xcode and XcodeGen): `swift test --package-path ios/Core`, then build the app as [ios/README.md](ios/README.md) says.
 
    On a pull request, GitHub runs the same checks, but only for the parts it changes: a change to the web app alone doesn't wait for the server, its container image, Nix or the Android app.
 4. Open a pull request against `main`. Say what changed, why, and how you tested it, and link the GitHub issue it fixes (for example, `Fixes #123`). Add a screenshot for anything visible.
