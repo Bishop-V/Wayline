@@ -97,3 +97,11 @@ export function matchKeyboardShortcut(event: KeyEventLike): ShortcutAction | und
   }
   return undefined;
 }
+
+/**
+ * Whether a dialog is open, such as Share, Settings or an edit form. Keys pressed then belong to it, so Escape closes
+ * the dialog and not the page or panel behind it.
+ */
+export function dialogOpen(root: Pick<ParentNode, 'querySelector'>) {
+  return root.querySelector('dialog[open]') !== null;
+}

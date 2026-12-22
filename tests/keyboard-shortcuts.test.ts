@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isTypingTarget, matchKeyboardShortcut, shortcutGroups } from '../src/keyboard-shortcuts.ts';
+import { dialogOpen, isTypingTarget, matchKeyboardShortcut, shortcutGroups } from '../src/keyboard-shortcuts.ts';
 
 function keyEvent(overrides: Partial<Parameters<typeof matchKeyboardShortcut>[0]> = {}) {
   return {
@@ -58,4 +58,12 @@ test('shortcutGroups exposes non-empty Everywhere and Map groups', () => {
     assert.ok(group.title.length > 0);
     assert.ok(group.items.length > 0);
   }
+});
+
+test('keys belong to an open dialog, such as Share, and not to the page behind it', () => {
+  const asked: string[] = [];
+  const page = (open: boolean) => ({ querySelector: (selector: string) => (asked.push(selector), open ? {} as Element : null) });
+  assert.equal(dialogOpen(page(true)), true);
+  assert.equal(dialogOpen(page(false)), false);
+  assert.deepEqual(asked, ['dialog[open]', 'dialog[open]']);
 });
