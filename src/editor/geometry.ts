@@ -62,16 +62,24 @@ export function segmentsCross(a: LonLat, b: LonLat, c: LonLat, d: LonLat) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
-/** Web Mercator tiles at one zoom covering a box, for loading the map data a piece at a time. */
+/**
+ * Web Mercator tiles at one zoom covering a box, for loading the map data a piece at a time. The box can cross the
+ * 180th meridian, given either as west > east or with longitudes past ±180, as a map view gives them.
+ */
 export function tilesCovering([west, south, east, north]: [number, number, number, number], zoom: number) {
   const n = 2 ** zoom;
-  const x = (lon: number) => Math.floor((lon + 180) / 360 * n);
+  const column = (lon: number) => (lon + 180) / 360 * n;
   const y = (lat: number) => {
     const rad = Math.max(-85, Math.min(85, lat)) * Math.PI / 180;
-    return Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n);
+    return Math.min(n - 1, Math.max(0, Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n)));
   };
+  const first = Math.floor(column(west));
+  // A tile's east edge belongs to the next tile, so a box ending exactly on an edge (such as 180) stops before it.
+  const last = Math.max(first, Math.ceil(column(east < west ? east + 360 : east)) - 1);
+  const columns = new Set<number>();
+  for (let tx = first; tx <= last && columns.size < n; tx++) columns.add(((tx % n) + n) % n);
   const tiles: [number, number][] = [];
-  for (let tx = x(west); tx <= x(east); tx++) for (let ty = y(north); ty <= y(south); ty++) tiles.push([tx, ty]);
+  for (const tx of columns) for (let ty = y(north); ty <= y(south); ty++) tiles.push([tx, ty]);
   return tiles;
 }
 
