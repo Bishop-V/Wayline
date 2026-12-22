@@ -1456,6 +1456,8 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
     }
     & .place-sheet-handle { display: block; }
     & .map-footer { bottom: var(--place-sheet-height); }
+    /* At full height the sheet covers the map, so its buttons don't peek out above it. */
+    &[data-place-sheet="full"]:not([data-place-sheet-dragging]) .map-shell { visibility: hidden; }
   }
 }
 
