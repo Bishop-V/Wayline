@@ -13,7 +13,7 @@ import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
-import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
 import { dialogOpen, matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
@@ -22,7 +22,8 @@ import {
   clampEmbedSize, embedIframeHtml, embedPresets, embedUrlFromAppUrl, mapHash, parseMapHash,
 } from './embed-code';
 import type { EmbedPreset } from './embed-code';
-import { formatCoordinates, formatMeasuredArea, formatMeasuredDistance, formatShortMeasuredDistance, pathLength, polygonArea } from './map-measure';
+import { formatCoordinates } from './map-measure';
+import { createMeasureTool } from './measure-tool';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -921,7 +922,7 @@ onMovePlace((place, feature) => {
 });
 
 function showDroppedPin(place: Place, fly: boolean) {
-  stopMeasuring();
+  measure.stop();
   cancelPlaceSelection();
   clearAreaTrail();
   dismissDroppedPin();
@@ -969,64 +970,15 @@ function showDroppedPin(place: Place, fly: boolean) {
 }
 
 // The map's right-click menu (long press on touch screens), with the same items as Google Maps' menu.
-const measurePanel = byId('measure-panel');
 const printSheet = byId('print-sheet');
-let measurePoints: Point[] = [];
-let measureClosed = false;
 const contextMenu = createContextMenu(byId('map').parentElement!, (restoreFocus) => { if (restoreFocus) focusMap(); });
 const coarsePointer = matchMedia('(pointer: coarse)');
-
-const measureEdit: MeasureEdit = {
-  move(index, point) {
-    measurePoints = measurePoints.map((current, i) => i === index ? point : current);
-    drawMeasure();
-  },
-  remove(index) {
-    measurePoints = measurePoints.filter((_, i) => i !== index);
-    if (measurePoints.length < 3) measureClosed = false;
-    if (measurePoints.length) drawMeasure();
-    else stopMeasuring(true);
-  },
-  close() {
-    if (measurePoints.length < 3) return;
-    measureClosed = true;
-    drawMeasure();
-  },
-};
-function drawMeasure() {
-  const closed = measureClosed && measurePoints.length >= 3;
-  const total = pathLength(measurePoints, closed);
-  const label = measurePoints.length > 1 ? formatShortMeasuredDistance(total) : undefined;
-  mapView?.setMeasure(measurePoints, measureEdit, { closed, label });
-  const areaEl = byId('measure-area');
-  if (closed) {
-    areaEl.textContent = 'Total area: ' + formatMeasuredArea(polygonArea(measurePoints));
-    areaEl.hidden = false;
-  } else {
-    areaEl.textContent = '';
-    areaEl.hidden = true;
-  }
-  byId('measure-total').textContent = 'Total distance: ' + formatMeasuredDistance(total);
-}
-function startMeasuring(point?: Point) {
-  dismissDroppedPin();
-  measurePoints = point ? [point] : [];
-  measureClosed = false;
-  byId('measure-hint').textContent = (coarsePointer.matches ? 'Tap' : 'Click') + ' on the map to add to your path';
-  measurePanel.hidden = false;
-  drawMeasure();
-}
-function stopMeasuring(restoreFocus = false) {
-  if (measurePanel.hidden) return;
-  const wasFocused = measurePanel.contains(document.activeElement);
-  measurePanel.hidden = true;
-  measurePoints = [];
-  measureClosed = false;
-  byId('measure-area').hidden = true;
-  mapView?.setMeasure([]);
-  if (restoreFocus || wasFocused) focusMap();
-}
-byId('measure-close').addEventListener('click', () => stopMeasuring(true));
+const measure = createMeasureTool(byId('measure-panel'), {
+  map: () => mapView,
+  beforeStart: () => dismissDroppedPin(),
+  focusMap: () => focusMap(),
+  touch: () => coarsePointer.matches,
+});
 const recents = setupRecents({
   open: (place) => void selectPlace(place),
   search: (query) => {
@@ -1079,8 +1031,8 @@ const mapLayers = setupMapLayers({
   origin: () => selected && !selected.id.startsWith('pin:') && !byId('place-detail').hidden
     ? { point: selected.point, label: 'the selected place' }
     : devicePoint && { point: devicePoint, label: 'your location' },
-  startMeasuring: () => startMeasuring(),
-  stopMeasuring: () => stopMeasuring(),
+  startMeasuring: () => measure.start(),
+  stopMeasuring: () => measure.stop(),
 });
 
 function clearRouteStops() {
@@ -1224,7 +1176,7 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
     directionsFrom,
     directionsTo: directionsToHere,
     whatsHere: (at, under) => {
-      stopMeasuring();
+      measure.stop();
       if (under) clickMap(under.point, under);
       else showDroppedPin(pin(at), false);
     },
@@ -1233,12 +1185,9 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
     addPlace: addMissingPlaceAt,
     ...(fullEditorEnabled ? { editMap: (at: Point) => openMapEditor(at) } : {}),
     reportProblem,
-    measure: measurePanel.hidden
-      ? { start: (at: Point) => startMeasuring(at) }
-      : {
-          extend: (at: Point) => { measureClosed = false; measurePoints = [...measurePoints, at]; drawMeasure(); },
-          clear: () => stopMeasuring(true),
-        },
+    measure: measure.active
+      ? { extend: (at: Point) => measure.extend(at), clear: () => measure.stop(true) }
+      : { start: (at: Point) => measure.start(at) },
   });
   const { left, top } = byId('map').getBoundingClientRect();
   contextMenu.open(items, { clientX: left + x, clientY: top + y }, keyboard);
@@ -4300,7 +4249,7 @@ for (const radio of routeDistanceRadios) {
 }
 onDistanceUnitsChange((_units, preference) => {
   syncDistanceUnitControls(preference);
-  if (!measurePanel.hidden) drawMeasure();
+  if (measure.active) measure.redraw();
   if (view === 'route' && activeJourney) chooseJourney?.(activeJourney, !byId('route-details').hidden);
   if (rankedResults.length && view === 'explore' && !resultsPanel.hidden) displayBrowseResults(rankedResults);
 });
@@ -4389,9 +4338,9 @@ window.addEventListener('keydown', (event) => {
       cancelPlaceSelection();
       return;
     }
-    if (!measurePanel.hidden) {
+    if (measure.active) {
       event.preventDefault();
-      stopMeasuring(true);
+      measure.stop(true);
     }
     else if (!droppedPin.hidden) {
       event.preventDefault();
@@ -4517,10 +4466,8 @@ async function startMap() {
     hover.hide();
     // A press that closes the right-click menu only closes it, as on Google Maps.
     if (contextMenu.swallowsClick()) return;
-    if (!measurePanel.hidden) {
-      measureClosed = false;
-      measurePoints = [...measurePoints, point];
-      drawMeasure();
+    if (measure.active) {
+      measure.extend(point);
       return;
     }
     clickMap(point, place, true, keyboard);
