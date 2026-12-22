@@ -69,6 +69,8 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
     if data.routing.enabled {
         all.push(Box::leak(Box::new(Routing::new(RoutingPlan {
             listen: data.routing.listen.clone(),
+            source: data.routing.source.clone(),
+            graph: data.routing.graph.clone(),
         }))));
     }
     if data.transit.enabled {
@@ -76,6 +78,7 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
             motis: data.transit.motis.clone(),
             listen: data.transit.listen.clone(),
             feeds: data.transit.feeds.clone(),
+            source: data.transit.source.clone(),
         }))));
     }
     all.push(&PlaceReviews::MANGROVE);

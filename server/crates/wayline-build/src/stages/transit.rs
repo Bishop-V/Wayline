@@ -1,5 +1,6 @@
 //! The `transit` stage: MOTIS's data for transit trips and stops, built from the extract and the
-//! region's GTFS timetables with `motis import`.
+//! region's GTFS timetables with `motis import`. A wider extract of its own can stand in for the
+//! sync's.
 //!
 //! It writes the folder `transit/`: MOTIS's `config.yml`, the inputs it names and the `data/`
 //! that `motis import` makes. MOTIS serves it with `motis server` run inside
@@ -21,7 +22,7 @@ use serde::Serialize;
 use crate::{
     fetch::download_small,
     stage::{Context, Stage},
-    stages::routing::{link_or_copy, run, write_request},
+    stages::routing::{link_or_copy, prepare_source, run, source_path, write_request},
 };
 
 /// The folder this stage writes, in the work folder and in each release.
@@ -30,6 +31,8 @@ pub const TRANSIT_FOLDER: &str = "transit";
 const FEEDS_FOLDER: &str = "transit-feeds";
 /// What the stage was asked for, so a change reruns it.
 const REQUEST_FILE: &str = "transit-request.json";
+/// Where a downloaded source extract is kept between syncs.
+const SOURCE_FOLDER: &str = "transit-source";
 /// The largest timetable accepted.
 const FEED_BYTES: usize = 1 << 30;
 
@@ -42,6 +45,9 @@ pub struct TransitPlan {
     pub listen: String,
     /// GTFS timetables by name, each an `https://` address or a file.
     pub feeds: BTreeMap<String, String>,
+    /// The extract MOTIS routes walks and transfers on, a `.osm.pbf` file or `https://` address.
+    /// Empty uses the sync's extract.
+    pub source: String,
 }
 
 /// Builds MOTIS's data.
@@ -98,6 +104,7 @@ impl Stage for Transit {
 
     fn prepare(&self, context: &Context) -> anyhow::Result<()> {
         write_request(context, REQUEST_FILE, &self.plan)?;
+        prepare_source(context, &self.plan.source, SOURCE_FOLDER)?;
         fs::create_dir_all(context.work_file(FEEDS_FOLDER))?;
         for (name, source) in &self.plan.feeds {
             if !plain_feed_name(name) {
@@ -134,7 +141,10 @@ impl Stage for Transit {
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        let mut inputs = vec![context.extract.clone(), context.work_file(REQUEST_FILE)];
+        let mut inputs = vec![
+            source_path(context, &self.plan.source, SOURCE_FOLDER),
+            context.work_file(REQUEST_FILE),
+        ];
         inputs.extend(
             self.plan
                 .feeds
@@ -157,7 +167,10 @@ impl Stage for Transit {
         let part = context.work_file("transit.part");
         let _ = fs::remove_dir_all(&part);
         fs::create_dir_all(&part).with_context(|| format!("creating {}", part.display()))?;
-        link_or_copy(&context.extract, &part.join("osm.pbf"))?;
+        link_or_copy(
+            &source_path(context, &self.plan.source, SOURCE_FOLDER),
+            &part.join("osm.pbf"),
+        )?;
         for name in self.plan.feeds.keys() {
             link_or_copy(
                 &Self::feed_file(context, name),

@@ -131,8 +131,9 @@ pub struct DataSettings {
     pub restart: Vec<String>,
 }
 
-/// The `[data.routing]` section: the `routing` stage builds Valhalla's graph from the extract
-/// with `valhalla_build_config`, `valhalla_build_tiles` and `valhalla_build_extract` from `PATH`.
+/// The `[data.routing]` section: the `routing` stage builds Valhalla's graph from the extract, or
+/// from `source`, with `valhalla_build_config`, `valhalla_build_tiles` and
+/// `valhalla_build_extract` from `PATH`, or serves a `graph` built elsewhere.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoutingDataSettings {
@@ -140,6 +141,12 @@ pub struct RoutingDataSettings {
     pub enabled: bool,
     /// Where `valhalla_service` listens, written into its settings.
     pub listen: String,
+    /// A wider extract to build the graph from, a `.osm.pbf` file or `https://` address, so
+    /// routes reach past `data.extract`. Empty builds from `data.extract`.
+    pub source: String,
+    /// A graph built elsewhere, a tile extract (`.tar`) or tile folder given by its full path, to
+    /// serve as it is instead of building one. It must be readable by every user.
+    pub graph: String,
 }
 
 impl Default for RoutingDataSettings {
@@ -147,6 +154,8 @@ impl Default for RoutingDataSettings {
         Self {
             enabled: false,
             listen: "127.0.0.1:8002".to_owned(),
+            source: String::new(),
+            graph: String::new(),
         }
     }
 }
@@ -165,6 +174,9 @@ pub struct TransitDataSettings {
     /// GTFS timetables by name (letters, digits, `-` and `_`), each an `https://` address or a
     /// file. Without any, MOTIS routes on streets only.
     pub feeds: BTreeMap<String, String>,
+    /// A wider extract for MOTIS's walks and transfers, a `.osm.pbf` file or `https://` address.
+    /// Empty uses `data.extract`.
+    pub source: String,
 }
 
 impl Default for TransitDataSettings {
@@ -174,6 +186,7 @@ impl Default for TransitDataSettings {
             motis: "motis".to_owned(),
             listen: "127.0.0.1:8097".to_owned(),
             feeds: BTreeMap::new(),
+            source: String::new(),
         }
     }
 }
@@ -356,6 +369,22 @@ impl Validate for DataSettings {
                 return Err(format!(
                     "data.transit.feeds.{name} must be an https:// address or a file"
                 ));
+            }
+        }
+        for (source, key) in [
+            (&self.routing.source, "data.routing.source"),
+            (&self.transit.source, "data.transit.source"),
+        ] {
+            if source.starts_with("http://") {
+                return Err(format!("{key} must be an https:// address or a file"));
+            }
+        }
+        if !self.routing.graph.is_empty() {
+            if !self.routing.source.is_empty() {
+                return Err("data.routing: set source or graph, not both".into());
+            }
+            if !self.routing.graph.starts_with('/') {
+                return Err("data.routing.graph must be a full path".into());
             }
         }
         if self.transit.enabled && self.transit.motis.is_empty() {
@@ -843,6 +872,25 @@ mod tests {
         }
         let bad = "[data.main_roads]\nsource = \"http://example.org/main-roads.pmtiles\"\n";
         assert!(Settings::from_toml(bad).is_err());
+    }
+
+    #[test]
+    fn checks_the_routing_and_transit_sources() {
+        for good in [
+            "[data.routing]\nsource = \"https://example.org/continent.osm.pbf\"",
+            "[data.routing]\ngraph = \"/srv/data/valhalla/tiles.tar\"",
+            "[data.transit]\nsource = \"/srv/data/province.osm.pbf\"",
+        ] {
+            assert!(Settings::from_toml(good).is_ok(), "{good} should be valid");
+        }
+        for bad in [
+            "[data.routing]\nsource = \"http://example.org/continent.osm.pbf\"",
+            "[data.routing]\ngraph = \"tiles.tar\"",
+            "[data.routing]\nsource = \"/a.osm.pbf\"\ngraph = \"/b/tiles.tar\"",
+            "[data.transit]\nsource = \"http://example.org/a.osm.pbf\"",
+        ] {
+            assert!(Settings::from_toml(bad).is_err(), "{bad} should be refused");
+        }
     }
 
     #[test]

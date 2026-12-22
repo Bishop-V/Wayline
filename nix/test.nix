@@ -33,6 +33,8 @@ in
       roles = [ "accounts" ];
       settings.server.identity = identity;
     };
+    # The same host after the one change that hands it to the CLI.
+    specialisation.cli.configuration.services.wayline.manageWithCli = true;
   };
 
   nodes.cli = {
@@ -63,6 +65,19 @@ in
     page = machine.succeed("curl --fail -s http://127.0.0.1:8100/")
     assert "<title>Wayline" in page, page
     machine.succeed("wayline-build --version")
+
+    # Moving the host over: the settings link into the Nix store becomes an ordinary file
+    # written from the settings, and the server runs from /opt/wayline/current.
+    machine.succeed("test -L /etc/wayline/wayline.toml")
+    machine.succeed("/run/current-system/specialisation/cli/bin/switch-to-configuration test")
+    machine.succeed("test -f /etc/wayline/wayline.toml && test ! -L /etc/wayline/wayline.toml")
+    machine.succeed("grep -q 'folder = \"/opt/wayline\"' /etc/wayline/wayline.toml")
+    machine.succeed("grep -q 'maps.example.org' /etc/wayline/wayline.toml")
+    machine.succeed("test -x /opt/wayline/current/wayline")
+    machine.wait_until_succeeds("systemctl show -p ExecStart wayline | grep -q /opt/wayline/current/wayline")
+    machine.wait_for_unit("wayline.service")
+    machine.wait_until_succeeds("curl --fail -s http://127.0.0.1:8100/readyz")
+    machine.succeed("wayline check")
 
     # Handed to the CLI: the server runs the release in /opt/wayline/current, which starts as
     # the package, and the settings file is the host's own.

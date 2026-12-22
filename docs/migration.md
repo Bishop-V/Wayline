@@ -876,32 +876,54 @@ Before you start:
 
 From 0.3.0, one last change to the host's NixOS configuration hands the server to the `wayline` command. After it, new versions come from `sudo wayline update` and new map, routing and transit data from `sudo wayline data sync`, with no further change to the configuration. These steps follow [Serving the site from the Wayline server](#serving-the-site-from-the-wayline-server-optional).
 
-1. **Pin 0.3.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.3.0";`, then `nix flake update wayline`.
-2. **Hand the service to the CLI**, and let it run routing and transit from the data release, in place of the Valhalla container and the separate MOTIS unit:
+`/etc/wayline/wayline.toml` is written from `settings` once, at the switch, and is the host's from then on. So the settings below have to be complete before the switch.
+
+1. **Write down what the old services use.** These go into the settings, so routes and trips cover what they cover now:
+   - Valhalla's graph: the tile extract (`.tar`, often `valhalla_tiles.tar`) or tile folder the old Valhalla reads, and the area it covers.
+   - MOTIS: the `motis` program the old unit runs, and from its `config.yml` the OpenStreetMap extract and each timetable.
+   - In the current settings: any `data.stages` list, and the map files that `web.fallback` serves (the main roads and the basemap) because their stages were left out.
+2. **Make the graph readable to the new service.** It runs as a user of its own, so put the graph outside `/home`, `/root` and Docker's own folders, readable by every user (for example `/srv/data/valhalla/tiles.tar`, `chmod a+r`). Check that nixpkgs' Valhalla reads it before going further, on a spare port while the old Valhalla still runs:
+
+   ```sh
+   nix shell nixpkgs#valhalla -c sh -c 'valhalla_build_config --mjolnir-tile-extract /srv/data/valhalla/tiles.tar --httpd-service-listen tcp://127.0.0.1:8902 > /tmp/valhalla-check.json && valhalla_service /tmp/valhalla-check.json 1'
+   ```
+
+   Then ask it for a route between two places far apart in the graph's area: `curl -s 127.0.0.1:8902/route -d '{"locations":[{"lat":…,"lon":…},{"lat":…,"lon":…}],"costing":"auto"}'`. A route that comes back means the graph can be served as it is. If it can't, leave out `graph` below and set `data.routing.source` to the extract it was built from: the first sync then builds a new graph, which takes hours for a continent, and routing is down meanwhile.
+3. **Pin 0.3.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.3.0";`, then `nix flake update wayline`.
+4. **Hand the service to the CLI** in one change:
 
    ```nix
    services.wayline = {
      manageWithCli = true;
-     settings.update.web = "north-america";   # the basemap of the web app `wayline update` installs
-     routing.enable = true;                   # wayline-routing: valhalla_service on 127.0.0.1:8002
-     transit.enable = true;                   # wayline-transit: motis server on 127.0.0.1:8097
-     transit.motis = "/path/to/motis";        # the motis program the old MOTIS unit runs
+     settings.update.web = "north-america";       # the basemap of the web app `wayline update` installs
+     routing.enable = true;                       # wayline-routing: valhalla_service on 127.0.0.1:8002
+     settings.data.routing.graph = "/srv/data/valhalla/tiles.tar";   # from step 2
+     transit.enable = true;                       # wayline-transit: motis server on 127.0.0.1:8097
+     transit.motis = "/path/to/motis";            # the program the old MOTIS unit runs
      settings.data.transit.feeds = {
-       city-bus = "https://...";              # the GTFS feed the old MOTIS data was built from
+       city-bus = "https://...";                  # every timetable in the old MOTIS config.yml
      };
-     # everything already set here (identity, roles, data, web, basemap) stays
+     # settings.data.transit.source = "/path/to/wider.osm.pbf";  # only if MOTIS's extract is wider than data.extract
+     # The stages that were left out now build: no data.stages list, and their sources set.
+     settings.data.stages = [ ];
+     settings.data.main_roads.source = "/path/to/main-roads.pmtiles";    # the file web.fallback serves, or a wider .osm.pbf
+     settings.data.basemap = {
+       source = "/path/to/north-america-20261201.pmtiles";               # the basemap web.fallback serves
+       archive = "north-america-20261201.pmtiles";                       # the same name, as the web app asks for it
+     };
+     # everything else already set here (identity, roles, data, web) stays
    };
    ```
 
-   Remove the old Valhalla container and the old MOTIS unit from the configuration in the same change: the new services use the same ports, so Caddy needs no change.
-3. **Switch:** `sudo nixos-rebuild switch`. `/etc/wayline/wayline.toml` becomes an ordinary file written from `settings`, and from now on it's edited on the host (`wayline check` checks it).
-4. **Build the data:** `sudo wayline data sync`. This first sync also builds Valhalla's graph and MOTIS's data, then reloads the server and starts `wayline-routing` and `wayline-transit`. Street routes and transit trips are down from the switch until this finishes.
-5. **Check:** `wayline doctor`, then a street route, a transit trip and a search on the site.
+   Remove the old Valhalla container and the old MOTIS unit in the same change: the new services use the same ports, so the proxy needs no change.
+5. **Switch:** `sudo nixos-rebuild switch`. `/etc/wayline/wayline.toml` becomes an ordinary file written from `settings`, and from now on it's edited on the host (`wayline check` checks it).
+6. **Build the data:** `sudo wayline data sync`. The stages already built are kept. Routing only writes Valhalla's settings for the graph, and transit runs `motis import` for the timetables. Sync then reloads the server and starts `wayline-routing` and `wayline-transit`. Street routes and transit trips are down from the switch until it finishes.
+7. **Check:** `wayline doctor`, then a street route far from the extract's area, a transit trip and a search on the site. Once the release has the main roads and basemap, `web.fallback` can go from the settings file.
 
 From then on:
 
 - `sudo wayline update` installs the latest release and its web app, and puts the last one back if the new one isn't ready; `sudo wayline update --to <version>` goes back on purpose.
-- `sudo wayline data sync` rebuilds whatever changed and reloads or restarts what serves it.
+- `sudo wayline data sync` rebuilds whatever changed and reloads or restarts what serves it. A new graph built elsewhere is picked up when its file changes.
 - Settings changes go in `/etc/wayline/wayline.toml`, followed by `sudo systemctl restart wayline`.
 
 ## Not covered here
