@@ -114,6 +114,11 @@ fn the_demo_town_matches_its_file() {
     support::write(&written, &objects);
     let fresh = std::fs::read(&written).expect("the written file");
     let _ = std::fs::remove_file(&written);
+    // The Nix package builds the server folder on its own, without the web app's tests beside it; the Server check
+    // runs this with the whole repository.
+    if !fixture().exists() && std::env::var_os("WAYLINE_WRITE_DEMO").is_none() {
+        return;
+    }
     if std::env::var_os("WAYLINE_WRITE_DEMO").is_some() {
         std::fs::write(fixture(), &fresh).expect("the demo file");
     }
