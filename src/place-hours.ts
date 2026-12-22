@@ -17,7 +17,8 @@ type Period = { start: number; end: number };
 
 export function parseWeeklyHours(value: string) {
   const week: Period[][] = weekdays.map(() => []);
-  for (const rule of value.split(/\s*;\s*/)) {
+  // A trailing semicolon, as in `Mo-Fr 09:00-17:00;`, is common in OpenStreetMap and means nothing.
+  for (const rule of value.split(/\s*;\s*/).filter(Boolean)) {
     const match = /^(?:([A-Za-z,-]+)\s+)?(off|closed|\d{1,2}:\d{2}.*)$/.exec(rule.trim());
     if (!match) return;
     const [, selector, times] = match;
@@ -220,7 +221,7 @@ export type ServerOpenState = { status: 'open' | 'closed' | 'unknown'; changes_a
  * clock, as the server wrote it. Nothing is said when the server can't tell, or when the time it
  * changes has already passed, because the answer is then out of date.
  */
-export function serverHoursStatus(state: ServerOpenState, now = new Date(), clock24h = false): {
+export function serverHoursStatus(state: ServerOpenState, now = new Date(), clock24h = false, timeZone?: string | null): {
   open: boolean; temporarilyClosed: false; transition: string; schedule: [];
 } | undefined {
   if (state.status === 'unknown') return;
@@ -231,9 +232,16 @@ export function serverHoursStatus(state: ServerOpenState, now = new Date(), cloc
   if (!change || Number.isNaN(at) || at <= now.getTime()) return;
   const [, year, month, day, hour, minute, zone, sign, offsetHours, offsetMinutes] = change;
   const offset = zone === 'Z' ? 0 : (sign === '-' ? -1 : 1) * (+offsetHours * 60 + +offsetMinutes);
-  // Today in the place's clock, from the offset the server gave for the change.
-  const local = new Date(now.getTime() + offset * 60_000);
-  const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  // Today in the place's clock: from its time zone when known, which stays right across a clock change, or else
+  // from the offset the server gave for the change.
+  let today: number;
+  if (timeZone) {
+    const date = localDate(now, timeZone);
+    today = Date.UTC(Math.floor(date / 10000), Math.floor(date / 100) % 100 - 1, date % 100);
+  } else {
+    const local = new Date(now.getTime() + offset * 60_000);
+    today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  }
   const changeDay = Date.UTC(+year, +month - 1, +day);
   const days = Math.round((changeDay - today) / (dayMinutes * 60_000));
   if (days > 7) return { open, temporarilyClosed: false, transition: '', schedule: [] };

@@ -45,10 +45,11 @@ export async function browseHoursLabel(
 
   if (rowIndex >= 10) return;
   const server = await serverOpenState(place);
-  const status = server && serverHoursStatus(server, now, clock24h);
+  const status = server && serverHoursStatus(server, now, clock24h, zone);
   if (!status) return;
 
   label.dataset.serverOpeningStatus = JSON.stringify(server satisfies ServerOpenState);
+  label.dataset.hoursZone = zone ?? '-';
   renderHoursStatus(label, status);
   return label;
 }

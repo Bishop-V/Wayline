@@ -79,3 +79,15 @@ test('gives nothing when the server lacks the place or the place isn\'t from Ope
   assert.equal(await places.serverOpenState({ id: 'stop-7' }, { fetch: answering(200, {}, seen) }), undefined);
   assert.deepEqual(seen, []);
 });
+
+test('on the eve of a clock change, tomorrow is still tomorrow in the place\'s own time zone', () => {
+  // 23:30 on the Saturday before clocks go forward in Paris; the place opens at 9 the next morning, after the change.
+  const eve = new Date('2027-03-27T22:30:00Z');
+  const state = { status: 'closed' as const, changes_at: '2027-03-28T09:00:00+02:00' };
+  assert.equal(hours.serverHoursStatus(state, eve, false, 'Europe/Paris')?.transition, 'Opens 9 a.m. tomorrow');
+});
+
+test('a trailing semicolon in opening hours is read like none', () => {
+  assert.deepEqual(hours.parseWeeklyHours('Mo-Fr 09:00-17:00;'), hours.parseWeeklyHours('Mo-Fr 09:00-17:00'));
+  assert.notEqual(hours.parseWeeklyHours('Mo-Fr 09:00-17:00;'), undefined);
+});
