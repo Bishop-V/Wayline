@@ -386,3 +386,136 @@ fn published_release_makes_private_files_readable() {
     assert_eq!(file_mode & 0o444, 0o444, "file mode: {file_mode:o}");
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[cfg(unix)]
+#[test]
+fn real_rebuild_publishes_world_readable_search_index_and_files() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn assert_tree_readable(path: &Path) {
+        let meta = fs::metadata(path).expect("metadata");
+        let mode = meta.permissions().mode();
+        if meta.is_dir() {
+            assert_eq!(
+                mode & 0o555,
+                0o555,
+                "directory {} mode was {mode:o}",
+                path.display()
+            );
+            for entry in fs::read_dir(path).expect("read_dir") {
+                assert_tree_readable(&entry.expect("entry").path());
+            }
+        } else {
+            assert_eq!(
+                mode & 0o444,
+                0o444,
+                "file {} mode was {mode:o}",
+                path.display()
+            );
+        }
+    }
+
+    let folder = tempfolder("real-rebuild-perms");
+    let extract = folder.join("region.osm.pbf");
+    write_extract(&extract, "Harbour Bridge");
+    let data = folder.join("data");
+    let every = stages::all();
+
+    let first = sync(&plan(&data, Extract::File(extract.clone())), &every).expect("first sync");
+    assert!(first.published);
+
+    // Real rebuild from changed extract.
+    write_extract(&extract, "Royal Botanic Garden");
+    let second = sync(&plan(&data, Extract::File(extract.clone())), &every).expect("rebuild sync");
+    assert!(second.published);
+    assert_ne!(second.release, first.release);
+
+    // Forced rebuild.
+    let mut forced = plan(&data, Extract::File(extract));
+    forced.force = true;
+    let third = sync(&forced, &every).expect("forced rebuild sync");
+    assert!(third.published);
+    assert_ne!(third.release, second.release);
+
+    assert_eq!(
+        fs::metadata(&data).expect("data dir").permissions().mode() & 0o555,
+        0o555
+    );
+    assert_eq!(
+        fs::metadata(data.join(RELEASES_FOLDER))
+            .expect("releases dir")
+            .permissions()
+            .mode()
+            & 0o555,
+        0o555
+    );
+
+    let current = data.join(CURRENT_LINK);
+    assert_tree_readable(&current);
+
+    for rel in [
+        "search/meta.json",
+        "search/.managed.json",
+        "search/wayline-index.json",
+        PLACE_STORE_FILE,
+        "release.json",
+        "site/maps/main-roads.pmtiles",
+    ] {
+        let path = current.join(rel);
+        assert!(path.is_file(), "expected published file {}", path.display());
+        let mode = fs::metadata(&path).expect("file meta").permissions().mode();
+        assert_eq!(mode & 0o444, 0o444, "{} mode was {mode:o}", path.display());
+    }
+
+    let index = wayline_search::SearchIndex::open(&current.join(SEARCH_INDEX_FOLDER))
+        .expect("open published search index");
+    let hits = index
+        .search(&wayline_search::Query {
+            text: "Royal Botanic Garden".into(),
+            near: None,
+            limit: 5,
+            prefix: false,
+            kinds: Vec::new(),
+        })
+        .expect("search rebuilt index");
+    assert!(
+        hits.iter().any(|hit| hit.name == "Royal Botanic Garden"),
+        "expected updated place in rebuilt index, got {hits:?}"
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn sync_cleans_up_leftover_partial_files_from_previous_run() {
+    let folder = tempfolder("cleanup-part");
+    let extract = folder.join("region.osm.pbf");
+    write_extract(&extract, "Harbour");
+    let data = folder.join("data");
+    let every = stages::all();
+
+    let first = sync(&plan(&data, Extract::File(extract.clone())), &every).expect("first sync");
+    assert!(first.published);
+
+    let basemap_part = data
+        .join(WORK_FOLDER)
+        .join("site/maps/basemap/old.pmtiles.part");
+    let search_part_dir = data.join(WORK_FOLDER).join("search.part");
+    let input_part = data.join("inputs/extract.osm.pbf.part");
+    fs::create_dir_all(basemap_part.parent().expect("parent")).expect("basemap dir");
+    fs::write(&basemap_part, b"partial").expect("basemap part");
+    fs::create_dir_all(&search_part_dir).expect("search part dir");
+    fs::write(search_part_dir.join("stale"), b"partial").expect("search stale");
+    fs::create_dir_all(input_part.parent().expect("parent")).expect("inputs dir");
+    fs::write(&input_part, b"partial").expect("input part");
+
+    // Even when every stage is skipped, leftover .part files from a killed run are cleaned up.
+    let second = sync(&plan(&data, Extract::File(extract)), &every).expect("second sync");
+    assert!(!second.published);
+    assert!(!basemap_part.exists(), "basemap .part should be removed");
+    assert!(
+        !search_part_dir.exists(),
+        "search.part dir should be removed"
+    );
+    assert!(!input_part.exists(), "input .part should be removed");
+    let _ = fs::remove_dir_all(&folder);
+}

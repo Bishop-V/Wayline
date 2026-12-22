@@ -109,11 +109,7 @@ impl Stage for Basemap {
     }
 
     fn tools(&self) -> &'static [&'static str] {
-        if is_local_source(&self.plan.source)
-            && self.plan.boundaries.is_empty()
-            && self.plan.bbox.is_none()
-            && self.plan.max_zoom.is_none()
-        {
+        if is_local_source(&self.plan.source) {
             &[]
         } else {
             &["pmtiles"]
@@ -141,12 +137,13 @@ impl Stage for Basemap {
             let zoom_ok = self.plan.max_zoom.is_none_or(|max| header.max_zoom <= max);
             let area_ok = if !self.plan.boundaries.is_empty() {
                 let polygons = self.fetch_boundaries()?;
-                let fits = polygons_bbox(&polygons)
-                    .is_some_and(|target| bounds_within(header.bounds, target));
+                let fits = polygons_bbox(&polygons).is_some_and(|target| {
+                    bounds_within(header.bounds, target) || bounds_covers(header.bounds, target)
+                });
                 downloaded_polygons = Some(polygons);
                 fits
             } else if let Some(bbox) = self.plan.bbox {
-                bounds_within(header.bounds, bbox)
+                bounds_within(header.bounds, bbox) || bounds_covers(header.bounds, bbox)
             } else {
                 true
             };
@@ -155,7 +152,7 @@ impl Stage for Basemap {
                     source = %source.display(),
                     min_zoom = header.min_zoom,
                     max_zoom = header.max_zoom,
-                    "using the local basemap directly because it already fits the requested area and zoom"
+                    "using the local basemap directly because it already covers or fits the requested area and zoom"
                 );
                 if fs::hard_link(source, &output).is_err() {
                     fs::copy(source, &part).with_context(|| {
@@ -246,6 +243,14 @@ fn bounds_within(archive: [f64; 4], target: [f64; 4]) -> bool {
         && archive[1] >= target[1] - BOUNDS_TOLERANCE
         && archive[2] <= target[2] + BOUNDS_TOLERANCE
         && archive[3] <= target[3] + BOUNDS_TOLERANCE
+}
+
+/// Returns true when `archive` covers `target`, allowing a small rounding tolerance.
+fn bounds_covers(archive: [f64; 4], target: [f64; 4]) -> bool {
+    archive[0] <= target[0] + BOUNDS_TOLERANCE
+        && archive[1] <= target[1] + BOUNDS_TOLERANCE
+        && archive[2] >= target[2] - BOUNDS_TOLERANCE
+        && archive[3] >= target[3] - BOUNDS_TOLERANCE
 }
 
 /// Computes the bounding box `[west, south, east, north]` across GeoJSON polygon coordinates.

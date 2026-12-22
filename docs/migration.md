@@ -772,7 +772,7 @@ Before you start:
 
 - **Room for the data.** A continent's basemap is about 36 GB, and sync keeps the release being built beside the current one. Put the `[data] folder` on a disk with room for that, such as `/srv/wayline-data` on a data disk, not necessarily the root disk.
 - **Search and places on.** The site leans on the server for search and place pages, so turn on both modules and point them at the data release: `roles = [ "search" "places" ];` on NixOS, or `enabled = true` under `[modules.search]` and `[modules.places]`, with `modules.search.index` at `<data folder>/current/search` and `modules.places.store` at `<data folder>/current/places.sqlite`.
-- **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When a local archive already fits the configured `boundaries`/`bbox` and `max_zoom` (or none are set), `wayline data sync` hard-links or copies it directly without running `pmtiles extract` into memory. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
+- **A basemap source that exists.** Protomaps keeps only its recent daily builds, so a dated `source` such as `https://build.protomaps.com/20261201.pmtiles` stops working after a while. Pick a current date from [build.protomaps.com](https://build.protomaps.com/) and set `source` to it, or download the build once and set `source` to the local file's path. When a local archive already covers or fits the configured `boundaries`/`bbox` and `max_zoom` (or none are set), `wayline data sync` hard-links or copies it directly without running `pmtiles extract` into memory and without needing `pmtiles` on `PATH`. When you build the web app again, update `source` in `config/basemaps/<name>.json` to match.
 
 1. **No map files to keep.** Nothing from today's build is needed beside the package. If an earlier version of these steps had you copy `dist/maps` into `/var/lib/wayline-old-web` and list it in `web.fallback`, take it out of `fallback` and delete the folder once the site works without it. Countries, provinces and states have no outline in `areas.geojson`, so theirs comes from the server, or else from OpenStreetMap's Nominatim.
 2. **Name the site and the basemap** in the host's configuration. The basemap the package is built with (`basemap`, a file in `config/basemaps/`) and `data.basemap.archive` must name the same archive:
@@ -797,6 +797,8 @@ Before you start:
      # settings.data.main_roads.source = "/srv/data/main-roads.pmtiles";
    };
    ```
+
+   Once `[data.basemap] source` and (when `data.extract` is a smaller city/metro extract) `[data.main_roads] source` are configured, leave `data.stages` unset so no stages are skipped.
 
    When `pmtiles extract` needs to run, the sync command also needs `pmtiles` on its `PATH`. On NixOS, add it to the host's packages and apply that change before syncing:
 

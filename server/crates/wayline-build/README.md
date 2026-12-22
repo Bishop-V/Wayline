@@ -91,7 +91,7 @@ The `map-details` stage replaces the grid cells of `scripts/prepare-map-details.
 
 ## Basemap
 
-With `[data.basemap] source` set, the `basemap` stage keeps the union of the `boundaries` outlines (downloaded as GeoJSON), or the `bbox`, up to `max_zoom`. When `source` is a local file whose PMTiles v3 header bounds and `max_zoom` already fit inside the requested area and zoom (or when none are set), it hard-links or atomically copies the archive directly without running `pmtiles extract` (and requires no `pmtiles` binary when no bounds or `max_zoom` are set). Otherwise it runs `pmtiles extract` and `pmtiles verify` from `PATH`, removing any `.part` file if extraction or verification fails. For remote sources its input is `basemap.json` in the work folder, written only when settings change; for local sources it also tracks the local file itself. It owns `site/maps/basemap/` and empties it before each cut; a release keeps its own link to the archive it was made with.
+With `[data.basemap] source` set, the `basemap` stage keeps the union of the `boundaries` outlines (downloaded as GeoJSON), or the `bbox`, up to `max_zoom`. When `source` is a local file whose PMTiles v3 header bounds and `max_zoom` already cover or fit the requested area and zoom (or when none are set), it hard-links or atomically copies the archive directly without running `pmtiles extract`, and local sources do not require `pmtiles` on `PATH` upfront. Otherwise it runs `pmtiles extract` and `pmtiles verify` from `PATH`, removing any `.part` file if extraction or verification fails. For remote sources its input is `basemap.json` in the work folder, written only when settings change; for local sources it also tracks the local file itself. It owns `site/maps/basemap/` and empties it before each cut; a release keeps its own link to the archive it was made with.
 
 ## Places
 
@@ -136,7 +136,7 @@ An `areas` table holds every area with its outline as JSON and its `parents`, th
 
 - `main.rs`: the command
 - `stage.rs`: the `Stage` trait, the runner that skips stages that are up to date, and the fingerprint of a finished build
-- `sync.rs`: `wayline data sync`: the data folder, releases, the `current` swap and removing old releases
+- `sync.rs`: `wayline data sync`: the data folder, releases, cleaning leftover `*.part` files in `work/` and `inputs/` at startup, the `current` swap and removing old releases
 - `fetch.rs`: downloads the extract when it changed
 - `tiles.rs`: vector tiles and PMTiles archives for the map stages
 - `stages/`: one file per stage, and `stages::all()`, the order they run in. `area_set.rs` reads the areas back for the stages that need to know which areas a point is in
