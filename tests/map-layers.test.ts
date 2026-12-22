@@ -97,9 +97,9 @@ test('air quality goes to the provider when this site has no Wayline server yet'
   }
 });
 
-test('air quality legend scale follows the map centre in Paris and Vancouver', () => {
-  assert.equal(layers.aqiScaleAt([2.35, 48.86]), 'european');
-  assert.equal(layers.aqiScaleAt([-123.12, 49.28]), 'us');
+test('air quality legend scale follows the map centre in Paris and Vancouver', async () => {
+  assert.equal(await layers.aqiScaleAt([2.35, 48.86]), 'european');
+  assert.equal(await layers.aqiScaleAt([-123.12, 49.28]), 'us');
 });
 
 test('travel time asks Valhalla for one area around the chosen place', () => {
