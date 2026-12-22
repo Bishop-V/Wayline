@@ -6,10 +6,6 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
-### Changed
-
-- `wayline serve` sends the `.br` or `.gz` copy that the web app's build now writes beside each script, stylesheet and page, when the visitor accepts it, instead of compressing the file for every visitor. On a test machine this cut the server's time on the main script from about 10 ms to under 1 ms a request, and Brotli at its highest level makes it 14% smaller. Files without a copy are still compressed as they are sent, and every answer says it varies by `Accept-Encoding`.
-
 ### Added
 
 - Accounts keep a Mangrove review key, so every browser an account signs in on writes reviews as the same reviewer. `GET /api/wayline/v1/account/review-key` (`GET /api/account/review-key`) gives the signed-in account its keys, and `POST` gives an account its first one: a device makes it with its first review, and an account that already has one keeps it. A key has to be a whole P-256 key pair, and only one account on a server can hold it. The server keeps the key, readable by whoever runs it, but never signs with it; deleting the account deletes it ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
@@ -19,6 +15,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- `wayline serve` sends the `.br` or `.gz` copy that the web app's build now writes beside each script, stylesheet and page, when the visitor accepts it, instead of compressing the file for every visitor. On a test machine this cut the server's time on the main script from about 10 ms to under 1 ms a request, and Brotli at its highest level makes it 14% smaller. Files without a copy are still compressed as they are sent, and every answer says it varies by `Accept-Encoding`.
+- Visitors who ask for the same weather, air quality, photos or reviews at the same moment now share one call to the outside service, where each used to make its own: in a test, 40 visitors arriving together made 2 calls instead of 40. When the call fails, the others get the same answer and it's remembered for 5 seconds, so a service that is down isn't asked again by everyone.
 - The accounts database moves to schema version 4 at the next start, which adds a `review_keys` table. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.3.0 also means going back to a copy of the file from before ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
 
 ## 0.3.0 - 2026-12-22

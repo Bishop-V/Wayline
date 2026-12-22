@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use wayline_kit::{ApiProblem, Cache, Upstream, UpstreamError};
+use wayline_kit::{ApiProblem, Cache, FAILURE_MEMORY, Upstream, UpstreamError};
 use wayline_model::{Provider, Weather};
 
 use crate::{
@@ -37,7 +37,7 @@ pub(crate) fn provider() -> Provider {
 pub(crate) struct Forecasts {
     upstream: Upstream,
     url: String,
-    cache: Cache<Cell, Arc<Forecast>>,
+    cache: Cache<Cell, Arc<Forecast>, ApiProblem>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,16 +52,19 @@ impl Forecasts {
         Self {
             upstream,
             url,
-            cache: Cache::new(cache_entries),
+            cache: Cache::new(cache_entries).remember_failures(FAILURE_MEMORY),
         }
     }
 
     /// The forecast for a grid point, from the cache or the provider, with how long it stays
     /// fresh.
     async fn get(&self, cell: Cell) -> Result<(Arc<Forecast>, Duration), ApiProblem> {
-        if let Some(hit) = self.cache.get(&cell) {
-            return Ok(hit);
-        }
+        // Visitors near the same point at once share one call.
+        self.cache.get_or_fetch(cell, || self.fetch(cell)).await
+    }
+
+    /// Asks the provider for a grid point's forecast, with how long it stays fresh.
+    async fn fetch(&self, cell: Cell) -> Result<(Arc<Forecast>, Duration), ApiProblem> {
         let response = self
             .upstream
             .get(&self.url)
@@ -79,7 +82,6 @@ impl Forecasts {
             .unwrap_or(DEFAULT_FRESH)
             .clamp(MIN_FRESH, MAX_FRESH);
         let forecast = Arc::new(parse(&response.json::<Locationforecast>()?)?);
-        self.cache.insert(cell, Arc::clone(&forecast), fresh);
         Ok((forecast, fresh))
     }
 }

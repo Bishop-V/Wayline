@@ -8,7 +8,7 @@ const PER_DEGREE: f64 = 20.0;
 
 /// A position on the grid, in whole steps of 0.05 degrees. Comparing and hashing whole numbers
 /// keeps cache keys exact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Cell {
     lat: i32,
     lon: i32,

@@ -16,7 +16,7 @@ mod rate_limit;
 mod settings;
 mod visitor;
 
-pub use cache::Cache;
+pub use cache::{Cache, FAILURE_MEMORY, Flight, Flights};
 pub use coverage::covers;
 pub use http::{
     USER_AGENT, Upstream, UpstreamError, UpstreamOutcome, UpstreamRequest, UpstreamResponse,
