@@ -1,5 +1,6 @@
-# Runs a Wayline server with systemd. Copy the `wayline` program to /usr/local/bin and the
-# settings to /etc/wayline/wayline.toml, then:
+# Runs a Wayline server with systemd, from the release `wayline update` installed in
+# /opt/wayline (`sudo ./wayline update --to <version> --no-restart` the first time), with the
+# settings in /etc/wayline/wayline.toml. Then:
 #   sudo cp wayline.service /etc/systemd/system/ && sudo systemctl enable --now wayline
 # Put Caddy (or another HTTPS proxy) in front, as in Caddyfile.
 
@@ -9,7 +10,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/wayline serve --config /etc/wayline/wayline.toml
+ExecStart=/opt/wayline/current/wayline serve --config /etc/wayline/wayline.toml
 ExecReload=/bin/kill -HUP $MAINPID
 Environment=WAYLINE_LOG=info
 Restart=on-failure

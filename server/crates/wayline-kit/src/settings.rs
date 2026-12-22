@@ -29,6 +29,73 @@ pub struct Settings {
     /// The built web app, when this server serves it too.
     #[serde(default)]
     pub web: WebSettings,
+    /// Where `wayline update` installs new releases, and what it restarts.
+    #[serde(default)]
+    pub update: UpdateSettings,
+}
+
+/// The `[update]` section: where `wayline update` installs releases of the program and the web
+/// app, and which service it restarts. Nothing updates unless someone runs the command.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpdateSettings {
+    /// The folder releases are installed in: `releases/<version>/` holds the program (`wayline`)
+    /// and the web app (`web/`), and `current` points at the one in use. Run the server from
+    /// `current/wayline` and set `web.root` to `current/web` for updates to take effect.
+    pub folder: String,
+    /// The basemap whose build of the web app to install, a name from the release's
+    /// `wayline-web-<version>-<basemap>.tar.gz` files, such as `north-america`. Empty installs
+    /// only the program.
+    pub web: String,
+    /// The systemd service to restart after installing. Empty restarts nothing.
+    pub service: String,
+    /// How many releases to keep installed, the current one included.
+    pub keep: u32,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            folder: "/opt/wayline".to_owned(),
+            web: String::new(),
+            service: "wayline".to_owned(),
+            keep: 3,
+        }
+    }
+}
+
+impl Validate for UpdateSettings {
+    fn validate(&self) -> Result<(), String> {
+        if !self.folder.is_empty() && !self.folder.starts_with('/') {
+            return Err(format!(
+                "update.folder: {} must be a full path, starting with /",
+                self.folder
+            ));
+        }
+        let plain = |text: &str| {
+            text.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+                && !text.starts_with('.')
+        };
+        if !plain(&self.web) {
+            return Err(format!(
+                "update.web: {} must be a basemap name such as north-america",
+                self.web
+            ));
+        }
+        if !plain(&self.service) {
+            return Err(format!(
+                "update.service: {} must be a systemd service name such as wayline",
+                self.service
+            ));
+        }
+        if self.keep < 2 {
+            return Err(
+                "update.keep must be at least 2, so the last release can be put back".to_owned(),
+            );
+        }
+        Ok(())
+    }
 }
 
 /// The `[data]` section: what `wayline data sync` builds from, and where it writes.
@@ -458,6 +525,7 @@ impl Settings {
         settings.server.validate().map_err(SettingsError::Invalid)?;
         settings.data.validate().map_err(SettingsError::Invalid)?;
         settings.web.validate().map_err(SettingsError::Invalid)?;
+        settings.update.validate().map_err(SettingsError::Invalid)?;
         Ok(settings)
     }
 

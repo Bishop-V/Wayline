@@ -34,6 +34,9 @@ wayline-search.workspace = true
 wayline-kit.workspace = true
 wayline-places.workspace = true
 wayline-model.workspace = true
+flate2.workspace = true
+sha2.workspace = true
+tar.workspace = true
 
 [lints]
 workspace = true

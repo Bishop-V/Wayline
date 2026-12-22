@@ -46,6 +46,8 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# Unpacking release archives in `wayline update`; no extended attributes.
+tar = { version = "0.4", default-features = false }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 subtle = "2"
 # The search index. No zstd, so no C code: lz4 compresses the stored fields.

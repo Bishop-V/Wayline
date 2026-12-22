@@ -67,7 +67,6 @@ curl -fsSLO "$base/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf "wayline-$version-$arch-linux.tar.gz"
 cd "wayline-$version-$arch-linux"
-sudo install wayline /usr/local/bin/wayline
 ```
 
 The folder also holds the example settings, the systemd unit, the changelog and this guide. `gh attestation verify wayline-$version-$arch-linux.tar.gz --repo Bishop-V/Wayline` shows that GitHub built the file from this repository.
@@ -78,11 +77,25 @@ Then write the settings, check them, and run the server under systemd with [depl
 
 ```sh
 sudo mkdir -p /etc/wayline
-sudo wayline init --output /etc/wayline/wayline.toml
+sudo ./wayline init --output /etc/wayline/wayline.toml
+sudo ./wayline update --to "$version" --no-restart
+sudo ln -sf /opt/wayline/current/wayline /usr/local/bin/wayline
 sudo cp wayline.service /etc/systemd/system/
 sudo systemctl enable --now wayline
-wayline doctor --config /etc/wayline/wayline.toml
+wayline doctor
 ```
+
+`wayline update` installs the release, checked against its `SHA256SUMS`, into `/opt/wayline/releases/<version>/` and points `/opt/wayline/current` at it; the unit runs `/opt/wayline/current/wayline`, and every later update goes the same way (see [Updating](#updating)). To have it install the web app too, set `web` under `[update]` to the basemap the app is built for and serve it from there:
+
+```toml
+[update]
+web = "north-america"   # installs wayline-web-<version>-north-america.tar.gz with each release
+
+[web]
+root = "/opt/wayline/current/web"
+```
+
+Commands read `/etc/wayline/wayline.toml` when no `--config` is given and there is no `wayline.toml` in the current folder.
 
 Put Caddy in front for HTTPS. [deploy/Caddyfile](deploy/Caddyfile) is all it needs, with `WAYLINE_DOMAIN` set or the domain written in its place.
 
@@ -137,7 +150,7 @@ To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under **Upgrade steps** has to be done when updating to it; otherwise the steps are:
 
 - **Containers:** change `WAYLINE_VERSION` in `.env`, then `docker compose pull && docker compose up -d`. To go back, set the old version and run the same commands.
-- **Without containers:** download and check the new release as above, `sudo install wayline /usr/local/bin/wayline`, then `sudo systemctl restart wayline`. Keep the old file to go back.
+- **Without containers:** `sudo wayline update`. It downloads the latest release (and the web app for `update.web`), checks both against the release's `SHA256SUMS` and the checksums GitHub records, makes sure the new program accepts the settings, points `/opt/wayline/current` at it and restarts `update.service` (`wayline`). If the server isn't ready within three minutes, it puts the last release back and restarts that. `sudo wayline update --to 0.3.0` installs or goes back to a given version, `wayline update --check` only says whether a newer release is out, and `--no-restart` leaves the restart to you. The last `update.keep` releases (3) stay installed.
 - **NixOS:** change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `nixos-rebuild switch`. `nixos-rebuild switch --rollback` goes back.
 
 The server updates its own database files when it starts, and refuses to start with a file made by a newer release, so going back after a release that changed a database needs a copy of the file from before. The changelog says when that is the case.
