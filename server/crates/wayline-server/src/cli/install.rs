@@ -11,6 +11,8 @@
 //! `VERSION` file, with `current` pointing at the one in use. The server runs as
 //! `<folder>/current/wayline` and serves `<folder>/current/web`, so switching `current` and
 //! restarting is the whole update, and switching it back is the whole way back.
+//!
+//! A program Nix installed is Nix's to update, so there it only says how.
 
 use std::{
     collections::HashMap,
@@ -137,6 +139,10 @@ impl Folder {
 
 /// Runs `wayline update`.
 pub(crate) async fn run(settings: &Settings, config: Option<&Path>, args: &UpdateArgs) -> u8 {
+    if let Some(message) = installed_by_nix(std::env::current_exe().ok().as_deref()) {
+        super::say(&message);
+        return 1;
+    }
     match update(settings, config, args, super::update::releases_base()).await {
         Ok(message) => {
             super::say(&message);
@@ -147,6 +153,18 @@ pub(crate) async fn run(settings: &Settings, config: Option<&Path>, args: &Updat
             1
         }
     }
+}
+
+/// What to say instead of updating when Nix installed this program: Nix owns what is in the store,
+/// so a new version comes from the system's own configuration, and `wayline update` leaves it be.
+fn installed_by_nix(program: Option<&Path>) -> Option<String> {
+    program?.starts_with("/nix/store").then(|| {
+        "this wayline was installed by Nix, so `wayline update` changes nothing here. To move to a \
+         newer release, update the flake input that provides Wayline (for example \
+         `nix flake update wayline`) and rebuild the system (`nixos-rebuild switch`). \
+         `wayline data sync` still refreshes the map data."
+            .to_owned()
+    })
 }
 
 async fn update(
@@ -539,6 +557,18 @@ fn prune(folder: &Folder, current: &Version, before: Option<&Version>, keep: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaves_a_program_nix_installed_to_nix() {
+        let message = installed_by_nix(Some(Path::new(
+            "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-wayline-0.3.0/bin/wayline",
+        )))
+        .expect("a program in the Nix store is Nix's to update");
+        assert!(message.contains("nixos-rebuild switch"), "{message}");
+        assert!(installed_by_nix(Some(Path::new("/opt/wayline/releases/0.3.0/wayline"))).is_none());
+        assert!(installed_by_nix(Some(Path::new("/usr/local/bin/wayline"))).is_none());
+        assert!(installed_by_nix(None).is_none());
+    }
 
     #[test]
     fn reads_sha256sums() {
