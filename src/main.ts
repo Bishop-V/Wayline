@@ -27,6 +27,7 @@ import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
 import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
+import { setupPlaceSheet } from './place-sheet';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -177,6 +178,7 @@ const wideBrowsePane = matchMedia('(min-width: 1200px)');
 const sidebarFits = matchMedia('(min-width: 900px)');
 const searchDetailBack = byId<HTMLButtonElement>('search-detail-back');
 const panelEdgeToggle = byId('panel-edge-toggle');
+const placeSheet = setupPlaceSheet(byId('app'), byId('results-panel'), byId<HTMLButtonElement>('place-sheet-handle'));
 const droppedPin = createDroppedPin(byId('dropped-pin'), {
   map: () => mapView,
   focusMap: () => focusMap(),
@@ -1941,6 +1943,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     const detail = byId(view === 'saved' ? 'saved-detail' : 'place-detail');
     detail.removeAttribute('data-detail-scrolled');
     renderDetail(detail, record, photos, overview);
+    placeSheet.collapse();
     recents.remember(record, photos);
     void latePhotos?.then((found) => {
       if (!found.length) return;
