@@ -18,7 +18,10 @@ Wrong data on the map, such as a missing shop or the wrong opening hours, belong
 2. Read [AGENTS.md](AGENTS.md). It holds the rules every change follows, whether a person or a coding agent writes it: work in any city, no Google names or assets, labels that never overlap, and notes in `docs/google-maps/` when a change follows Google Maps.
 3. Run the checks for what you changed:
    - Web: `npm run check`, `npm test` and `npm run build`.
+   - Server (`server/`): `cargo xtask check`.
    - Android (`android/`): `./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`.
+
+   On a pull request, GitHub runs the same checks, but only for the parts it changes: a change to the web app alone doesn't wait for the server, its container image, Nix or the Android app.
 4. Open a pull request against `main`. Say what changed, why, and how you tested it, and link the GitHub issue it fixes (for example, `Fixes #123`). Add a screenshot for anything visible.
 
 For a large change, open an issue first so we can agree on the approach before you spend time on it.
