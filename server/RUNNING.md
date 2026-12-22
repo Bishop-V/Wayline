@@ -9,7 +9,7 @@ Everything is one program, `wayline`. It writes its settings, builds the map dat
 1. **Install `wayline`** as a container, a release download or a Nix package: see [With containers](#with-containers), [Without containers](#without-containers) or [On NixOS](#on-nixos).
 2. **`wayline init`** writes `wayline.toml`. It asks for the server's id (your domain), name, operator, contact, kind and area, then for the data folder, the OpenStreetMap extract (a local `.osm.pbf` file or an `https://` address, such as a regional extract from a download site) and the built web app's folder.
 3. **`wayline data sync`** builds the search index, place store and map files from the extract into a new release in the data folder, then points `current` at it in one step. Run it again whenever you want newer data; it rebuilds only what changed. `--force` rebuilds everything.
-4. **`wayline serve`** starts the server: the API, and the web app when `[web] root` is set ([Serving the web app too](#serving-the-web-app-too)). After a later `wayline data sync`, `systemctl reload wayline` (or `kill -HUP` on the process) loads the new data without a restart.
+4. **`wayline serve`** starts the server: the API, and the web app when `[web] root` is set ([Serving the web app too](#serving-the-web-app-too)). A later `wayline data sync` asks the running server to load the new data, without a restart.
 5. **`wayline doctor`** lists what to fix before going public ([Before going public](#before-going-public)).
 6. **Put an HTTPS proxy in front.** [deploy/Caddyfile](deploy/Caddyfile) is all Caddy needs.
 
@@ -143,6 +143,20 @@ services.wayline = {
 
 After `nixos-rebuild switch`, `wayline doctor --config /etc/wayline/wayline.toml` lists what to fix before going public.
 
+To have the `wayline` command look after the host from then on, so later versions need no change to the system's configuration, set `manageWithCli = true` once:
+
+```nix
+services.wayline = {
+  enable = true;
+  manageWithCli = true;
+  webApp = pkgs.wayline-web.override { basemap = "north-america"; };
+  settings.update.web = "north-america";   # the basemap of the web app `wayline update` installs
+  # identity, roles and the rest as above
+};
+```
+
+The server then runs the release in `/opt/wayline/current`, which starts as the package and which `sudo wayline update` replaces; `wayline` on the PATH is always that release. `/etc/wayline/wayline.toml` is written from `settings` only when it doesn't exist yet, and is then the host's to edit (`wayline check` checks it), so later changes to `settings` don't reach it. `tools` (`pmtiles` by default) are on the PATH for `wayline data sync`.
+
 To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 
 ## Updating
@@ -151,7 +165,7 @@ Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under
 
 - **Containers:** change `WAYLINE_VERSION` in `.env`, then `docker compose pull && docker compose up -d`. To go back, set the old version and run the same commands.
 - **Without containers:** `sudo wayline update`. It downloads the latest release (and the web app for `update.web`), checks both against the release's `SHA256SUMS` and the checksums GitHub records, makes sure the new program accepts the settings, points `/opt/wayline/current` at it and restarts `update.service` (`wayline`). If the server isn't ready within three minutes, it puts the last release back and restarts that. `sudo wayline update --to 0.3.0` installs or goes back to a given version, `wayline update --check` only says whether a newer release is out, and `--no-restart` leaves the restart to you. The last `update.keep` releases (3) stay installed.
-- **NixOS:** change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `nixos-rebuild switch`. `nixos-rebuild switch --rollback` goes back.
+- **NixOS:** with `manageWithCli`, `sudo wayline update`, as without containers. Otherwise change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `nixos-rebuild switch`; `nixos-rebuild switch --rollback` goes back.
 
 The server updates its own database files when it starts, and refuses to start with a file made by a newer release, so going back after a release that changed a database needs a copy of the file from before. The changelog says when that is the case.
 
@@ -159,7 +173,7 @@ The server updates its own database files when it starts, and refuses to start w
 
 ## Updating map data
 
-After `wayline data sync` publishes a release, reload the running server with `sudo systemctl reload wayline` (or `sudo systemctl kill --signal=HUP wayline`). Published release files are made readable for the server user automatically, and the server loads the new search index, place store and map files without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
+After `wayline data sync` publishes a release, it reloads the running server itself with `systemctl reload` of `update.service` (`wayline`), unless given `--no-reload`; elsewhere, `kill -HUP` on the process does the same. Published release files are made readable for the server user automatically, and the server loads the new search index, place store and map files without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
 
 ## Before going public
 
