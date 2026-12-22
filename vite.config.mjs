@@ -157,7 +157,7 @@ export default defineConfig(async ({ command, mode }) => {
             const links = [
               ...[...scripts].filter((file) => !html.includes(file)).map((file) => ({ rel: 'modulepreload', crossorigin: '', href: './' + file })),
               ...styles.filter((file) => !html.includes(file)).map((file) => ({ rel: 'preload', as: 'style', href: './' + file })),
-              ...(worker ? [{ rel: 'prefetch', href: './' + worker.fileName }] : []),
+              ...(worker && process.env.WAYLINE_PRELOAD_TEST !== 'code' ? [{ rel: 'prefetch', href: './' + worker.fileName }] : []),
             ];
             return { html, tags: links.map((attrs) => ({ tag: 'link', attrs, injectTo: 'head' })) };
           },

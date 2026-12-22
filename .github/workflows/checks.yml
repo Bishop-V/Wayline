@@ -101,13 +101,14 @@ jobs:
           WAYLINE_BASEMAP: world
         run: |
           npx vite build --outDir /tmp/head-web --emptyOutDir
+          WAYLINE_PRELOAD_TEST=code npx vite build --outDir /tmp/code-web --emptyOutDir
           git worktree add /tmp/base origin/main
           (cd /tmp/base && npm ci && npx vite build --outDir /tmp/base-web --emptyOutDir)
       - run: npx playwright install --with-deps chromium
       - name: Time the map's start on a slow phone
         run: |
           for round in 1 2; do
-            for side in base head; do
+            for side in base head code; do
               WAYLINE_WEB=/tmp/$side-web WAYLINE_DEMO_PORT=8199 node tests/visual/demo-server.mjs > /tmp/$side.log 2>&1 &
               server=$!
               for i in $(seq 1 60); do curl -sf http://127.0.0.1:8199/api/wayline/v1/meta > /dev/null && break; sleep 1; done
