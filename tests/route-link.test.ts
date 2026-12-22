@@ -32,10 +32,11 @@ test('the start can be the reader’s own location, so the sender’s position i
   const hash = routeLinkHash({ stops: [{ here: true }, { point: [10, 20], reference: 'way/5' }], mode: 'WALK' });
   assert.equal(hash, 'stop=here&stop=20.000000%2C10.000000%7Cway%2F5&mode=walk');
   assert.deepEqual(parseRouteLink(hash)?.stops[0], { here: true });
-  // "here" later in the route would mean a different place for each reader.
-  assert.equal(parseRouteLink('stop=1,2&stop=here'), undefined);
+  // "here" between the start and the destination would mean a different stop for each reader.
+  assert.equal(parseRouteLink('stop=1,2&stop=here&stop=3,4'), undefined);
   assert.equal(routeLinkHash({ stops: [{ point: [1, 2] }, { here: true }, { point: [3, 4] }], mode: 'CAR' }),
     'stop=2.000000%2C1.000000&stop=4.000000%2C3.000000&mode=car');
+  assert.equal(parseRouteLink('stop=here&stop=here'), undefined);
 });
 
 test('place links and broken stops are not read as directions', () => {
@@ -58,4 +59,10 @@ test('transit with several stops is driven, and at most ten stops are read', () 
   assert.equal(link?.mode, 'CAR');
   assert.equal(link?.stops.length, 10);
   assert.equal(parseRouteLink('stop=0,0&stop=1,1&mode=transit')?.mode, 'TRANSIT');
+});
+
+test('directions to your own location share as a link that opens to the reader\'s location', () => {
+  const hash = routeLinkHash({ stops: [{ point: [10, 20], name: 'Central Library' }, { here: true }], mode: 'WALK' });
+  assert.equal(hash, 'stop=20.000000%2C10.000000%7C%7CCentral+Library&stop=here&mode=walk');
+  assert.deepEqual(parseRouteLink(hash)?.stops, [{ point: [10, 20], name: 'Central Library' }, { here: true }]);
 });

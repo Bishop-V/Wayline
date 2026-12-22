@@ -2225,6 +2225,17 @@ async function openSharedRoute() {
     // Frame the trip first: trip times are read in the time zone of the map's view.
     await new Promise<void>((settled) => mapView ? mapView.fitPoints(points, settled) : settled());
     if (planRequest !== shareRequest || view !== 'route') return true;
+    // A trip that ends at "here" ends at the reader's own location, once the browser may tell it.
+    if (link.stops.length > 1 && link.stops.at(-1)!.here) {
+      const destination = routeSides().at(-1)!;
+      const point = devicePoint ?? ((await locationPermission)?.state === 'granted' ? await deviceLocation() : undefined);
+      if (planRequest !== shareRequest || view !== 'route') return true;
+      if (point) setEndpoint(destination, pin(point, deviceLocationLabel));
+      else if (!link.stops[0].here) {
+        routeInputs[destination].focus();
+        return true;
+      }
+    }
     if (link.stops[0].here) await openDirections();
     else planSelectedEndpoints();
     return true;
