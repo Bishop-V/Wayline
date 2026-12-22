@@ -82,6 +82,7 @@ print_stderr = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+strip = "symbols"
 
 # Password hashing is slow on purpose; unoptimised, the tests that hash would take minutes.
 [profile.dev.package.scrypt]

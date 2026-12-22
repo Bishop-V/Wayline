@@ -2,14 +2,20 @@
 //! keep answers from an outside service for a while.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     hash::Hash,
-    sync::{Mutex, PoisonError},
+    sync::{PoisonError, RwLock},
     time::{Duration, Instant},
 };
 
+struct Inner<K, V> {
+    entries: HashMap<K, (Instant, u64, V)>,
+    order: BTreeMap<(Instant, u64), K>,
+    next_id: u64,
+}
+
 pub struct Cache<K, V> {
-    entries: Mutex<HashMap<K, (Instant, V)>>,
+    inner: RwLock<Inner<K, V>>,
     capacity: usize,
 }
 
@@ -25,15 +31,19 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     /// An empty cache that holds at most `capacity` entries.
     pub fn new(capacity: usize) -> Self {
         Self {
-            entries: Mutex::new(HashMap::new()),
+            inner: RwLock::new(Inner {
+                entries: HashMap::new(),
+                order: BTreeMap::new(),
+                next_id: 0,
+            }),
             capacity: capacity.max(1),
         }
     }
 
     /// The value for `key` if it hasn't expired, with how long it stays fresh.
     pub fn get(&self, key: &K) -> Option<(V, Duration)> {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        let (expires, value) = entries.get(key)?;
+        let inner = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+        let (expires, _, value) = inner.entries.get(key)?;
         let left = expires.checked_duration_since(Instant::now())?;
         Some((value.clone(), left))
     }
@@ -41,20 +51,22 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     /// Keeps `value` for `fresh_for`. When full, expired entries go first, then the entry that
     /// expires soonest.
     pub fn insert(&self, key: K, value: V, fresh_for: Duration) {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if entries.len() >= self.capacity && !entries.contains_key(&key) {
-            let now = Instant::now();
-            entries.retain(|_, (expires, _)| *expires > now);
-            if entries.len() >= self.capacity
-                && let Some(soonest) = entries
-                    .iter()
-                    .min_by_key(|(_, (expires, _))| *expires)
-                    .map(|(key, _)| key.clone())
-            {
-                entries.remove(&soonest);
-            }
+        let mut inner = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        if let Some((old_exp, old_id, _)) = inner.entries.remove(&key) {
+            inner.order.remove(&(old_exp, old_id));
         }
-        entries.insert(key, (Instant::now() + fresh_for, value));
+        while inner.entries.len() >= self.capacity {
+            let Some((_, evicted)) = inner.order.pop_first() else {
+                break;
+            };
+            inner.entries.remove(&evicted);
+        }
+        let id = inner.next_id;
+        inner.next_id = inner.next_id.wrapping_add(1);
+        let expires = now + fresh_for;
+        inner.order.insert((expires, id), key.clone());
+        inner.entries.insert(key, (expires, id, value));
     }
 }
 
@@ -75,5 +87,17 @@ mod tests {
         assert_eq!(cache.get(&"c").map(|(value, _)| value), Some(3));
         cache.insert("d", 4, Duration::ZERO);
         assert!(cache.get(&"d").is_none(), "an expired value isn't served");
+    }
+
+    #[test]
+    fn updating_a_key_replaces_its_old_expiry_entry() {
+        let cache = Cache::new(2);
+        cache.insert("a", 1, Duration::from_secs(10));
+        cache.insert("b", 2, Duration::from_secs(60));
+        cache.insert("a", 10, Duration::from_secs(120));
+        cache.insert("c", 3, Duration::from_secs(180));
+        assert!(cache.get(&"b").is_none(), "b now expires soonest");
+        assert_eq!(cache.get(&"a").map(|(value, _)| value), Some(10));
+        assert_eq!(cache.get(&"c").map(|(value, _)| value), Some(3));
     }
 }

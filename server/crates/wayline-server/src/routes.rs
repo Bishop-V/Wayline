@@ -57,20 +57,8 @@ pub(crate) async fn readyz(State(app): State<Arc<App>>) -> Response {
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
     ),
 )]
-pub(crate) async fn meta(State(app): State<Arc<App>>) -> Json<Meta> {
-    let server = app.server();
-    Json(Meta {
-        server: server_document(&app),
-        server_version: env!("CARGO_PKG_VERSION").to_owned(),
-        api_versions: vec![crate::API_VERSION.to_owned()],
-        modules: app.modules().names(),
-        release: None,
-        limits: Limits {
-            requests_per_minute: server.rate_limit.requests_per_minute,
-            body_limit_bytes: server.body_limit_bytes,
-            request_timeout_ms: server.request_timeout_ms,
-        },
-    })
+pub(crate) async fn meta(State(app): State<Arc<App>>) -> Response {
+    ([(CONTENT_TYPE, "application/json")], app.meta_json()).into_response()
 }
 
 /// The server document on its own, where apps and registries look for it on a domain.
@@ -80,8 +68,12 @@ pub(crate) async fn meta(State(app): State<Arc<App>>) -> Json<Meta> {
     tag = "meta",
     responses((status = 200, description = "What the server says about itself", body = ServerDocument)),
 )]
-pub(crate) async fn well_known_server(State(app): State<Arc<App>>) -> Json<ServerDocument> {
-    Json(server_document(&app))
+pub(crate) async fn well_known_server(State(app): State<Arc<App>>) -> Response {
+    (
+        [(CONTENT_TYPE, "application/json")],
+        app.server_document_json(),
+    )
+        .into_response()
 }
 
 /// This API's OpenAPI description, the same as `server/openapi.json` in the repository.
@@ -92,12 +84,37 @@ pub(crate) async fn well_known_server(State(app): State<Arc<App>>) -> Json<Serve
     responses((status = 200, description = "The OpenAPI description of this API", content_type = "application/json")),
 )]
 pub(crate) async fn openapi_json() -> Response {
-    ([(CONTENT_TYPE, "application/json")], crate::openapi_json()).into_response()
+    static OPENAPI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let body = OPENAPI.get_or_init(crate::openapi_json).as_str();
+    ([(CONTENT_TYPE, "application/json")], body).into_response()
+}
+
+/// Builds the `/api/wayline/v1/meta` payload from the settings and running modules.
+pub(crate) fn build_meta(
+    server: &wayline_kit::ServerSettings,
+    modules: &crate::Modules,
+    document: ServerDocument,
+) -> Meta {
+    Meta {
+        server: document,
+        server_version: env!("CARGO_PKG_VERSION").to_owned(),
+        api_versions: vec![crate::API_VERSION.to_owned()],
+        modules: modules.names(),
+        release: None,
+        limits: Limits {
+            requests_per_minute: server.rate_limit.requests_per_minute,
+            body_limit_bytes: server.body_limit_bytes,
+            request_timeout_ms: server.request_timeout_ms,
+        },
+    }
 }
 
 /// Builds the server document from the identity settings and what is running.
-pub(crate) fn server_document(app: &App) -> ServerDocument {
-    let identity = &app.server().identity;
+pub(crate) fn build_server_document(
+    server: &wayline_kit::ServerSettings,
+    modules: &crate::Modules,
+) -> ServerDocument {
+    let identity = &server.identity;
     ServerDocument {
         id: identity.id.clone(),
         name: identity.name.clone(),
@@ -108,8 +125,8 @@ pub(crate) fn server_document(app: &App) -> ServerDocument {
         floors: identity
             .floors
             .map(|[lowest, highest]| FloorRange { lowest, highest }),
-        modules: app.modules().names(),
-        module_coverage: app.modules().coverage(),
+        modules: modules.names(),
+        module_coverage: modules.coverage(),
         api: vec![crate::API_VERSION.to_owned()],
         data_date: None,
         access: match &identity.sign_in_url {

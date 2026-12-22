@@ -10,6 +10,8 @@ const WINDOW: Duration = Duration::from_secs(60);
 /// The secret behind the visitor keys is replaced this often, so a key can't follow a visitor
 /// from one day to the next.
 const ROTATE: Duration = Duration::from_secs(24 * 60 * 60);
+/// When clearing a map larger than this after a window reset, release the excess allocation.
+const SHRINK_THRESHOLD: usize = 4_096;
 
 fn visitor_key(address: IpAddr) -> IpAddr {
     match address {
@@ -64,6 +66,13 @@ pub enum Decision {
     },
 }
 
+fn clear_and_shrink(counts: &mut HashMap<u64, u32>) {
+    counts.clear();
+    if counts.capacity() > SHRINK_THRESHOLD {
+        counts.shrink_to(1_024);
+    }
+}
+
 impl RateLimiter {
     /// A limiter allowing `per_minute` requests per visitor per minute.
     pub fn new(per_minute: u32) -> Self {
@@ -92,11 +101,11 @@ impl RateLimiter {
         if now.duration_since(state.rotated) >= ROTATE {
             state.hasher = RandomState::new();
             state.rotated = now;
-            state.counts.clear();
+            clear_and_shrink(&mut state.counts);
         }
         if now.duration_since(state.window_start) >= WINDOW {
             state.window_start = now;
-            state.counts.clear();
+            clear_and_shrink(&mut state.counts);
         }
         let reset_secs = WINDOW
             .saturating_sub(now.duration_since(state.window_start))
@@ -197,5 +206,30 @@ mod tests {
             limiter.check_at(ONE, start),
             Decision::Limited { .. }
         ));
+    }
+
+    #[test]
+    fn shrinks_after_window_reset() {
+        use std::sync::PoisonError;
+
+        let limiter = RateLimiter::new(5);
+        let start = Instant::now();
+        assert!(matches!(
+            limiter.check_at(ONE, start),
+            Decision::Allowed { .. }
+        ));
+        {
+            let mut state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
+            for i in 0..50_000_u64 {
+                state.counts.insert(i, 1);
+            }
+        }
+        let later = start + Duration::from_secs(61);
+        assert!(matches!(
+            limiter.check_at(ONE, later),
+            Decision::Allowed { .. }
+        ));
+        let state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(state.counts.capacity() <= super::SHRINK_THRESHOLD);
     }
 }
