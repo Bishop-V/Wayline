@@ -23,6 +23,14 @@ Wayline follows Google Maps for where things are and how they behave, in its own
 - **Record Wayline's stance.** Wayline doesn't have to match Google Maps exactly. Every behaviour in those pages says whether Wayline **Matches**, **Partly** matches, **Won't match** (a deliberate choice, with the reason), **Doesn't match** (no decision made), or is **Not checked** ([how to mark it](docs/google-maps/README.md#how-to-use-these-notes)). When a change decides not to follow a Google behaviour, record that and why in the same pull request. When you can't give a reason, say plainly that Wayline doesn't match it.
 - **Keep "Wayline today" current.** When a change alters a feature listed in those pages, update its "Wayline today" entry and its stance too.
 
+## Android and iOS apps
+
+- **Build both apps in step.** Build each mobile feature for both Android and iOS, in one pull request where possible.
+- **Share non-UI logic.** Put logic that isn't UI in the server API, or in plain modules with matching names, inputs and test cases in `android/core` and the iOS core package.
+- **Follow the Google Maps app in Wayline's own look.** Model layouts and behaviour on the Google Maps app ([docs/google-maps/apps-navigation-ai.md](docs/google-maps/apps-navigation-ai.md)), using native controls (Jetpack Compose with Material 3 on Android, SwiftUI on iOS) and Wayline's own look (no Google names, icons, text, colours or images).
+- **No proprietary SDKs, any city.** Use platform-native location and open libraries only, and keep regional values in `config/region.json`.
+- **Keep the parity table current.** Update the feature table in [docs/native-apps.md](docs/native-apps.md) in every pull request that changes either app.
+
 ## Verification before merging
 
 Run the checks that match your changes before opening or merging a pull request (matching `.github/workflows/checks.yml`):
@@ -57,6 +65,7 @@ Server-specific conventions:
 - [Transit](docs/transit.md): the trip-planning gateway, Transitous and departure boards.
 - [Wayline server](docs/backend/README.md): the plan for the Rust backend, with its conventions, extension points and workflows.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
+- [Native apps](docs/native-apps.md): Android and iOS feature parity status.
 - [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests.
 - [Claude on GitHub](docs/claude-github-action.md): the Claude review and `@claude` workflows, and how they're set up.
 - The [README](README.md#documentation) lists the rest of the docs.
