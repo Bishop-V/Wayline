@@ -115,6 +115,7 @@ pub fn run_all(
     };
 
     let mut outcomes = Vec::new();
+    let mut costs = Vec::new();
     for stage in stages {
         stage
             .prepare(context)
@@ -137,6 +138,7 @@ pub fn run_all(
         }
 
         let started = Instant::now();
+        reset_peak_memory();
         tracing::info!(stage = stage.name(), "running");
         // Forget the old record first, so a failed run is never taken as finished.
         state.stages.remove(stage.name());
@@ -146,14 +148,53 @@ pub fn run_all(
             .with_context(|| format!("stage {}", stage.name()))?;
         state.stages.insert(stage.name().to_owned(), record);
         write_state(&state_path, &state)?;
-        tracing::info!(
-            stage = stage.name(),
-            seconds = started.elapsed().as_secs_f64(),
-            "finished"
-        );
+        let seconds = started.elapsed().as_secs_f64();
+        let peak_mb = peak_memory().map(|bytes| bytes / (1 << 20));
+        tracing::info!(stage = stage.name(), seconds, peak_mb, "finished");
+        costs.push((stage.name(), seconds, peak_mb));
         outcomes.push((stage.name(), Outcome::Ran));
     }
+    log_costs(&mut costs);
     Ok(outcomes)
+}
+
+/// Logs the stages that ran, slowest first, with their time and peak memory, so the costly
+/// ones stand out at the end of a sync.
+fn log_costs(costs: &mut [(&'static str, f64, Option<u64>)]) {
+    if costs.is_empty() {
+        return;
+    }
+    costs.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let total: f64 = costs.iter().map(|(_, seconds, _)| seconds).sum();
+    let list = costs
+        .iter()
+        .map(|(name, seconds, peak)| match peak {
+            Some(peak) => format!("{name} {seconds:.1} s, {peak} MB"),
+            None => format!("{name} {seconds:.1} s"),
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    tracing::info!(seconds = total, "stages that ran, slowest first: {list}");
+}
+
+/// Starts counting this process's peak memory again, where the system allows it (Linux).
+/// Programs a stage runs, such as Valhalla's, aren't counted.
+fn reset_peak_memory() {
+    let _ = fs::write("/proc/self/clear_refs", "5");
+}
+
+/// The most memory this process has held since [`reset_peak_memory`], where the system says.
+fn peak_memory() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
+    let kilobytes: u64 = line
+        .trim_start_matches("VmHWM:")
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse()
+        .ok()?;
+    Some(kilobytes * 1024)
 }
 
 /// A hash of the last successful run of each stage: their versions and the hashes of their
@@ -328,6 +369,17 @@ pub fn replace_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn measures_peak_memory_since_it_was_reset() {
+        reset_peak_memory();
+        let before = peak_memory().expect("Linux says");
+        let held = vec![1_u8; 64 << 20];
+        let after = peak_memory().expect("Linux says");
+        assert!(after >= before + (60 << 20), "{before} then {after}");
+        drop(held);
+    }
 
     #[test]
     fn write_atomically_removes_partial_file_on_error() {
