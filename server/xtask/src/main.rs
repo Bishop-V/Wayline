@@ -8,6 +8,8 @@
 //! - `new-endpoint <module> <method> <path>`: adds a handler, its route and a test stub.
 //! - `release <version>`: sets the version and dates the changelog for a release.
 //! - `release-notes <version>`: checks a tag's version and prints its changelog section.
+//! - `bench [--places N]`: times search, places in view and place pages on made-up data; see
+//!   docs/backend/benchmarks.md.
 //!
 //! The other commands in docs/backend/agent-workflow.md arrive with the steps that need them.
 
@@ -39,9 +41,10 @@ fn main() -> ExitCode {
         Some("new-endpoint") => generate::new_endpoint(&workspace_root(), rest),
         Some("release") => release::prepare(&workspace_root(), rest),
         Some("release-notes") => release::notes(&workspace_root(), rest),
+        Some("bench") => bench(rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>|release <version>|release-notes <version>>"
+                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>|release <version>|release-notes <version>|bench [--places N]>"
             );
             return ExitCode::from(2);
         }
@@ -52,6 +55,31 @@ fn main() -> ExitCode {
             eprintln!("xtask: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Runs the benchmark in a release build. It's run by hand, not by CI, because its times depend
+/// on the machine.
+fn bench(rest: &[String]) -> Result<(), String> {
+    let status = Command::new(env!("CARGO"))
+        .current_dir(workspace_root())
+        .args([
+            "run",
+            "--release",
+            "--locked",
+            "-p",
+            "wayline-build",
+            "--example",
+            "bench",
+            "--",
+        ])
+        .args(rest)
+        .status()
+        .map_err(|error| format!("running the benchmark: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("the benchmark failed ({status})"))
     }
 }
 

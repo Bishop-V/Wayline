@@ -23,6 +23,7 @@ To run a server today, follow [Running a Wayline server](../../server/RUNNING.md
 | [Accounts across servers](accounts-across-servers.md) | How a person's account works with many servers: the Wayline address, home servers, signed passes for other servers, private saved places and lists, and one Mangrove reviewer per account. Proposed |
 | [Releases and updates](releases.md) | What has a version, what the numbers mean, the changelog, how a release is made and published, and how each kind of server updates to it |
 | [Running and checking it](operations.md) | Deployment on NixOS, observability without personal data, performance budgets, stability rules, testing and CI |
+| [Benchmarks](benchmarks.md) | `cargo xtask bench`: search, places in view and place pages timed on made-up data, and the latest results |
 | [Docs and agent workflow](agent-workflow.md) | How the server's docs are laid out, what each crate's guide holds, the check commands, and how a contributor or coding agent picks up a phase with no other context |
 
 ## The plan in brief
