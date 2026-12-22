@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "start": "node scripts/start.mjs",
-    "build": "vite build && node scripts/offline-assets.mjs",
+    "build": "vite build && node scripts/offline-assets.mjs && node scripts/compress-dist.mjs",
     "preview": "vite preview",
     "test:visual": "playwright test --project=visual",
     "tools:install": "node scripts/install-tools.mjs",

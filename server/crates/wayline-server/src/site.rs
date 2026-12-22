@@ -69,17 +69,18 @@ pub fn with_site(
         if !Path::new(folder).is_dir() {
             anyhow::bail!("web.fallback: {folder} is not a folder");
         }
-        fallback.push(ServeDir::new(folder));
+        fallback.push(serve_dir(folder));
     }
     let base = web.base_path.clone();
-    let files = ServeDir::new(&root).append_index_html_on_directories(true);
+    let files = serve_dir(&root).append_index_html_on_directories(true);
     let site = Site {
         files,
         fallback,
-        data: data_folder.map(|folder| ServeDir::new(folder.join("current").join("site"))),
+        data: data_folder.map(|folder| serve_dir(folder.join("current").join("site"))),
         index: ServeFile::new(index),
     };
-    // Text compresses well; map archives are already compressed and are read in ranges.
+    // Text the build didn't compress ahead is compressed here; map archives are already
+    // compressed and are read in ranges.
     let compression = CompressionLayer::new().compress_when(
         DefaultPredicate::new().and(NotForContentType::const_new("application/octet-stream")),
     );
@@ -117,6 +118,14 @@ pub fn with_site(
             }
         }
     }))
+}
+
+/// Files from `folder`, sending the `.br` or `.gz` copy the web app's build wrote beside a file
+/// when the visitor accepts it, so the server doesn't compress the same file for every visitor.
+fn serve_dir(folder: impl AsRef<Path>) -> ServeDir {
+    ServeDir::new(folder)
+        .precompressed_br()
+        .precompressed_gzip()
 }
 
 /// Where a request goes.
@@ -261,6 +270,14 @@ impl Site {
                 REVALIDATE
             };
             headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+            // The same address answers in Brotli, gzip or plain, by the visitor's
+            // Accept-Encoding, so a cache in between must keep them apart.
+            let binary = headers
+                .get(header::CONTENT_TYPE)
+                .is_some_and(|kind| kind.as_bytes() == b"application/octet-stream");
+            if !binary && !headers.contains_key(header::VARY) {
+                headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+            }
         }
         response
     }

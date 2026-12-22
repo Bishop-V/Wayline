@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Changed
+
+- `wayline serve` sends the `.br` or `.gz` copy that the web app's build now writes beside each script, stylesheet and page, when the visitor accepts it, instead of compressing the file for every visitor. On a test machine this cut the server's time on the main script from about 10 ms to under 1 ms a request, and Brotli at its highest level makes it 14% smaller. Files without a copy are still compressed as they are sent, and every answer says it varies by `Accept-Encoding`.
+
 ### Added
 
 - Accounts keep a Mangrove review key, so every browser an account signs in on writes reviews as the same reviewer. `GET /api/wayline/v1/account/review-key` (`GET /api/account/review-key`) gives the signed-in account its keys, and `POST` gives an account its first one: a device makes it with its first review, and an account that already has one keeps it. A key has to be a whole P-256 key pair, and only one account on a server can hold it. The server keeps the key, readable by whoever runs it, but never signs with it; deleting the account deletes it ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
