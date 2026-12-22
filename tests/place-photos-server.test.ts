@@ -90,3 +90,18 @@ test('place photos are looked up in the browser when the server can\'t say', asy
     globalThis.fetch = before;
   }
 });
+
+test('a place with no Wikidata item leads with the photo the server has for it', async () => {
+  const shop = { id: 'osm:node/77', osm: 'node/77' };
+  const answer = { source: { id: 'maps.example.org', name: 'Example maps' }, id: 'osm:node:77', photos: [photo('Shopfront.jpg')], attribution: [] };
+  const before = globalThis.fetch;
+  globalThis.fetch = answering(200, answer);
+  try {
+    const cover = await live.liveCoverPhotos(shop);
+    assert.deepEqual(cover.map((shown) => shown.source), ['https://commons.wikimedia.org/wiki/File:Shopfront.jpg']);
+    // The strip leaves out the photo already at the top.
+    assert.deepEqual(await live.liveCommonsPhotos(shop, undefined, cover, undefined, answering(200, answer)), []);
+  } finally {
+    globalThis.fetch = before;
+  }
+});
