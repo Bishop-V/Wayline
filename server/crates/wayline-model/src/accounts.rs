@@ -36,20 +36,38 @@ pub struct Account {
     pub osm: Option<AccountOsm>,
     /// When the account was created, in UTC ISO 8601.
     pub created_at: String,
-    /// Which picture the account shows. Only the account's owner sees it.
+    /// `osm` when the account shows a copy of its OpenStreetMap picture, otherwise `letter`.
+    /// Kept for older clients: an uploaded picture shows here as `letter`, so read
+    /// `picture_source` instead.
     #[serde(default)]
     pub picture: AccountPicture,
+    /// Which picture the account shows: its letter, a copy of its OpenStreetMap picture, or one
+    /// it uploaded. Only the account's owner sees it.
+    #[serde(default)]
+    pub picture_source: PictureSource,
     /// When the stored picture last changed, in milliseconds since 1970, to tell a new picture
     /// from a cached one. Absent for the letter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_version: Option<i64>,
 }
 
+/// The letter, or the linked OpenStreetMap profile's picture: what can be chosen with
+/// `PUT /account/picture`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountPicture {
+    /// The first letter of the account's name, drawn by the app.
+    #[default]
+    Letter,
+    /// A copy of the picture on the linked OpenStreetMap profile, made when it was chosen.
+    Osm,
+}
+
 /// Which picture an account shows. A picture other than the letter is kept on the server as
 /// its own small PNG copy, with no metadata, and served only to the account's owner.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum AccountPicture {
+pub enum PictureSource {
     /// The first letter of the account's name, drawn by the app.
     #[default]
     Letter,

@@ -544,7 +544,7 @@
             }
           },
           "400": {
-            "description": "Malformed body, `osm` without a linked OpenStreetMap account or with no picture there, or `upload`",
+            "description": "Malformed body, `osm` without a linked OpenStreetMap account or with no picture there",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1922,7 +1922,11 @@
           },
           "picture": {
             "$ref": "#/components/schemas/AccountPicture",
-            "description": "Which picture the account shows. Only the account's owner sees it."
+            "description": "`osm` when the account shows a copy of its OpenStreetMap picture, otherwise `letter`.\nKept for older clients: an uploaded picture shows here as `letter`, so read\n`picture_source` instead."
+          },
+          "picture_source": {
+            "$ref": "#/components/schemas/PictureSource",
+            "description": "Which picture the account shows: its letter, a copy of its OpenStreetMap picture, or one\nit uploaded. Only the account's owner sees it."
           },
           "picture_version": {
             "type": [
@@ -1962,11 +1966,10 @@
       },
       "AccountPicture": {
         "type": "string",
-        "description": "Which picture an account shows. A picture other than the letter is kept on the server as\nits own small PNG copy, with no metadata, and served only to the account's owner.",
+        "description": "The letter, or the linked OpenStreetMap profile's picture: what can be chosen with\n`PUT /account/picture`.",
         "enum": [
           "letter",
-          "osm",
-          "upload"
+          "osm"
         ]
       },
       "AccountState": {
@@ -2615,6 +2618,15 @@
             "description": "The OpenStreetMap user who signed in."
           }
         }
+      },
+      "PictureSource": {
+        "type": "string",
+        "description": "Which picture an account shows. A picture other than the letter is kept on the server as\nits own small PNG copy, with no metadata, and served only to the account's owner.",
+        "enum": [
+          "letter",
+          "osm",
+          "upload"
+        ]
       },
       "PlaceDetails": {
         "type": "object",

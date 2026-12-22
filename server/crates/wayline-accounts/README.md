@@ -23,7 +23,7 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `GET /account/picture/image` | The account's own picture (PNG), to its owner only |
 | `PUT /account/picture/image` | Uploads a picture: PNG, JPEG, WebP or GIF, up to 5 MB, sent as the body with its picture type |
 
-Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body).
+Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body, and a picture upload, which is sent with its picture type). An account's `picture_source` says which picture it shows: `letter`, `osm` or `upload`. Its older `picture` field stays `letter` or `osm`, so an uploaded picture shows there as `letter`.
 
 The server also mounts `Accounts::legacy_routes` at the web app's old paths, through `wayline-server/src/legacy.rs`:
 

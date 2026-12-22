@@ -26,8 +26,8 @@ use serde_json::{Map, Value};
 use wayline_kit::{ApiProblem, Visitor};
 use wayline_model::{
     Account, AccountOsm, AccountPicture, AccountState, ChangePasswordRequest, DeleteAccountRequest,
-    OsmSignInRequest, OsmSignInResponse, Problem, ProblemKind, RegisterAccountRequest,
-    SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    OsmSignInRequest, OsmSignInResponse, PictureSource, Problem, ProblemKind,
+    RegisterAccountRequest, SetCredentialsRequest, SetPictureRequest, SignInRequest,
 };
 
 use crate::{
@@ -228,10 +228,15 @@ fn map_account(value: &Value) -> Option<Account> {
     let has_password = value.get("hasPassword")?.as_bool()?;
     let osm = value.get("osm").and_then(map_account_osm);
     let created_at = value.get("createdAt")?.as_str()?.to_owned();
-    let picture = match value.get("picture").and_then(Value::as_str) {
-        Some("osm") => AccountPicture::Osm,
-        Some("upload") => AccountPicture::Upload,
-        _ => AccountPicture::Letter,
+    let picture_source = match value.get("picture").and_then(Value::as_str) {
+        Some("osm") => PictureSource::Osm,
+        Some("upload") => PictureSource::Upload,
+        _ => PictureSource::Letter,
+    };
+    let picture = if picture_source == PictureSource::Osm {
+        AccountPicture::Osm
+    } else {
+        AccountPicture::Letter
     };
     let picture_version = value.get("pictureVersion").and_then(Value::as_i64);
     Some(Account {
@@ -241,6 +246,7 @@ fn map_account(value: &Value) -> Option<Account> {
         osm,
         created_at,
         picture,
+        picture_source,
         picture_version,
     })
 }
@@ -721,7 +727,7 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
     request_body = SetPictureRequest,
     responses(
         (status = 200, description = "Picture chosen", body = AccountState),
-        (status = 400, description = "Malformed body, `osm` without a linked OpenStreetMap account or with no picture there, or `upload`", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "Malformed body, `osm` without a linked OpenStreetMap account or with no picture there", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "Request body too large", body = Problem, content_type = "application/problem+json"),
@@ -742,7 +748,6 @@ pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
     let picture = match req.picture {
         AccountPicture::Letter => "letter",
         AccountPicture::Osm => "osm",
-        AccountPicture::Upload => "upload",
     };
     let fields = json_map([("picture", Value::String(picture.to_owned()))]);
     let answer = service

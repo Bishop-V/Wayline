@@ -109,6 +109,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::Account,
             wayline_model::AccountOsm,
             wayline_model::AccountPicture,
+            wayline_model::PictureSource,
             wayline_model::AccountState,
             wayline_model::ChangePasswordRequest,
             wayline_model::DeleteAccountRequest,

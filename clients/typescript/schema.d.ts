@@ -621,8 +621,17 @@ export interface components {
              */
             id: number;
             osm?: components["schemas"]["AccountOsm"] | null;
-            /** @description Which picture the account shows. Only the account's owner sees it. */
+            /**
+             * @description `osm` when the account shows a copy of its OpenStreetMap picture, otherwise `letter`.
+             *     Kept for older clients: an uploaded picture shows here as `letter`, so read
+             *     `picture_source` instead.
+             */
             picture?: components["schemas"]["AccountPicture"];
+            /**
+             * @description Which picture the account shows: its letter, a copy of its OpenStreetMap picture, or one
+             *     it uploaded. Only the account's owner sees it.
+             */
+            picture_source?: components["schemas"]["PictureSource"];
             /**
              * Format: int64
              * @description When the stored picture last changed, in milliseconds since 1970, to tell a new picture
@@ -643,11 +652,11 @@ export interface components {
             name: string;
         };
         /**
-         * @description Which picture an account shows. A picture other than the letter is kept on the server as
-         *     its own small PNG copy, with no metadata, and served only to the account's owner.
+         * @description The letter, or the linked OpenStreetMap profile's picture: what can be chosen with
+         *     `PUT /account/picture`.
          * @enum {string}
          */
-        AccountPicture: "letter" | "osm" | "upload";
+        AccountPicture: "letter" | "osm";
         /** @description The current signed-in account, or `null` when signed out. */
         AccountState: {
             account?: components["schemas"]["Account"] | null;
@@ -927,6 +936,12 @@ export interface components {
             /** @description The OpenStreetMap user who signed in. */
             user: components["schemas"]["AccountOsm"];
         };
+        /**
+         * @description Which picture an account shows. A picture other than the letter is kept on the server as
+         *     its own small PNG copy, with no metadata, and served only to the account's owner.
+         * @enum {string}
+         */
+        PictureSource: "letter" | "osm" | "upload";
         /** @description The answer to `GET /api/wayline/v1/places/{id}`: one place from this server's data. */
         PlaceDetails: {
             /** @description Its address on one line, when the map data has one. */
@@ -1982,7 +1997,7 @@ export interface operations {
                     "application/json": components["schemas"]["AccountState"];
                 };
             };
-            /** @description Malformed body, `osm` without a linked OpenStreetMap account or with no picture there, or `upload` */
+            /** @description Malformed body, `osm` without a linked OpenStreetMap account or with no picture there */
             400: {
                 headers: {
                     [name: string]: unknown;

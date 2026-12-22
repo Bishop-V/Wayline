@@ -428,6 +428,7 @@ async fn v1_osm_sign_in_credentials_link_and_unlink() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["account"]["picture"], "osm");
+    assert_eq!(body["account"]["picture_source"], "osm");
     assert!(body["account"]["picture_version"].is_i64());
     let resp = send(
         &router,
@@ -444,6 +445,25 @@ async fn v1_osm_sign_in_credentials_link_and_unlink() {
             .to_str()
             .is_ok_and(|value| value.starts_with("private"))
     );
+
+    // An uploaded picture shows as the letter to older clients, and as `upload` in picture_source
+    let upload = osm.picture(0).await.expect("picture").expect("bytes");
+    let mut req = Request::builder()
+        .method(Method::PUT)
+        .uri("/account/picture/image")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(upload))
+        .expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 10,
+        )))));
+    let (status, _, _, body) =
+        json_body(router.clone().oneshot(req).await.expect("response")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["picture"], "letter");
+    assert_eq!(body["account"]["picture_source"], "upload");
 
     // Linking a second OSM account while already linked returns link_error
     let (status, _, _, body) = json_body(
