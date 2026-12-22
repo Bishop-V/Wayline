@@ -49,6 +49,7 @@ The [live visual checks](.github/workflows/live-visual.yml) run against the depl
 - [Transit](docs/transit.md): trip planning, the Transitous gateway, and departure boards.
 - [Turn-by-turn navigation](docs/navigation.md): Valhalla routes and spoken guidance.
 - [Moving a server](docs/migration.md): steps a live server needs after a change.
+- [Native apps](docs/native-apps.md): Android and iOS feature parity status.
 - [Google Maps reference](docs/google-maps/README.md): how Google Maps behaves, and where Wayline matches it.
 - [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests.
 - [Rules for changes](AGENTS.md): rules for anyone changing the code, people and coding agents alike.

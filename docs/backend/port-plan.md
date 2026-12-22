@@ -51,7 +51,7 @@ The port follows one pattern for every feature, so each switch is small, checked
 4. **Switch the client behind a setting.** The web app reads `server_features` from a small settings file that Caddy serves and the app fetches when it starts, so switching a feature on or off needs no rebuild, one name per feature (`routes`, `trips`, `search` and so on). With a feature on, the client uses the v1 endpoint. With it off, or when the server says `module-disabled`, it uses the old code path. Turning a feature off again is the rollback.
 5. **Watch, then remove.** After a feature has run on the server on the live site without errors, a separate pull request removes the old client code, the old Caddy route and any Node script it replaces, and updates [moving a server](../migration.md).
 
-The Android app follows the same pattern with a Kotlin setting. The iOS app starts on the v1 API and never uses old paths.
+The Android app follows the same pattern with a Kotlin setting. The iOS app starts now in step with Android (see [Native apps](../native-apps.md)), using generated v1 client endpoints where they exist and today's endpoints (kept in one place so they are easy to swap) where v1 has none yet.
 
 ## Phases
 
@@ -115,7 +115,7 @@ The biggest phase, and the one that makes search worldwide.
 
 ### Phase 6: Native apps and sync (L)
 
-Device tokens, native OpenStreetMap sign-in, `/sync` for saved places and lists, the generated Kotlin client throughout Android, and the iOS app started on the generated Swift client and the core.
+Device tokens, native OpenStreetMap sign-in, `/sync` for saved places and lists, and moving both Android and iOS fully onto the generated v1 clients (Kotlin and Swift) and the shared core. (The iOS app itself starts earlier, in step with Android.)
 
 ### Phase 7: Several regions and offline routing (L)
 
