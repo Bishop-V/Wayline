@@ -1,7 +1,7 @@
 // Serves the made-up demo town for the browser checks: builds its search index and place store with
 // `wayline data sync`, then runs `wayline serve` with the built web app. Playwright starts it (see
 // playwright.checks.config.ts). Set WAYLINE_BIN to the `wayline` program and WAYLINE_WEB to the web app built with
-// WAYLINE_DATA=server; the defaults suit a debug build and `npm run build` in this repository.
+// WAYLINE_DATA=server WAYLINE_BASEMAP=world; the defaults suit a debug build and `npm run build` in this repository.
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,10 +14,11 @@ const port = process.env.WAYLINE_DEMO_PORT ?? '8199';
 const fixtures = join(import.meta.dirname, 'fixtures');
 const folder = mkdtempSync(join(tmpdir(), 'wayline-demo-'));
 
-// The web app asks for its region's basemap; the demo gets a blank one, so the checks need no map download.
-const { archive } = JSON.parse(readFileSync(join(root, 'config', 'region.json'), 'utf8'));
-mkdirSync(join(folder, 'fallback', 'maps'), { recursive: true });
-copyFileSync(join(fixtures, 'blank.pmtiles'), join(folder, 'fallback', 'maps', archive));
+// The web app is built with WAYLINE_BASEMAP=world, so it opens anywhere, and asks the server for that basemap; the
+// demo gets a blank one, so the checks need no map download.
+const { archive } = JSON.parse(readFileSync(join(root, 'config', 'basemaps', 'world.json'), 'utf8'));
+mkdirSync(join(folder, 'fallback', 'maps', 'basemap'), { recursive: true });
+copyFileSync(join(fixtures, 'blank.pmtiles'), join(folder, 'fallback', 'maps', 'basemap', archive));
 
 const settings = join(folder, 'wayline.toml');
 writeFileSync(settings, `[server]
