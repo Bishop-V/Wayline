@@ -150,6 +150,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/account/review-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the account's review keys
+         * @description The signed-in account's Mangrove review keys, for its own devices to sign reviews with.
+         *     Devices sign reviews themselves and send them straight to Mangrove; the server keeps the
+         *     keys but never signs with them, and gives them to nobody but the account's signed-in
+         *     devices. Never cached.
+         */
+        get: operations["get_review_keys"];
+        put?: never;
+        /**
+         * Give the account its first review key
+         * @description Sends a key the device just made, the first time the account writes a review. An account
+         *     that already has a key keeps it, and the answer carries that one, so two devices writing a
+         *     first review at once end up as the same reviewer. The key has to be a whole P-256 key pair:
+         *     holding its private half is what lets an account claim the reviewer, and only one account on
+         *     a server can.
+         */
+        post: operations["add_review_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/account/sessions": {
         parameters: {
             query?: never;
@@ -660,6 +691,14 @@ export interface components {
         /** @description The current signed-in account, or `null` when signed out. */
         AccountState: {
             account?: components["schemas"]["Account"] | null;
+        };
+        /** @description Request body for giving the account its first review key. */
+        AddReviewKeyRequest: {
+            /**
+             * @description A key the device just made. If the account already has one, it keeps it and the answer
+             *     carries that one instead.
+             */
+            key: components["schemas"]["ReviewJwk"];
         };
         /**
          * @description The answer to `GET /api/wayline/v1/air-quality`: the current air quality index at each
@@ -1203,6 +1242,45 @@ export interface components {
             place?: components["schemas"]["Nearby"] | null;
             /** @description The server that answered. */
             source: components["schemas"]["Source"];
+        };
+        /**
+         * @description A Mangrove review key as a JSON Web Key: an ECDSA P-256 private key, in the form
+         *     Mangrove's own library reads and writes.
+         */
+        ReviewJwk: {
+            /** @description Always `P-256`. */
+            crv: string;
+            /** @description The private key, base64url. Anyone who has it can sign reviews as this reviewer. */
+            d: string;
+            /** @description Always `EC`. */
+            kty: string;
+            /** @description `Mangrove private key`, the marker Mangrove's library looks for. Optional when sending. */
+            metadata?: string | null;
+            /** @description The public key's x coordinate, base64url. */
+            x: string;
+            /** @description The public key's y coordinate, base64url. */
+            y: string;
+        };
+        /** @description One of an account's Mangrove review keys. */
+        ReviewKey: {
+            /** @description When the account got it, as an RFC 3339 time in UTC. */
+            added_at: string;
+            /** @description The key itself, for the account's own devices to sign reviews with. */
+            key: components["schemas"]["ReviewJwk"];
+            /**
+             * @description The public key as Mangrove names the reviewer: PEM on one line, the `kid` of every
+             *     review it signs.
+             */
+            public_key: string;
+        };
+        /**
+         * @description The signed-in account's Mangrove review keys. Only the account's own signed-in devices get
+         *     them; the server keeps them but never signs with them.
+         */
+        ReviewKeys: {
+            current?: components["schemas"]["ReviewKey"] | null;
+            /** @description Keys the account used before, kept so their reviews can still be edited or deleted. */
+            old?: components["schemas"]["ReviewKey"][];
         };
         /** @description One way to travel between all the stops. */
         Route: {
@@ -2141,6 +2219,95 @@ export interface operations {
             };
             /** @description Larger than 5 MB */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_review_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's review keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewKeys"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_review_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddReviewKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The account's review keys, with the one that signs new reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewKeys"];
+                };
+            };
+            /** @description Not a whole P-256 key pair */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another account on this server holds that reviewer */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

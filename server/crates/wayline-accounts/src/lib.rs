@@ -10,6 +10,7 @@ mod config;
 mod osm;
 mod password;
 mod picture;
+mod review_key;
 mod service;
 mod store;
 mod time;
@@ -27,7 +28,7 @@ pub use osm::{BrowserOnly, CodeExchange, OsmFailure, OsmServer, OsmUser};
 pub use service::{AccountView, OsmView, Refusal, Service};
 pub use store::{
     AccountId, AccountStore, LinkOutcome, OsmLink, Picture, SqliteStore, StoreError, StoreResult,
-    StoredAccount, StoredSession,
+    StoredAccount, StoredReviewKey, StoredSession,
 };
 
 /// The accounts module.
@@ -104,6 +105,8 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::set_picture,
             v1::get_picture_image,
             v1::upload_picture,
+            v1::get_review_keys,
+            v1::add_review_key,
         ),
         components(schemas(
             wayline_model::Account,
@@ -111,6 +114,10 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::AccountPicture,
             wayline_model::PictureSource,
             wayline_model::AccountState,
+            wayline_model::AddReviewKeyRequest,
+            wayline_model::ReviewJwk,
+            wayline_model::ReviewKey,
+            wayline_model::ReviewKeys,
             wayline_model::ChangePasswordRequest,
             wayline_model::DeleteAccountRequest,
             wayline_model::OsmSignInRequest,

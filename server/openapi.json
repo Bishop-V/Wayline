@@ -722,6 +722,108 @@
         }
       }
     },
+    "/api/wayline/v1/account/review-key": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Read the account's review keys",
+        "description": "The signed-in account's Mangrove review keys, for its own devices to sign reviews with.\nDevices sign reviews themselves and send them straight to Mangrove; the server keeps the\nkeys but never signs with them, and gives them to nobody but the account's signed-in\ndevices. Never cached.",
+        "operationId": "get_review_keys",
+        "responses": {
+          "200": {
+            "description": "The account's review keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewKeys"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Give the account its first review key",
+        "description": "Sends a key the device just made, the first time the account writes a review. An account\nthat already has a key keeps it, and the answer carries that one, so two devices writing a\nfirst review at once end up as the same reviewer. The key has to be a whole P-256 key pair:\nholding its private half is what lets an account claim the reviewer, and only one account on\na server can.",
+        "operationId": "add_review_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddReviewKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account's review keys, with the one that signs new reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewKeys"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a whole P-256 key pair",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another account on this server holds that reviewer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/account/sessions": {
       "post": {
         "tags": [
@@ -1986,6 +2088,19 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "AddReviewKeyRequest": {
+        "type": "object",
+        "description": "Request body for giving the account its first review key.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ReviewJwk",
+            "description": "A key the device just made. If the account already has one, it keeps it and the answer\ncarries that one instead."
           }
         }
       },
@@ -3261,6 +3376,93 @@
           "source": {
             "$ref": "#/components/schemas/Source",
             "description": "The server that answered."
+          }
+        }
+      },
+      "ReviewJwk": {
+        "type": "object",
+        "description": "A Mangrove review key as a JSON Web Key: an ECDSA P-256 private key, in the form\nMangrove's own library reads and writes.",
+        "required": [
+          "kty",
+          "crv",
+          "x",
+          "y",
+          "d"
+        ],
+        "properties": {
+          "crv": {
+            "type": "string",
+            "description": "Always `P-256`."
+          },
+          "d": {
+            "type": "string",
+            "description": "The private key, base64url. Anyone who has it can sign reviews as this reviewer."
+          },
+          "kty": {
+            "type": "string",
+            "description": "Always `EC`."
+          },
+          "metadata": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`Mangrove private key`, the marker Mangrove's library looks for. Optional when sending."
+          },
+          "x": {
+            "type": "string",
+            "description": "The public key's x coordinate, base64url."
+          },
+          "y": {
+            "type": "string",
+            "description": "The public key's y coordinate, base64url."
+          }
+        }
+      },
+      "ReviewKey": {
+        "type": "object",
+        "description": "One of an account's Mangrove review keys.",
+        "required": [
+          "key",
+          "public_key",
+          "added_at"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "description": "When the account got it, as an RFC 3339 time in UTC."
+          },
+          "key": {
+            "$ref": "#/components/schemas/ReviewJwk",
+            "description": "The key itself, for the account's own devices to sign reviews with."
+          },
+          "public_key": {
+            "type": "string",
+            "description": "The public key as Mangrove names the reviewer: PEM on one line, the `kid` of every\nreview it signs."
+          }
+        }
+      },
+      "ReviewKeys": {
+        "type": "object",
+        "description": "The signed-in account's Mangrove review keys. Only the account's own signed-in devices get\nthem; the server keeps them but never signs with them.",
+        "properties": {
+          "current": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewKey",
+                "description": "The key that signs the account's new reviews. Absent until the account has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewKey"
+            },
+            "description": "Keys the account used before, kept so their reviews can still be edited or deleted."
           }
         }
       },

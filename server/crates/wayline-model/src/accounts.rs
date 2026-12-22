@@ -85,6 +85,67 @@ pub struct SetPictureRequest {
     pub picture: AccountPicture,
 }
 
+/// A Mangrove review key as a JSON Web Key: an ECDSA P-256 private key, in the form
+/// Mangrove's own library reads and writes.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReviewJwk {
+    /// Always `EC`.
+    pub kty: String,
+    /// Always `P-256`.
+    pub crv: String,
+    /// The public key's x coordinate, base64url.
+    pub x: String,
+    /// The public key's y coordinate, base64url.
+    pub y: String,
+    /// The private key, base64url. Anyone who has it can sign reviews as this reviewer.
+    pub d: String,
+    /// `Mangrove private key`, the marker Mangrove's library looks for. Optional when sending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<String>,
+}
+
+impl fmt::Debug for ReviewJwk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReviewJwk")
+            .field("x", &self.x)
+            .field("y", &self.y)
+            .field("d", &"[hidden]")
+            .finish_non_exhaustive()
+    }
+}
+
+/// One of an account's Mangrove review keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReviewKey {
+    /// The key itself, for the account's own devices to sign reviews with.
+    pub key: ReviewJwk,
+    /// The public key as Mangrove names the reviewer: PEM on one line, the `kid` of every
+    /// review it signs.
+    pub public_key: String,
+    /// When the account got it, as an RFC 3339 time in UTC.
+    pub added_at: String,
+}
+
+/// The signed-in account's Mangrove review keys. Only the account's own signed-in devices get
+/// them; the server keeps them but never signs with them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+pub struct ReviewKeys {
+    /// The key that signs the account's new reviews. Absent until the account has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<ReviewKey>,
+    /// Keys the account used before, kept so their reviews can still be edited or deleted.
+    #[serde(default)]
+    pub old: Vec<ReviewKey>,
+}
+
+/// Request body for giving the account its first review key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AddReviewKeyRequest {
+    /// A key the device just made. If the account already has one, it keeps it and the answer
+    /// carries that one instead.
+    pub key: ReviewJwk,
+}
+
 impl fmt::Debug for Account {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Account")

@@ -1,5 +1,7 @@
 // Talks to this server's Wayline accounts service at api/account/. The session cookie is HttpOnly, so scripts never see it.
 
+import type { ReviewJwk } from './mangrove';
+
 export type WaylineAccount = {
   id: number;
   /** Null for an account that only signs in with OpenStreetMap. */
@@ -31,7 +33,7 @@ export class AccountError extends Error {
   }
 }
 
-async function call(path: string, body?: Record<string, unknown> | Blob) {
+async function request(path: string, body?: Record<string, unknown> | Blob): Promise<Record<string, unknown>> {
   let response: Response;
   try {
     response = await fetch(new URL(path, root), body === undefined ? { credentials: 'same-origin' } : {
@@ -44,8 +46,15 @@ async function call(path: string, body?: Record<string, unknown> | Blob) {
     throw new AccountError(0, 'Wayline could not be reached. Check your connection.');
   }
   if (!response.headers.get('X-Wayline-Accounts')) throw new AccountError(404, 'Accounts aren’t available on this server.');
-  const data = await response.json().catch(() => ({})) as { account?: WaylineAccount | null; error?: string };
-  if (!response.ok) throw new AccountError(response.status, data.error || 'Something went wrong. Try again.');
+  const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new AccountError(response.status, typeof data.error === 'string' && data.error ? data.error : 'Something went wrong. Try again.');
+  }
+  return data;
+}
+
+async function call(path: string, body?: Record<string, unknown> | Blob) {
+  const data = await request(path, body) as { account?: WaylineAccount | null };
   return data.account ?? null;
 }
 
@@ -76,3 +85,13 @@ export function pictureAddress(account: WaylineAccount) {
   return new URL(`picture/image?v=${account.pictureVersion}`, root).href;
 }
 export const deleteAccount = (password?: string) => call('delete', { password });
+
+/** One of the account's review keys, with the public key Mangrove names the reviewer by. */
+export type AccountReviewKey = { key: ReviewJwk; publicKey: string; addedAt: string };
+/** The key that signs the account's new reviews, and older ones kept so their reviews can still be changed. */
+export type AccountReviewKeys = { current: AccountReviewKey | null; old: AccountReviewKey[] };
+
+/** The signed-in account's review keys. Only its own signed-in browsers get them. */
+export const reviewKeys = async () => await request('review-key') as AccountReviewKeys;
+/** Gives the account its first review key. If it already has one, the answer carries that one instead. */
+export const addReviewKey = async (key: ReviewJwk) => await request('review-key', { key }) as AccountReviewKeys;

@@ -25,9 +25,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use wayline_kit::{ApiProblem, Visitor};
 use wayline_model::{
-    Account, AccountOsm, AccountPicture, AccountState, ChangePasswordRequest, DeleteAccountRequest,
-    OsmSignInRequest, OsmSignInResponse, PictureSource, Problem, ProblemKind,
-    RegisterAccountRequest, SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
+    DeleteAccountRequest, OsmSignInRequest, OsmSignInResponse, PictureSource, Problem, ProblemKind,
+    RegisterAccountRequest, ReviewKeys, SetCredentialsRequest, SetPictureRequest, SignInRequest,
 };
 
 use crate::{
@@ -63,6 +63,10 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         .route(
             "/account/picture/image",
             get(get_picture_image::<S, O>).put(upload_picture::<S, O>),
+        )
+        .route(
+            "/account/review-key",
+            get(get_review_keys::<S, O>).post(add_review_key::<S, O>),
         )
         .route(
             "/account/osm",
@@ -846,4 +850,98 @@ pub(crate) async fn upload_picture<S: AccountStore, O: OsmServer>(
         .map_err(problem_from_refusal)?;
     let state = map_account_state(&answer.body)?;
     send_json(StatusCode::OK, &state, None)
+}
+
+/// The review keys in a service answer, in the v1 form.
+fn map_review_keys(body: &Value) -> Result<ReviewKeys, ApiProblem> {
+    let internal = || ApiProblem(Problem::of(ProblemKind::Internal));
+    let key = |value: &Value| -> Result<wayline_model::ReviewKey, ApiProblem> {
+        Ok(wayline_model::ReviewKey {
+            key: serde_json::from_value(value["key"].clone()).map_err(|_| internal())?,
+            public_key: value["publicKey"].as_str().ok_or_else(internal)?.to_owned(),
+            added_at: value["addedAt"].as_str().ok_or_else(internal)?.to_owned(),
+        })
+    };
+    Ok(ReviewKeys {
+        current: match &body["current"] {
+            Value::Null => None,
+            value => Some(key(value)?),
+        },
+        old: body["old"]
+            .as_array()
+            .ok_or_else(internal)?
+            .iter()
+            .map(key)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+/// Read the account's review keys
+///
+/// The signed-in account's Mangrove review keys, for its own devices to sign reviews with.
+/// Devices sign reviews themselves and send them straight to Mangrove; the server keeps the
+/// keys but never signs with them, and gives them to nobody but the account's signed-in
+/// devices. Never cached.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/account/review-key",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "The account's review keys", body = ReviewKeys),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn get_review_keys<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let answer = service
+        .review_keys(session.as_ref())
+        .await
+        .map_err(problem_from_refusal)?;
+    send_json(StatusCode::OK, &map_review_keys(&answer.body)?, None)
+}
+
+/// Give the account its first review key
+///
+/// Sends a key the device just made, the first time the account writes a review. An account
+/// that already has a key keeps it, and the answer carries that one, so two devices writing a
+/// first review at once end up as the same reviewer. The key has to be a whole P-256 key pair:
+/// holding its private half is what lets an account claim the reviewer, and only one account on
+/// a server can.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/account/review-key",
+    tag = "accounts",
+    request_body = AddReviewKeyRequest,
+    responses(
+        (status = 200, description = "The account's review keys, with the one that signs new reviews", body = ReviewKeys),
+        (status = 400, description = "Not a whole P-256 key pair", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Another account on this server holds that reviewer", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn add_review_key<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let req: AddReviewKeyRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let key = serde_json::to_value(&req.key)
+        .map_err(|_| ApiProblem(Problem::of(ProblemKind::Internal)))?;
+    let answer = service
+        .add_review_key(session.as_ref(), &json_map([("key", key)]))
+        .await
+        .map_err(problem_from_refusal)?;
+    send_json(StatusCode::OK, &map_review_keys(&answer.body)?, None)
 }
