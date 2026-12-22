@@ -1,5 +1,5 @@
 // Adds up what a first visit downloads before the web app starts: each script and stylesheet that index.html
-// loads or preloads, plus every script those scripts import directly, gzipped. Fails when the total is over the
+// loads or preloads, plus every script those scripts import or re-export directly, gzipped. Fails when the total is over the
 // limit in config/startup-size.json, so a big file can't slip into startup unnoticed. Code loaded later with
 // import() doesn't count. Run it after a build: node scripts/startup-size.mjs [dist]
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-const staticImport = /(?:^|[;}\n])\s*import\s*(?:[^'"();]*?from\s*)?["'](\.{1,2}\/[^"']+\.js)["']/g;
+const staticImport = /(?:^|[;}\n])\s*(?:import|export)\s*(?:[^'"();]*?from\s*)?["'](\.{1,2}\/[^"']+\.js)["']/g;
 const pageAsset = /<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+\.(?:js|css))"/g;
 
 /** The files index.html makes the browser fetch before the app starts, relative to the build folder. */
