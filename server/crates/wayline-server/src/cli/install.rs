@@ -112,12 +112,23 @@ impl Folder {
         versions
     }
 
+    /// What `current` points at now, such as `releases/0.3.0`, or the folder a NixOS host
+    /// started it with.
+    fn current_target(&self) -> Option<PathBuf> {
+        fs::read_link(self.current_link()).ok()
+    }
+
     /// Points `current` at an installed release in one step.
     fn switch(&self, version: &Version) -> anyhow::Result<()> {
+        self.point_at(&Path::new("releases").join(version.to_string()))
+    }
+
+    /// Points `current` at `target` in one step.
+    fn point_at(&self, target: &Path) -> anyhow::Result<()> {
         let link = self.current_link();
         let next = self.root.join(".current.next");
         let _ = fs::remove_file(&next);
-        std::os::unix::fs::symlink(Path::new("releases").join(version.to_string()), &next)
+        std::os::unix::fs::symlink(target, &next)
             .with_context(|| format!("making a link in {}", self.root.display()))?;
         fs::rename(&next, &link).with_context(|| format!("switching {}", link.display()))?;
         Ok(())
@@ -198,6 +209,7 @@ async fn update(
     let program = folder.release(&target).join("wayline");
     check_program(&program, &target, config)?;
     let before = installed_now;
+    let before_target = folder.current_target();
     if before.as_ref() == Some(&target) {
         return Ok(format!("wayline {target} is already the current release"));
     }
@@ -217,18 +229,20 @@ async fn update(
             prune(&folder, &target, before.as_ref(), update.keep);
             Ok(format!(
                 "wayline {target} is running and ready{}",
-                before.map_or(String::new(), |before| format!(
-                    "; `wayline update --to {before}` goes back"
-                ))
+                before
+                    .filter(|before| folder.installed().contains(before))
+                    .map_or(String::new(), |before| format!(
+                        "; `wayline update --to {before}` goes back"
+                    ))
             ))
         }
         Err(error) => {
-            let Some(before) = before else {
+            let (Some(before), Some(before_target)) = (before, before_target) else {
                 return Err(error.context(format!(
                     "wayline {target} didn't come up, and no earlier release is installed to put back"
                 )));
             };
-            folder.switch(&before)?;
+            folder.point_at(&before_target)?;
             let back = restart(&update.service).and_then(|()| wait_ready(address));
             Err(anyhow!(
                 "wayline {target} didn't come up ({error:#}), so {before} is back{}",
