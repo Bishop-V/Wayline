@@ -223,6 +223,18 @@ pub trait AccountStore: Send + Sync + 'static {
         private_jwk: &str,
         now: i64,
     ) -> impl Future<Output = StoreResult<bool>> + Send;
+    /// Makes a key the one that signs the account's new reviews, in one step. The key it had
+    /// before is kept as an old one, so its reviews can still be edited or deleted. Answers
+    /// false when another account holds this key.
+    fn use_review_key(
+        &self,
+        id: AccountId,
+        public_key: &str,
+        private_jwk: &str,
+        now: i64,
+    ) -> impl Future<Output = StoreResult<bool>> + Send;
+    /// Stops the account's current review key signing new reviews, keeping it as an old one.
+    fn retire_review_key(&self, id: AccountId) -> impl Future<Output = StoreResult<()>> + Send;
     /// The account's review keys, the current one first.
     fn review_keys(
         &self,
@@ -759,6 +771,56 @@ impl AccountStore for SqliteStore {
         Ok(true)
     }
 
+    async fn use_review_key(
+        &self,
+        id: AccountId,
+        public_key: &str,
+        private_jwk: &str,
+        now: i64,
+    ) -> StoreResult<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let holder: Option<i64> =
+            sqlx::query_scalar("SELECT account_id FROM review_keys WHERE public_key = ?")
+                .bind(public_key)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if holder.is_some_and(|holder| holder != id) {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE review_keys SET is_current = 0 WHERE account_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if holder.is_some() {
+            sqlx::query("UPDATE review_keys SET is_current = 1, added_at = ? WHERE public_key = ?")
+                .bind(now)
+                .bind(public_key)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO review_keys (public_key, account_id, private_key, is_current, added_at)
+    SELECT ?, id, ?, 1, ? FROM accounts WHERE id = ?",
+            )
+            .bind(public_key)
+            .bind(private_jwk)
+            .bind(now)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn retire_review_key(&self, id: AccountId) -> StoreResult<()> {
+        sqlx::query("UPDATE review_keys SET is_current = 0 WHERE account_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn review_keys(&self, id: AccountId) -> StoreResult<Vec<StoredReviewKey>> {
         let rows = sqlx::query(
             "SELECT public_key, private_key, is_current, added_at FROM review_keys
@@ -1096,6 +1158,45 @@ mod tests {
                 .expect("add")
         );
         assert!(store.review_keys(bo).await.expect("read").is_empty());
+
+        // Swapping keeps the old one, which can come back later.
+        assert!(
+            store
+                .use_review_key(ada, "pem-3", "jwk-3", 6)
+                .await
+                .expect("use")
+        );
+        let keys = store.review_keys(ada).await.expect("read");
+        let shown: Vec<(&str, bool)> = keys
+            .iter()
+            .map(|key| (key.public_key.as_str(), key.current))
+            .collect();
+        assert_eq!(shown, [("pem-3", true), ("pem-1", false)]);
+        assert!(
+            !store
+                .use_review_key(bo, "pem-3", "jwk-3", 7)
+                .await
+                .expect("use")
+        );
+        assert!(
+            store
+                .use_review_key(ada, "pem-1", "jwk-1", 8)
+                .await
+                .expect("use")
+        );
+        assert_eq!(
+            store.review_keys(ada).await.expect("read")[0].public_key,
+            "pem-1"
+        );
+        store.retire_review_key(ada).await.expect("retired");
+        assert!(
+            store
+                .review_keys(ada)
+                .await
+                .expect("read")
+                .iter()
+                .all(|key| !key.current)
+        );
 
         // Deleting the account deletes its keys.
         store.delete(ada).await.expect("deleted");

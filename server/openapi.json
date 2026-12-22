@@ -753,6 +753,76 @@
           }
         }
       },
+      "put": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Use a Mangrove reviewer the person already has",
+        "description": "Makes a key the person brings, from a Mangrove key file or MapComplete, the one that signs the\naccount's new reviews. The key it had before is kept, so its reviews can still be edited or\ndeleted, but they no longer count as this account's. The key has to be a whole P-256 key\npair, and only one account on a server can hold it.",
+        "operationId": "use_review_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddReviewKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account's review keys, with this one signing new reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewKeys"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a whole P-256 key pair",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another account on this server holds that reviewer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "accounts"
@@ -813,6 +883,46 @@
           },
           "409": {
             "description": "Another account on this server holds that reviewer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Stop using the current review key",
+        "description": "The current key stops signing the account's new reviews. It is kept, so its reviews can\nstill be edited or deleted, and the account's next review makes a new key.",
+        "operationId": "retire_review_key",
+        "responses": {
+          "200": {
+            "description": "The account's review keys, with none signing new reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewKeys"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (from another site)",
             "content": {
               "application/problem+json": {
                 "schema": {

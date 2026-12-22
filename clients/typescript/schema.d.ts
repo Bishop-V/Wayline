@@ -165,7 +165,14 @@ export interface paths {
          *     devices. Never cached.
          */
         get: operations["get_review_keys"];
-        put?: never;
+        /**
+         * Use a Mangrove reviewer the person already has
+         * @description Makes a key the person brings, from a Mangrove key file or MapComplete, the one that signs the
+         *     account's new reviews. The key it had before is kept, so its reviews can still be edited or
+         *     deleted, but they no longer count as this account's. The key has to be a whole P-256 key
+         *     pair, and only one account on a server can hold it.
+         */
+        put: operations["use_review_key"];
         /**
          * Give the account its first review key
          * @description Sends a key the device just made, the first time the account writes a review. An account
@@ -175,7 +182,12 @@ export interface paths {
          *     a server can.
          */
         post: operations["add_review_key"];
-        delete?: never;
+        /**
+         * Stop using the current review key
+         * @description The current key stops signing the account's new reviews. It is kept, so its reviews can
+         *     still be edited or deleted, and the account's next review makes a new key.
+         */
+        delete: operations["retire_review_key"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2262,6 +2274,66 @@ export interface operations {
             };
         };
     };
+    use_review_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddReviewKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The account's review keys, with this one signing new reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewKeys"];
+                };
+            };
+            /** @description Not a whole P-256 key pair */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another account on this server holds that reviewer */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     add_review_key: {
         parameters: {
             query?: never;
@@ -2313,6 +2385,44 @@ export interface operations {
             };
             /** @description Another account on this server holds that reviewer */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    retire_review_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's review keys, with none signing new reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewKeys"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (from another site) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

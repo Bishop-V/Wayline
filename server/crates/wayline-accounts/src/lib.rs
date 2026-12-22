@@ -107,6 +107,8 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::upload_picture,
             v1::get_review_keys,
             v1::add_review_key,
+            v1::use_review_key,
+            v1::retire_review_key,
         ),
         components(schemas(
             wayline_model::Account,

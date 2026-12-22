@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   keyMetadata, makeReviewKey, maximumOpinion, newReview, placeSubject, publicKeyPem, reviewClient, reviewDeletion, reviewEdit,
-  reviewerPage, signPayload, submitReview,
+  reviewerPage, signPayload, submitReview, readKeyFile, keyFile, mapCompleteKey,
 } from '../src/mangrove.ts';
 
 test('a new review key is a P-256 private key marked the way Mangrove marks one', async () => {
@@ -70,4 +70,26 @@ test('a review sent to Mangrove answers its signature, and a refusal says why', 
 test('a reviewer’s page on Mangrove is found by public key', () => {
   assert.equal(reviewerPage('-----BEGIN PUBLIC KEY-----AB+/=-----END PUBLIC KEY-----'),
     'https://mangrove.reviews/list?kid=-----BEGIN%20PUBLIC%20KEY-----AB%2B%2F%3D-----END%20PUBLIC%20KEY-----');
+});
+
+test('a key file is read only when it is a Mangrove key, and written back the same way', async () => {
+  const key = await makeReviewKey();
+  assert.deepEqual(readKeyFile(keyFile(key)), key);
+  assert.throws(() => readKeyFile('{}'), /isn’t a Mangrove key file/);
+  assert.throws(() => readKeyFile('not json'), /isn’t a Mangrove key file/);
+  assert.throws(() => readKeyFile(JSON.stringify({ ...key, metadata: undefined })), /isn’t a Mangrove key file/);
+});
+
+test('a MapComplete reviewer is found in OpenStreetMap preferences, whole or in parts', async () => {
+  const key = await makeReviewKey();
+  const text = keyFile(key);
+  assert.deepEqual(mapCompleteKey({ 'mapcomplete-mangroveidentity': text }), key);
+  const parts = [text.slice(0, 200), text.slice(200)];
+  assert.deepEqual(mapCompleteKey({
+    'mapcomplete-mangroveidentity': '',
+    'mapcomplete-mangroveidentity-combined-length': '2',
+    'mapcomplete-mangroveidentity-combined-0': parts[0],
+    'mapcomplete-mangroveidentity-combined-1': parts[1],
+  }), key);
+  assert.equal(mapCompleteKey({ 'mapcomplete-theme': 'cyclofix' }), undefined);
 });

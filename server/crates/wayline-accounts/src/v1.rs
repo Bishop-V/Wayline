@@ -66,7 +66,10 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         )
         .route(
             "/account/review-key",
-            get(get_review_keys::<S, O>).post(add_review_key::<S, O>),
+            get(get_review_keys::<S, O>)
+                .post(add_review_key::<S, O>)
+                .put(use_review_key::<S, O>)
+                .delete(retire_review_key::<S, O>),
         )
         .route(
             "/account/osm",
@@ -941,6 +944,76 @@ pub(crate) async fn add_review_key<S: AccountStore, O: OsmServer>(
         .map_err(|_| ApiProblem(Problem::of(ProblemKind::Internal)))?;
     let answer = service
         .add_review_key(session.as_ref(), &json_map([("key", key)]))
+        .await
+        .map_err(problem_from_refusal)?;
+    send_json(StatusCode::OK, &map_review_keys(&answer.body)?, None)
+}
+
+/// Use a Mangrove reviewer the person already has
+///
+/// Makes a key the person brings, from a Mangrove key file or MapComplete, the one that signs the
+/// account's new reviews. The key it had before is kept, so its reviews can still be edited or
+/// deleted, but they no longer count as this account's. The key has to be a whole P-256 key
+/// pair, and only one account on a server can hold it.
+#[utoipa::path(
+    put,
+    path = "/api/wayline/v1/account/review-key",
+    tag = "accounts",
+    request_body = AddReviewKeyRequest,
+    responses(
+        (status = 200, description = "The account's review keys, with this one signing new reviews", body = ReviewKeys),
+        (status = 400, description = "Not a whole P-256 key pair", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Another account on this server holds that reviewer", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn use_review_key<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let req: AddReviewKeyRequest = read_json(&headers, body).await?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let key = serde_json::to_value(&req.key)
+        .map_err(|_| ApiProblem(Problem::of(ProblemKind::Internal)))?;
+    let answer = service
+        .use_review_key(session.as_ref(), &json_map([("key", key)]))
+        .await
+        .map_err(problem_from_refusal)?;
+    send_json(StatusCode::OK, &map_review_keys(&answer.body)?, None)
+}
+
+/// Stop using the current review key
+///
+/// The current key stops signing the account's new reviews. It is kept, so its reviews can
+/// still be edited or deleted, and the account's next review makes a new key.
+#[utoipa::path(
+    delete,
+    path = "/api/wayline/v1/account/review-key",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "The account's review keys, with none signing new reviews", body = ReviewKeys),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (from another site)", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn retire_review_key<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    service.sweep().await.map_err(problem_from_refusal)?;
+    let session = service
+        .session(read_cookie(&headers).as_deref())
+        .await
+        .map_err(problem_from_refusal)?;
+    let answer = service
+        .retire_review_key(session.as_ref())
         .await
         .map_err(problem_from_refusal)?;
     send_json(StatusCode::OK, &map_review_keys(&answer.body)?, None)
