@@ -1627,6 +1627,109 @@
         }
       }
     },
+    "/api/wayline/v1/reviewers/picture": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "A reviewer's picture",
+        "description": "The picture shown with the reviews of the account on this server whose current review key\nthis is, as PNG. `404` for any other reviewer.",
+        "operationId": "reviewer_picture",
+        "parameters": [
+          {
+            "name": "kid",
+            "in": "query",
+            "description": "The reviewer's public key, as reviews name it (`kid`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `ETag` sent in `If-None-Match`"
+          },
+          "404": {
+            "description": "No picture for this reviewer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/reviewers/pictures": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Which reviewers show a picture",
+        "description": "Of the reviewers asked about, named by their public keys as reviews carry them, the ones that\nare accounts on this server writing with their current review key and showing a picture. An\naccount's picture shows with its reviews only once it has a review key, which the app tells\npeople when they write a review or bring a reviewer. Older keys of an account don't count.",
+        "operationId": "reviewer_pictures",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewerPicturesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reviewers that show a picture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewerPictures"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, or more than 50 reviewers",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/routes": {
       "post": {
         "tags": [
@@ -3580,6 +3683,57 @@
               "$ref": "#/components/schemas/ReviewKey"
             },
             "description": "Keys the account used before, kept so their reviews can still be edited or deleted."
+          }
+        }
+      },
+      "ReviewerPicture": {
+        "type": "object",
+        "description": "A reviewer whose reviews show a picture: a Wayline account on this server, writing with its\ncurrent review key.",
+        "required": [
+          "kid",
+          "version"
+        ],
+        "properties": {
+          "kid": {
+            "type": "string",
+            "description": "The reviewer's public key."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the picture last changed, in milliseconds since 1970, to tell a new picture from a\ncached one."
+          }
+        }
+      },
+      "ReviewerPictures": {
+        "type": "object",
+        "description": "Which of the reviewers asked about show a picture with their reviews.",
+        "required": [
+          "pictures"
+        ],
+        "properties": {
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerPicture"
+            },
+            "description": "The reviewers that do; the others show none."
+          }
+        }
+      },
+      "ReviewerPicturesRequest": {
+        "type": "object",
+        "description": "Request body for asking which reviewers show a picture with their reviews.",
+        "required": [
+          "kids"
+        ],
+        "properties": {
+          "kids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Reviewers' public keys, as reviews name them (`kid`), at most 50."
           }
         }
       },

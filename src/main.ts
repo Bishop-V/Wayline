@@ -75,6 +75,7 @@ import {
 } from './mangrove';
 import type { ReviewDraft } from './mangrove';
 import { forgetReviewKeys, ownReviewers, signingKey } from './review-key';
+import { reviewerPictureAddress, serverReviewerPictures, thisSite } from './server-api';
 import type { AccountReviewKey, WaylineAccount } from './account-api';
 import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
@@ -1590,7 +1591,8 @@ function reviewForm(place: Place, account: WaylineAccount, done: (posted: boolea
   opinion.rows = 4;
   opinion.value = existing?.review.opinion ?? '';
   opinionLabel.append(opinion);
-  const note = element('p', 'muted', `Your rating and review will be public on Mangrove, the open review site, under the name ${nickname}.`);
+  const note = element('p', 'muted', `Your rating and review will be public on Mangrove, the open review site, under the name ${nickname}. `
+    + 'Wayline shows your profile picture with your reviews.');
   const status = element('p', 'detail-review-form-status');
   status.setAttribute('role', 'status');
   const buttons = element('div', 'detail-review-form-buttons');
@@ -1645,6 +1647,13 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     account ? ownReviewers(account.id).catch(() => new Map<string, AccountReviewKey>()) : Promise.resolve(new Map<string, AccountReviewKey>()),
   ]);
   const reviews = withRecentChanges(place, found);
+  // Reviewers who are accounts on this server show their picture, once they've been told it will.
+  const kids = [...new Set(reviews.flatMap((review) => (review.kid ? [review.kid] : [])))].slice(0, 50);
+  const pictures = kids.length
+    ? await serverReviewerPictures(thisSite(), kids, { signal: AbortSignal.timeout(5000) })
+      .then((answer) => new Map(answer.pictures.map((picture) => [picture.kid, picture.version])))
+      .catch(() => new Map<string, number>())
+    : new Map<string, number>();
   if (!panel.isConnected) return;
   const again = () => {
     panel.querySelector('.detail-reviews')?.remove();
@@ -1731,6 +1740,16 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
       const name = review.nickname || 'Mangrove reviewer';
       const author = element('strong');
       // Names link to the reviewer's page on Mangrove, which lists everything the same key signed.
+      const version = review.kid ? pictures.get(review.kid) : undefined;
+      if (review.kid && version !== undefined) {
+        const picture = element('img', 'detail-review-picture');
+        picture.src = reviewerPictureAddress(thisSite(), review.kid, version);
+        picture.alt = '';
+        picture.width = 24;
+        picture.height = 24;
+        picture.loading = 'lazy';
+        author.append(picture);
+      }
       author.append(review.kid ? externalLink(name, reviewerPage(review.kid)) : name);
       const byline = element('div', 'detail-review-byline');
       byline.append(author);

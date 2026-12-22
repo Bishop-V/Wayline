@@ -27,7 +27,8 @@ use wayline_kit::{ApiProblem, Visitor};
 use wayline_model::{
     Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
     DeleteAccountRequest, OsmSignInRequest, OsmSignInResponse, PictureSource, Problem, ProblemKind,
-    RegisterAccountRequest, ReviewKeys, SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    RegisterAccountRequest, ReviewKeys, ReviewerPicture, ReviewerPictures, ReviewerPicturesRequest,
+    SetCredentialsRequest, SetPictureRequest, SignInRequest,
 };
 
 use crate::{
@@ -71,6 +72,8 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
                 .put(use_review_key::<S, O>)
                 .delete(retire_review_key::<S, O>),
         )
+        .route("/reviewers/pictures", post(reviewer_pictures::<S, O>))
+        .route("/reviewers/picture", get(reviewer_picture::<S, O>))
         .route(
             "/account/osm",
             post(osm_sign_in::<S, O>).delete(unlink_osm::<S, O>),
@@ -1017,4 +1020,84 @@ pub(crate) async fn retire_review_key<S: AccountStore, O: OsmServer>(
         .await
         .map_err(problem_from_refusal)?;
     send_json(StatusCode::OK, &map_review_keys(&answer.body)?, None)
+}
+
+/// Which reviewers show a picture
+///
+/// Of the reviewers asked about, named by their public keys as reviews carry them, the ones that
+/// are accounts on this server writing with their current review key and showing a picture. An
+/// account's picture shows with its reviews only once it has a review key, which the app tells
+/// people when they write a review or bring a reviewer. Older keys of an account don't count.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/reviewers/pictures",
+    tag = "accounts",
+    request_body = ReviewerPicturesRequest,
+    responses(
+        (status = 200, description = "The reviewers that show a picture", body = ReviewerPictures),
+        (status = 400, description = "Malformed body, or more than 50 reviewers", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn reviewer_pictures<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    let req: ReviewerPicturesRequest = read_json(&headers, body).await?;
+    let found = service
+        .reviewer_pictures(&req.kids)
+        .await
+        .map_err(problem_from_refusal)?;
+    let answer = ReviewerPictures {
+        pictures: found
+            .into_iter()
+            .map(|(kid, version)| ReviewerPicture { kid, version })
+            .collect(),
+    };
+    send_json(StatusCode::OK, &answer, None)
+}
+
+/// The reviewer a picture is asked for.
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ReviewerQuery {
+    /// The reviewer's public key, as reviews name it (`kid`).
+    kid: String,
+}
+
+/// A reviewer's picture
+///
+/// The picture shown with the reviews of the account on this server whose current review key
+/// this is, as PNG. `404` for any other reviewer.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/reviewers/picture",
+    tag = "accounts",
+    params(ReviewerQuery),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/png", body = Vec<u8>),
+        (status = 304, description = "Unchanged since the `ETag` sent in `If-None-Match`"),
+        (status = 404, description = "No picture for this reviewer", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn reviewer_picture<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    axum::extract::Query(query): axum::extract::Query<ReviewerQuery>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    match service
+        .reviewer_picture(&query.kid)
+        .await
+        .map_err(problem_from_refusal)?
+    {
+        // Kept a few minutes, so a picture that stops showing leaves caches soon after.
+        Some((image, changed_at)) => Ok(crate::web::image_response(
+            image,
+            changed_at,
+            &headers,
+            "public, max-age=300",
+        )),
+        None => Err(ApiProblem(Problem::of(ProblemKind::NotFound))),
+    }
 }

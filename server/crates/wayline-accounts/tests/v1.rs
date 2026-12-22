@@ -789,3 +789,107 @@ async fn every_browser_of_an_account_gets_the_same_review_key() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn a_picture_shows_with_reviews_only_under_the_current_review_key() {
+    let (router, osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "pictured", "password": "a long enough password" })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("session cookie");
+    let mut req = Request::builder()
+        .method(Method::PUT)
+        .uri("/account/picture/image")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(
+            osm.picture(0).await.expect("picture").expect("bytes"),
+        ))
+        .expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 10,
+        )))));
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("response")
+            .status(),
+        StatusCode::OK
+    );
+    let ask = |kids: Vec<String>| {
+        let router = router.clone();
+        async move {
+            json_body(
+                send(
+                    &router,
+                    Method::POST,
+                    "/reviewers/pictures",
+                    None,
+                    Some(json!({ "kids": kids })),
+                )
+                .await,
+            )
+            .await
+        }
+    };
+
+    // No review key yet: the picture stays private.
+    let (status, _, _, body) = ask(vec![String::from("-----BEGIN PUBLIC KEY-----x")]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "pictures": [] }));
+
+    let (_, _, _, keys) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/review-key",
+            Some(&cookie),
+            Some(json!({ "key": review_jwk() })),
+        )
+        .await,
+    )
+    .await;
+    let kid = keys["current"]["public_key"]
+        .as_str()
+        .expect("a public key")
+        .to_owned();
+    let (_, _, _, body) = ask(vec![kid.clone(), String::from("someone else")]).await;
+    assert_eq!(body["pictures"].as_array().map(Vec::len), Some(1));
+    assert_eq!(body["pictures"][0]["kid"], kid.as_str());
+    assert!(body["pictures"][0]["version"].is_i64());
+
+    let path = format!(
+        "/reviewers/picture?kid={}",
+        url::form_urlencoded::byte_serialize(kid.as_bytes()).collect::<String>()
+    );
+    let resp = send(&router, Method::GET, &path, None, None).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(resp.headers()[header::CACHE_CONTROL], "public, max-age=300");
+
+    // After stopping the key, its reviews show no picture.
+    send(
+        &router,
+        Method::DELETE,
+        "/account/review-key",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(ask(vec![kid.clone()]).await.3, json!({ "pictures": [] }));
+    let resp = send(&router, Method::GET, &path, None, None).await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    let (status, _, _, _) = ask(vec![String::from("k"); 51]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let _ = std::fs::remove_dir_all(dir);
+}

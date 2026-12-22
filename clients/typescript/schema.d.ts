@@ -471,6 +471,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/reviewers/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A reviewer's picture
+         * @description The picture shown with the reviews of the account on this server whose current review key
+         *     this is, as PNG. `404` for any other reviewer.
+         */
+        get: operations["reviewer_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/reviewers/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which reviewers show a picture
+         * @description Of the reviewers asked about, named by their public keys as reviews carry them, the ones that
+         *     are accounts on this server writing with their current review key and showing a picture. An
+         *     account's picture shows with its reviews only once it has a review key, which the app tells
+         *     people when they write a review or bring a reviewer. Older keys of an account don't count.
+         */
+        post: operations["reviewer_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/routes": {
         parameters: {
             query?: never;
@@ -1298,6 +1342,30 @@ export interface components {
             current?: components["schemas"]["ReviewKey"] | null;
             /** @description Keys the account used before, kept so their reviews can still be edited or deleted. */
             old?: components["schemas"]["ReviewKey"][];
+        };
+        /**
+         * @description A reviewer whose reviews show a picture: a Wayline account on this server, writing with its
+         *     current review key.
+         */
+        ReviewerPicture: {
+            /** @description The reviewer's public key. */
+            kid: string;
+            /**
+             * Format: int64
+             * @description When the picture last changed, in milliseconds since 1970, to tell a new picture from a
+             *     cached one.
+             */
+            version: number;
+        };
+        /** @description Which of the reviewers asked about show a picture with their reviews. */
+        ReviewerPictures: {
+            /** @description The reviewers that do; the others show none. */
+            pictures: components["schemas"]["ReviewerPicture"][];
+        };
+        /** @description Request body for asking which reviewers show a picture with their reviews. */
+        ReviewerPicturesRequest: {
+            /** @description Reviewers' public keys, as reviews name them (`kid`), at most 50. */
+            kids: string[];
         };
         /** @description One way to travel between all the stops. */
         Route: {
@@ -2962,6 +3030,87 @@ export interface operations {
             };
             /** @description A missing or invalid position */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reviewer_picture: {
+        parameters: {
+            query: {
+                /** @description The reviewer's public key, as reviews name it (`kid`). */
+                kid: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": number[];
+                };
+            };
+            /** @description Unchanged since the `ETag` sent in `If-None-Match` */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picture for this reviewer */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reviewer_pictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewerPicturesRequest"];
+            };
+        };
+        responses: {
+            /** @description The reviewers that show a picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewerPictures"];
+                };
+            };
+            /** @description Malformed body, or more than 50 reviewers */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

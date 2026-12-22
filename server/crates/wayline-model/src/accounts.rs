@@ -146,6 +146,31 @@ pub struct AddReviewKeyRequest {
     pub key: ReviewJwk,
 }
 
+/// Request body for asking which reviewers show a picture with their reviews.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReviewerPicturesRequest {
+    /// Reviewers' public keys, as reviews name them (`kid`), at most 50.
+    pub kids: Vec<String>,
+}
+
+/// A reviewer whose reviews show a picture: a Wayline account on this server, writing with its
+/// current review key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReviewerPicture {
+    /// The reviewer's public key.
+    pub kid: String,
+    /// When the picture last changed, in milliseconds since 1970, to tell a new picture from a
+    /// cached one.
+    pub version: i64,
+}
+
+/// Which of the reviewers asked about show a picture with their reviews.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+pub struct ReviewerPictures {
+    /// The reviewers that do; the others show none.
+    pub pictures: Vec<ReviewerPicture>,
+}
+
 impl fmt::Debug for Account {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Account")

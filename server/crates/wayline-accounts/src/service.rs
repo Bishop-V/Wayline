@@ -32,6 +32,9 @@ use crate::{
 
 const DAY_MS: i64 = 86_400_000;
 
+/// The most reviewers one request can ask about: more than a place page shows at once.
+const MAX_REVIEWERS: usize = 50;
+
 /// The key in a request body, checked.
 fn checked_review_key(body: &Map<String, Value>) -> Result<review_key::ReviewKey, Refusal> {
     review_key::check(body.get("key").unwrap_or(&Value::Null)).map_err(|error| {
@@ -902,6 +905,37 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         let session = Self::require(session)?;
         self.store.retire_review_key(session.account_id).await?;
         self.review_keys(Some(session)).await
+    }
+
+    /// Which of these reviewers, named by public key, are this server's accounts with a picture
+    /// to show on their reviews, with when each picture last changed. Only an account's current
+    /// review key counts, and only while it shows a picture.
+    pub(crate) async fn reviewer_pictures(
+        &self,
+        public_keys: &[String],
+    ) -> Result<Vec<(String, i64)>, Refusal> {
+        if public_keys.len() > MAX_REVIEWERS {
+            return Err(Refusal::new(400, "Ask about at most 50 reviewers at once."));
+        }
+        let mut asked: Vec<String> = public_keys
+            .iter()
+            .filter(|key| key.len() <= 512)
+            .cloned()
+            .collect();
+        asked.sort();
+        asked.dedup();
+        Ok(self.store.reviewer_pictures(&asked).await?)
+    }
+
+    /// The picture shown on the reviews of the account whose current review key this is.
+    pub(crate) async fn reviewer_picture(
+        &self,
+        public_key: &str,
+    ) -> Result<Option<(Vec<u8>, i64)>, Refusal> {
+        if public_key.len() > 512 {
+            return Ok(None);
+        }
+        Ok(self.store.reviewer_picture(public_key).await?)
     }
 
     /// `POST credentials`: turns an OpenStreetMap-only account into a full Wayline account.

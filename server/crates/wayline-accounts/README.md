@@ -26,6 +26,8 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `POST /account/review-key` | Gives the account its first review key; an account that already has one keeps it, and the answer carries that one |
 | `PUT /account/review-key` | Makes a key the person brings the one that signs new reviews, keeping the old one |
 | `DELETE /account/review-key` | Stops the current key signing new reviews, keeping it |
+| `POST /reviewers/pictures` | Which of the reviewers asked about (by public key) are accounts here showing a picture with their reviews |
+| `GET /reviewers/picture?kid=` | That picture, publicly, for an account's current review key only |
 
 Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body, and a picture upload, which is sent with its picture type). An account's `picture_source` says which picture it shows: `letter`, `osm` or `upload`. Its older `picture` field stays `letter` or `osm`, so an uploaded picture shows there as `letter`.
 

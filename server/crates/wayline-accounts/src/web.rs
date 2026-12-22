@@ -190,6 +190,16 @@ pub(crate) fn is_picture_type(headers: &HeaderMap) -> bool {
 
 /// The signed-in account's own picture: only to that account, never cached for others.
 pub(crate) fn picture_response(image: Vec<u8>, changed_at: i64, headers: &HeaderMap) -> Response {
+    image_response(image, changed_at, headers, "private, no-cache")
+}
+
+/// A stored picture as PNG, with the cache rule given.
+pub(crate) fn image_response(
+    image: Vec<u8>,
+    changed_at: i64,
+    headers: &HeaderMap,
+    cache: &'static str,
+) -> Response {
     let tag = format!("\"{changed_at}\"");
     let unchanged = headers
         .get(header::IF_NONE_MATCH)
@@ -202,10 +212,7 @@ pub(crate) fn picture_response(image: Vec<u8>, changed_at: i64, headers: &Header
     };
     let out = response.headers_mut();
     out.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
-    out.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-cache"),
-    );
+    out.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     out.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
