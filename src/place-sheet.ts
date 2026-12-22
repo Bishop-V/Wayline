@@ -39,6 +39,7 @@ export function setupPlaceSheet(app: HTMLElement, panel: HTMLElement, handle: HT
 
   handle.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
+    suppressClick = false;
     const { low, high } = heights();
     drag = { pointer: event.pointerId, startY: event.clientY, startHeight: panel.getBoundingClientRect().height, low, high, moved: false };
     handle.setPointerCapture(event.pointerId);
