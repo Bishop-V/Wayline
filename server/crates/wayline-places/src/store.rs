@@ -264,23 +264,29 @@ impl PlaceStore {
             .fetch_all(&self.pool)
             .await?;
         let more = rows.len() > limit;
+        #[derive(serde::Deserialize)]
+        struct SummaryTags {
+            opening_hours: Option<String>,
+            cuisine: Option<String>,
+        }
+        let non_empty = |value: Option<String>| {
+            value
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty())
+        };
         let mut places = Vec::with_capacity(rows.len().min(limit));
         for row in rows.iter().take(limit) {
-            let tags: BTreeMap<String, String> = json(row, "tags")?;
-            let tag = |key: &str| {
-                tags.get(key)
-                    .map(|value| value.trim())
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned)
-            };
+            let tags: SummaryTags = json(row, "tags")?;
+            let opening_hours = non_empty(tags.opening_hours);
+            let cuisine = non_empty(tags.cuisine);
             places.push(StoredSummary {
                 id: row.try_get("id")?,
                 name: row.try_get("name")?,
                 kind: row.try_get("kind")?,
                 lat: row.try_get("lat")?,
                 lon: row.try_get("lon")?,
-                opening_hours: tag("opening_hours"),
-                cuisine: list(tag("cuisine").as_deref()),
+                opening_hours,
+                cuisine: list(cuisine.as_deref()),
                 wikidata: row.try_get("wikidata")?,
             });
         }

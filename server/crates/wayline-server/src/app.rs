@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use axum::http::HeaderValue;
+use axum::{body::Bytes, http::HeaderValue};
 use wayline_kit::{Metrics, RateLimiter, ServerSettings};
 
-use crate::Modules;
+use crate::{Modules, routes};
 
 /// Everything the routes and middleware share for one running server.
 #[derive(Debug)]
@@ -13,6 +13,15 @@ pub struct App {
     metrics: Arc<Metrics>,
     limiter: RateLimiter,
     rate_limit_policy: Option<HeaderValue>,
+    meta_json: Bytes,
+    server_document_json: Bytes,
+}
+
+fn to_json_bytes<T: serde::Serialize>(value: &T) -> Bytes {
+    match serde_json::to_vec(value) {
+        Ok(encoded) => Bytes::from(encoded),
+        Err(_) => Bytes::from_static(b"{}"),
+    }
 }
 
 impl App {
@@ -22,12 +31,18 @@ impl App {
         let limiter = RateLimiter::new(per_minute);
         let rate_limit_policy =
             HeaderValue::from_str(&format!("\"default\";q={per_minute};w=60")).ok();
+        let document = routes::build_server_document(&server, &modules);
+        let server_document_json = to_json_bytes(&document);
+        let meta = routes::build_meta(&server, &modules, document);
+        let meta_json = to_json_bytes(&meta);
         Self {
             server,
             modules,
             metrics,
             limiter,
             rate_limit_policy,
+            meta_json,
+            server_document_json,
         }
     }
 
@@ -52,5 +67,13 @@ impl App {
 
     pub(crate) fn rate_limit_policy(&self) -> Option<&HeaderValue> {
         self.rate_limit_policy.as_ref()
+    }
+
+    pub(crate) fn meta_json(&self) -> Bytes {
+        self.meta_json.clone()
+    }
+
+    pub(crate) fn server_document_json(&self) -> Bytes {
+        self.server_document_json.clone()
     }
 }

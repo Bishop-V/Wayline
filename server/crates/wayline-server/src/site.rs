@@ -203,23 +203,38 @@ impl Site {
             .query()
             .is_some_and(|query| query.split('&').any(|pair| pair.starts_with("v=")));
         let app_link = Path::new(&path).extension().is_none();
+        let mut request = Some(request);
         let mut found = None;
-        if let Some(data) = &self.data {
-            found = found_in(data, copy_of(&request)).await;
+        if let Some(data) = &self.data
+            && let Some(req) = request.as_ref()
+        {
+            found = found_in(data, copy_of(req)).await;
         }
         if found.is_none() {
-            found = found_in(&self.files, copy_of(&request)).await;
+            let files_request = if self.fallback.is_empty() && !app_link {
+                request.take()
+            } else {
+                request.as_ref().map(copy_of)
+            };
+            if let Some(req) = files_request {
+                found = found_in(&self.files, req).await;
+            }
         }
         for folder in &self.fallback {
             if found.is_some() {
                 break;
             }
-            found = found_in(folder, copy_of(&request)).await;
+            if let Some(req) = request.as_ref() {
+                found = found_in(folder, copy_of(req)).await;
+            }
         }
         let (mut response, page) = if found.is_none() && app_link {
-            let page = match self.index.clone().oneshot(request).await {
-                Ok(response) => response.map(Body::new),
-                Err(never) => match never {},
+            let page = match request {
+                Some(req) => match self.index.clone().oneshot(req).await {
+                    Ok(response) => response.map(Body::new),
+                    Err(never) => match never {},
+                },
+                None => (StatusCode::NOT_FOUND, "not found").into_response(),
             };
             (page, true)
         } else {
