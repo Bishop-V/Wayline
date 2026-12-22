@@ -1,0 +1,138 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
+// size. They check what shows and where it sits, never pixels.
+
+const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'));
+// Harbour Light Cafe, in the middle of the made-up town.
+const cafe = { lat: 0.0006, lon: 0.001 };
+
+/** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
+async function openTown(page: Page) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
+    json: {
+      source: { server: 'demo.wayline.test', name: 'Wayline demo' },
+      id: 'osm:node:2',
+      photos: [{
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Wayline_demo_cafe.jpg/960px-Wayline_demo_cafe.jpg',
+        page: 'https://commons.wikimedia.org/wiki/File:Wayline_demo_cafe.jpg',
+        author: 'Wayline demo',
+        license: 'CC0',
+      }],
+      attribution: [],
+    },
+  }));
+  await page.route(/^https:\/\/(upload|thumb)\.wikimedia\.org\//, (route) => route.fulfill({ body: photo, contentType: 'image/png' }));
+  await page.route((url) => url.hostname !== '127.0.0.1' && !/wikimedia\.org$/.test(url.hostname), (route) => route.abort());
+  await page.goto(`./#map=17/${cafe.lat}/${cafe.lon}`);
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+}
+
+/** Asserts that the whole of the element is on screen. */
+async function onScreen(page: Page, locator: Locator) {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box, 'the element has a box').not.toBeNull();
+  expect(viewport).not.toBeNull();
+  if (!box || !viewport) return;
+  expect(box.x, 'left edge on screen').toBeGreaterThanOrEqual(-1);
+  expect(box.y, 'top edge on screen').toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width, 'right edge on screen').toBeLessThanOrEqual(viewport.width + 1);
+  expect(box.y + box.height, 'bottom edge on screen').toBeLessThanOrEqual(viewport.height + 1);
+}
+
+/** Searches for the café and opens its place page. */
+async function openCafe(page: Page) {
+  await page.locator('#search-input').fill('Harbour Light');
+  const suggestion = page.locator('#live-search-matches li', { hasText: 'Harbour Light Cafe' }).first();
+  await suggestion.click();
+  const detail = page.locator('#place-detail');
+  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+  return detail;
+}
+
+test('search suggestions open on screen', async ({ page }) => {
+  await openTown(page);
+  await page.locator('#search-input').fill('Harb');
+  const suggestion = page.locator('#live-search-matches li', { hasText: 'Harbour Light Cafe' }).first();
+  await onScreen(page, suggestion);
+});
+
+test('a place page shows its photo at the top', async ({ page }) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  const image = detail.locator('.detail-photo img').first();
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
+  const title = detail.getByRole('heading', { name: 'Harbour Light Cafe' });
+  const [photoBox, titleBox] = await Promise.all([image.boundingBox(), title.boundingBox()]);
+  expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
+});
+
+test('right-click opens the menu for the spot that was clicked', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Phones open this menu with a long press, which a test browser can’t send.');
+  await openTown(page);
+  const box = await page.locator('#map canvas').first().boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  const read = async (x: number, y: number) => {
+    await page.mouse.click(x, y, { button: 'right' });
+    const coordinates = page.locator('.map-context-menu .map-context-coordinates');
+    await onScreen(page, page.locator('.map-context-menu'));
+    const [lat, lon] = (await coordinates.innerText()).split(',').map(Number);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.map-context-menu')).toBeHidden();
+    return { lat, lon };
+  };
+  const middle = await read(box.x + box.width / 2, box.y + box.height / 2);
+  expect(Math.abs(middle.lat - cafe.lat)).toBeLessThan(0.0002);
+  expect(Math.abs(middle.lon - cafe.lon)).toBeLessThan(0.0002);
+  // 200 pixels to the right at zoom 17 is about 0.001 degrees east here.
+  const right = await read(box.x + box.width / 2 + 200, box.y + box.height / 2);
+  expect(right.lon - middle.lon).toBeGreaterThan(0.0007);
+  expect(Math.abs(right.lat - middle.lat)).toBeLessThan(0.0002);
+});
+
+test('“Save to a list” fits on screen, and Escape closes only it', async ({ page }) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('button', { name: /^Save/ }).first().click();
+  const picker = page.getByRole('dialog', { name: /^Save Harbour Light Cafe to a list/ });
+  await onScreen(page, picker);
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+});
+
+test('the account menu opens on screen', async ({ page }) => {
+  await openTown(page);
+  const username = 'checker' + Math.random().toString(36).slice(2, 8);
+  const created = await page.request.post('api/account/register', {
+    data: { username, password: 'a long enough password' },
+  });
+  expect(created.ok()).toBe(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  const button = page.locator('#account-button');
+  await expect(button).toHaveAccessibleName(`Account: ${username}`);
+  await button.click();
+  const menu = page.locator('#account');
+  await onScreen(page, menu);
+  await expect(menu.getByRole('button', { name: 'Manage your account' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+test('the copy message shows in full', async ({ page }) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('button', { name: /^Share/ }).first().click();
+  await page.locator('#share-link-copy').click();
+  const toast = page.locator('#clipboard-toast[data-visible]');
+  await onScreen(page, toast);
+});

@@ -70,6 +70,45 @@ jobs:
       - run: npm run check
       - run: npm test
 
+  browser:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: browser-checks
+      - name: Build the server program
+        working-directory: server
+        run: cargo build -p wayline-server
+      - run: npm ci
+      - name: Build the web app for a server with its own map data
+        run: npm run build
+        env:
+          WAYLINE_DATA: server
+          WAYLINE_BASEMAP: world
+      - name: Install the test browser
+        run: npx playwright install --with-deps chromium
+      - name: Check the web app in a browser, against a made-up town
+        run: npm run test:browser
+      - name: Keep the report of failed checks
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-checks-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+
   server:
     name: Server
     needs: changes
