@@ -5,6 +5,7 @@
 import type { Place, Point } from './places';
 import { ServerProblem, serverSearch, serverSearchSuggest, thisSite } from './server-api';
 import type { SearchResult } from './server-api';
+import { lookupTimeLimit, timeLimit } from './time-limit';
 
 type Properties = {
   osm_type?: string; osm_id?: number; osm_key?: string; osm_value?: string; type?: string;
@@ -95,7 +96,7 @@ export async function worldSuggestions(text: string, center: Point, limit = 5, s
   try {
     const answer = await serverSearchSuggest(thisSite(), {
       q: text, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 10)),
-    }, { signal });
+    }, { signal: timeLimit(lookupTimeLimit, signal) });
     return answer.results.flatMap((result) => serverResultPlace(result) ?? []);
   } catch {
     return undefined;
@@ -107,7 +108,7 @@ async function fromServer(q: string, center: Point, limit: number) {
   try {
     const answer = await serverSearch(thisSite(), {
       q, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 20)),
-    }, { signal: AbortSignal.timeout(8000) });
+    }, { signal: timeLimit(lookupTimeLimit) });
     return answer.results.flatMap((result) => serverResultPlace(result) ?? []);
   } catch (error) {
     if (error instanceof ServerProblem && error.slug === 'rate-limited') {
@@ -121,7 +122,7 @@ async function fromServer(q: string, center: Point, limit: number) {
 async function fromGeocoder(params: URLSearchParams) {
   const url = new URL(import.meta.env.BASE_URL + 'api/geocode', document.baseURI);
   url.search = params.toString();
-  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: timeLimit(lookupTimeLimit) });
   if (response.status === 429 || response.status === 503) pausedUntil = Date.now() + 10_000;
   if (!response.ok) throw new Error('Search beyond the region is unavailable.');
   const body = await response.json() as { features?: Feature[] };

@@ -4,6 +4,7 @@
 import settings from '../config/contributions.json';
 import type { WaylineAccount } from './account-api';
 import type { JsonElement } from './editor/osm-graph';
+import { lookupTimeLimit, mapDataTimeLimit, timeLimit } from './time-limit';
 
 export type Point = [number, number];
 export type OsmUser = { id: number; name: string };
@@ -184,7 +185,7 @@ export async function completeSignIn(url = new URL(location.href)) {
     if (!response.ok) throw new OsmError(response.status, 'The sign-in could not be completed.');
     const { access_token: token } = await response.json() as { access_token?: string };
     if (!token) throw new Error('The sign-in could not be completed.');
-    const details = await fetch(osmApi + '/api/0.6/user/details.json', { headers: { Authorization: 'Bearer ' + token } });
+    const details = await fetch(osmApi + '/api/0.6/user/details.json', { headers: { Authorization: 'Bearer ' + token }, signal: timeLimit(lookupTimeLimit) });
     if (!details.ok) throw new OsmError(details.status, 'Your OpenStreetMap account details are unavailable.');
     const { user } = await details.json() as { user: { id: number; display_name: string } };
     const session: Session = { token, user: { id: user.id, name: user.display_name }, server: osmApi };
@@ -228,12 +229,15 @@ export async function signOut() {
   }).catch(() => undefined);
 }
 
-async function request(path: string, init: RequestInit = {}, signedIn = true) {
+async function request(path: string, init: RequestInit = {}, signedIn = true, limit = lookupTimeLimit) {
   const headers = new Headers(init.headers);
   const session = signedIn && loginAvailable ? readSession() : undefined;
   if (signedIn && !session) throw new OsmError(401, 'Sign in to OpenStreetMap first.');
   if (session) headers.set('Authorization', 'Bearer ' + session.token);
-  const response = await fetch(osmApi + path, { ...init, headers });
+  // Reads have a time limit; an upload doesn't, as one that timed out might still have been saved.
+  const reading = !init.method || init.method === 'GET';
+  const signal = reading ? timeLimit(limit, init.signal ?? undefined) : init.signal;
+  const response = await fetch(osmApi + path, { ...init, headers, signal });
   if (response.status === 401 && session) {
     localStorage.removeItem(sessionKey);
     broadcast({ type: 'signed-out' });
@@ -480,7 +484,7 @@ export async function featuresNear([lon, lat]: Point, metres = 60) {
   const dLat = metres / 111_320;
   const dLon = dLat / Math.max(0.2, Math.cos(lat * Math.PI / 180));
   const bbox = [lon - dLon, lat - dLat, lon + dLon, lat + dLat].map(coordinate).join(',');
-  const response = await request('/api/0.6/map.json?bbox=' + bbox, {}, false);
+  const response = await request('/api/0.6/map.json?bbox=' + bbox, {}, false, mapDataTimeLimit);
   const { elements } = await response.json() as { elements?: MapElement[] };
   return taggedFeatures(elements ?? [], [lon, lat], metres);
 }
@@ -512,7 +516,7 @@ export type MapBox = [west: number, south: number, east: number, north: number];
 
 /** Everything OpenStreetMap has in a small box (points, lines, areas and the relations they belong to). */
 export async function downloadMap(box: MapBox, signal?: AbortSignal) {
-  const response = await request('/api/0.6/map.json?bbox=' + box.map(coordinate).join(','), { signal }, false);
+  const response = await request('/api/0.6/map.json?bbox=' + box.map(coordinate).join(','), { signal }, false, mapDataTimeLimit);
   const { elements } = await response.json() as { elements?: JsonElement[] };
   return elements ?? [];
 }

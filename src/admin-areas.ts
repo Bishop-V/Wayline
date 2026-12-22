@@ -8,6 +8,7 @@ import type { Place, PlaceOverview } from './places';
 import { serverArea, serverSearch, thisSite } from './server-api';
 import type { AreaDetails } from './server-api';
 import { apiHeaders, wikidataApi } from './wikimedia-auth';
+import { lookupTimeLimit, timeLimit } from './time-limit';
 
 
 const nominatim = 'https://nominatim.openstreetmap.org/';
@@ -151,7 +152,7 @@ export function remoteArea(place: Place) {
   let area = remoteAreas.get(key);
   if (!area) {
     area = serverAreaFor(place)
-      .then((found) => found ?? fetch(lookup.url, { credentials: 'omit' })
+      .then((found) => found ?? fetch(lookup.url, { credentials: 'omit', signal: timeLimit(lookupTimeLimit) })
         .then((response) => response.ok ? response.json() : undefined)
         .then((body) => body ? boundaryArea(place, lookup.types, body) : undefined))
       .catch(() => undefined);
@@ -171,7 +172,7 @@ export async function liveOverview(wikidata?: string): Promise<PlaceOverview | u
     action: 'wbgetentities', ids: wikidata, props: 'descriptions|sitelinks', languages: 'en', sitefilter: 'enwiki',
     format: 'json', origin: '*',
   }).toString();
-  const response = await fetch(url, wikiOptions);
+  const response = await fetch(url, { ...wikiOptions, signal: timeLimit(lookupTimeLimit) });
   if (!response.ok) return;
   const entity = (await response.json() as {
     entities?: Record<string, { descriptions?: { en?: { value?: string } }; sitelinks?: { enwiki?: { title?: string } } }>;
@@ -179,7 +180,7 @@ export async function liveOverview(wikidata?: string): Promise<PlaceOverview | u
   const title = entity?.sitelinks?.enwiki?.title;
   if (title) {
     const page = encodeURIComponent(title.replaceAll(' ', '_'));
-    const summary = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${page}`, wikiOptions)
+    const summary = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${page}`, { ...wikiOptions, signal: timeLimit(lookupTimeLimit) })
       .then((reply) => reply.ok ? reply.json() as Promise<{ extract?: string }> : undefined).catch(() => undefined);
     if (summary?.extract?.trim()) return { project: 'Wikipedia', url: `https://en.wikipedia.org/wiki/${page}`, text: summary.extract.trim() };
   }
