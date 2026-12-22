@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+
+// The rail lines file was renamed; servers whose data was built before still have the old name.
+let server: ViteDevServer;
+let win: Window;
+let rail: typeof import('../src/rail-lines.ts');
+
+before(async () => {
+  win = new Window({ url: 'http://127.0.0.1:5173/' });
+  Object.defineProperty(globalThis, 'location', { value: win.location, configurable: true, writable: true });
+  for (const [key, value] of [['window', win], ['document', win.document]] as const) {
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  rail = await server.ssrLoadModule('/src/rail-lines.ts') as typeof rail;
+});
+after(async () => {
+  await server?.close();
+  await win?.happyDOM.close();
+});
+
+const lines = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { colour: '#ffcd00' }, geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1]] } }] };
+
+function fakeServer(files: string[]) {
+  const asked: string[] = [];
+  const fetcher = (async (input: string | URL) => {
+    const url = String(input);
+    asked.push(url.slice(url.lastIndexOf('/') + 1));
+    return files.some((file) => url.endsWith('/maps/' + file))
+      ? new Response(JSON.stringify(lines), { headers: { 'Content-Type': 'application/geo+json' } })
+      : new Response('not found', { status: 404 });
+  }) as typeof fetch;
+  return { asked, fetcher };
+}
+
+test('rail lines come from the new file name', async () => {
+  const { asked, fetcher } = fakeServer(['rail-lines.geojson', 'ctrain.geojson']);
+  assert.deepEqual(await rail.loadRailLines(fetcher), lines);
+  assert.deepEqual(asked, ['rail-lines.geojson']);
+});
+
+test('rail lines fall back to the old name on a server with older data', async () => {
+  const { asked, fetcher } = fakeServer(['ctrain.geojson']);
+  assert.deepEqual(await rail.loadRailLines(fetcher), lines);
+  assert.deepEqual(asked, ['rail-lines.geojson', 'ctrain.geojson']);
+});
+
+test('no rail lines at all is an error the map can show', async () => {
+  const { fetcher } = fakeServer([]);
+  await assert.rejects(rail.loadRailLines(fetcher), /unavailable/);
+});

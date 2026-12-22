@@ -21,6 +21,7 @@ import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-render
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mainRoadsArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
+import { loadRailLines } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import { shortStreetName } from './street-names';
 import { locationZoom, tooFarToAnimate } from './start-view';
@@ -844,10 +845,7 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     showTrains(visible) {
       trainsVisible = visible;
       if (!visible) { trains.remove(); return; }
-      trainData ??= fetch(asset('ctrain.geojson')).then(async (response) => {
-        if (!response.ok) throw new Error('Light rail lines are unavailable.');
-        return response.json() as Promise<GeoJsonObject>;
-      }).catch((error) => {
+      trainData ??= (loadRailLines() as Promise<GeoJsonObject>).catch((error) => {
         trainData = undefined;
         throw error;
       });
