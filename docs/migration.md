@@ -872,6 +872,38 @@ Before you start:
 
 **Check:** the site loads, the map draws at every zoom (the browser's network panel shows `206` answers for `maps/basemap/north-america-20261201.pmtiles` and `maps/main-roads.pmtiles`), a search works, a place page opens with its details, and reloading a place's link opens the app. Going back is starting `wayline-web` again and restoring the Caddy block.
 
+## Handing the server to the `wayline` command (0.3.0)
+
+From 0.3.0, one last change to the host's NixOS configuration hands the server to the `wayline` command. After it, new versions come from `sudo wayline update` and new map, routing and transit data from `sudo wayline data sync`, with no further change to the configuration. These steps follow [Serving the site from the Wayline server](#serving-the-site-from-the-wayline-server-optional).
+
+1. **Pin 0.3.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.3.0";`, then `nix flake update wayline`.
+2. **Hand the service to the CLI**, and let it run routing and transit from the data release, in place of the Valhalla container and the separate MOTIS unit:
+
+   ```nix
+   services.wayline = {
+     manageWithCli = true;
+     settings.update.web = "north-america";   # the basemap of the web app `wayline update` installs
+     routing.enable = true;                   # wayline-routing: valhalla_service on 127.0.0.1:8002
+     transit.enable = true;                   # wayline-transit: motis server on 127.0.0.1:8097
+     transit.motis = "/path/to/motis";        # the motis program the old MOTIS unit runs
+     settings.data.transit.feeds = {
+       city-bus = "https://...";              # the GTFS feed the old MOTIS data was built from
+     };
+     # everything already set here (identity, roles, data, web, basemap) stays
+   };
+   ```
+
+   Remove the old Valhalla container and the old MOTIS unit from the configuration in the same change: the new services use the same ports, so Caddy needs no change.
+3. **Switch:** `sudo nixos-rebuild switch`. `/etc/wayline/wayline.toml` becomes an ordinary file written from `settings`, and from now on it's edited on the host (`wayline check` checks it).
+4. **Build the data:** `sudo wayline data sync`. This first sync also builds Valhalla's graph and MOTIS's data, then reloads the server and starts `wayline-routing` and `wayline-transit`. Street routes and transit trips are down from the switch until this finishes.
+5. **Check:** `wayline doctor`, then a street route, a transit trip and a search on the site.
+
+From then on:
+
+- `sudo wayline update` installs the latest release and its web app, and puts the last one back if the new one isn't ready; `sudo wayline update --to <version>` goes back on purpose.
+- `sudo wayline data sync` rebuilds whatever changed and reloads or restarts what serves it.
+- Settings changes go in `/etc/wayline/wayline.toml`, followed by `sudo systemctl restart wayline`.
+
 ## Not covered here
 
 - **A place index and offline pack beyond one region.** Place pages and the editor work everywhere, but the full place index and the offline pack are still cut to the region's `mapBounds`. Widening them to a province or a continent isn't tested at that size.
