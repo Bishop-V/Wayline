@@ -37,6 +37,24 @@ export function parseHours(value: string): WeekHours | undefined {
   return { days, extras };
 }
 
+/** Whether a range closes the next day, as in 17:00–02:00. Opening and closing at the same time is a mistake, not that. */
+export const endsNextDay = ({ start, end }: Range) => end < start;
+
+/**
+ * The times "Add hours" suggests: an hour after the day's last hours close, or, when those run past midnight, ending
+ * an hour before the day's first hours open.
+ */
+export function nextRange(ranges: readonly Range[]): Range {
+  const last = ranges.at(-1);
+  if (last && endsNextDay(last)) {
+    const end = Math.min(...ranges.map(({ start }) => start)) - 60;
+    if (end >= step) return { start: Math.max(0, end - 4 * 60), end };
+    return { ...defaultRange };
+  }
+  const start = Math.min((last?.end ?? 12 * 60) + 60, dayMinutes - step);
+  return { start, end: Math.min(start + 4 * 60, dayMinutes) };
+}
+
 function clockText(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
@@ -149,7 +167,7 @@ export function hoursEditor(original: string) {
       hours.ranges.forEach((range, index) => {
         const line = element('div', 'hours-range');
         const next = element('small', 'muted hours-next-day', 'next day');
-        const update = () => { next.hidden = range.end > range.start; };
+        const update = () => { next.hidden = !endsNextDay(range); };
         line.append(
           timeSelect(range.start, false, `${dayNames[day]} opens`, clock24h, (value) => { range.start = value; update(); }),
           element('span', 'hours-dash', '–'),
@@ -168,9 +186,9 @@ export function hoursEditor(original: string) {
       const add = element('button', 'text-button hours-add', 'Add hours');
       add.type = 'button';
       add.addEventListener('click', () => {
-        const last = hours.ranges.at(-1);
-        const start = Math.min((last?.end ?? 12 * 60) + 60, dayMinutes - step);
-        hours.ranges.push({ start, end: Math.min(start + 4 * 60, dayMinutes) });
+        hours.ranges.push(nextRange(hours.ranges));
+        // Listed through the day, as they're saved.
+        hours.ranges.sort((a, b) => a.start - b.start);
         render();
       });
       ranges.append(add);
