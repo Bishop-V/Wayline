@@ -9,6 +9,7 @@ import type { Theme } from '../map-style';
 import { element, externalLink, icon, iconAction } from '../ui';
 import * as actions from './actions';
 import { createEditorMap } from './editor-map';
+import { editZoom } from './editor-layers';
 import type { DrawingState, EditorMap, Hit } from './editor-map';
 import { fieldControl, parseTagsText, tagsText } from './editor-fields';
 import type { TagUpdate } from './editor-fields';
@@ -26,17 +27,24 @@ export type EditorOptions = { center: LonLat; zoom: number; theme: Theme; onClos
 type Mode = 'browse' | 'point' | 'line' | 'area';
 type Panel = 'home' | 'feature' | 'type' | 'review' | 'saved';
 
-/** Map data loads at this zoom and closer, a small square at a time, as in iD. */
-export const editZoom = 16;
 const tileZoom = 16;
 const maxTilesAtOnce = 16;
 const draftKey = 'wayline-editor-draft';
 
 let open: { close(): void } | undefined;
+// Undoes the page changes of an editor that failed part way through opening, so Wayline isn't left behind an empty dialog.
+let undoOpening: (() => void) | undefined;
 
 export function openEditor(options: EditorOptions) {
   if (open) return open;
-  open = createEditor(options);
+  try {
+    open = createEditor(options);
+  } catch (error) {
+    undoOpening?.();
+    throw error;
+  } finally {
+    undoOpening = undefined;
+  }
   return open;
 }
 
@@ -62,6 +70,11 @@ function createEditor(options: EditorOptions) {
   for (const child of behind) child.inert = true;
   document.body.append(root);
   document.documentElement.classList.add('editor-open');
+  undoOpening = () => {
+    root.remove();
+    for (const child of behind) child.inert = false;
+    document.documentElement.classList.remove('editor-open');
+  };
 
   const history = new History();
   let presets: Presets | undefined;

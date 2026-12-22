@@ -1151,7 +1151,10 @@ function openMapEditor(at?: Point, zoom?: number) {
       map.centerOn(closed.center);
       focusMap();
     },
-  })).catch(() => showMapStatus('The map editor could not load. Check your connection and try again.'));
+  })).catch((error: unknown) => {
+    console.error('Wayline could not open the map editor', error);
+    showMapStatus('The map editor could not open. Reload the page and try again.');
+  });
 }
 
 function openEditorFromAddress() {
