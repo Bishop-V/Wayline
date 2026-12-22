@@ -7,6 +7,8 @@ export type TypeQuestion = { key: string; type: QuestionType; label: string; opt
 export type PlaceType = {
   id: string; name: string; tags: Record<string, string>; add?: Record<string, string>;
   terms?: string[]; fields?: string[]; visit?: 1;
+  /** Other details that fit the type, offered under "Add a detail" when editing a place. */
+  more?: string[];
 };
 export type PlaceTypes = { types: PlaceType[]; fields: Record<string, TypeQuestion> };
 

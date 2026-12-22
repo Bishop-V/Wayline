@@ -49,9 +49,21 @@ export function questionControl(question: TypeQuestion, answer: Answers[string])
 }
 
 /** What a place's current tags already answer, to start the questions from what OpenStreetMap has. */
+/** A type's questions and the other details it can have, in that order. */
+export function typeQuestionIds(type: PlaceType) {
+  return [...type.fields ?? [], ...(type.more ?? []).filter((id) => !type.fields?.includes(id))];
+}
+
+/** Whether the place already has a value for the question. */
+export function answered(question: TypeQuestion, tags: Record<string, string>) {
+  return question.type === 'multi'
+    ? (question.options ?? []).some(([value]) => tags[question.key + value] !== undefined)
+    : tags[question.key] !== undefined;
+}
+
 export function currentAnswers(types: PlaceTypes, type: PlaceType, tags: Record<string, string>): Answers {
   const answers: Answers = {};
-  for (const id of type.fields ?? []) {
+  for (const id of typeQuestionIds(type)) {
     const question = types.fields[id];
     if (!question) continue;
     if (question.type === 'multi') {
@@ -93,7 +105,7 @@ export function questionChanges(question: TypeQuestion, answer: Answers[string],
 /** Labels for the review list, so changes read "Outdoor Seating" and "Dietary Options: Vegan", not raw keys. */
 export function questionLabels(types: PlaceTypes, type: PlaceType) {
   const labels: Record<string, string> = {};
-  for (const id of type.fields ?? []) {
+  for (const id of typeQuestionIds(type)) {
     const question = types.fields[id];
     if (!question) continue;
     if (question.type === 'multi') for (const [value, label] of question.options ?? []) labels[question.key + value] = `${question.label}: ${label}`;
@@ -105,7 +117,7 @@ export function questionLabels(types: PlaceTypes, type: PlaceType) {
 /** Shows a question's tag value in words, such as "Coffee Shop, Sandwich" for cuisine=coffee_shop;sandwich. */
 export function questionValueText(types: PlaceTypes, type: PlaceType) {
   const byKey = new Map<string, TypeQuestion>();
-  for (const id of type.fields ?? []) {
+  for (const id of typeQuestionIds(type)) {
     const question = types.fields[id];
     if (question && question.type !== 'multi') byKey.set(question.key, question);
   }
