@@ -92,7 +92,9 @@ pub(crate) async fn well_known_server(State(app): State<Arc<App>>) -> Json<Serve
     responses((status = 200, description = "The OpenAPI description of this API", content_type = "application/json")),
 )]
 pub(crate) async fn openapi_json() -> Response {
-    ([(CONTENT_TYPE, "application/json")], crate::openapi_json()).into_response()
+    static OPENAPI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let body = OPENAPI.get_or_init(crate::openapi_json).as_str();
+    ([(CONTENT_TYPE, "application/json")], body).into_response()
 }
 
 /// Builds the server document from the identity settings and what is running.

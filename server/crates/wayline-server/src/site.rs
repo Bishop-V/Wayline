@@ -203,8 +203,6 @@ impl Site {
             .query()
             .is_some_and(|query| query.split('&').any(|pair| pair.starts_with("v=")));
         let app_link = Path::new(&path).extension().is_none();
-        // The same request, kept for index.html in case there is no such file.
-        let copy = copy_of(&request);
         let mut found = None;
         if let Some(data) = &self.data {
             found = found_in(data, copy_of(&request)).await;
@@ -218,18 +216,18 @@ impl Site {
             }
             found = found_in(folder, copy_of(&request)).await;
         }
-        let found = match found {
-            Some(response) => response,
-            None => (StatusCode::NOT_FOUND, "not found").into_response(),
-        };
-        let (mut response, page) = if found.status() == StatusCode::NOT_FOUND && app_link {
-            let page = match self.index.clone().oneshot(copy).await {
+        let (mut response, page) = if found.is_none() && app_link {
+            let page = match self.index.clone().oneshot(request).await {
                 Ok(response) => response.map(Body::new),
                 Err(never) => match never {},
             };
             (page, true)
         } else {
-            (found, path.ends_with('/') || path.ends_with(".html"))
+            let response = match found {
+                Some(response) => response,
+                None => (StatusCode::NOT_FOUND, "not found").into_response(),
+            };
+            (response, path.ends_with('/') || path.ends_with(".html"))
         };
         let status = response.status();
         let headers = response.headers_mut();
@@ -248,9 +246,6 @@ impl Site {
                 REVALIDATE
             };
             headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
-        }
-        if status == StatusCode::NOT_FOUND {
-            return (StatusCode::NOT_FOUND, "not found").into_response();
         }
         response
     }

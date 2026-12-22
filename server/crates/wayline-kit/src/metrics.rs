@@ -10,7 +10,7 @@ use crate::UpstreamOutcome;
 /// no query text, coordinates or ids end up in metrics.
 #[derive(Debug, Default)]
 pub struct Metrics {
-    requests: Mutex<BTreeMap<(String, String, StatusClass), Totals>>,
+    requests: Mutex<BTreeMap<String, BTreeMap<String, [Totals; 4]>>>,
     upstream_calls: Mutex<BTreeMap<(&'static str, UpstreamOutcome), u64>>,
     breaker_opened: Mutex<BTreeMap<&'static str, u64>>,
 }
@@ -35,6 +35,13 @@ pub enum StatusClass {
 }
 
 impl StatusClass {
+    const ALL: [Self; 4] = [
+        Self::Success,
+        Self::Redirect,
+        Self::ClientError,
+        Self::ServerError,
+    ];
+
     /// The class of a status code.
     pub fn of(status: u16) -> Self {
         match status {
@@ -42,6 +49,15 @@ impl StatusClass {
             400..=499 => Self::ClientError,
             500.. => Self::ServerError,
             _ => Self::Success,
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Success => 0,
+            Self::Redirect => 1,
+            Self::ClientError => 2,
+            Self::ServerError => 3,
         }
     }
 
@@ -63,11 +79,30 @@ impl Metrics {
             .requests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let totals = requests
-            .entry((route.to_owned(), method.to_owned(), status))
-            .or_default();
-        totals.count += 1;
-        totals.seconds += took.as_secs_f64();
+        let slot = status.index();
+        let secs = took.as_secs_f64();
+        if let Some(by_method) = requests.get_mut(route) {
+            if let Some(slots) = by_method.get_mut(method) {
+                slots[slot].count += 1;
+                slots[slot].seconds += secs;
+                return;
+            }
+            let mut slots = [Totals::default(); 4];
+            slots[slot] = Totals {
+                count: 1,
+                seconds: secs,
+            };
+            by_method.insert(method.to_owned(), slots);
+            return;
+        }
+        let mut slots = [Totals::default(); 4];
+        slots[slot] = Totals {
+            count: 1,
+            seconds: secs,
+        };
+        let mut by_method = BTreeMap::new();
+        by_method.insert(method.to_owned(), slots);
+        requests.insert(route.to_owned(), by_method);
     }
 
     /// Records one outbound call to the upstream with this fixed name.
@@ -99,23 +134,39 @@ impl Metrics {
         let mut out = String::new();
         out.push_str("# HELP wayline_http_requests_total Requests answered.\n");
         out.push_str("# TYPE wayline_http_requests_total counter\n");
-        for ((route, method, status), totals) in requests.iter() {
-            let _ = writeln!(
-                out,
-                "wayline_http_requests_total{{route=\"{route}\",method=\"{method}\",status=\"{}\"}} {}",
-                status.label(),
-                totals.count
-            );
+        for (route, by_method) in requests.iter() {
+            for (method, slots) in by_method {
+                for status in StatusClass::ALL {
+                    let totals = slots[status.index()];
+                    if totals.count == 0 {
+                        continue;
+                    }
+                    let _ = writeln!(
+                        out,
+                        "wayline_http_requests_total{{route=\"{route}\",method=\"{method}\",status=\"{}\"}} {}",
+                        status.label(),
+                        totals.count
+                    );
+                }
+            }
         }
         out.push_str("# HELP wayline_http_request_seconds_total Time spent answering requests.\n");
         out.push_str("# TYPE wayline_http_request_seconds_total counter\n");
-        for ((route, method, status), totals) in requests.iter() {
-            let _ = writeln!(
-                out,
-                "wayline_http_request_seconds_total{{route=\"{route}\",method=\"{method}\",status=\"{}\"}} {}",
-                status.label(),
-                totals.seconds
-            );
+        for (route, by_method) in requests.iter() {
+            for (method, slots) in by_method {
+                for status in StatusClass::ALL {
+                    let totals = slots[status.index()];
+                    if totals.count == 0 {
+                        continue;
+                    }
+                    let _ = writeln!(
+                        out,
+                        "wayline_http_request_seconds_total{{route=\"{route}\",method=\"{method}\",status=\"{}\"}} {}",
+                        status.label(),
+                        totals.seconds
+                    );
+                }
+            }
         }
         drop(requests);
         let calls = self

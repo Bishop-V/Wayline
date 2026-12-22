@@ -137,7 +137,12 @@ impl PlaceStore {
                 path.display()
             );
         }
-        let options = SqliteConnectOptions::new().filename(path).read_only(true);
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .pragma("query_only", "ON")
+            .pragma("temp_store", "MEMORY")
+            .pragma("mmap_size", "67108864");
         let pool = SqlitePoolOptions::new()
             .max_connections(4)
             .connect_with(options)

@@ -40,8 +40,9 @@ pub struct RequestId(pub String);
 
 fn new_request_id() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    static KEYS: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let keys = RandomState::new();
+    let keys = KEYS.get_or_init(RandomState::new);
     format!("{:016x}{:016x}", keys.hash_one(n), keys.hash_one(!n))
 }
 
@@ -212,9 +213,14 @@ fn visitor_of(request: &Request) -> IpAddr {
         })
 }
 
-fn rate_limit_headers(headers: &mut HeaderMap, limit: u32, remaining: u32, reset_secs: u64) {
-    if let Ok(value) = HeaderValue::from_str(&format!("\"default\";q={limit};w=60")) {
-        headers.insert(RATE_LIMIT_POLICY, value);
+fn rate_limit_headers(
+    headers: &mut HeaderMap,
+    policy: Option<&HeaderValue>,
+    remaining: u32,
+    reset_secs: u64,
+) {
+    if let Some(value) = policy {
+        headers.insert(RATE_LIMIT_POLICY, value.clone());
     }
     if let Ok(value) = HeaderValue::from_str(&format!("\"default\";r={remaining};t={reset_secs}")) {
         headers.insert(RATE_LIMIT, value);
@@ -233,20 +239,30 @@ pub(crate) async fn rate_limit(
     let key = visitor_of(&request);
     match app.limiter().check(key) {
         Decision::Allowed {
-            limit,
+            limit: _,
             remaining,
             reset_secs,
         } => {
             let mut response = next.run(request).await;
-            rate_limit_headers(response.headers_mut(), limit, remaining, reset_secs);
+            rate_limit_headers(
+                response.headers_mut(),
+                app.rate_limit_policy(),
+                remaining,
+                reset_secs,
+            );
             response
         }
         Decision::Limited {
-            limit,
+            limit: _,
             retry_after_secs,
         } => {
             let mut response = problem(ProblemKind::RateLimited, request_id_of(&request));
-            rate_limit_headers(response.headers_mut(), limit, 0, retry_after_secs);
+            rate_limit_headers(
+                response.headers_mut(),
+                app.rate_limit_policy(),
+                0,
+                retry_after_secs,
+            );
             response
                 .headers_mut()
                 .insert(RETRY_AFTER, HeaderValue::from(retry_after_secs));
