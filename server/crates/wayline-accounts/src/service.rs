@@ -22,14 +22,30 @@ use crate::{
     osm::{CodeExchange, OsmFailure, OsmServer, OsmUser},
     password::{self, MAXIMUM_PASSWORD, MINIMUM_PASSWORD, browser_length},
     picture::{self, PictureError},
+    review_key::{self, KeyError},
     store::{
         AccountId, AccountStore, LinkOutcome, OsmLink, Picture, StoreError, StoredAccount,
-        StoredSession,
+        StoredReviewKey, StoredSession,
     },
     time::{iso, now_ms},
 };
 
 const DAY_MS: i64 = 86_400_000;
+
+/// The account's review keys as the web app reads them.
+fn review_keys_body(keys: &[StoredReviewKey]) -> Value {
+    let describe = |key: &StoredReviewKey| {
+        json!({
+            "key": serde_json::from_str::<Value>(&key.private_jwk).unwrap_or(Value::Null),
+            "publicKey": key.public_key,
+            "addedAt": iso(key.added_at),
+        })
+    };
+    json!({
+        "current": keys.iter().find(|key| key.current).map(describe),
+        "old": keys.iter().filter(|key| !key.current).map(describe).collect::<Vec<_>>(),
+    })
+}
 /// How long a session lasts without use.
 pub(crate) const SESSION_DAYS: i64 = 60;
 const SWEEP_MS: i64 = 60 * 60_000;
@@ -797,6 +813,51 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
             return Ok(None);
         }
         Ok(self.store.picture_image(session.account_id).await?)
+    }
+
+    /// `GET review-key`: the signed-in account's Mangrove review keys, for its own devices to
+    /// sign reviews with. The current one signs new reviews; old ones stay so their reviews can
+    /// still be edited or deleted.
+    pub(crate) async fn review_keys(&self, session: Option<&Session>) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let keys = self.store.review_keys(session.account_id).await?;
+        Ok(Answer::of(review_keys_body(&keys)))
+    }
+
+    /// `POST review-key`: gives the signed-in account its first review key, made on the device
+    /// that writes its first review. An account that already has one keeps it, and the answer
+    /// carries that one, so every device writes as the same reviewer.
+    pub(crate) async fn add_review_key(
+        &self,
+        session: Option<&Session>,
+        body: &Map<String, Value>,
+    ) -> Result<Answer, Refusal> {
+        let session = Self::require(session)?;
+        let key = review_key::check(body.get("key").unwrap_or(&Value::Null)).map_err(|error| {
+            Refusal::new(
+                400,
+                match error {
+                    KeyError::NotAKey => "That isn’t a Mangrove review key.",
+                    KeyError::Mismatched => "That Mangrove review key is damaged.",
+                },
+            )
+        })?;
+        if !self
+            .store
+            .add_review_key(
+                session.account_id,
+                &key.public_key,
+                &key.private_jwk,
+                now_ms(),
+            )
+            .await?
+        {
+            return Err(Refusal::new(
+                409,
+                "That Mangrove reviewer belongs to another account here.",
+            ));
+        }
+        self.review_keys(Some(session)).await
     }
 
     /// `POST credentials`: turns an OpenStreetMap-only account into a full Wayline account.

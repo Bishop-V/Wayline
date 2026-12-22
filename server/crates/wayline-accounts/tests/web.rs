@@ -996,3 +996,49 @@ async fn an_openstreetmap_profile_with_no_picture_is_reported() {
             .is_some_and(|text| text.contains("no picture yet"))
     );
 }
+
+#[tokio::test]
+async fn the_web_app_gets_the_account_review_key() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ring::{
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _},
+    };
+    let rng = SystemRandom::new();
+    let pkcs8 =
+        EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).expect("a key");
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+        .expect("a key pair");
+    let point = pair.public_key().as_ref();
+    let key = json!({
+        "kty": "EC",
+        "crv": "P-256",
+        "x": URL_SAFE_NO_PAD.encode(&point[1..33]),
+        "y": URL_SAFE_NO_PAD.encode(&point[33..65]),
+        "d": URL_SAFE_NO_PAD.encode(&pkcs8.as_ref()[36..68]),
+    });
+
+    let site = Site::new().await;
+    let mut call = site.browser();
+    assert_eq!(call.get("review-key").await.status, 401);
+    call.post(
+        "register",
+        json!({ "username": "eli", "password": PASSWORD }),
+    )
+    .await;
+    let empty = call.get("review-key").await;
+    assert_eq!(empty.status, 200);
+    assert_eq!(empty.body, json!({ "current": null, "old": [] }));
+    let added = call.post("review-key", json!({ "key": key })).await;
+    assert_eq!(added.status, 200);
+    assert_eq!(added.body["current"]["key"]["x"], key["x"]);
+    assert!(added.body["current"]["publicKey"].is_string());
+    assert!(added.body["current"]["addedAt"].is_string());
+    assert_eq!(call.get("review-key").await.body, added.body);
+    assert_eq!(
+        call.post("review-key", json!({ "key": "not a key" }))
+            .await
+            .status,
+        400
+    );
+}

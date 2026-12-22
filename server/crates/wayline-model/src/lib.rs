@@ -13,9 +13,10 @@ mod search;
 mod server;
 
 pub use accounts::{
-    Account, AccountOsm, AccountPicture, AccountState, ChangePasswordRequest, DeleteAccountRequest,
-    OsmSignInRequest, OsmSignInResponse, PictureSource, RegisterAccountRequest,
-    SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
+    DeleteAccountRequest, OsmSignInRequest, OsmSignInResponse, PictureSource,
+    RegisterAccountRequest, ReviewJwk, ReviewKey, ReviewKeys, SetCredentialsRequest,
+    SetPictureRequest, SignInRequest,
 };
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};

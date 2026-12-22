@@ -626,3 +626,135 @@ async fn v1_picture_needs_a_sign_in_and_a_linked_openstreetmap_account() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A review key made the way a browser makes one, as a JWK.
+fn review_jwk() -> Value {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ring::{
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _},
+    };
+    let rng = SystemRandom::new();
+    let pkcs8 =
+        EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).expect("a key");
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+        .expect("a key pair");
+    let point = pair.public_key().as_ref();
+    json!({
+        "kty": "EC",
+        "crv": "P-256",
+        "x": URL_SAFE_NO_PAD.encode(&point[1..33]),
+        "y": URL_SAFE_NO_PAD.encode(&point[33..65]),
+        "d": URL_SAFE_NO_PAD.encode(&pkcs8.as_ref()[36..68]),
+    })
+}
+
+#[tokio::test]
+async fn every_browser_of_an_account_gets_the_same_review_key() {
+    let (router, _osm, dir) = setup().await;
+
+    let resp = send(&router, Method::GET, "/account/review-key", None, None).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    let register = |username: &'static str| {
+        let router = router.clone();
+        async move {
+            let resp = send(
+                &router,
+                Method::POST,
+                "/account",
+                None,
+                Some(json!({ "username": username, "password": "a long enough password" })),
+            )
+            .await;
+            assert_eq!(resp.status(), StatusCode::CREATED);
+            cookie_pair(&resp).expect("session cookie")
+        }
+    };
+    let first_browser = register("reviewer").await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "reviewer", "password": "a long enough password" })),
+    )
+    .await;
+    let second_browser = cookie_pair(&resp).expect("session cookie");
+
+    let (status, cache, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/review-key",
+            Some(&first_browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache, "no-store");
+    assert_eq!(body, json!({ "old": [] }));
+
+    // Both browsers write a first review: the first key sent is the one both get.
+    let first_key = review_jwk();
+    let (status, _, _, first) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/review-key",
+            Some(&first_browser),
+            Some(json!({ "key": first_key })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first["current"]["key"]["d"], first_key["d"]);
+    assert_eq!(first["current"]["key"]["metadata"], "Mangrove private key");
+    assert!(
+        first["current"]["public_key"]
+            .as_str()
+            .is_some_and(|pem| pem.starts_with("-----BEGIN PUBLIC KEY-----"))
+    );
+    let (_, _, _, second) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/review-key",
+            Some(&second_browser),
+            Some(json!({ "key": review_jwk() })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(second["current"], first["current"]);
+    assert_eq!(second["old"], json!([]));
+
+    // Another account can't claim that reviewer, and a key whose halves don't match is refused.
+    let other = register("someone").await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/review-key",
+        Some(&other),
+        Some(json!({ "key": first_key })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let mut forged = review_jwk();
+    forged["x"] = first_key["x"].clone();
+    forged["y"] = first_key["y"].clone();
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/review-key",
+        Some(&other),
+        Some(json!({ "key": forged })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    let _ = std::fs::remove_dir_all(dir);
+}

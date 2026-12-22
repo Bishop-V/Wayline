@@ -97,6 +97,20 @@ pub enum LinkOutcome {
     TakenByFullAccount,
 }
 
+/// One of an account's Mangrove review keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredReviewKey {
+    /// The public key as Mangrove names a reviewer: PEM on one line.
+    pub public_key: String,
+    /// The private key as a JSON Web Key, as JSON text.
+    pub private_jwk: String,
+    /// Whether it signs the account's new reviews. Others are kept so their reviews can still
+    /// be edited or deleted.
+    pub current: bool,
+    /// When the account got it, in milliseconds since 1970 (UTC).
+    pub added_at: i64,
+}
+
 /// Why a store call failed.
 #[derive(Debug)]
 pub enum StoreError {
@@ -199,6 +213,21 @@ pub trait AccountStore: Send + Sync + 'static {
         &self,
         id: AccountId,
     ) -> impl Future<Output = StoreResult<Option<(Vec<u8>, i64)>>> + Send;
+    /// Gives an account its first review key, in one step. An account that already has one
+    /// keeps it, so two devices writing a first review at once end up with one key. Answers
+    /// false when another account holds this key.
+    fn add_review_key(
+        &self,
+        id: AccountId,
+        public_key: &str,
+        private_jwk: &str,
+        now: i64,
+    ) -> impl Future<Output = StoreResult<bool>> + Send;
+    /// The account's review keys, the current one first.
+    fn review_keys(
+        &self,
+        id: AccountId,
+    ) -> impl Future<Output = StoreResult<Vec<StoredReviewKey>>> + Send;
     /// The session with this cookie hash.
     fn session(
         &self,
@@ -289,10 +318,28 @@ const MIGRATIONS: &[Migration] = &[
     )"],
         record: "PRAGMA user_version = 3",
     },
+    Migration {
+        version: 4,
+        // Mangrove review keys. Each is one account's, so one account on this server can claim
+        // a reviewer. One per account signs new reviews; the others are kept so their reviews
+        // can still be edited or deleted. They go with the account.
+        statements: &[
+            "CREATE TABLE IF NOT EXISTS review_keys (
+        public_key TEXT PRIMARY KEY,
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        private_key TEXT NOT NULL,
+        is_current INTEGER NOT NULL,
+        added_at INTEGER NOT NULL
+    )",
+            "CREATE INDEX IF NOT EXISTS review_keys_by_account ON review_keys(account_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS review_keys_current ON review_keys(account_id) WHERE is_current = 1",
+        ],
+        record: "PRAGMA user_version = 4",
+    },
 ];
 
 /// The schema version this program writes: the last step's.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 /// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
 /// from the start, so two servers starting at once take turns. Refuses a file made by a newer
@@ -668,6 +715,71 @@ impl AccountStore for SqliteStore {
             .transpose()?)
     }
 
+    async fn add_review_key(
+        &self,
+        id: AccountId,
+        public_key: &str,
+        private_jwk: &str,
+        now: i64,
+    ) -> StoreResult<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let holder: Option<i64> =
+            sqlx::query_scalar("SELECT account_id FROM review_keys WHERE public_key = ?")
+                .bind(public_key)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if holder.is_some_and(|holder| holder != id) {
+            return Ok(false);
+        }
+        let has_current: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM review_keys WHERE account_id = ? AND is_current = 1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if has_current.is_none() {
+            if holder.is_some() {
+                sqlx::query("UPDATE review_keys SET is_current = 1 WHERE public_key = ?")
+                    .bind(public_key)
+                    .execute(&mut *tx)
+                    .await?;
+            } else {
+                sqlx::query(
+                    "INSERT INTO review_keys (public_key, account_id, private_key, is_current, added_at)
+    SELECT ?, id, ?, 1, ? FROM accounts WHERE id = ?",
+                )
+                .bind(public_key)
+                .bind(private_jwk)
+                .bind(now)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn review_keys(&self, id: AccountId) -> StoreResult<Vec<StoredReviewKey>> {
+        let rows = sqlx::query(
+            "SELECT public_key, private_key, is_current, added_at FROM review_keys
+    WHERE account_id = ? ORDER BY is_current DESC, added_at DESC, public_key",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| -> Result<StoredReviewKey, sqlx::Error> {
+                Ok(StoredReviewKey {
+                    public_key: row.try_get("public_key")?,
+                    private_jwk: row.try_get("private_key")?,
+                    current: row.try_get::<i64, _>("is_current")? == 1,
+                    added_at: row.try_get("added_at")?,
+                })
+            })
+            .collect::<Result<_, _>>()?)
+    }
+
     async fn session(&self, hash: &str) -> StoreResult<Option<StoredSession>> {
         let row = sqlx::query("SELECT account_id, expires_at FROM sessions WHERE id = ?")
             .bind(hash)
@@ -942,6 +1054,58 @@ mod tests {
             .await
             .expect("a count");
         assert_eq!(left, 0);
+    }
+
+    #[tokio::test]
+    async fn an_account_keeps_its_first_review_key_and_nobody_else_can_claim_it() {
+        let store = SqliteStore::in_memory().await.expect("a store");
+        let ada = store.create("ada", "hash", 1).await.expect("an account");
+        let bo = store.create("bo", "hash", 1).await.expect("an account");
+        assert!(store.review_keys(ada).await.expect("read").is_empty());
+
+        assert!(
+            store
+                .add_review_key(ada, "pem-1", "jwk-1", 2)
+                .await
+                .expect("add")
+        );
+        // A second device's first review: the first key stays the one that signs.
+        assert!(
+            store
+                .add_review_key(ada, "pem-2", "jwk-2", 3)
+                .await
+                .expect("add")
+        );
+        let keys = store.review_keys(ada).await.expect("read");
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            keys[0],
+            StoredReviewKey {
+                public_key: String::from("pem-1"),
+                private_jwk: String::from("jwk-1"),
+                current: true,
+                added_at: 2,
+            }
+        );
+
+        // Another account can't take a reviewer this one holds.
+        assert!(
+            !store
+                .add_review_key(bo, "pem-1", "jwk-1", 4)
+                .await
+                .expect("add")
+        );
+        assert!(store.review_keys(bo).await.expect("read").is_empty());
+
+        // Deleting the account deletes its keys.
+        store.delete(ada).await.expect("deleted");
+        assert!(store.review_keys(ada).await.expect("read").is_empty());
+        assert!(
+            store
+                .add_review_key(bo, "pem-1", "jwk-1", 5)
+                .await
+                .expect("add")
+        );
     }
 
     #[tokio::test]

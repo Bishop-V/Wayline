@@ -273,7 +273,7 @@ async fn answer<S: AccountStore, O: OsmServer>(
     headers: &HeaderMap,
     body: Body,
 ) -> Result<Answer, Refusal> {
-    const ROUTES: [(&str, &str); 10] = [
+    const ROUTES: [(&str, &str); 12] = [
         ("GET", "me"),
         ("POST", "register"),
         ("POST", "sign-in"),
@@ -283,6 +283,8 @@ async fn answer<S: AccountStore, O: OsmServer>(
         ("POST", "credentials"),
         ("POST", "password"),
         ("POST", "picture"),
+        ("GET", "review-key"),
+        ("POST", "review-key"),
         ("POST", "delete"),
     ];
     if !ROUTES.contains(&(method.as_str(), route)) {
@@ -322,6 +324,8 @@ async fn answer<S: AccountStore, O: OsmServer>(
         "credentials" => service.credentials(session, &body).await,
         "password" => service.password(session, visitor, &body).await,
         "picture" => service.picture(session, &body).await,
+        "review-key" if *method == Method::GET => service.review_keys(session).await,
+        "review-key" => service.add_review_key(session, &body).await,
         _ => service.delete(session, visitor, &body).await,
     }?;
     if answer.cookie == CookieChange::Keep {
