@@ -272,6 +272,13 @@ async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Re
         modules = ?names,
         "listening"
     );
+    // Answers go out as soon as they're written: without this, a file's headers and its body
+    // can wait for the visitor's acknowledgement (Nagle's algorithm), adding about 40 ms.
+    let api = axum::serve::ListenerExt::tap_io(api, |connection: &mut tokio::net::TcpStream| {
+        if let Err(error) = connection.set_nodelay(true) {
+            tracing::debug!(%error, "couldn't switch off Nagle's algorithm on a connection");
+        }
+    });
     let api_server = axum::serve(
         api,
         routes.into_make_service_with_connect_info::<SocketAddr>(),

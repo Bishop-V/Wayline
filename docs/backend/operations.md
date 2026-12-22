@@ -6,6 +6,7 @@
 - [Observability without personal data](#observability-without-personal-data)
 - [Privacy rules](#privacy-rules)
 - [Performance budgets](#performance-budgets)
+- [Measured load and memory](#measured-load-and-memory)
 - [Stability rules](#stability-rules)
 - [Testing](#testing)
 - [Continuous integration](#continuous-integration)
@@ -71,7 +72,25 @@ How the server stays fast:
 - Hot answers (`/meta`, `/coverage`, categories, frequent suggestions) are cached in memory with size limits.
 - Responses are compressed and carry `ETag`, so clients and CDNs reuse them.
 - Engine and upstream calls run concurrently where a request needs several, with a deadline for the whole request.
-- `criterion` benchmarks for search and ranking run in CI on the fixture, and a recorded request mix is load-tested before each release.
+- `cargo xtask bench` times search, places in view and place pages on made-up data of a realistic size ([benchmarks](benchmarks.md)); run it before and after a change that could make the server faster or slower.
+
+## Measured load and memory
+
+22 Dec 2026, on a 4-core Intel Xeon at 2.1 GHz with 15 GB of memory: the release build serving the web app, a search index and a place store with the benchmark's 500,000 made-up places, its rate limit raised out of the way, with no proxy in front. Each line is 10 seconds of [oha](https://github.com/hatoo/oha) at that many requests at once, on one address; times are what the client waited.
+
+| Request | 10 at once | 50 at once | 200 at once |
+| --- | --- | --- | --- |
+| The web app's page | 0.7 ms (2.0 ms) | 5.2 ms (10.4 ms) | 23.5 ms (40.6 ms) |
+| Its main script, Brotli | 1.2 ms (2.5 ms) | 5.9 ms (10.8 ms) | 28.7 ms (47.4 ms) |
+| A search while typing, near a point | 1.0 ms (2.8 ms) | 5.0 ms (10.4 ms) | 20.5 ms (47.4 ms) |
+| Places in a view 200 km across, between towns (before the R*Tree) | 13.3 ms (18.7 ms) | 65.2 ms (79.5 ms) | 261 ms (321 ms) |
+| A place page | 1.1 ms (1.9 ms) | 4.9 ms (7.5 ms) | 18.3 ms (26.5 ms) |
+
+Median first, slowest 1% in brackets. Every request was answered. Pages, scripts, searches and place pages reach 8,000 to 12,000 answers a second, and places in a view about 750: it reads many places from the store, which allows 4 readers at once, so it's the request that limits a busy server. Before answers went out as soon as written, every file waited about 40 ms for an acknowledgement, and the page managed 235 answers a second at 10 at once.
+
+Memory: about 18 MB resident when idle after start, 80 to 110 MB under these loads, and 65 to 70 MB through six rounds of mixed searches, views, place pages and pages at 50 at once, with no steady growth. The place store (200 MB) and search index (60 MB) are memory-mapped, so the system's file cache holds them and they don't count as the server's own memory.
+
+**What your host needs:** for a region of up to about half a million places, 1 CPU and 512 MB of memory should be enough for a small community server (this is worked out from the numbers above, which came from a larger machine); 2 CPUs and 1 GB leave room for bursts and for `wayline data sync`, whose own needs depend on the extract. Valhalla and MOTIS need their own memory on top.
 
 ## Stability rules
 
