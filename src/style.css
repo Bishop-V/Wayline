@@ -53,27 +53,26 @@
 .clipboard-toast {
   position: fixed;
   z-index: 4;
-  inset: auto 0 env(safe-area-inset-bottom, 0px);
+  inset: auto 0 calc(env(safe-area-inset-bottom, 0px) + 1rem);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  width: min(18rem, calc(100% - 1rem));
+  gap: 0.75rem;
+  width: min(16rem, calc(100% - 2rem));
   margin-inline: auto;
-  padding: 0.25rem 0.5rem 0.25rem 1rem;
+  padding: 0.25rem 0.35rem 0.25rem 1rem;
   border: 1px solid var(--border);
-  border-bottom: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: 8px;
   background: var(--panel);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  box-shadow: var(--popover-shadow);
   visibility: hidden;
-  transform: translateY(calc(100% + env(safe-area-inset-bottom, 0px)));
+  transform: translateY(calc(100% + env(safe-area-inset-bottom, 0px) + 1.5rem));
   transition: transform 180ms ease-in, visibility 180ms step-end;
 }
 @media (width > 600px) {
-  .clipboard-toast {
-    left: max(calc(var(--layers-left) + var(--layers-size) + 0.75rem), calc((100% + var(--map-content-left)) / 2 - 9rem));
+  #app > .clipboard-toast {
+    left: max(calc(var(--layers-left) + var(--layers-size) + 0.75rem), calc((100% + var(--map-content-left)) / 2 - 8rem));
     right: auto;
     margin-inline: 0;
     max-width: calc(100% - var(--layers-left) - var(--layers-size) - 1.25rem);
@@ -82,21 +81,27 @@
 .clipboard-toast[data-visible] {
   visibility: visible;
   transform: translateY(0);
-  transition: none;
+  transition: transform 180ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  .clipboard-toast { transition: none; }
+  .clipboard-toast, .clipboard-toast[data-visible] { transition: none; }
 }
-.clipboard-toast p { font-size: 0.875rem; }
+.clipboard-toast p { margin: 0; font-size: 0.875rem; line-height: 1.25; }
 .clipboard-toast button {
   display: grid;
   place-items: center;
-  min-width: 40px;
-  min-height: 40px;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  min-height: 2rem;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .clipboard-toast button { min-width: 2.5rem; min-height: 2.5rem; }
 }
 .clipboard-toast button:focus-visible { background: color-mix(in srgb, currentColor 14%, transparent); }
 #app:has(#map-sidebar:not([hidden])) { --rail-offset: var(--sidebar-width); }

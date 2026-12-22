@@ -757,6 +757,10 @@ shareDialog.addEventListener('click', (event) => {
   if (event.target === shareDialog) shareDialog.close();
 });
 shareDialog.addEventListener('close', () => {
+  if (clipboardToast.parentElement === shareDialog) {
+    dismissCopyConfirmation();
+    byId('app').append(clipboardToast, clipboardStatus);
+  }
   embedPreviewFrame.removeAttribute('src');
   if (shareReturnFocus?.isConnected) shareReturnFocus.focus({ preventScroll: true });
   else focusRecentSearchInput();
