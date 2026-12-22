@@ -760,7 +760,7 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 
    Run it with the new settings file: build the system first with `nixos-rebuild build` and pass `--config ./result/etc/wayline/wayline.toml`, or switch and accept that the server restarts on the old paths until the sync finishes.
 3. **Switch and restart:** `nixos-rebuild switch`, then `sudo systemctl restart wayline`.
-4. **After each later sync** that says `current now points at` a new release, run `sudo systemctl reload wayline` (which sends SIGHUP; the server opens the new search index and place store without dropping requests, and published release files are readable by the server user). A sync that says the data is unchanged needs no reload. To go back, point `current` at the older folder in `releases/` and reload.
+4. **After each later sync** that says `current now points at` a new release, the sync reloads the server itself (`systemctl reload wayline`, which sends SIGHUP; the server opens the new search index and place store without dropping requests). A sync that says the data is unchanged needs no reload. To go back, point `current` at the older folder in `releases/` and run `sudo systemctl reload wayline`.
 
 **Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches in the section above still answer `"found_in": "index"`.
 

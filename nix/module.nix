@@ -15,6 +15,11 @@
 #   };
 #
 # `settings` takes every key of server/config/wayline.example.toml.
+#
+# With `manageWithCli = true`, Nix sets the host up once and the `wayline` command looks after
+# it from then on: `wayline update` installs new releases into /opt/wayline, and the settings
+# file /etc/wayline/wayline.toml belongs to the host, written from `settings` only when it
+# doesn't exist yet.
 {
   config,
   lib,
@@ -29,10 +34,45 @@ let
   roleSettings = lib.genAttrs cfg.roles (_: {
     enabled = true;
   });
-  # The web app's folder, when the module is given one; `settings.web.root` still wins.
-  webSettings = lib.optionalAttrs (cfg.webApp != null) { web.root = "${cfg.webApp}"; };
-  defaults = lib.recursiveUpdate { modules = roleSettings; } webSettings;
+  cli = cfg.manageWithCli;
+  programFolder = "/opt/wayline";
+  # The web app's folder, when the module is given one; `settings.web.root` still wins. Managed
+  # by the CLI, the server serves whatever release `current` points at.
+  webSettings = lib.optionalAttrs (cfg.webApp != null) {
+    web.root = if cli then "${programFolder}/current/web" else "${cfg.webApp}";
+  };
+  updateSettings = lib.optionalAttrs cli {
+    update = {
+      folder = programFolder;
+      service = "wayline";
+    };
+  };
+  defaults = lib.foldl' lib.recursiveUpdate { modules = roleSettings; } [
+    webSettings
+    updateSettings
+  ];
   settings = lib.recursiveUpdate defaults cfg.settings;
+
+  # The release the host starts with, laid out as `wayline update` lays out the ones it
+  # installs, until the first update replaces it.
+  firstRelease = pkgs.runCommand "wayline-first-release" { } (
+    ''
+      mkdir -p "$out"
+      ln -s ${lib.getExe cfg.package} "$out/wayline"
+      echo ${lib.escapeShellArg (cfg.package.version or "0.0.0")} > "$out/VERSION"
+    ''
+    + lib.optionalString (cfg.webApp != null) ''
+      ln -s ${cfg.webApp} "$out/web"
+    ''
+  );
+
+  # `wayline` on the PATH: the release in use, so every command matches the running server.
+  wrapper = pkgs.writeShellScriptBin "wayline" ''
+    if [ -x ${programFolder}/current/wayline ]; then
+      exec ${programFolder}/current/wayline "$@"
+    fi
+    exec ${lib.getExe cfg.package} "$@"
+  '';
 
   # The settings file, checked by the same `wayline check` the server runs at start, so a
   # wrong key or value fails the build rather than the service.
@@ -139,6 +179,29 @@ in
       '';
     };
 
+    manageWithCli = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Set the host up once and leave the rest to the `wayline` command. The server runs the
+        release in /opt/wayline/current, which `wayline update` replaces (the package is the
+        first one); /etc/wayline/wayline.toml is written from `settings` only when it is
+        missing, and is then the host's to edit; `wayline` on the PATH is the release in use;
+        and `tools` are on the PATH for `wayline data sync`. Later versions then arrive with
+        `sudo wayline update`, with no change here.
+      '';
+    };
+
+    tools = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ pkgs.pmtiles ];
+      defaultText = lib.literalExpression "[ pkgs.pmtiles ]";
+      description = ''
+        Programs on the PATH for the `wayline` command, such as `pmtiles` for the basemap
+        stage of `wayline data sync`.
+      '';
+    };
+
     caddy.virtualHost = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -161,19 +224,35 @@ in
 
     services.wayline.package = lib.mkDefault pkgs.wayline;
 
-    environment.systemPackages = [ cfg.package ];
-    environment.etc."wayline/wayline.toml".source = configFile;
+    environment.systemPackages = [ cfg.package ] ++ lib.optional cli (lib.hiPrio wrapper) ++ cfg.tools;
+    environment.etc = lib.mkIf (!cli) { "wayline/wayline.toml".source = configFile; };
+
+    # Managed by the CLI: /opt/wayline/current starts as the package, and the settings file is
+    # written once. `L` and `C` leave what is already there alone.
+    systemd.tmpfiles.rules = lib.mkIf cli [
+      "d ${programFolder} 0755 root root -"
+      "d ${programFolder}/releases 0755 root root -"
+      "L ${programFolder}/current - - - - ${firstRelease}"
+      "d /etc/wayline 0755 root root -"
+      "C /etc/wayline/wayline.toml 0644 root root - ${configFile}"
+    ];
+    # Keeps the first release in the system, so it isn't collected while `current` may point at it.
+    system.extraDependencies = lib.mkIf cli [ firstRelease ];
 
     systemd.services.wayline = {
       description = "Wayline server";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
-      restartTriggers = [ configFile ];
+      restartTriggers = lib.optional (!cli) configFile;
       environment.WAYLINE_LOG = cfg.logLevel;
 
       serviceConfig = {
-        ExecStart = "${lib.getExe cfg.package} serve --config /etc/wayline/wayline.toml";
+        ExecStart =
+          if cli then
+            "${programFolder}/current/wayline serve --config /etc/wayline/wayline.toml"
+          else
+            "${lib.getExe cfg.package} serve --config /etc/wayline/wayline.toml";
         # `systemctl reload wayline` loads the newest data release without a restart.
         ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
         Restart = "on-failure";

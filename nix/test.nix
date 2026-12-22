@@ -1,11 +1,27 @@
-# A NixOS virtual machine that runs the module with its defaults plus a test identity and the
-# web app, and checks that the server starts and answers. Run with `nix flake check` or
+# NixOS virtual machines that run the module with its defaults plus a test identity and the
+# web app, once as Nix manages it and once handed to the `wayline` command, and check that the
+# server starts and answers. Run with `nix flake check` or
 # `nix build .#checks.x86_64-linux.nixos`.
 {
   module,
   package,
   webApp,
 }:
+let
+  identity = {
+    id = "maps.example.org";
+    name = "Example Maps";
+    coverage = [
+      [
+        [ 0 0 ]
+        [ 1 0 ]
+        [ 1 1 ]
+        [ 0 1 ]
+        [ 0 0 ]
+      ]
+    ];
+  };
+in
 {
   name = "wayline";
 
@@ -15,19 +31,17 @@
       enable = true;
       inherit package webApp;
       roles = [ "accounts" ];
-      settings.server.identity = {
-        id = "maps.example.org";
-        name = "Example Maps";
-        coverage = [
-          [
-            [ 0 0 ]
-            [ 1 0 ]
-            [ 1 1 ]
-            [ 0 1 ]
-            [ 0 0 ]
-          ]
-        ];
-      };
+      settings.server.identity = identity;
+    };
+  };
+
+  nodes.cli = {
+    imports = [ module ];
+    services.wayline = {
+      enable = true;
+      inherit package webApp;
+      manageWithCli = true;
+      settings.server.identity = identity;
     };
   };
 
@@ -45,5 +59,22 @@
     page = machine.succeed("curl --fail -s http://127.0.0.1:8100/")
     assert "<title>Wayline" in page, page
     machine.succeed("wayline-build --version")
+
+    # Handed to the CLI: the server runs the release in /opt/wayline/current, which starts as
+    # the package, and the settings file is the host's own.
+    cli.wait_for_unit("wayline.service")
+    cli.wait_for_open_port(8100)
+    cli.succeed("curl --fail -s http://127.0.0.1:8100/readyz")
+    cli.succeed("systemctl show -p ExecStart wayline | grep -q /opt/wayline/current/wayline")
+    cli.succeed("test -x /opt/wayline/current/wayline && test -f /opt/wayline/current/VERSION")
+    cli.succeed("test -f /etc/wayline/wayline.toml && test ! -L /etc/wayline/wayline.toml")
+    cli.succeed("grep -q 'folder = \"/opt/wayline\"' /etc/wayline/wayline.toml")
+    page = cli.succeed("curl --fail -s http://127.0.0.1:8100/")
+    assert "<title>Wayline" in page, page
+    # `wayline` on the PATH is the release in use, and reads the host's settings by default.
+    cli.succeed("wayline check")
+    version = cli.succeed("cat /opt/wayline/current/VERSION").strip()
+    cli.succeed(f"wayline version | grep -qx 'wayline {version}'")
+    cli.succeed("wayline-build --version")
   '';
 }

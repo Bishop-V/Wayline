@@ -152,7 +152,9 @@ async fn main() -> ExitCode {
             }
         },
         Command::Doctor => doctor::run(settings, path.as_deref()).await,
-        Command::Data(DataCommand::Sync(sync)) => data::run(&settings.data, &sync),
+        Command::Data(DataCommand::Sync(sync)) => {
+            data::run(&settings.data, &settings.update.service, &sync)
+        }
         Command::Update(update) => {
             ExitCode::from(cli::install::run(&settings, path.as_deref(), &update).await)
         }
@@ -413,7 +415,10 @@ mod tests {
         assert!(matches!(
             args.command,
             Some(Command::Data(super::DataCommand::Sync(
-                super::data::SyncArgs { force: true }
+                super::data::SyncArgs {
+                    force: true,
+                    no_reload: false,
+                }
             )))
         ));
         assert!(Args::try_parse_from(["wayline", "data"]).is_err());

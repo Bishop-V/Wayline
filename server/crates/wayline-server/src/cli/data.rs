@@ -18,6 +18,9 @@ pub(crate) struct SyncArgs {
     /// Run every stage even if it is up to date, and make a new release.
     #[arg(long)]
     pub(crate) force: bool,
+    /// Don't ask the running server to load a new release; reload it yourself.
+    #[arg(long)]
+    pub(crate) no_reload: bool,
 }
 
 /// The plan for a sync, or why the settings can't make one.
@@ -89,7 +92,10 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
 }
 
 /// Runs `wayline data sync`.
-pub(crate) fn run(data: &DataSettings, args: &SyncArgs) -> ExitCode {
+///
+/// When it publishes a new release and `service` is running under systemd, it asks the server to
+/// load it (`systemctl reload`, which sends SIGHUP), so the new data is live without a restart.
+pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
     let (plan, chosen) = match plan(data, args.force).and_then(|plan| {
         let chosen = chosen_stages(data)?;
         Ok((plan, chosen))
@@ -115,12 +121,37 @@ pub(crate) fn run(data: &DataSettings, args: &SyncArgs) -> ExitCode {
     match result {
         Ok(report) => {
             say(&summary(&report));
+            if report.published && !args.no_reload && !service.is_empty() {
+                say(&reload(service));
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
             say(&format!("data sync failed: {error:#}"));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Asks systemd to reload `service` when it is running, and says what happened.
+fn reload(service: &str) -> String {
+    let running = std::process::Command::new("systemctl")
+        .args(["is-active", "--quiet", service])
+        .status()
+        .is_ok_and(|status| status.success());
+    if !running {
+        return format!(
+            "{service} isn't running under systemd, so it will load the new release when it starts"
+        );
+    }
+    match std::process::Command::new("systemctl")
+        .args(["reload", service])
+        .status()
+    {
+        Ok(status) if status.success() => format!("asked {service} to load the new release"),
+        _ => format!(
+            "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
+        ),
     }
 }
 
