@@ -19,6 +19,7 @@ Wrong data on the map, such as a missing shop or the wrong opening hours, belong
 3. Run the checks for what you changed:
    - Web: `npm run check`, `npm test` and `npm run build`.
    - Android (`android/`): `./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`.
+   - iOS (`ios/`, on a Mac with Xcode): `swift test --package-path ios/Core`.
 4. Open a pull request against `main`. Say what changed, why, and how you tested it, and link the GitHub issue it fixes (for example, `Fixes #123`). Add a screenshot for anything visible.
 
 For a large change, open an issue first so we can agree on the approach before you spend time on it.

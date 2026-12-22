@@ -1,0 +1,254 @@
+import Foundation
+
+/// A message that can be shown to the person as it is.
+public struct WaylineError: Error, LocalizedError, Equatable {
+    public let message: String
+
+    public init(_ message: String) { self.message = message }
+
+    public var errorDescription: String? { message }
+}
+
+struct GeocodeArea: Decodable {
+    var name: String?
+}
+
+struct GeocodeMatch: Decodable {
+    var id: String?
+    var name: String?
+    var lat: Double?
+    var lon: Double?
+    var type: String?
+    var category: String?
+    var areas: [GeocodeArea]?
+    var street: String?
+    var houseNumber: String?
+    var modes: [String]?
+}
+
+public struct DeparturePlace: Equatable, Sendable, Decodable {
+    public var name: String?
+    public var stopId: String?
+    public var departure: String?
+    public var scheduledDeparture: String?
+    public var track: String?
+    public var scheduledTrack: String?
+
+    public init(name: String? = nil, stopId: String? = nil, departure: String? = nil, scheduledDeparture: String? = nil, track: String? = nil, scheduledTrack: String? = nil) {
+        self.name = name
+        self.stopId = stopId
+        self.departure = departure
+        self.scheduledDeparture = scheduledDeparture
+        self.track = track
+        self.scheduledTrack = scheduledTrack
+    }
+
+    public var time: String? { departure ?? scheduledDeparture }
+    public var scheduled: String? { scheduledDeparture ?? departure }
+    public var platform: String? { track ?? scheduledTrack }
+}
+
+public struct Departure: Equatable, Sendable, Decodable {
+    public var place: DeparturePlace
+    public var mode: String
+    public var realTime: Bool
+    public var cancelled: Bool
+    public var headsign: String
+    public var routeShortName: String
+    public var routeColor: String?
+    public var routeTextColor: String?
+    public var tripId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case place, mode, realTime, cancelled, headsign, routeShortName, routeColor, routeTextColor, tripId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        place = try values.decodeIfPresent(DeparturePlace.self, forKey: .place) ?? DeparturePlace()
+        mode = try values.decodeIfPresent(String.self, forKey: .mode) ?? ""
+        realTime = try values.decodeIfPresent(Bool.self, forKey: .realTime) ?? false
+        cancelled = try values.decodeIfPresent(Bool.self, forKey: .cancelled) ?? false
+        headsign = try values.decodeIfPresent(String.self, forKey: .headsign) ?? ""
+        routeShortName = try values.decodeIfPresent(String.self, forKey: .routeShortName) ?? ""
+        routeColor = try values.decodeIfPresent(String.self, forKey: .routeColor)
+        routeTextColor = try values.decodeIfPresent(String.self, forKey: .routeTextColor)
+        tripId = try values.decodeIfPresent(String.self, forKey: .tripId)
+    }
+}
+
+struct StopTimesResponse: Decodable {
+    var stopTimes: [Departure]?
+}
+
+struct OfflineAssets: Decodable {
+    var files: [String]?
+}
+
+/// Talks to a Wayline server: the same endpoints the web and Android apps use, relative to the site's address
+/// (for example https://example.org/wayline/). Every endpoint the app calls is in this file, so moving to the
+/// server's own API is a change here alone.
+public final class WaylineApi: @unchecked Sendable {
+    public let base: URL
+    private let session: URLSession
+    private let userAgent: String
+
+    public init(
+        serverBase: String,
+        session: URLSession = .shared,
+        userAgent: String = "Wayline-iOS (+https://github.com/Bishop-V/Wayline)"
+    ) {
+        base = directoryURL(serverBase)!
+        self.session = session
+        self.userAgent = userAgent
+    }
+
+    private func getData(_ url: URL, unavailable: String) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw WaylineError(unavailable)
+        }
+        guard let http = response as? HTTPURLResponse else { throw WaylineError(unavailable) }
+        switch http.statusCode {
+        case 400: throw WaylineError("The server couldn't use these places.")
+        case 429: throw WaylineError("The server is busy. Try again in a moment.")
+        case 200..<300:
+            guard http.value(forHTTPHeaderField: "Content-Type")?.contains("json") == true else { throw WaylineError(unavailable) }
+            return data
+        default: throw WaylineError(unavailable)
+        }
+    }
+
+    private func get<T: Decodable>(_ path: String, _ params: [(String, String)], unavailable: String) async throws -> T {
+        let data = try await getData(resolve(base, path, params), unavailable: unavailable)
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw WaylineError(unavailable)
+        }
+    }
+
+    /// Searches addresses, places and stops near a point, as the web app's search box does.
+    public func geocode(_ text: String, near: LonLat) async throws -> [Place] {
+        let matches: [GeocodeMatch] = try await get(
+            "api/v1/geocode",
+            [("text", text), ("place", near.toLatLonParam()), ("language", "en"), ("numResults", "10")],
+            unavailable: "Search is unavailable right now."
+        )
+        return matches.compactMap { $0.toPlace() }
+    }
+
+    /// The street address at a point, when one is within 80 metres.
+    public func nearbyAddress(_ point: LonLat) async throws -> String? {
+        let matches: [GeocodeMatch] = try await get(
+            "api/v1/reverse-geocode",
+            [("place", point.toLatLonParam()), ("type", "ADDRESS"), ("numResults", "1")],
+            unavailable: "Address lookup is unavailable right now."
+        )
+        guard let match = matches.first, let street = match.street, let number = match.houseNumber,
+              let lat = match.lat, let lon = match.lon
+        else { return nil }
+        return approximateMeters(point, LonLat(lon, lat)) <= 80 ? "\(number) \(street)" : nil
+    }
+
+    /// Up to six ways to make the trip. Transit uses timetables; the other modes are street routes.
+    public func plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Date? = nil) async throws -> [Journey] {
+        let transit = mode == .transit
+        var params: [(String, String)] = [
+            ("fromPlace", from.toLatLonParam()),
+            ("toPlace", to.toLatLonParam()),
+            ("transitModes", transit ? "TRANSIT" : ""),
+            ("directModes", transit ? "" : mode.motisMode),
+        ]
+        if !transit { params.append(("maxDirectTime", "14400")) }
+        if let departAt {
+            params.append(("time", formatInstant(departAt)))
+            params.append(("arriveBy", "false"))
+        }
+        let result: PlanResponse = try await get("api/v6/plan", params, unavailable: "Directions are unavailable right now.")
+        return Array((transit ? result.itineraries : result.direct).prefix(6))
+    }
+
+    /// The address of the basemap archive. The web build names it after its contents
+    /// (maps/<region>.<hash>.pmtiles) and lists it in offline-assets.json.
+    public func mapArchiveUrl(fallbackArchive: String) async -> String {
+        let assets: OfflineAssets? = try? await get("offline-assets.json", [], unavailable: "The map is unavailable right now.")
+        let listed = assets?.files?.first { $0.hasPrefix("maps/") && $0.hasSuffix(".pmtiles") }
+        return resolve(base, listed ?? "maps/\(fallbackArchive)").absoluteString
+    }
+
+    /// Upcoming transit departures at a stop or within 100 m of its coordinates.
+    public func departures(_ place: Place, mode: String? = nil) async throws -> [Departure] {
+        let unavailable = "Transit departures are unavailable right now."
+        let modeParam: [(String, String)] = mode.map { $0.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [("mode", $0)] } ?? []
+        var raw: [Departure] = []
+        if !place.stopIds.isEmpty {
+            for stopId in place.stopIds {
+                let response: StopTimesResponse = try await get(
+                    "api/v6/stoptimes", [("stopId", stopId), ("radius", "0"), ("n", "24")] + modeParam, unavailable: unavailable
+                )
+                raw += response.stopTimes ?? []
+            }
+        } else {
+            let response: StopTimesResponse = try await get(
+                "api/v6/stoptimes", [("center", place.point.toLatLonParam()), ("radius", "100"), ("n", "24")] + modeParam,
+                unavailable: unavailable
+            )
+            raw = response.stopTimes ?? []
+        }
+        var seen = Set<String>()
+        let unique = raw.filter { departure in
+            let key = [departure.tripId ?? departure.routeShortName, departure.headsign, departure.place.time ?? ""].joined(separator: "|")
+            return seen.insert(key).inserted
+        }
+        // A stable sort, so departures at the same time keep the server's order.
+        return unique.enumerated().sorted { a, b in
+            let first = a.element.place.time.flatMap(parseInstant) ?? .distantFuture
+            let second = b.element.place.time.flatMap(parseInstant) ?? .distantFuture
+            return first == second ? a.offset < b.offset : first < second
+        }.map(\.element)
+    }
+}
+
+extension GeocodeMatch {
+    func toPlace() -> Place? {
+        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let lat, let lon, lat.isFinite, lon.isFinite
+        else { return nil }
+        let type = self.type ?? ""
+        let id = self.id ?? ""
+        let modes = self.modes ?? []
+        let railModes: Set<String> = ["TRAM", "RAIL", "SUBURBAN", "METRO"]
+        let kind: String
+        if type == "STOP" && modes.contains(where: railModes.contains) {
+            kind = "station"
+        } else if type == "STOP" {
+            kind = "stop"
+        } else if let category, category != "none" {
+            kind = category.replacingOccurrences(of: "_\\d+$", with: "", options: .regularExpression)
+        } else {
+            kind = type.lowercased()
+        }
+        let address = houseNumber.flatMap { number in street.map { "\(number) \($0)" } }
+        let area = areas?.first?.name.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        return Place(
+            id: "motis:" + (id.isEmpty ? "\(type):\(name):\(lon):\(lat)" : id),
+            name: name,
+            point: LonLat(lon, lat),
+            kind: kind,
+            area: area,
+            address: address == name ? nil : address,
+            stopIds: type == "STOP" && !id.isEmpty ? [id] : []
+        )
+    }
+}
