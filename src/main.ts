@@ -16,7 +16,7 @@ import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
-import { matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
+import { dialogOpen, matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
 import {
   clampEmbedSize, embedIframeHtml, embedPresets, embedUrlFromAppUrl, mapHash, parseMapHash,
@@ -4347,7 +4347,7 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (about.open || photoViewer.open || settings.open || accountDialog.open) return;
+  if (dialogOpen(document)) return;
   if (!recentSearchPanel.hidden && recentSearchPanel.contains(document.activeElement)
     && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
     focusRecentSearchInput();
