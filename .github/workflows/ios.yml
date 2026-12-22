@@ -33,3 +33,17 @@ jobs:
         run: xcodebuild -version
       - name: Test shared code
         run: swift test --package-path ios/Core
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+      - name: Build the app for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/Wayline.xcodeproj \
+            -scheme Wayline \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO

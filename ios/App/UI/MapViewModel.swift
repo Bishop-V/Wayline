@@ -1,0 +1,391 @@
+import Foundation
+import Observation
+import WaylineCore
+
+/// The start of a trip: where you are, or a place you chose.
+enum Origin: Equatable {
+    case myLocation
+    case chosen(Place)
+
+    var label: String {
+        switch self {
+        case .myLocation: return "Your location"
+        case .chosen(let place): return place.name
+        }
+    }
+}
+
+struct Directions: Equatable {
+    var origin: Origin
+    var destination: Place
+    var mode: TravelMode
+    var journeys: [Journey] = []
+    var selected = 0
+    var loading = false
+    var error: String?
+}
+
+enum SearchTarget { case place, origin }
+
+/// The screen's state, as in the Android app's MapViewModel.
+@MainActor
+@Observable
+final class MapViewModel {
+    let region: Region
+    private let services: WaylineServices
+    private var api: WaylineApi { services.api }
+    private var osmApi: OsmApi { services.osmApi }
+
+    private(set) var query = ""
+    private(set) var searchOpen = false
+    private(set) var searchTarget = SearchTarget.place
+    private(set) var activeCategoryId: String?
+    private(set) var results: [Place] = []
+    private(set) var searching = false
+    private(set) var searchError: String?
+    private(set) var selected: Place?
+    private(set) var directions: Directions?
+    private(set) var message: String?
+    private(set) var archiveUrl: String?
+
+    private var extrasPlaceId: String?
+    private var detailsLoadingState = false
+    private var departuresState: [Departure] = []
+    private var departuresLoadingState = false
+    private var departuresErrorState: String?
+
+    var detailsLoading: Bool { detailsLoadingState && extrasPlaceId == selected?.id }
+    var departures: [Departure] { extrasPlaceId == selected?.id ? departuresState : [] }
+    var departuresLoading: Bool { departuresLoadingState && extrasPlaceId == selected?.id }
+    var departuresError: String? { extrasPlaceId == selected?.id ? departuresErrorState : nil }
+
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var routeTask: Task<Void, Never>?
+    @ObservationIgnored private var addressTask: Task<Void, Never>?
+    @ObservationIgnored private var detailsTask: Task<Void, Never>?
+    @ObservationIgnored private var departuresTask: Task<Void, Never>?
+    @ObservationIgnored private var styles: [String: URL] = [:]
+    @ObservationIgnored private var searchRun = 0
+
+    /// Set by the map: where the camera is, so search prefers nearby places.
+    @ObservationIgnored var cameraCenter: () -> LonLat
+
+    /// The person's latest position, while location is on.
+    private(set) var myLocation: LonLat?
+
+    init(services: WaylineServices) {
+        self.services = services
+        region = services.region
+        let center = services.region.center
+        cameraCenter = { center }
+        Task { archiveUrl = await services.api.mapArchiveUrl(fallbackArchive: services.region.config.archive) }
+    }
+
+    func onLocation(_ point: LonLat) {
+        let first = myLocation == nil
+        myLocation = point
+        if first { locationAvailable() }
+    }
+
+    /// The map style with the server's address filled in, as a file MapLibre can open, or nil while the map
+    /// archive is being found.
+    func style(dark: Bool) -> URL? {
+        guard let archive = archiveUrl else { return nil }
+        let name = dark ? "dark" : "light"
+        let key = name + "|" + archive
+        if let url = styles[key] { return url }
+        guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
+              let json = try? String(contentsOf: source, encoding: .utf8)
+        else { return nil }
+        let resolved = NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-\(name)-\(abs(archive.hashValue)).json")
+        guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
+        styles[key] = file
+        return file
+    }
+
+    func openSearch(_ target: SearchTarget = .place) {
+        searchTarget = target
+        searchOpen = true
+        if target == .origin { updateQuery("") }
+    }
+
+    func closeSearch() {
+        searchOpen = false
+        searchTask?.cancel()
+        searching = false
+        if searchTarget == .origin {
+            searchTarget = .place
+            query = selected?.name ?? ""
+            results = []
+        }
+    }
+
+    func hourZone(for point: LonLat, now: Date = Date()) -> TimeZone? {
+        if region.onMap(point) { return region.zoneAt(now) }
+        if let here = myLocation, approximateMeters(here, point) < 150_000 { return .current }
+        return nil
+    }
+
+    func selectCategory(_ category: QuickCategory) {
+        if activeCategoryId == category.id {
+            activeCategoryId = nil
+            searchOpen = false
+            selected = nil
+            updateQuery("")
+            return
+        }
+        activeCategoryId = category.id
+        searchTarget = .place
+        searchOpen = true
+        selected = nil
+        directions = nil
+        query = category.title
+        runSearch(category.title, delay: false)
+    }
+
+    func updateQuery(_ text: String) {
+        query = text
+        if let active = activeCategoryId, QuickCategories.all.first(where: { $0.id == active })?.title != text {
+            activeCategoryId = nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            searchTask?.cancel()
+            searchError = nil
+            results = []
+            searching = false
+            return
+        }
+        runSearch(trimmed, delay: true)
+    }
+
+    private func runSearch(_ text: String, delay: Bool) {
+        searchError = nil
+        searchTask?.cancel()
+        searchRun += 1
+        let run = searchRun
+        let near = myLocation ?? cameraCenter()
+        searching = false
+        searchTask = Task {
+            if delay {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if Task.isCancelled { return }
+            }
+            searching = true
+            defer { if searchRun == run { searching = false } }
+            do {
+                let found = try await api.geocode(text, near: near)
+                if Task.isCancelled { return }
+                results = found
+                if found.isEmpty { searchError = "No places match \"\(text)\"." }
+            } catch let error as WaylineError {
+                if !Task.isCancelled { searchError = error.message }
+            } catch {}
+        }
+    }
+
+    func clearSearch() {
+        activeCategoryId = nil
+        updateQuery("")
+        if !searchOpen { dismissPlace() }
+    }
+
+    func choose(_ place: Place) {
+        searchOpen = false
+        if searchTarget == .origin {
+            searchTarget = .place
+            query = selected?.name ?? ""
+            results = []
+            if var trip = directions {
+                trip.origin = .chosen(place)
+                planTrip(trip)
+            }
+            return
+        }
+        activeCategoryId = nil
+        query = place.name
+        selected = place
+        directions = nil
+        loadPlaceExtras(place)
+    }
+
+    func chooseMyLocationAsOrigin() {
+        searchOpen = false
+        searchTarget = .place
+        query = selected?.name ?? ""
+        if var trip = directions {
+            trip.origin = .myLocation
+            planTrip(trip)
+        }
+    }
+
+    /// A place someone tapped on the map, such as a shop label.
+    func selectMapPlace(_ place: Place) {
+        searchOpen = false
+        activeCategoryId = nil
+        selected = place
+        query = place.name
+        directions = nil
+        loadPlaceExtras(place)
+    }
+
+    /// A long press drops a pin, then names it with the nearest street address.
+    func dropPin(_ point: LonLat) {
+        guard region.onMap(point) else {
+            message = "Wayline's map covers \(region.config.area ?? region.name) for now."
+            return
+        }
+        let pin = Place.droppedPin(point)
+        selectMapPlace(pin)
+        addressTask?.cancel()
+        addressTask = Task {
+            guard let address = try? await api.nearbyAddress(point), !Task.isCancelled else { return }
+            if selected?.id == pin.id {
+                let named = Place.droppedPin(point, address: address)
+                selected = named
+                query = named.name
+            }
+        }
+    }
+
+    func dismissPlace() {
+        detailsTask?.cancel()
+        departuresTask?.cancel()
+        extrasPlaceId = nil
+        detailsLoadingState = false
+        departuresState = []
+        departuresLoadingState = false
+        departuresErrorState = nil
+        activeCategoryId = nil
+        selected = nil
+        query = ""
+        results = []
+    }
+
+    private func loadPlaceExtras(_ place: Place) {
+        detailsTask?.cancel()
+        departuresTask?.cancel()
+        let requestId = place.id
+        extrasPlaceId = requestId
+        detailsLoadingState = !place.isDroppedPin
+        departuresState = []
+        departuresErrorState = nil
+        departuresLoadingState = place.isTransitStop
+
+        if !place.isDroppedPin {
+            detailsTask = Task {
+                defer { if selected?.id == requestId { detailsLoadingState = false } }
+                guard let details = await osmApi.fetchDetails(place), !Task.isCancelled,
+                      let current = selected, current.id == requestId
+                else { return }
+                let updated = current.mergeDetails(details)
+                selected = updated
+                if !place.isTransitStop && updated.isTransitStop { loadDepartures(for: updated) }
+            }
+        }
+        if place.isTransitStop { loadDepartures(for: place) }
+    }
+
+    private func loadDepartures(for place: Place) {
+        departuresTask?.cancel()
+        let requestId = place.id
+        departuresLoadingState = true
+        departuresErrorState = nil
+        departuresTask = Task {
+            do {
+                let list = try await api.departures(place)
+                if Task.isCancelled { return }
+                if selected?.id == requestId { departuresState = list }
+            } catch let error as WaylineError {
+                if !Task.isCancelled && selected?.id == requestId { departuresErrorState = error.message }
+            } catch {}
+            if !Task.isCancelled && selected?.id == requestId { departuresLoadingState = false }
+        }
+    }
+
+    func startDirections(_ place: Place) {
+        let mode: TravelMode = region.coverageAt(place.point, .transit) != nil ? .transit : .car
+        let start = Directions(origin: .myLocation, destination: place, mode: mode)
+        if myLocation == nil {
+            var waiting = start
+            waiting.error = "Choose a starting point, or turn on location."
+            directions = waiting
+            return
+        }
+        planTrip(start)
+    }
+
+    func setMode(_ mode: TravelMode) {
+        guard var trip = directions, trip.mode != mode else { return }
+        trip.mode = mode
+        planTrip(trip)
+    }
+
+    func selectJourney(_ index: Int) {
+        directions?.selected = index
+    }
+
+    func closeDirections() {
+        routeTask?.cancel()
+        directions = nil
+    }
+
+    func retryDirections() {
+        if let trip = directions { planTrip(trip) }
+    }
+
+    /// Location has its first fix, so a trip waiting for a start can go ahead.
+    private func locationAvailable() {
+        guard let current = directions else { return }
+        if current.origin == .myLocation && current.journeys.isEmpty && !current.loading { planTrip(current) }
+    }
+
+    func messageShown() {
+        message = nil
+    }
+
+    private func planTrip(_ next: Directions) {
+        routeTask?.cancel()
+        var trip = next
+        let from: LonLat?
+        switch next.origin {
+        case .myLocation: from = myLocation
+        case .chosen(let place): from = place.point
+        }
+        guard let from else {
+            trip.journeys = []
+            trip.loading = false
+            trip.error = "Choose a starting point, or turn on location."
+            directions = trip
+            return
+        }
+        let transit = next.mode == .transit
+        let service: Service = transit ? .transit : .routing
+        if region.coverageAt(from, service) == nil || region.coverageAt(next.destination.point, service) == nil {
+            trip.journeys = []
+            trip.loading = false
+            trip.error = "\(transit ? "Transit directions" : "Directions") work within \(region.coverageNames(service)) for now."
+            directions = trip
+            return
+        }
+        trip.journeys = []
+        trip.selected = 0
+        trip.loading = true
+        trip.error = nil
+        directions = trip
+        routeTask = Task {
+            do {
+                let journeys = try await api.plan(from: from, to: next.destination.point, mode: next.mode)
+                if Task.isCancelled { return }
+                directions?.journeys = journeys
+                directions?.loading = false
+                directions?.error = journeys.isEmpty ? "No \(next.mode.label.lowercased()) routes found." : nil
+            } catch let error as WaylineError {
+                if Task.isCancelled { return }
+                directions?.loading = false
+                directions?.error = error.message
+            } catch {}
+        }
+    }
+}

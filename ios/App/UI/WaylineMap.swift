@@ -1,0 +1,510 @@
+import MapLibre
+import SwiftUI
+import UIKit
+import WaylineCore
+
+private let routeSource = "wayline-route"
+private let pinSource = "wayline-pin"
+private let pinImage = "wayline-pin"
+private let pinLayer = "wayline-pin"
+// Places and the map's own names: neighbourhoods, cities, provinces, states and countries can all be tapped.
+private let tappableLabels: Set<String> = ["pois", "places_subplace", "places_locality", "places_region", "places_country"]
+// These are only ever a name on the map, never a pin, even when selected.
+private let nameOnlyKinds: Set<String> = [
+    "country", "region", "state", "province", "locality", "city", "town", "village", "hamlet",
+    "suburb", "neighbourhood", "quarter", "macrohood", "aboriginal_lands",
+]
+// Images that the map style's traffic light, parking and restroom layers name (src/map-details.ts).
+private let trafficSignalImage = "wayline-traffic-signal"
+private let parkingHatchImage = "wayline-parking-hatch"
+private let restroomImage = "wayline-restroom"
+
+/// What the rest of the app needs to ask the map.
+@MainActor
+final class MapController {
+    fileprivate weak var view: MLNMapView?
+
+    fileprivate init(view: MLNMapView) {
+        self.view = view
+    }
+
+    var center: LonLat {
+        guard let view else { return LonLat(0, 0) }
+        return LonLat(view.centerCoordinate.longitude, view.centerCoordinate.latitude)
+    }
+
+    func followLocation() {
+        guard let view, view.showsUserLocation else { return }
+        // From far away, go straight there first, so following doesn't rush across the map.
+        if let location = view.userLocation?.location {
+            moveToLocation(view, LonLat(location.coordinate.longitude, location.coordinate.latitude), zoom: 15)
+        }
+        view.setUserTrackingMode(.follow, animated: true, completionHandler: nil)
+    }
+}
+
+/// Space the map should keep clear when it frames a place or a route, in points.
+struct MapInsets: Equatable {
+    var top: CGFloat
+    var bottom: CGFloat
+    var side: CGFloat
+
+    var edgeInsets: UIEdgeInsets { UIEdgeInsets(top: top, left: side, bottom: bottom, right: side) }
+}
+
+/// The MapLibre map, as in the Android app's WaylineMap: the web style, the selected pin, routes and location.
+struct WaylineMap: UIViewRepresentable {
+    let region: Region
+    let styleURL: URL?
+    let selected: Place?
+    let journeys: [Journey]
+    let selectedJourney: Int
+    let locationGranted: Bool
+    let myLocation: LonLat?
+    let insets: MapInsets
+    let onReady: (MapController) -> Void
+    let onLongPress: (LonLat) -> Void
+    let onLabelTap: (Place) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(region: region) }
+
+    func makeUIView(context: Context) -> MLNMapView {
+        let view = MLNMapView(frame: .zero)
+        let coordinator = context.coordinator
+        coordinator.map = self
+        view.delegate = coordinator
+        view.logoView.isHidden = true
+        view.attributionButton.isHidden = true
+        view.compassViewPosition = .topRight
+        view.minimumZoomLevel = region.config.minZoom
+        // Open where the person is, or where they left the map, not on a default view that then rushes in.
+        let start = startView(region: region, locationGranted: locationGranted)
+        view.setCenter(CLLocationCoordinate2D(latitude: start.center.lat, longitude: start.center.lon), zoomLevel: start.zoom, animated: false)
+
+        let longPress = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.longPressed(_:)))
+        view.addGestureRecognizer(longPress)
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped(_:)))
+        for recognizer in view.gestureRecognizers ?? [] {
+            if let other = recognizer as? UITapGestureRecognizer, other.numberOfTapsRequired == 2 { tap.require(toFail: other) }
+        }
+        view.addGestureRecognizer(tap)
+        let controller = MapController(view: view)
+        DispatchQueue.main.async { onReady(controller) }
+        return view
+    }
+
+    func updateUIView(_ view: MLNMapView, context: Context) {
+        context.coordinator.map = self
+        context.coordinator.update(view)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, MLNMapViewDelegate {
+        let region: Region
+        var map: WaylineMap?
+        private var loadedStyleURL: URL?
+        private var style: MLNStyle?
+        // Once the person pans or zooms, the map no longer moves to them on its own.
+        private var userMoved = false
+        private var centeredOnLocation = false
+        private var shownPin: LonLat?
+        private var pinStyle: MLNStyle?
+        private var pinAnimation: PinAnimation?
+        private var framedPlaceId: String?
+        private var framedRoute: (journeys: [Journey], selected: Int, insets: MapInsets)?
+        private var drawnRoute: (journeys: [Journey], selected: Int)?
+
+        init(region: Region) {
+            self.region = region
+        }
+
+        func update(_ view: MLNMapView) {
+            guard let map else { return }
+            if let url = map.styleURL, url != loadedStyleURL {
+                loadedStyleURL = url
+                style = nil
+                view.styleURL = url
+            }
+            if map.locationGranted && !view.showsUserLocation { view.showsUserLocation = true }
+            view.compassViewMargins = CGPoint(x: map.insets.side, y: map.insets.top)
+            guard let style else { return }
+            updatePin(style)
+            updateRoutes(style)
+            frame(view)
+        }
+
+        // MARK: Map events
+
+        func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            addWaylineLayers(style, dark: mapView.traitCollection.userInterfaceStyle == .dark)
+            self.style = style
+            drawnRoute = nil
+            update(mapView)
+        }
+
+        func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+            let gestures: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]
+            if !reason.intersection(gestures).isEmpty { userMoved = true }
+        }
+
+        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            saveView(center: LonLat(mapView.centerCoordinate.longitude, mapView.centerCoordinate.latitude), zoom: mapView.zoomLevel)
+        }
+
+        /// Keeps the map's centre over the region, as the web and Android maps do.
+        func mapView(_ mapView: MLNMapView, shouldChangeFrom oldCamera: MLNMapCamera, to newCamera: MLNMapCamera) -> Bool {
+            let center = newCamera.centerCoordinate
+            return region.mapBounds.contains(LonLat(center.longitude, center.latitude))
+        }
+
+        func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) {
+            // When the first position arrives, move to it once: a short ease when close, straight there when far.
+            guard let map, !centeredOnLocation, !userMoved, map.selected == nil, map.journeys.isEmpty,
+                  let location = userLocation?.location
+            else { return }
+            let point = LonLat(location.coordinate.longitude, location.coordinate.latitude)
+            guard region.onMap(point) else { return }
+            centeredOnLocation = true
+            moveToLocation(mapView, point)
+        }
+
+        @objc func longPressed(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began, let view = recognizer.view as? MLNMapView else { return }
+            let coordinate = view.convert(recognizer.location(in: view), toCoordinateFrom: view)
+            map?.onLongPress(LonLat(coordinate.longitude, coordinate.latitude))
+        }
+
+        @objc func tapped(_ recognizer: UITapGestureRecognizer) {
+            guard let view = recognizer.view as? MLNMapView, style != nil else { return }
+            let point = recognizer.location(in: view)
+            let slop: CGFloat = 12
+            let rect = CGRect(x: point.x - slop, y: point.y - slop, width: slop * 2, height: slop * 2)
+            let hit = view.visibleFeatures(in: rect, styleLayerIdentifiers: tappableLabels).lazy.compactMap(placeFrom).first
+            if let hit { map?.onLabelTap(hit) }
+        }
+
+        // MARK: Pin, routes and framing
+
+        // The red pin grows out of the place when it is picked and shrinks back into it when it is let go, as on the
+        // web map. With Reduce Motion on it simply appears and goes.
+        private func updatePin(_ style: MLNStyle) {
+            guard let source = style.source(withIdentifier: pinSource) as? MLNShapeSource,
+                  let layer = style.layer(withIdentifier: pinLayer) as? MLNSymbolStyleLayer
+            else { return }
+            let next = map?.selected.flatMap { nameOnlyKinds.contains($0.kind) ? nil : $0.point }
+            let sameStyle = pinStyle === style
+            if sameStyle && next == shownPin { return }
+            pinStyle = style
+            pinAnimation?.stop()
+            let animate = sameStyle && !UIAccessibility.isReduceMotionEnabled
+            func setPin(_ point: LonLat?) {
+                if let point {
+                    let feature = MLNPointFeature()
+                    feature.coordinate = CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon)
+                    source.shape = feature
+                } else {
+                    source.shape = nil
+                }
+                shownPin = point
+            }
+            func setSize(_ size: Float, _ opacity: Float) {
+                layer.iconScale = NSExpression(forConstantValue: size)
+                layer.iconOpacity = NSExpression(forConstantValue: opacity)
+            }
+            guard animate else {
+                setPin(next)
+                setSize(1, 1)
+                return
+            }
+            let grow = {
+                setPin(next)
+                guard next != nil else { return }
+                setSize(0, 0)
+                self.pinAnimation = PinAnimation(durationMs: SelectedPinMotion.growMs) { fraction in
+                    setSize(SelectedPinMotion.growScale(fraction), SelectedPinMotion.growOpacity(fraction))
+                }
+            }
+            if shownPin != nil {
+                pinAnimation = PinAnimation(durationMs: SelectedPinMotion.shrinkMs, frame: { fraction in
+                    let size = SelectedPinMotion.shrinkScale(fraction)
+                    setSize(size, size)
+                }, done: grow)
+            } else {
+                grow()
+            }
+        }
+
+        private func updateRoutes(_ style: MLNStyle) {
+            guard let map, let source = style.source(withIdentifier: routeSource) as? MLNShapeSource else { return }
+            if let drawn = drawnRoute, drawn.journeys == map.journeys, drawn.selected == map.selectedJourney { return }
+            drawnRoute = (map.journeys, map.selectedJourney)
+            source.shape = routeFeatures(map.journeys, selected: map.selectedJourney)
+        }
+
+        private func frame(_ view: MLNMapView) {
+            guard let map else { return }
+            // Frame the chosen route above the sheet.
+            if let bounds = map.journeys.indices.contains(map.selectedJourney) ? map.journeys[map.selectedJourney].bounds : nil {
+                if let framed = framedRoute, framed.journeys == map.journeys, framed.selected == map.selectedJourney, framed.insets == map.insets { return }
+                framedRoute = (map.journeys, map.selectedJourney, map.insets)
+                let camera = view.cameraThatFitsCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets)
+                view.setCamera(camera, withDuration: 0.6, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                return
+            }
+            framedRoute = nil
+            // Frame the selected place, unless it is already in view.
+            guard let place = map.selected else {
+                framedPlaceId = nil
+                return
+            }
+            guard framedPlaceId != place.id else { return }
+            framedPlaceId = place.id
+            let coordinate = CLLocationCoordinate2D(latitude: place.point.lat, longitude: place.point.lon)
+            if MLNCoordinateInCoordinateBounds(coordinate, view.visibleCoordinateBounds) && view.zoomLevel >= 13 { return }
+            view.setCenter(coordinate, zoomLevel: max(view.zoomLevel, 15), animated: true)
+        }
+    }
+}
+
+/// Moves the camera to the person: a short ease when they're close, and straight there when they're far, as if the
+/// map had opened there, rather than rushing across the map.
+@MainActor
+func moveToLocation(_ view: MLNMapView, _ point: LonLat, zoom: Double = StartViews.locationZoom) {
+    let target = CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon)
+    let from = view.convert(view.centerCoordinate, toPointTo: view)
+    let to = view.convert(target, toPointTo: view)
+    let distance = hypot(Double(to.x - from.x), Double(to.y - from.y))
+    let nextZoom = max(view.zoomLevel, zoom)
+    let viewport = Double(max(view.bounds.width, view.bounds.height))
+    let far = StartViews.tooFarToAnimate(distancePx: distance, viewportPx: viewport, zoomChange: nextZoom - view.zoomLevel)
+    view.setCenter(target, zoomLevel: nextZoom, animated: !far)
+}
+
+private func coordinateBounds(_ bounds: Bounds) -> MLNCoordinateBounds {
+    let pad = bounds.west == bounds.east || bounds.south == bounds.north ? 0.002 : 0
+    return MLNCoordinateBoundsMake(
+        CLLocationCoordinate2D(latitude: bounds.south - pad, longitude: bounds.west - pad),
+        CLLocationCoordinate2D(latitude: bounds.north + pad, longitude: bounds.east + pad)
+    )
+}
+
+private func placeFrom(_ feature: MLNFeature) -> Place? {
+    let attributes = feature.attributes
+    guard let name = (attributes["name:en"] as? String) ?? (attributes["name"] as? String) else { return nil }
+    let coordinate = feature.coordinate
+    let id = feature.identifier.map { "\($0)" } ?? "\(name):\(coordinate.longitude):\(coordinate.latitude)"
+    return Place(
+        id: "map:" + id,
+        name: name,
+        point: LonLat(coordinate.longitude, coordinate.latitude),
+        kind: attributes["kind"] as? String ?? "place"
+    )
+}
+
+private func routeColor(_ mode: String, _ routeColor: String?) -> UIColor {
+    if let color = UIColor.fromHex(routeColor) { return color }
+    switch mode {
+    case "WALK": return WaylineColors.walk
+    case "BIKE", "BIKE_RENTAL": return WaylineColors.bike
+    case "CAR", "CAR_PARKING": return WaylineColors.car
+    default: return WaylineColors.transit
+    }
+}
+
+private func colorHex(_ color: UIColor) -> String {
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    return String(format: "#%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
+}
+
+/// Every leg of every journey; the chosen one is marked so it draws on top in colour.
+private func routeFeatures(_ journeys: [Journey], selected: Int) -> MLNShapeCollectionFeature {
+    let ordered = journeys.enumerated().sorted { ($0.offset == selected ? 1 : 0) < ($1.offset == selected ? 1 : 0) }
+    var features: [MLNShape & MLNFeature] = []
+    for (index, journey) in ordered {
+        for leg in journey.legs {
+            let line = leg.line
+            guard line.count >= 2 else { continue }
+            var coordinates = line.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+            let feature = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+            feature.attributes = ["selected": index == selected, "color": colorHex(routeColor(leg.mode, leg.routeColor))]
+            features.append(feature)
+        }
+    }
+    return MLNShapeCollectionFeature(shapes: features)
+}
+
+/// Calls `frame` once a screen refresh with how far through `durationMs` it is, ending on 1, then `done`.
+@MainActor
+private final class PinAnimation: NSObject {
+    private var link: CADisplayLink?
+    private let start = CACurrentMediaTime()
+    private let duration: Double
+    private let frame: (Float) -> Void
+    private let done: () -> Void
+
+    init(durationMs: Int, frame: @escaping (Float) -> Void, done: @escaping () -> Void = {}) {
+        duration = Double(durationMs) / 1000
+        self.frame = frame
+        self.done = done
+        super.init()
+        frame(0)
+        let link = CADisplayLink(target: self, selector: #selector(step))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func step() {
+        let fraction = Float(min(1, (CACurrentMediaTime() - start) / duration))
+        frame(fraction)
+        if fraction >= 1 {
+            stop()
+            done()
+        }
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+}
+
+private func firstLabelLayer(_ style: MLNStyle) -> MLNStyleLayer? {
+    style.layers.first { $0 is MLNSymbolStyleLayer }
+}
+
+private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
+    hideStopNames(style)
+    style.setImage(selectedPinImage(), forName: pinImage)
+    style.setImage(trafficSignalImageFor(dark: dark), forName: trafficSignalImage)
+    style.setImage(parkingHatchImageFor(dark: dark), forName: parkingHatchImage)
+    style.setImage(restroomImageFor(dark: dark), forName: restroomImage)
+    let routes = MLNShapeSource(identifier: routeSource, shape: nil, options: nil)
+    let pins = MLNShapeSource(identifier: pinSource, shape: nil, options: nil)
+    style.addSource(routes)
+    style.addSource(pins)
+
+    func line(_ id: String, selected: Bool) -> MLNLineStyleLayer {
+        let layer = MLNLineStyleLayer(identifier: id, source: routes)
+        layer.predicate = NSPredicate(mglJSONObject: ["==", ["get", "selected"], selected])
+        layer.lineCap = NSExpression(forConstantValue: "round")
+        layer.lineJoin = NSExpression(forConstantValue: "round")
+        return layer
+    }
+    let other = line("wayline-route-other", selected: false)
+    other.lineColor = NSExpression(forConstantValue: UIColor(hex: 0x78849D))
+    other.lineWidth = NSExpression(forConstantValue: 6)
+    other.lineOpacity = NSExpression(forConstantValue: 0.8)
+    let casing = line("wayline-route-casing", selected: true)
+    casing.lineColor = NSExpression(forConstantValue: UIColor.white)
+    casing.lineWidth = NSExpression(forConstantValue: 9)
+    casing.lineOpacity = NSExpression(forConstantValue: 0.92)
+    let route = line("wayline-route", selected: true)
+    route.lineColor = NSExpression(mglJSONObject: ["to-color", ["get", "color"]])
+    route.lineWidth = NSExpression(forConstantValue: 5)
+
+    // Routes draw under the labels, so street names stay readable.
+    let below = firstLabelLayer(style)
+    for layer in [other, casing, route] {
+        if let below { style.insertLayer(layer, below: below) } else { style.addLayer(layer) }
+    }
+    // The pin always shows, and map labels under it are hidden rather than drawn beneath it, as on the web map.
+    let pin = MLNSymbolStyleLayer(identifier: pinLayer, source: pins)
+    pin.iconImageName = NSExpression(forConstantValue: pinImage)
+    pin.iconAnchor = NSExpression(forConstantValue: "bottom")
+    pin.iconAllowsOverlap = NSExpression(forConstantValue: true)
+    pin.iconIgnoresPlacement = NSExpression(forConstantValue: false)
+    style.addLayer(pin)
+}
+
+/// Bus stops show as icons alone, as on the web map where their names are off unless turned on in the Layers menu.
+/// The app has no such menu yet, so here they simply stay off.
+private func hideStopNames(_ style: MLNStyle) {
+    guard let layer = style.layer(withIdentifier: "pois") as? MLNSymbolStyleLayer, let name = layer.text else { return }
+    layer.text = NSExpression(mglJSONObject: ["case", ["==", ["get", "kind"], "bus_stop"], "", name.mgl_jsonExpressionObject])
+}
+
+private func image(width: CGFloat, height: CGFloat, draw: (CGContext) -> Void) -> UIImage {
+    UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { context in draw(context.cgContext) }
+}
+
+/// The selected place's pin, as on the web map: a red map pin with a dark red dot and no icon, drawn in the web
+/// pins' 30 by 36 frame at their 26 point size, with the tip touching the place.
+private func selectedPinImage() -> UIImage {
+    let scale: CGFloat = 26 / 30
+    return image(width: 30 * scale, height: 36 * scale) { context in
+        context.scaleBy(x: scale, y: scale)
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 15, y: 34.5))
+        path.addCurve(to: CGPoint(x: 4, y: 12.5), controlPoint1: CGPoint(x: 14, y: 30), controlPoint2: CGPoint(x: 4, y: 21.6))
+        path.addArc(withCenter: CGPoint(x: 15, y: 12.5), radius: 11, startAngle: .pi, endAngle: 0, clockwise: true)
+        path.addCurve(to: CGPoint(x: 15, y: 34.5), controlPoint1: CGPoint(x: 26, y: 21.6), controlPoint2: CGPoint(x: 16, y: 30))
+        path.close()
+        UIColor(white: 0, alpha: 0.2).setFill()
+        UIBezierPath(ovalIn: CGRect(x: 11.4, y: 33.4, width: 7.2, height: 2.4)).fill()
+        UIColor(hex: 0xEA4335).setFill()
+        path.fill()
+        UIColor(hex: 0xB31412).setStroke()
+        path.lineWidth = 1
+        path.lineJoinStyle = .round
+        path.stroke()
+        UIColor(hex: 0xA50E0E).setFill()
+        UIBezierPath(ovalIn: CGRect(x: 11, y: 8.5, width: 8, height: 8)).fill()
+    }
+}
+
+/// A small traffic light, as on the web map: a dark housing with red, yellow and green lights and a light edge.
+private func trafficSignalImageFor(dark: Bool) -> UIImage {
+    let width: CGFloat = 7
+    let height: CGFloat = 15
+    return image(width: width, height: height) { _ in
+        (dark ? UIColor(hex: 0xF1F3F4) : UIColor.white).setFill()
+        UIBezierPath(roundedRect: CGRect(x: 0.25, y: 0.25, width: width - 0.5, height: height - 0.5), cornerRadius: (width - 0.5) / 2).fill()
+        UIColor(hex: 0x3C4043).setFill()
+        UIBezierPath(roundedRect: CGRect(x: 1.25, y: 1.25, width: width - 2.5, height: height - 2.5), cornerRadius: (width - 2.5) / 2).fill()
+        for (index, color) in [UInt32(0xEA4335), 0xFBBC04, 0x34A853].enumerated() {
+            UIColor(hex: color).setFill()
+            let y = 4 + CGFloat(index) * 3.5
+            UIBezierPath(ovalIn: CGRect(x: width / 2 - 1.3, y: y - 1.3, width: 2.6, height: 2.6)).fill()
+        }
+    }
+}
+
+/// The round restroom sign, as on the web map: a woman and a man on the services colour, with a white edge.
+private func restroomImageFor(dark: Bool) -> UIImage {
+    let size: CGFloat = 15
+    let middle = size / 2
+    return image(width: size, height: size) { _ in
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: size, height: size)).fill()
+        (dark ? UIColor(hex: 0x7D8A99) : UIColor(hex: 0x5F6B78)).setFill()
+        UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: size - 2, height: size - 2)).fill()
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn: CGRect(x: middle - 2.6 - 1.15, y: 4.4 - 1.15, width: 2.3, height: 2.3)).fill()
+        UIBezierPath(ovalIn: CGRect(x: middle + 2.6 - 1.15, y: 4.4 - 1.15, width: 2.3, height: 2.3)).fill()
+        let dress = UIBezierPath()
+        dress.move(to: CGPoint(x: middle - 3.6, y: 6.3))
+        dress.addLine(to: CGPoint(x: middle - 1.6, y: 6.3))
+        dress.addLine(to: CGPoint(x: middle - 0.9, y: 10.2))
+        dress.addLine(to: CGPoint(x: middle - 4.3, y: 10.2))
+        dress.close()
+        dress.fill()
+        UIBezierPath(roundedRect: CGRect(x: middle + 1.6, y: 6.3, width: 2, height: 4.8), cornerRadius: 0.6).fill()
+    }
+}
+
+/// One tile of the faint diagonal stripes on parking lots, as on the web map.
+private func parkingHatchImageFor(dark: Bool) -> UIImage {
+    let size: CGFloat = 6
+    return image(width: size, height: size) { _ in
+        let stripes = UIBezierPath()
+        for offset in [-size, 0, size] {
+            stripes.move(to: CGPoint(x: offset, y: size))
+            stripes.addLine(to: CGPoint(x: offset + size, y: 0))
+        }
+        (dark ? UIColor(white: 1, alpha: 9 / 255) : UIColor(hex: 0xEFF1F4)).setStroke()
+        stripes.lineWidth = 1.2
+        stripes.lineCapStyle = .square
+        stripes.stroke()
+    }
+}

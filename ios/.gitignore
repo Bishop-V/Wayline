@@ -1,0 +1,5 @@
+# Made by xcodegen from project.yml.
+Wayline.xcodeproj/
+build/
+.build/
+.swiftpm/
