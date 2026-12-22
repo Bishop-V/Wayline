@@ -83,7 +83,7 @@ How the server stays fast:
 | The web app's page | 0.7 ms (2.0 ms) | 5.2 ms (10.4 ms) | 23.5 ms (40.6 ms) |
 | Its main script, Brotli | 1.2 ms (2.5 ms) | 5.9 ms (10.8 ms) | 28.7 ms (47.4 ms) |
 | A search while typing, near a point | 1.0 ms (2.8 ms) | 5.0 ms (10.4 ms) | 20.5 ms (47.4 ms) |
-| Places in a view 200 km across | 13.3 ms (18.7 ms) | 65.2 ms (79.5 ms) | 261 ms (321 ms) |
+| Places in a view 200 km across, between towns (before the R*Tree) | 13.3 ms (18.7 ms) | 65.2 ms (79.5 ms) | 261 ms (321 ms) |
 | A place page | 1.1 ms (1.9 ms) | 4.9 ms (7.5 ms) | 18.3 ms (26.5 ms) |
 
 Median first, slowest 1% in brackets. Every request was answered. Pages, scripts, searches and place pages reach 8,000 to 12,000 answers a second, and places in a view about 750: it reads many places from the store, which allows 4 readers at once, so it's the request that limits a busy server. Before answers went out as soon as written, every file waited about 40 ms for an acknowledgement, and the page managed 235 answers a second at 10 at once.
