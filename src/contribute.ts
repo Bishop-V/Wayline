@@ -17,7 +17,14 @@ import type * as PhoneModule from './phone';
 
 type Answer = 'dismissed' | 'answered';
 type Question = { id: string; text: string; choices: [label: string, run: () => void][] };
-type Field = { label: string; keys: string[]; type?: string; hint?: string; options?: [string, string][]; list?: boolean };
+type Field = {
+  label: string; keys: string[]; type?: string; hint?: string; options?: [string, string][]; list?: boolean;
+  /** Shows the field only for places whose tags pass, such as a menu link for places that serve food. */
+  when?: (tags: Record<string, string>) => boolean;
+  /** For a link, what to say when it isn't a full web address. */
+  urlProblem?: string;
+};
+const servesFoodOrDrink = new Set(['restaurant', 'cafe', 'fast_food', 'bar', 'pub', 'food_court', 'ice_cream', 'biergarten']);
 
 const answersKey = 'wayline-place-questions';
 let moveHandler: ((place: Place, feature: string) => void) | undefined;
@@ -31,7 +38,11 @@ const fields: Field[] = [
   { label: 'Other names', keys: ['alt_name'], list: true },
   { label: 'Opening hours', keys: ['opening_hours'] },
   { label: 'Phone', keys: ['contact:phone', 'phone'], type: 'tel' },
-  { label: 'Website', keys: ['contact:website', 'website'], type: 'url' },
+  { label: 'Website', keys: ['contact:website', 'website'], type: 'url', urlProblem: 'Enter the full website address, starting with https://' },
+  {
+    label: 'Menu', keys: ['website:menu'], type: 'url', hint: 'A link to the menu on the place’s own website',
+    when: (tags) => servesFoodOrDrink.has(tags.amenity ?? ''), urlProblem: 'Enter the full menu address, starting with https://',
+  },
   { label: 'Step-free entry', keys: ['wheelchair'], options: [['', 'Not known'], ['yes', 'Yes'], ['limited', 'Partly'], ['no', 'No']] },
 ];
 const keyLabels: Record<string, string> = { check_date: 'Last checked' };
@@ -401,7 +412,9 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
     const inputs: [key: string, read: () => string][] = [];
     let first: HTMLElement | undefined;
     let hours: ReturnType<typeof hoursEditor> | undefined;
+    const urlChecks: [key: string, problem: string][] = [];
     for (const field of fields) {
+      if (field.when && !field.when(loaded.tags)) continue;
       const key = field.keys.find((candidate) => loaded.tags[candidate] !== undefined) ?? field.keys.at(-1)!;
       if (key === 'opening_hours') {
         const editor = hoursEditor(loaded.tags[key] ?? '');
@@ -434,6 +447,7 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
         if (key === 'name') control.required = true;
       }
       control.value = loaded.tags[key] ?? '';
+      if (field.urlProblem) urlChecks.push([key, field.urlProblem]);
       const input = control;
       inputs.push([key, () => input.value]);
       first ??= control;
@@ -482,10 +496,12 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       }
       let changes: TagChanges = Object.fromEntries(inputs.map(([key, read]) => [key, read().trim() || null]));
       for (const read of answerReads) Object.assign(changes, read());
-      const website = inputs.find(([key]) => key.endsWith('website'))?.[1]().trim();
-      if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) {
-        setStatus('Enter the full website address, starting with https://');
-        return;
+      for (const [key, problem] of urlChecks) {
+        const link = inputs.find(([candidate]) => candidate === key)?.[1]().trim();
+        if (link && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(link)) {
+          setStatus(problem);
+          return;
+        }
       }
       // Every phone tag that changed is saved in the regional format, whichever box it came from.
       const checked = phone!.normalizePhoneTags(changes, loaded.tags, place.point);

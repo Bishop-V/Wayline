@@ -406,6 +406,52 @@ test('Suggest an edit asks questions that fit the kind of place and shows the ch
   localStorage.clear();
 });
 
+test('Suggest an edit offers a Menu link for places that serve food, and checks it is a full address', async () => {
+  signIn();
+  requests = [];
+  const xml = '<osm><node id="13" visible="true" version="1" lat="51.0447" lon="-114.0719"><tag k="amenity" v="restaurant"/>'
+    + '<tag k="name" v="Luca"/></node></osm>';
+  routes = [
+    [/^GET .*\/api\/0\.6\/node\/13$/, () => new Response(xml)],
+    [/^PUT .*\/changeset\/create$/, () => new Response('558')],
+    [/^POST .*\/changeset\/558\/upload$/, () => new Response('<diffResult/>')],
+    [/^PUT .*\/changeset\/558\/close$/, () => new Response('')],
+  ];
+  const place = { id: 'osm:node/13', osm: 'node/13', name: 'Luca', point: [-114.0719, 51.0447] as [number, number], kind: 'restaurant' };
+  contribute.openContribution(place, 'edit');
+  await until(() => Boolean(document.querySelector('.contribute-dialog form')), 'the edit form');
+  const form = document.querySelector<HTMLFormElement>('.contribute-dialog form')!;
+  const menu = [...form.querySelectorAll('label')].find((label) => label.textContent?.startsWith('Menu'))?.querySelector('input');
+  assert.ok(menu, 'a restaurant has a Menu field');
+  const comment = [...form.querySelectorAll<HTMLInputElement>('input')].find((input) => input.required && input.placeholder.startsWith('For example'))!;
+  comment.value = 'Add the menu link from the restaurant\'s own website';
+  menu.value = 'example.org/menu';
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.match(document.querySelector('.contribute-status')!.textContent!, /Enter the full menu address, starting with https:\/\//);
+  assert.equal(buttonNamed('Save to OpenStreetMap'), undefined);
+  menu.value = 'https://example.org/menu';
+  form.requestSubmit();
+  await until(() => Boolean(buttonNamed('Save to OpenStreetMap')), 'the review');
+  assert.match(document.querySelector('.contribute-changes')!.textContent!, /MenuAdded: https:\/\/example\.org\/menu/);
+  buttonNamed('Save to OpenStreetMap')!.click();
+  await until(() => requests.some(({ url }) => url.endsWith('/changeset/558/close')), 'the upload');
+  assert.match(requests.find(({ url }) => url.endsWith('/changeset/558/upload'))!.body, /<tag k="website:menu" v="https:\/\/example\.org\/menu"\/>/);
+  localStorage.clear();
+});
+
+test('Suggest an edit has no Menu field for places that serve no food', async () => {
+  signIn();
+  const xml = '<osm><node id="14" visible="true" version="1" lat="51.0447" lon="-114.0719"><tag k="amenity" v="bank"/>'
+    + '<tag k="name" v="Corner Bank"/></node></osm>';
+  routes = [[/^GET .*\/api\/0\.6\/node\/14$/, () => new Response(xml)]];
+  const place = { id: 'osm:node/14', osm: 'node/14', name: 'Corner Bank', point: [-114.0719, 51.0447] as [number, number], kind: 'bank' };
+  contribute.openContribution(place, 'edit');
+  await until(() => Boolean(document.querySelector('.contribute-dialog form input[type="url"]')), 'the edit form');
+  const form = document.querySelector<HTMLFormElement>('.contribute-dialog form')!;
+  assert.equal([...form.querySelectorAll('label')].find((label) => label.textContent?.startsWith('Menu')), undefined);
+  localStorage.clear();
+});
+
 test('"Report a data problem" from the map menu leaves a note at that spot', async () => {
   requests = [];
   routes = [[/^POST .*\/api\/0\.6\/notes\.json$/, () => new Response(JSON.stringify({ properties: { id: 77 } }))]];
