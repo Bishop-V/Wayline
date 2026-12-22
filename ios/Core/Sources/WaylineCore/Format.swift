@@ -1,0 +1,41 @@
+import Foundation
+
+public enum Format {
+    /// "45 s" is never shown; short trips read "1 min".
+    public static func duration(_ seconds: Double) -> String {
+        let minutes = max(1, Int((seconds / 60).rounded()))
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60
+        let rest = minutes % 60
+        return rest == 0 ? "\(hours) hr" : "\(hours) hr \(rest) min"
+    }
+
+    public static func distance(_ meters: Double) -> String {
+        if meters < 950 { return "\(Int((meters / 10).rounded()) * 10) m" }
+        if meters < 9_950 { return String(format: "%.1f km", locale: Locale(identifier: "en_US_POSIX"), meters / 1000) }
+        return "\(Int((meters / 1000).rounded())) km"
+    }
+
+    public static func clock(_ time: String, zone: TimeZone, locale: Locale = .current) -> String {
+        guard let date = parseInstant(time) else { return time }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = zone
+        formatter.dateFormat = "h:mm a"
+        return formatter.string(from: date)
+    }
+}
+
+/// Reads an ISO 8601 time with or without fractional seconds, as MOTIS and region.json write them.
+public func parseInstant(_ text: String) -> Date? {
+    let plain = ISO8601DateFormatter()
+    if let date = plain.date(from: text) { return date }
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return fractional.date(from: text)
+}
+
+/// An instant written as ISO 8601 in UTC, like Java's Instant.toString for whole seconds.
+public func formatInstant(_ date: Date) -> String {
+    ISO8601DateFormatter().string(from: date)
+}

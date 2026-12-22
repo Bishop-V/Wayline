@@ -1,0 +1,35 @@
+name: iOS app
+
+on:
+  pull_request:
+    paths:
+      - ios/**
+      - config/region.json
+      - android/app/src/main/assets/styles/**
+      - .github/workflows/ios.yml
+  push:
+    branches: [main]
+    paths:
+      - ios/**
+      - config/region.json
+      - android/app/src/main/assets/styles/**
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Show the Xcode version
+        run: xcodebuild -version
+      - name: Test shared code
+        run: swift test --package-path ios/Core

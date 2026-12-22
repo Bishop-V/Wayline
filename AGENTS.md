@@ -44,6 +44,8 @@ Run the checks that match your changes before opening or merging a pull request 
   - After changing an API type or route, run `cargo xtask spec` in `server/` and `npm run api:types` at the repository root; commit the generated `server/openapi.json` and `clients/typescript/`.
 - **Android changes (`android/`):**
   - `cd android && ./gradlew --stacktrace :core:test :app:assembleDebug :app:lintDebug`
+- **iOS changes (`ios/`):** needs a Mac with Xcode; without one, the iOS app workflow runs these on pull requests.
+  - `swift test --package-path ios/Core`
 
 For server changes, read the crate's `README.md` and [Extending the server](docs/backend/extending.md) for the relevant workflow.
 
