@@ -14,6 +14,7 @@ import {
 } from './type-questions';
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
+import { osmButtonLogo } from './osm-logo';
 import { action, element, externalLink, icon, iconAction } from './ui';
 import type * as PhoneModule from './phone';
 
@@ -321,10 +322,12 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       line.append(`Signed in to OpenStreetMap as ${user.name}. `,
         button('Sign out', () => { void signOut().then(() => show('home')); }, 'text-button'));
     } else if (loginAvailable) {
-      line.append(button('Sign in with OpenStreetMap', () => {
+      const signInButton = button('Sign in with OpenStreetMap', () => {
         signIn().catch((error: unknown) => setStatus(contributionError(error)));
         setStatus('Finish signing in in the OpenStreetMap window.');
-      }, 'primary-button'), ' to edit details yourself.');
+      }, 'primary-button');
+      signInButton.prepend(osmButtonLogo());
+      line.append(signInButton, ' to edit details yourself.');
     }
     return line;
   }

@@ -126,3 +126,6 @@ svg.lucide { flex: none; width: 18px; height: 18px; stroke-width: 1.8; vertical-
 }
 
 .primary-button:enabled:hover { background: color-mix(in srgb, var(--accent) 87%, var(--panel)); }
+
+.osm-button-logo { flex: none; width: 1.25rem; height: 1.25rem; }
+:root:not([data-theme="dark"]) .primary-button .osm-button-logo { filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.45)); }

@@ -12,6 +12,7 @@ import { accountReviewKeys, setReviewKeys } from './review-key';
 import { drawAccountPicture, osmProfileUrl } from './account-picture';
 import { accountName } from './account-picture-rules';
 import osmLogo from './openstreetmap-logo.svg';
+import { osmButtonLogo } from './osm-logo';
 import {
   loginAvailable, onSessionChange, ownPreferences, signedInUser, signIn as signInToOsm, signOut as signOutOfOsm, testServer,
 } from './osm-api';
@@ -101,10 +102,12 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   }
 
   function osmButton(text: string, link: boolean, className = 'primary-button') {
-    return button(text, () => {
+    const control = button(text, () => {
       signInToOsm(location.href, { link }).catch((error: unknown) => setStatus(message(error)));
       setStatus('Finish signing in in the OpenStreetMap window.');
     }, className);
+    control.prepend(osmButtonLogo());
+    return control;
   }
 
   /** Signs out of OpenStreetMap too when the browser's OpenStreetMap sign-in belongs to this account. */
