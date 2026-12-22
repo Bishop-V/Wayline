@@ -15,7 +15,7 @@ private extension View {
 }
 
 /// The app's one screen, laid out as in the Android app's WaylineScreen: the map, the search bar or trip planner on
-/// top, and the place or routes at the bottom with the location button just above.
+/// top, and the place, routes, or persistent tab sheet and bottom bar below.
 struct WaylineScreen: View {
     var vm: MapViewModel
     @Environment(\.colorScheme) private var colorScheme
@@ -31,66 +31,82 @@ struct WaylineScreen: View {
     var body: some View {
         let directions = vm.directions
         let selected = vm.selected
-        ZStack {
-            WaylineMap(
-                region: vm.region,
-                styleURL: vm.style(dark: colorScheme == .dark),
-                selected: directions?.destination ?? selected,
-                journeys: directions?.journeys ?? [],
-                selectedJourney: directions?.selected ?? 0,
-                locationGranted: locationGranted,
-                myLocation: vm.myLocation,
-                insets: MapInsets(top: topHeight + 24, bottom: sheetHeight + 24, side: 24),
-                onReady: { map in
-                    controller = map
-                    vm.cameraCenter = { [weak map] in map?.center ?? vm.region.center }
-                },
-                onLongPress: { point in if vm.directions == nil { vm.dropPin(point) } },
-                onLabelTap: { place in if vm.directions == nil { vm.selectMapPlace(place) } }
-            )
-            .ignoresSafeArea()
-
-            if vm.searchOpen {
-                WaylineColors.surface
-                    .ignoresSafeArea()
-                SearchResults(
-                    results: vm.results,
-                    searching: vm.searching,
-                    error: vm.searchError,
-                    offerMyLocation: vm.searchTarget == .origin,
-                    onChoose: { vm.choose($0) },
-                    onChooseMyLocation: {
-                        vm.chooseMyLocationAsOrigin()
-                        if !locationGranted { requestLocation(follow: false) }
-                    }
+        let home = vm.homeState
+        GeometryReader { proxy in
+            let availableSheetHeight = max(240, proxy.size.height - 110)
+            ZStack {
+                WaylineMap(
+                    region: vm.region,
+                    styleURL: vm.style(dark: colorScheme == .dark),
+                    selected: directions?.destination ?? selected,
+                    journeys: directions?.journeys ?? [],
+                    selectedJourney: directions?.selected ?? 0,
+                    locationGranted: locationGranted,
+                    myLocation: vm.myLocation,
+                    insets: MapInsets(top: topHeight + 24, bottom: sheetHeight + 24, side: 24),
+                    onReady: { map in
+                        controller = map
+                        vm.cameraCenter = { [weak map] in map?.center ?? vm.region.center }
+                    },
+                    onLongPress: { point in if vm.directions == nil { vm.dropPin(point) } },
+                    onLabelTap: { place in if vm.directions == nil { vm.selectMapPlace(place) } },
+                    onCameraIdle: { center in vm.loadNearbyPlaces(near: center) }
                 )
-                .padding(.top, 68)
-            }
+                .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                top(directions)
-                    .reportHeight($topHeight)
-                Spacer(minLength: 0)
-                if !vm.searchOpen {
-                    bottom(directions: directions, selected: selected)
+                if vm.searchOpen {
+                    WaylineColors.surface
+                        .ignoresSafeArea()
+                    SearchResults(
+                        results: vm.results,
+                        searching: vm.searching,
+                        error: vm.searchError,
+                        offerMyLocation: vm.searchTarget == .origin,
+                        onChoose: { vm.choose($0) },
+                        onChooseMyLocation: {
+                            vm.chooseMyLocationAsOrigin()
+                            if !locationGranted { requestLocation(follow: false) }
+                        }
+                    )
+                    .padding(.top, 68)
                 }
-            }
 
-            if let shownMessage {
-                VStack {
-                    Spacer()
-                    Text(shownMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
-                        .padding(.bottom, 72)
+                VStack(spacing: 0) {
+                    top(directions)
+                        .reportHeight($topHeight)
+                    Spacer(minLength: 0)
+                    if !vm.searchOpen {
+                        bottom(directions: directions, selected: selected, home: home, availableSheetHeight: availableSheetHeight)
+                    }
                 }
-                .transition(.opacity)
+
+                if let shownMessage {
+                    VStack {
+                        Spacer()
+                        Text(shownMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
+                            .padding(.bottom, 84)
+                    }
+                    .transition(.opacity)
+                }
             }
         }
-        .onAppear(perform: startLocation)
+        .sheet(isPresented: Binding(
+            get: { vm.homeState.accountOpen },
+            set: { open in if !open { vm.closeAccount() } }
+        )) {
+            AccountInfoSheet(serverUrl: vm.serverBase, regionName: vm.region.name) {
+                vm.handleBack()
+            }
+        }
+        .onAppear {
+            startLocation()
+            vm.loadNearbyPlaces(near: vm.region.center)
+        }
         .onChange(of: vm.message) { _, message in
             guard let message else { return }
             withAnimation { shownMessage = message }
@@ -113,21 +129,29 @@ struct WaylineScreen: View {
         if let directions, !vm.searchOpen {
             DirectionsPanel(
                 directions: directions,
-                onBack: { vm.closeDirections() },
+                onBack: { vm.handleBack() },
                 onChooseOrigin: { vm.openSearch(.origin) },
                 onMode: { vm.setMode($0) }
             )
         } else {
+            let placeholder: String = {
+                switch vm.searchTarget {
+                case .origin: return "Choose a starting point"
+                case .destination: return "Choose a destination"
+                case .place: return "Search Wayline"
+                }
+            }()
             VStack(spacing: 6) {
                 SearchBar(
                     query: vm.query,
                     open: vm.searchOpen,
-                    placeholder: vm.searchTarget == .origin ? "Choose a starting point" : "Search Wayline",
+                    placeholder: placeholder,
                     onQueryChange: { vm.updateQuery($0) },
                     onOpen: { vm.openSearch() },
-                    onBack: { vm.closeSearch() },
+                    onBack: { vm.handleBack() },
                     onClear: { vm.clearSearch() },
-                    onSubmit: { if let first = vm.results.first { vm.choose(first) } }
+                    onSubmit: { if let first = vm.results.first { vm.choose(first) } },
+                    onAccount: { vm.openAccount() }
                 )
                 .padding(.horizontal, 12)
                 if !vm.searchOpen {
@@ -139,7 +163,7 @@ struct WaylineScreen: View {
     }
 
     @ViewBuilder
-    private func bottom(directions: Directions?, selected: Place?) -> some View {
+    private func bottom(directions: Directions?, selected: Place?, home: HomeNavigationState, availableSheetHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom) {
                 Button("© OpenStreetMap") {
@@ -150,17 +174,33 @@ struct WaylineScreen: View {
                 .foregroundStyle(WaylineColors.onSurfaceVariant)
                 .padding(.bottom, 4)
                 Spacer()
-                Button {
-                    if locationGranted { controller?.followLocation() } else { requestLocation(follow: true) }
-                } label: {
-                    Image(systemName: vm.myLocation != nil ? "location.fill" : "location")
-                        .font(.system(size: 18))
-                        .foregroundStyle(WaylineColors.primary)
-                        .frame(width: 44, height: 44)
-                        .background(WaylineColors.surface, in: RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+                VStack(spacing: 10) {
+                    Button {
+                        if locationGranted { controller?.followLocation() } else { requestLocation(follow: true) }
+                    } label: {
+                        Image(systemName: vm.myLocation != nil ? "location.fill" : "location")
+                            .font(.system(size: 18))
+                            .foregroundStyle(WaylineColors.primary)
+                            .frame(width: 44, height: 44)
+                            .background(WaylineColors.surface, in: RoundedRectangle(cornerRadius: 12))
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+                    }
+                    .accessibilityLabel("Show my location")
+
+                    if directions == nil && selected == nil {
+                        Button {
+                            vm.openDirectionsSearch()
+                        } label: {
+                            Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(.white)
+                                .frame(width: 52, height: 52)
+                                .background(WaylineColors.primary, in: RoundedRectangle(cornerRadius: 16))
+                                .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                        }
+                        .accessibilityLabel("Directions")
+                    }
                 }
-                .accessibilityLabel("Show my location")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -189,12 +229,28 @@ struct WaylineScreen: View {
                             if !locationGranted { requestLocation(follow: false) }
                             vm.startDirections(selected)
                         },
-                        onClose: { vm.dismissPlace() }
+                        onClose: { vm.handleBack() }
                     )
                     .sheetBackground()
                     .reportHeight($sheetHeight)
-                } else {
-                    Color.clear.frame(height: 0).onAppear { sheetHeight = 0 }
+                } else if home.showsTabSheet {
+                    VStack(spacing: 0) {
+                        DraggableHomeSheet(
+                            tab: home.tab,
+                            detent: home.detent,
+                            activeCategoryId: vm.activeCategoryId,
+                            nearbyPlaces: vm.nearbyPlaces,
+                            nearbyLoading: vm.nearbyLoading,
+                            nearbyError: vm.nearbyError,
+                            availableHeight: availableSheetHeight,
+                            onDetentChange: { vm.setSheetDetent($0) },
+                            onSelectCategory: { vm.selectCategory($0) },
+                            onSelectPlace: { vm.selectMapPlace($0) },
+                            onRetryNearby: { vm.loadNearbyPlaces(near: vm.cameraCenter(), force: true) }
+                        )
+                        HomeBottomBar(selected: home.tab) { vm.selectTab($0) }
+                    }
+                    .reportHeight($sheetHeight)
                 }
             }
         }

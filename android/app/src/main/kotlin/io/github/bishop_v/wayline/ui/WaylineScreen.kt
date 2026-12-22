@@ -7,7 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,8 +22,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.LocationSearching
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -74,6 +78,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     }
 
     LocationUpdates(locationGranted) { point -> vm.onLocation(point) }
+    LaunchedEffect(Unit) { vm.loadNearbyPlaces(vm.region.center) }
     LaunchedEffect(locationGranted, controller, vm.myLocation != null) {
         if (followAfterGrant && locationGranted && vm.myLocation != null) {
             controller?.followLocation()
@@ -91,15 +96,14 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
 
     val directions = vm.directions
     val selected = vm.selected
-    BackHandler(enabled = vm.searchOpen || directions != null || selected != null) {
-        when {
-            vm.searchOpen -> { focus.clearFocus(); vm.closeSearch() }
-            directions != null -> vm.closeDirections()
-            else -> vm.dismissPlace()
-        }
+    val home = vm.homeState
+    BackHandler(enabled = home.canGoBack) {
+        focus.clearFocus()
+        vm.handleBack()
     }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenHeight = maxHeight
         val side = with(density) { 24.dp.roundToPx() }
         WaylineMap(
             region = vm.region,
@@ -116,6 +120,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             },
             onLongPress = { point -> if (directions == null) { focus.clearFocus(); vm.dropPin(point) } },
             onLabelTap = { place -> if (directions == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
+            onCameraIdle = { center -> vm.loadNearbyPlaces(center) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -144,12 +149,17 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             if (directions != null && !vm.searchOpen) {
                 DirectionsPanel(
                     directions = directions,
-                    onBack = vm::closeDirections,
+                    onBack = { vm.handleBack() },
                     onChooseOrigin = { vm.openSearch(SearchTarget.ORIGIN) },
                     onMode = vm::setMode,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 )
             } else {
+                val placeholder = when (vm.searchTarget) {
+                    SearchTarget.ORIGIN -> "Choose a starting point"
+                    SearchTarget.DESTINATION -> "Choose a destination"
+                    SearchTarget.PLACE -> "Search Wayline"
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -159,12 +169,13 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     SearchBar(
                         query = vm.query,
                         open = vm.searchOpen,
-                        placeholder = if (vm.searchTarget == SearchTarget.ORIGIN) "Choose a starting point" else "Search Wayline",
+                        placeholder = placeholder,
                         onQueryChange = vm::updateQuery,
                         onOpen = { vm.openSearch() },
-                        onBack = { focus.clearFocus(); vm.closeSearch() },
+                        onBack = { focus.clearFocus(); vm.handleBack() },
                         onClear = vm::clearSearch,
                         onSubmit = { vm.results.firstOrNull()?.let { focus.clearFocus(); vm.choose(it) } },
+                        onAccountClick = { focus.clearFocus(); vm.openAccount() },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     if (!vm.searchOpen) {
@@ -183,7 +194,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             }
         }
 
-        // Bottom: the place or the routes, with the location button and map credit just above.
+        // Bottom: the place, the routes, or the persistent tab sheet and bottom bar.
         if (!vm.searchOpen) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -196,18 +207,32 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             .padding(bottom = 4.dp)
                             .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
                     )
-                    SmallFloatingActionButton(
-                        onClick = {
-                            if (locationGranted) controller?.followLocation() else requestLocation(follow = true)
-                        },
+                    Column(
                         modifier = Modifier.align(Alignment.BottomEnd),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(
-                            if (vm.myLocation != null) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
-                            contentDescription = "Show my location",
-                        )
+                        SmallFloatingActionButton(
+                            onClick = {
+                                if (locationGranted) controller?.followLocation() else requestLocation(follow = true)
+                            },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Icon(
+                                if (vm.myLocation != null) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
+                                contentDescription = "Show my location",
+                            )
+                        }
+                        if (directions == null && selected == null) {
+                            FloatingActionButton(
+                                onClick = { focus.clearFocus(); vm.openDirectionsSearch() },
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) {
+                                Icon(Icons.Filled.Directions, contentDescription = "Directions")
+                            }
+                        }
                     }
                 }
                 val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -243,21 +268,62 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                     vm.startDirections(selected)
                                 },
                                 onShare = { share(context, selected) },
-                                onClose = vm::dismissPlace,
+                                onClose = { vm.handleBack() },
                             )
                         }
                     }
-                    else -> {
-                        LaunchedEffect(Unit) { sheetHeight = 0 }
-                        Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+                    home.showsTabSheet -> Column(
+                        modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
+                    ) {
+                        DraggableHomeSheet(
+                            tab = home.tab,
+                            detent = home.detent,
+                            activeCategoryId = vm.activeCategoryId,
+                            nearbyPlaces = vm.nearbyPlaces,
+                            nearbyLoading = vm.nearbyLoading,
+                            nearbyError = vm.nearbyError,
+                            onDetentChange = vm::setSheetDetent,
+                            onSelectCategory = { category ->
+                                focus.clearFocus()
+                                vm.selectCategory(category)
+                            },
+                            onSelectPlace = { place ->
+                                focus.clearFocus()
+                                vm.selectMapPlace(place)
+                            },
+                            onRetryNearby = { vm.loadNearbyPlaces(vm.cameraCenter(), force = true) },
+                            availableHeight = (screenHeight - 110.dp).coerceAtLeast(240.dp),
+                        )
+                        HomeBottomBar(
+                            selected = home.tab,
+                            onSelect = { tab ->
+                                focus.clearFocus()
+                                vm.selectTab(tab)
+                            },
+                        )
                     }
                 }
             }
         }
 
+        if (home.accountOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { vm.closeAccount() },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                AccountInfoSheet(
+                    serverUrl = vm.serverBase,
+                    regionName = vm.region.name,
+                    onClose = { vm.closeAccount() },
+                )
+            }
+        }
+
         SnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 72.dp),
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 84.dp),
         )
     }
 }

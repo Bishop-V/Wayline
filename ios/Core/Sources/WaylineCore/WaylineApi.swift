@@ -85,6 +85,20 @@ struct OfflineAssets: Decodable {
     var files: [String]?
 }
 
+struct PlaceSummaryDto: Decodable {
+    var id: String?
+    var name: String?
+    var kind: String?
+    var lat: Double?
+    var lon: Double?
+    var area: String?
+    var address: String?
+}
+
+struct PlacesInAreaResponse: Decodable {
+    var places: [PlaceSummaryDto]?
+}
+
 /// Talks to a Wayline server: the same endpoints the web and Android apps use, relative to the site's address
 /// (for example https://example.org/wayline/). Every endpoint the app calls is in this file, so moving to the
 /// server's own API is a change here alone.
@@ -159,6 +173,50 @@ public final class WaylineApi: @unchecked Sendable {
               let lat = match.lat, let lon = match.lon
         else { return nil }
         return approximateMeters(point, LonLat(lon, lat)) <= 80 ? "\(number) \(street)" : nil
+    }
+
+    /// Notable places near `near` from open data. Tries `api/wayline/v1/places` first and falls back to
+    /// `api/v1/reverse-geocode` when the server does not serve v1 places yet.
+    public func nearbyPlaces(near: LonLat, limit: Int = 10) async throws -> [Place] {
+        let clampedLimit = min(max(limit, 1), 50)
+        let deltaLat = 0.015
+        let cosLat = max(0.2, cos(near.lat * .pi / 180.0))
+        let deltaLon = 0.015 / cosLat
+        let bbox = String(
+            format: "%.5f,%.5f,%.5f,%.5f",
+            near.lon - deltaLon,
+            near.lat - deltaLat,
+            near.lon + deltaLon,
+            near.lat + deltaLat
+        )
+        let unavailable = "Nearby places are unavailable right now."
+        let rawPlaces: [Place]
+        do {
+            let response: PlacesInAreaResponse = try await get(
+                "api/wayline/v1/places",
+                [("bbox", bbox), ("limit", String(clampedLimit))],
+                unavailable: unavailable
+            )
+            rawPlaces = (response.places ?? []).compactMap { dto in
+                guard let name = dto.name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let lat = dto.lat, let lon = dto.lon, lat.isFinite, lon.isFinite
+                else { return nil }
+                let id = (dto.id?.isEmpty == false) ? dto.id! : "nearby:\(name):\(lon):\(lat)"
+                let kind = (dto.kind?.isEmpty == false) ? dto.kind! : "place"
+                let area = dto.area.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                let address = dto.address.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0 == name ? nil : $0 }
+                return Place(id: id, name: name, point: LonLat(lon, lat), kind: kind, area: area, address: address)
+            }
+        } catch is WaylineError {
+            let matches: [GeocodeMatch] = try await get(
+                "api/v1/reverse-geocode",
+                [("place", near.toLatLonParam())],
+                unavailable: unavailable
+            )
+            rawPlaces = matches.compactMap { $0.toPlace() }
+        }
+        var seen = Set<String>()
+        return Array(rawPlaces.filter { seen.insert($0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).inserted }.prefix(clampedLimit))
     }
 
     /// Up to six ways to make the trip. Transit uses timetables; the other modes are street routes.
