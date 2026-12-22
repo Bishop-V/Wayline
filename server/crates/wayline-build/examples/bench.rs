@@ -398,12 +398,14 @@ fn run(store: &Path, index: &Path, towns: &[Town], count: usize) -> anyhow::Resu
         .collect();
     report("Nearest places within 500 m", times, found);
 
-    for (label, half) in [
-        ("Places in a small view (about 1 km)", 0.005),
-        ("Places in a medium view (about 10 km)", 0.05),
-        ("Places in a large view (about 200 km)", 1.0),
+    // The middle of the country, where the towns are far apart.
+    let between = [-20.0, -20.0];
+    for (label, half, [lon, lat]) in [
+        ("Places in a small view (about 1 km)", 0.005, big.point),
+        ("Places in a medium view (about 10 km)", 0.05, big.point),
+        ("Places in a large view (about 200 km)", 1.0, big.point),
+        ("Places in a large view between towns", 1.0, between),
     ] {
-        let [lon, lat] = big.point;
         let bounds = [lon - half, lat - half, lon + half, lat + half];
         let times = (0..ROUNDS)
             .map(|_| {

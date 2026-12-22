@@ -38,7 +38,8 @@ impl Stage for PlaceStore {
     }
 
     fn version(&self) -> u32 {
-        4
+        // 5: positions in an R*Tree too, so places in a view are found quickly.
+        5
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -201,6 +202,9 @@ async fn write_store(
         address_count += 1;
     }
     transaction.commit().await?;
+    sqlx::query(wayline_places::STORE_FILL_RTREE)
+        .execute(&mut connection)
+        .await?;
 
     // A number from the places module, not outside text, so it is safe in the statement.
     sqlx::query(sqlx::AssertSqlSafe(format!(

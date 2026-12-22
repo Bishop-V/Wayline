@@ -25,7 +25,9 @@ use sqlx::{
 };
 use tower::ServiceExt as _;
 use wayline_kit::{Module as _, Release, Shared};
-use wayline_places::{Config, PlaceStore, Places, STORE_SCHEMA, STORE_SCHEMA_VERSION};
+use wayline_places::{
+    Config, PlaceStore, Places, STORE_FILL_RTREE, STORE_SCHEMA, STORE_SCHEMA_VERSION,
+};
 
 const PORTUGAL: &str = "[[[[-9.5,36.9],[-6.2,36.9],[-6.2,42.2],[-9.5,42.2],[-9.5,36.9]]]]";
 const LISBON: &str = "[[[[-9.25,38.69],[-9.09,38.69],[-9.09,38.8],[-9.25,38.8],[-9.25,38.69]]]]";
@@ -150,6 +152,10 @@ async fn write_store(name: &str, version: i64) -> PathBuf {
         .await
         .expect("a place");
     }
+    sqlx::query(STORE_FILL_RTREE)
+        .execute(&mut store)
+        .await
+        .expect("the positions");
     // The version is a number this test chose, not outside text.
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "PRAGMA user_version = {version}"
@@ -684,6 +690,21 @@ async fn places_in_a_box_come_nearest_its_middle_first() {
     let (_, _, body) = get(&app, "/places?bbox=150.5,-34.5,152,-33&kind=park&limit=1").await;
     assert_eq!(body["places"][0]["id"], "osm:way:20");
     assert!(body["places"][0].get("cuisine").is_none());
+
+    // A store built before the positions had their own table answers the same.
+    let mut older = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&store))
+        .await
+        .expect("the store");
+    sqlx::query("DROP TABLE places_rtree")
+        .execute(&mut older)
+        .await
+        .expect("dropped");
+    older.close().await.expect("closed");
+    let older = crate::app(&store).await;
+    let (_, _, body) = get(&older, "/places?bbox=-9.2,38.7,-9.1,38.8").await;
+    assert_eq!(body["places"][0]["id"], "osm:node:10");
+    let (_, _, body) = get(&older, "/places?bbox=150.5,-34.5,152,-33&kind=park&limit=1").await;
+    assert_eq!(body["places"][0]["id"], "osm:way:20");
 
     for bad in [
         "/places",

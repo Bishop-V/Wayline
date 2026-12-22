@@ -1,0 +1,13 @@
+cargo::rerun-if-changed=opening-hours/data/holidays_public.global.txt
+cargo::rustc-env=HOLIDAYS_PUBLIC_GLOBAL_FILE=/home/claude/wayline/server/target-old/release/build/opening-hours-257b8f8502157d33/out/holidays_public.global.bin
+cargo::rustc-env=HOLIDAYS_PUBLIC_GLOBAL_REGIONS=AD,AL,AM,AR,AT,AU,AX,BA,BB,BD,BE,BG,BJ,BO,BR,BS,BW,BY,BZ,CA,CD,CG,CH,CL,CN,CO,CR,CU,CY,CZ,DE,DK,DO,EC,EE,EG,ES,FI,FO,FR,GA,GB,GD,GE,GG,GH,GI,GL,GM,GR,GT,GY,HK,HN,HR,HT,HU,ID,IE,IM,IS,IT,JE,JM,JP,KE,KR,KZ,LI,LS,LT,LU,LV,MA,MC,MD,ME,MG,MK,MN,MS,MT,MX,MZ,NA,NE,NG,NI,NL,NO,NZ,PA,PE,PG,PH,PL,PR,PT,PY,RO,RS,RU,SC,SE,SG,SI,SJ,SK,SM,SR,SV,TN,TR,UA,UG,US,UY,VA,VE,VN,ZA,ZW
+cargo::rerun-if-changed=opening-hours/data/holidays_public.regional.txt
+cargo::rustc-env=HOLIDAYS_PUBLIC_REGIONAL_FILE=/home/claude/wayline/server/target-old/release/build/opening-hours-257b8f8502157d33/out/holidays_public.regional.bin
+cargo::rustc-env=HOLIDAYS_PUBLIC_REGIONAL_REGIONS=AU,BA,BR,CA,CH,CL,DE,ES,GB,IT,NZ,PT,US
+cargo::rerun-if-changed=opening-hours/data/holidays_school.global.txt
+cargo::rustc-env=HOLIDAYS_SCHOOL_GLOBAL_FILE=/home/claude/wayline/server/target-old/release/build/opening-hours-257b8f8502157d33/out/holidays_school.global.bin
+cargo::rustc-env=HOLIDAYS_SCHOOL_GLOBAL_REGIONS=DK,GL,IE,MX,NL
+cargo::rerun-if-changed=opening-hours/data/holidays_school.regional.txt
+cargo::rustc-env=HOLIDAYS_SCHOOL_REGIONAL_FILE=/home/claude/wayline/server/target-old/release/build/opening-hours-257b8f8502157d33/out/holidays_school.regional.bin
+cargo::rustc-env=HOLIDAYS_SCHOOL_REGIONAL_REGIONS=AT,US
+cargo::rerun-if-changed=opening-hours/build.rs

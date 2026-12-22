@@ -2,7 +2,10 @@
 //! module answers from. The format is defined here, beside its reader, and the build writes it
 //! with [`STORE_SCHEMA`] and [`STORE_SCHEMA_VERSION`], so the two can't drift apart.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+};
 
 use anyhow::Context as _;
 use sqlx::{
@@ -41,6 +44,9 @@ pub const STORE_SCHEMA: &[&str] = &[
     "CREATE INDEX places_by_kind ON places(kind)",
     "CREATE INDEX places_by_position ON places(lat, lon)",
     "CREATE INDEX places_by_wikidata ON places(wikidata) WHERE wikidata IS NOT NULL",
+    // Each place's position in an R*Tree, by the places table's rowid, so a box finds its places
+    // without reading a whole band of latitude. The build fills it with [`STORE_FILL_RTREE`].
+    "CREATE VIRTUAL TABLE places_rtree USING rtree(id, west, east, south, north)",
     "CREATE TABLE areas (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -68,6 +74,19 @@ pub const STORE_SCHEMA: &[&str] = &[
     "CREATE INDEX addresses_by_position ON addresses(lat, lon)",
     "CREATE INDEX addresses_by_street ON addresses(street, house_number)",
 ];
+
+/// The first window `places_in` looks in, in degrees of latitude from the view's middle.
+const START_REACH: f64 = 0.002;
+
+/// Whether a view is small enough to read through the plain index: a few times `START_REACH`
+/// across, about a kilometre.
+fn small([west, south, east, north]: [f64; 4]) -> bool {
+    let squeeze = ((south + north) / 2.0).to_radians().cos().abs();
+    (north - south).max((east - west) * squeeze) <= 8.0 * START_REACH
+}
+
+/// Fills `places_rtree` from `places`, once every place is in.
+pub const STORE_FILL_RTREE: &str = "INSERT INTO places_rtree (id, west, east, south, north) SELECT rowid, lon, lon, lat, lat FROM places";
 
 /// Ids are `osm:` and a type and number; anything much longer is not an id.
 const LONGEST_ID: usize = 64;
@@ -122,10 +141,20 @@ pub struct StoredArea {
     pub outline: Option<Coverage>,
 }
 
+/// A place found near the middle of a view: its row in `places` and its position.
+#[derive(Debug, Clone, Copy)]
+struct Near {
+    row: i64,
+    lon: f64,
+    lat: f64,
+}
+
 /// An open place store.
 #[derive(Debug, Clone)]
 pub struct PlaceStore {
     pool: SqlitePool,
+    /// Whether the store has `places_rtree`. Stores built before it answer boxes without it.
+    rtree: bool,
 }
 
 impl PlaceStore {
@@ -158,7 +187,14 @@ impl PlaceStore {
                 path.display()
             );
         }
-        Ok(Self { pool })
+        let rtree = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'places_rtree'",
+        )
+        .fetch_one(&pool)
+        .await
+        .context("reading the place store's tables")?
+            > 0;
+        Ok(Self { pool, rtree })
     }
 
     /// Whether the store still answers.
@@ -230,6 +266,175 @@ impl PlaceStore {
         kinds: &[String],
         limit: usize,
     ) -> anyhow::Result<(Vec<StoredSummary>, bool)> {
+        let nearest = if self.rtree && !small(bounds) {
+            self.nearest_rows(bounds, kinds, limit).await?
+        } else {
+            None
+        };
+        let (rows, more) = if let Some(nearest) = nearest {
+            let more = nearest.len() > limit;
+            let rows = self
+                .summary_rows(nearest.iter().take(limit).map(|near| near.row))
+                .await?;
+            (rows, more)
+        } else {
+            // A small view's band of latitude holds few places, so the plain index is quicker;
+            // so it is when the nearest places reach across most of the view, and a store
+            // built before `places_rtree` has only that.
+            let mut rows = self.summary_rows_in(bounds, kinds, limit).await?;
+            let more = rows.len() > limit;
+            rows.truncate(limit);
+            (rows, more)
+        };
+        #[derive(serde::Deserialize)]
+        struct SummaryTags {
+            opening_hours: Option<String>,
+            cuisine: Option<String>,
+        }
+        let non_empty = |value: Option<String>| {
+            value
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty())
+        };
+        let mut places = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let tags: SummaryTags = json(row, "tags")?;
+            let opening_hours = non_empty(tags.opening_hours);
+            let cuisine = non_empty(tags.cuisine);
+            places.push(StoredSummary {
+                id: row.try_get("id")?,
+                name: row.try_get("name")?,
+                kind: row.try_get("kind")?,
+                lat: row.try_get("lat")?,
+                lon: row.try_get("lon")?,
+                opening_hours,
+                cuisine: list(cuisine.as_deref()),
+                wikidata: row.try_get("wikidata")?,
+            });
+        }
+        Ok((places, more))
+    }
+
+    /// The `limit + 1` places in `bounds` nearest its middle, found through `places_rtree`:
+    /// it looks in a small window around the middle first and widens it until the places it
+    /// found are certain to be the nearest, so a large view reads only the places near its
+    /// middle instead of every place in it. `None` when the window would have to cover a
+    /// quarter of the view or more, where reading the whole view is quicker.
+    async fn nearest_rows(
+        &self,
+        bounds: [f64; 4],
+        kinds: &[String],
+        limit: usize,
+    ) -> anyhow::Result<Option<Vec<Near>>> {
+        let [west, south, east, north] = bounds;
+        let (lon, lat) = ((west + east) / 2.0, (south + north) / 2.0);
+        // Distances are in degrees of latitude, with longitude scaled as `places_in` sorts.
+        let squeeze = lat.to_radians().cos().abs().max(1e-6);
+        // About 200 m: in a dense town that already holds a page of places.
+        let mut reach = START_REACH;
+        loop {
+            let window = [
+                west.max(lon - reach / squeeze),
+                south.max(lat - reach),
+                east.min(lon + reach / squeeze),
+                north.min(lat + reach),
+            ];
+            let area = |[w, s, e, n]: [f64; 4]| (e - w) * (n - s);
+            if area(window) * 4.0 >= area(bounds) {
+                return Ok(None);
+            }
+            let rows = self.rows_in(bounds, window, kinds, limit).await?;
+            match rows.get(limit) {
+                // Every place nearer than the one past the limit is within `reach` of the
+                // middle, so inside the window: these are the nearest.
+                Some(last) => {
+                    let distance = ((last.lon - lon) * squeeze).hypot(last.lat - lat);
+                    if distance <= reach {
+                        return Ok(Some(rows));
+                    }
+                    reach = distance.max(reach * 2.0);
+                }
+                // Too few: widen as far as their density says a page needs, and a bit more.
+                None => {
+                    let found = u32::try_from(rows.len()).unwrap_or(u32::MAX).max(1);
+                    let wanted = u32::try_from(limit + 1).unwrap_or(u32::MAX);
+                    let grow = (f64::from(wanted) / f64::from(found)).sqrt() * 1.25;
+                    reach *= grow.clamp(2.0, 16.0);
+                }
+            }
+        }
+    }
+
+    /// Up to `limit + 1` places in `window` (inside `bounds`) of the given kinds, nearest the
+    /// middle of `bounds` first, as their row and position, found through `places_rtree`.
+    async fn rows_in(
+        &self,
+        bounds: [f64; 4],
+        window: [f64; 4],
+        kinds: &[String],
+        limit: usize,
+    ) -> anyhow::Result<Vec<Near>> {
+        let [west, south, east, north] = bounds;
+        let (lon, lat) = ((west + east) / 2.0, (south + north) / 2.0);
+        // Degrees of longitude shrink toward the poles; weigh them so "nearest" means metres.
+        let scale = lat.to_radians().cos().powi(2);
+        let kind_filter = if kinds.is_empty() {
+            String::new()
+        } else {
+            format!(" AND kind IN ({})", vec!["?"; kinds.len()].join(", "))
+        };
+        let [window_west, window_south, window_east, window_north] = window;
+        // The R*Tree narrows the box; it rounds positions outward, so the exact test follows.
+        // Only placeholders are put into the text; every value is bound.
+        let text = format!(
+            "SELECT places.rowid AS row, lon, lat
+             FROM places_rtree JOIN places ON places.rowid = places_rtree.id
+             WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+               AND places_rtree.west <= ? AND places_rtree.east >= ?
+               AND places_rtree.south <= ? AND places_rtree.north >= ?{kind_filter}
+             ORDER BY (lon - ?) * (lon - ?) * ? + (lat - ?) * (lat - ?), places.id
+             LIMIT ?"
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(text))
+            .bind(window_south)
+            .bind(window_north)
+            .bind(window_west)
+            .bind(window_east)
+            .bind(window_east)
+            .bind(window_west)
+            .bind(window_north)
+            .bind(window_south);
+        for kind in kinds {
+            query = query.bind(kind);
+        }
+        let rows = query
+            .bind(lon)
+            .bind(lon)
+            .bind(scale)
+            .bind(lat)
+            .bind(lat)
+            .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(Near {
+                    row: row.try_get("row")?,
+                    lon: row.try_get("lon")?,
+                    lat: row.try_get("lat")?,
+                })
+            })
+            .collect()
+    }
+
+    /// The columns a summary needs for up to `limit + 1` places in `bounds`, nearest its middle
+    /// first, read through the index on latitude and longitude.
+    async fn summary_rows_in(
+        &self,
+        bounds: [f64; 4],
+        kinds: &[String],
+        limit: usize,
+    ) -> anyhow::Result<Vec<SqliteRow>> {
         let [west, south, east, north] = bounds;
         let (lon, lat) = ((west + east) / 2.0, (south + north) / 2.0);
         // Degrees of longitude shrink toward the poles; weigh them so "nearest" means metres.
@@ -254,7 +459,7 @@ impl PlaceStore {
         for kind in kinds {
             query = query.bind(kind);
         }
-        let rows = query
+        Ok(query
             .bind(lon)
             .bind(lon)
             .bind(scale)
@@ -262,35 +467,33 @@ impl PlaceStore {
             .bind(lat)
             .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
             .fetch_all(&self.pool)
-            .await?;
-        let more = rows.len() > limit;
-        #[derive(serde::Deserialize)]
-        struct SummaryTags {
-            opening_hours: Option<String>,
-            cuisine: Option<String>,
+            .await?)
+    }
+
+    /// The columns a summary needs for these rows, in the order given.
+    async fn summary_rows(
+        &self,
+        rows: impl Iterator<Item = i64>,
+    ) -> anyhow::Result<Vec<SqliteRow>> {
+        let order: Vec<i64> = rows.collect();
+        if order.is_empty() {
+            return Ok(Vec::new());
         }
-        let non_empty = |value: Option<String>| {
-            value
-                .map(|text| text.trim().to_owned())
-                .filter(|text| !text.is_empty())
-        };
-        let mut places = Vec::with_capacity(rows.len().min(limit));
-        for row in rows.iter().take(limit) {
-            let tags: SummaryTags = json(row, "tags")?;
-            let opening_hours = non_empty(tags.opening_hours);
-            let cuisine = non_empty(tags.cuisine);
-            places.push(StoredSummary {
-                id: row.try_get("id")?,
-                name: row.try_get("name")?,
-                kind: row.try_get("kind")?,
-                lat: row.try_get("lat")?,
-                lon: row.try_get("lon")?,
-                opening_hours,
-                cuisine: list(cuisine.as_deref()),
-                wikidata: row.try_get("wikidata")?,
-            });
+        // Only placeholders are put into the text; every value is bound.
+        let text = format!(
+            "SELECT rowid AS row, id, name, kind, lon, lat, wikidata, tags FROM places
+             WHERE rowid IN ({})",
+            vec!["?"; order.len()].join(", ")
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(text));
+        for row in &order {
+            query = query.bind(row);
         }
-        Ok((places, more))
+        let mut found: HashMap<i64, SqliteRow> = HashMap::new();
+        for row in query.fetch_all(&self.pool).await? {
+            found.insert(row.try_get("row")?, row);
+        }
+        Ok(order.iter().filter_map(|row| found.remove(row)).collect())
     }
 
     /// The area with this id, with its outline unless `outline` is false, or `None` when the

@@ -20,7 +20,9 @@ use wayline_kit::{Module, Readiness, Release, Shared};
 use wayline_model::Source;
 
 pub use config::Config;
-pub use store::{PlaceStore, STORE_SCHEMA, STORE_SCHEMA_VERSION, StoredArea, StoredPlace};
+pub use store::{
+    PlaceStore, STORE_FILL_RTREE, STORE_SCHEMA, STORE_SCHEMA_VERSION, StoredArea, StoredPlace,
+};
 
 /// The `places` module, built once from its settings section.
 pub struct Places {
