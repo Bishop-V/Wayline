@@ -14,8 +14,7 @@ import { setupLiveTransit } from './live-transit';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
-import { createContextMenu, watchMapMenuGestures } from './map-context-menu';
-import type { MenuItem } from './map-context-menu';
+import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
 import { setupMapLayers } from './map-layers-ui';
 import { matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
@@ -1200,29 +1199,28 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
   const place = map.placeAt(x, y);
   const spot = place ?? pin(point);
   const coordinates = formatCoordinates(point);
-  const items: MenuItem[] = [
-    { label: coordinates, className: 'map-context-coordinates', title: 'Copy coordinates',
-      run: () => { void copyToClipboard(coordinates, 'Copy these coordinates', document.createElement('button')); } },
-    { label: 'Share this location', run: () => { share(place ?? pin(point)); } },
-    { label: 'Directions from here', run: () => directionsFrom(spot) },
-    { label: 'Directions to here', run: () => directionsToHere(spot) },
-    { label: 'What’s here?', run: () => {
+  const items = mapMenuItems(point, coordinates, spot, place, {
+    copyCoordinates: (text) => { void copyToClipboard(text, 'Copy these coordinates', document.createElement('button')); },
+    share,
+    directionsFrom,
+    directionsTo: directionsToHere,
+    whatsHere: (at, under) => {
       stopMeasuring();
-      if (place) clickMap(place.point, place);
-      else showDroppedPin(pin(point), false);
-    } },
-    { label: 'Search nearby', run: () => searchNearbySpot(place ?? pin(point, 'this spot')) },
-    { label: 'Print', run: () => { void printMap(); } },
-    { label: 'Add a missing place', run: () => addMissingPlaceAt(point) },
-    ...(fullEditorEnabled ? [{ label: 'Edit the map here', run: () => openMapEditor(point) }] : []),
-    { label: 'Report a data problem', run: () => reportProblem(point, place) },
-    ...(measurePanel.hidden
-      ? [{ label: 'Measure distance', run: () => startMeasuring(point) }]
-      : [
-          { label: 'Distance to here', run: () => { measureClosed = false; measurePoints = [...measurePoints, point]; drawMeasure(); } },
-          { label: 'Clear measurement', run: () => stopMeasuring(true) },
-        ]),
-  ];
+      if (under) clickMap(under.point, under);
+      else showDroppedPin(pin(at), false);
+    },
+    searchNearby: (at) => searchNearbySpot(place ? at : pin(point, 'this spot')),
+    print: () => { void printMap(); },
+    addPlace: addMissingPlaceAt,
+    ...(fullEditorEnabled ? { editMap: (at: Point) => openMapEditor(at) } : {}),
+    reportProblem,
+    measure: measurePanel.hidden
+      ? { start: (at: Point) => startMeasuring(at) }
+      : {
+          extend: (at: Point) => { measureClosed = false; measurePoints = [...measurePoints, at]; drawMeasure(); },
+          clear: () => stopMeasuring(true),
+        },
+  });
   const { left, top } = byId('map').getBoundingClientRect();
   contextMenu.open(items, { clientX: left + x, clientY: top + y }, keyboard);
 }
@@ -2073,7 +2071,16 @@ async function sharedStop(stop: Exclude<LinkStop, { here: true }>) {
 }
 function setEndpoint(side: Endpoint, place: Place) {
   endpoints[side] = place;
-  routeInputs[side].value = place.kind === 'Coordinates' && place.name === 'Dropped pin' ? formatPoint(place.point) : place.name;
+  const dropped = place.kind === 'Coordinates' && place.name === 'Dropped pin';
+  routeInputs[side].value = dropped ? formatPoint(place.point) : place.name;
+  // A stop on an empty spot shows its coordinates, then the nearest address once the lookup finds one.
+  if (dropped) {
+    void nearbyAddress(place.point, AbortSignal.timeout(8000)).then((address) => {
+      if (!address || endpoints[side] !== place) return;
+      endpoints[side] = { ...place, name: address };
+      routeInputs[side].value = address;
+    }).catch(() => {});
+  }
 }
 function directionsTo(place: Place) {
   void openDirections(place);

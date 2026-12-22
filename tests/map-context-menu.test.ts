@@ -155,3 +155,59 @@ test('a tall context menu opened near mid-screen clamps near the pointer instead
   menu.close();
 });
 
+
+test('a right-click opens the menu where it was clicked, even with the map focused and no press seen first', () => {
+  const map = win.document.createElement('div');
+  map.tabIndex = 0;
+  win.document.body.append(map);
+  map.focus();
+  map.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+  Object.defineProperty(map, 'clientWidth', { value: 800 });
+  Object.defineProperty(map, 'clientHeight', { value: 600 });
+  const requests: { x: number; y: number; keyboard: boolean }[] = [];
+  const stop = menus.watchMapMenuGestures(map as unknown as HTMLElement, (request) => requests.push(request));
+  // A pointer's contextmenu goes where the pointer is, not to the middle of the map, where a picked place sits.
+  map.dispatchEvent(new win.PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'mouse', button: 2, clientX: 120, clientY: 90 }));
+  assert.deepEqual(requests.at(-1), { x: 120, y: 90, keyboard: false });
+  // An older browser's mouse event with the right button is a pointer too.
+  map.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 300, clientY: 40 }));
+  assert.deepEqual(requests.at(-1), { x: 300, y: 40, keyboard: false });
+  // The menu key has no pointer type, so the menu opens at the middle of the map.
+  map.dispatchEvent(new win.PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: '', clientX: 5, clientY: 5 }));
+  assert.deepEqual(requests.at(-1), { x: 400, y: 300, keyboard: true });
+  stop();
+});
+
+test('every item in the map menu acts on the spot that was clicked', () => {
+  const point: [number, number] = [-114.11, 51.079];
+  const spot = { id: 'pin:-114.110000,51.079000', name: 'Dropped pin', point, kind: 'Coordinates' };
+  const calls: [string, unknown][] = [];
+  const record = (name: string) => (value?: unknown) => { calls.push([name, value]); };
+  const actions = {
+    copyCoordinates: record('copy'), share: record('share'), directionsFrom: record('from'), directionsTo: record('to'),
+    whatsHere: record('whatsHere'), searchNearby: record('nearby'), print: record('print'), addPlace: record('add'),
+    editMap: record('edit'), reportProblem: record('report'), measure: { start: record('measure') },
+  };
+  const items = menus.mapMenuItems(point, '51.079000, -114.110000', spot, undefined, actions);
+  for (const item of items) item.run();
+  assert.deepEqual(calls, [
+    ['copy', '51.079000, -114.110000'], ['share', spot], ['from', spot], ['to', spot], ['whatsHere', point], ['nearby', spot],
+    ['print', undefined], ['add', point], ['edit', point], ['report', point], ['measure', point],
+  ]);
+
+  // With a measurement open, the last items add this spot to it or clear it.
+  calls.length = 0;
+  const measuring = menus.mapMenuItems(point, '', spot, undefined, { ...actions, measure: { extend: record('extend'), clear: record('clear') } });
+  measuring.at(-2)!.run();
+  measuring.at(-1)!.run();
+  assert.deepEqual(calls, [['extend', point], ['clear', undefined]]);
+  assert.deepEqual(measuring.slice(-2).map(({ label }) => label), ['Distance to here', 'Clear measurement']);
+
+  // On a place, the place stands in for the spot.
+  calls.length = 0;
+  const cafe = { id: 'nodes:2', name: 'Corner Café', point: [-114.07, 51.05] as [number, number], kind: 'cafe' };
+  const onPlace = menus.mapMenuItems(point, '', cafe, cafe, actions);
+  onPlace.find(({ label }) => label === 'Directions from here')!.run();
+  onPlace.find(({ label }) => label === 'Report a data problem')!.run();
+  assert.deepEqual(calls, [['from', cafe], ['report', point]]);
+});

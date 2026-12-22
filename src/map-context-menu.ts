@@ -1,7 +1,51 @@
 // The map's right-click menu (long press on touch screens), laid out like Google Maps' menu.
 
+import type { Place, Point } from './places';
+
 export type MenuItem = { label: string; run: () => void; className?: string; title?: string };
 export type MenuRequest = { x: number; y: number; keyboard: boolean };
+
+/** What the map's menu items do, each given the spot that was right-clicked. */
+export type MapMenuActions = {
+  copyCoordinates(text: string): void;
+  share(spot: Place): void;
+  directionsFrom(spot: Place): void;
+  directionsTo(spot: Place): void;
+  whatsHere(point: Point, place?: Place): void;
+  searchNearby(spot: Place): void;
+  print(): void;
+  addPlace(point: Point): void;
+  editMap?(point: Point): void;
+  reportProblem(point: Point, place?: Place): void;
+  /** Starts measuring here, or adds this spot to the measurement that is open. */
+  measure: { start(point: Point): void } | { extend(point: Point): void; clear(): void };
+};
+
+/**
+ * The map's menu for one right-click, as on Google Maps. Every item acts on the spot that was clicked: the place
+ * under the pointer when there is one, otherwise `spot`, a dropped pin at `point`.
+ */
+export function mapMenuItems(point: Point, coordinates: string, spot: Place, place: Place | undefined, actions: MapMenuActions): MenuItem[] {
+  const { measure } = actions;
+  return [
+    { label: coordinates, className: 'map-context-coordinates', title: 'Copy coordinates', run: () => actions.copyCoordinates(coordinates) },
+    { label: 'Share this location', run: () => actions.share(spot) },
+    { label: 'Directions from here', run: () => actions.directionsFrom(spot) },
+    { label: 'Directions to here', run: () => actions.directionsTo(spot) },
+    { label: 'What’s here?', run: () => actions.whatsHere(point, place) },
+    { label: 'Search nearby', run: () => actions.searchNearby(spot) },
+    { label: 'Print', run: () => actions.print() },
+    { label: 'Add a missing place', run: () => actions.addPlace(point) },
+    ...(actions.editMap ? [{ label: 'Edit the map here', run: () => actions.editMap!(point) }] : []),
+    { label: 'Report a data problem', run: () => actions.reportProblem(point, place) },
+    ...('start' in measure
+      ? [{ label: 'Measure distance', run: () => measure.start(point) }]
+      : [
+          { label: 'Distance to here', run: () => measure.extend(point) },
+          { label: 'Clear measurement', run: () => measure.clear() },
+        ]),
+  ];
+}
 
 const longPressMs = 550;
 const longPressSlop = 10;
@@ -129,6 +173,13 @@ export function watchMapMenuGestures(container: HTMLElement, open: (request: Men
     longPressAt = performance.now();
     open({ x: container.clientWidth / 2, y: container.clientHeight / 2, keyboard: true });
   };
+  const fromKeyboardKey = (event: MouseEvent) => {
+    // Browsers that send contextmenu as a pointer event give the menu key no pointer type.
+    if ('pointerType' in event && typeof event.pointerType === 'string') return event.pointerType === '';
+    // Older ones send a mouse event: a right button press, or one just before, is the pointer.
+    return event.button !== 2 && performance.now() - pointerAt > 1000
+      && Boolean(document.activeElement && container.contains(document.activeElement));
+  };
   const contextMenu = (event: MouseEvent) => {
     event.preventDefault();
     // Android also sends contextmenu during a long press; one menu is enough.
@@ -140,8 +191,9 @@ export function watchMapMenuGestures(container: HTMLElement, open: (request: Men
       open({ ...local(x, y), keyboard: false });
       return;
     }
-    // The keyboard's menu key sends a contextmenu with no press before it: use the middle of the map.
-    if (performance.now() - pointerAt > 1000 && document.activeElement && container.contains(document.activeElement)) fromKeyboard();
+    // The keyboard's menu key has no pointer, so the menu opens at the middle of the map. Anything else opens where
+    // it was clicked, never at the middle, which after picking a place is that place.
+    if (fromKeyboardKey(event)) fromKeyboard();
     else open({ ...local(event.clientX, event.clientY), keyboard: false });
   };
   const down = (event: PointerEvent) => {
@@ -169,7 +221,7 @@ export function watchMapMenuGestures(container: HTMLElement, open: (request: Men
     }
   };
   container.addEventListener('contextmenu', contextMenu);
-  container.addEventListener('pointerdown', down, { passive: true });
+  container.addEventListener('pointerdown', down, { passive: true, capture: true });
   container.addEventListener('pointermove', move, { passive: true });
   container.addEventListener('pointerup', up);
   container.addEventListener('pointercancel', cancel);
@@ -177,7 +229,7 @@ export function watchMapMenuGestures(container: HTMLElement, open: (request: Men
   return () => {
     cancel();
     container.removeEventListener('contextmenu', contextMenu);
-    container.removeEventListener('pointerdown', down);
+    container.removeEventListener('pointerdown', down, { capture: true });
     container.removeEventListener('pointermove', move);
     container.removeEventListener('pointerup', up);
     container.removeEventListener('pointercancel', cancel);
