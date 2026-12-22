@@ -32,9 +32,12 @@ for (const [digit, letters] of Object.entries({ 2: 'ABC', 3: 'DEF', 4: 'GHI', 5:
   for (const letter of letters) keypad[letter] = digit;
 }
 
-/** Splits an extension off the end, like "x123", "ext. 123" or "extension 123". */
+/**
+ * Splits an extension off the end, like "x123", "ext. 123" or "extension 123". The marker can't follow a letter, so the
+ * X in a phoneword such as 1-800-BOX1234 stays part of the number.
+ */
 function splitExtension(text: string): [number: string, extension?: string] {
-  const match = /^(.*?\d.*?)[\s,]*(?:x|ext\.?|extension|#)\s*(\d{1,7})$/i.exec(text);
+  const match = /^(.*?\d.*?)[\s,]*(?<![a-z])(?:x|ext\.?|extension|#)\s*(\d{1,7})$/i.exec(text);
   return match ? [match[1], match[2]] : [text];
 }
 

@@ -97,3 +97,8 @@ test('the full editor flags phone numbers it can’t save in the local format', 
   // An odd number that was already there and wasn't edited is left for its own mappers.
   assert.deepEqual(phoneProblems(node({ phone: '12345' }), { phone: '12345' }, places.paris), []);
 });
+
+test('an X inside a phoneword is part of the number, not an extension', () => {
+  assert.deepEqual(normalizePhone('1-800-BOX1234', 'US'), { value: '+1-800-269-1234' });
+  assert.deepEqual(normalizePhone('604-873-7000x123', 'CA'), { value: '+1-604-873-7000 ext. 123' });
+});
