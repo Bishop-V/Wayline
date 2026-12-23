@@ -36,6 +36,23 @@ test('a place page shows its photo at the top', async ({ page }) => {
   expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
 });
 
+test('Add photo leads to the upload page on Commons when the site has no Wikimedia app', async ({ page }, testInfo) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  const add = detail.getByRole('button', { name: 'Add photo' });
+  await add.scrollIntoViewIfNeeded();
+  await add.click();
+  const dialog = page.getByRole('dialog', { name: 'Add a photo of Harbour Light Cafe' });
+  await expect(dialog).toContainText('uploaded on Wikimedia Commons');
+  const link = dialog.getByRole('link', { name: 'Continue to Commons' });
+  await expect(link).toHaveAttribute('href', /^https:\/\/commons\.wikimedia\.org\/wiki\/Special:UploadWizard\?caption=Harbour\+Light\+Cafe&/);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await page.screenshot({ path: testInfo.outputPath('add-photo.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(add).toBeFocused();
+});
+
 test('reviews show a picture, stars and the date, with their source behind an info button', async ({ page }, testInfo) => {
   const by = { license: 'CC-BY-4.0', issued: '2026-12-15T12:00:00Z' };
   await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/reviews(\?|$)/, (route) => route.fulfill({
