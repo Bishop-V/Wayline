@@ -63,6 +63,7 @@ beforeEach(async () => {
 const install = (id: string, progress = () => {}, signal = new AbortController().signal) => store.installPack(id, progress, signal);
 const names = async () => (await store.installedPacks()).map(({ name }) => name).sort();
 const text = (tile?: { data: ArrayBuffer }) => tile && new TextDecoder().decode(tile.data);
+const savedText = async (tile: readonly [number, number, number]) => text((await map.savedTile(...tile)).tile);
 
 test('two areas in different countries are kept side by side, and share their fonts', async () => {
   await install('nairobi');
@@ -72,14 +73,14 @@ test('two areas in different countries are kept side by side, and share their fo
   const later = web.asked.slice(first);
   assert.equal(later.filter((path) => path.startsWith('packs/files/')).length, 1, 'only the second map');
   assert.ok(!later.some((path) => path.startsWith('assets/')), 'the app is saved once');
-  assert.equal(text(await map.savedTile(...nairobiTile)), 'Nairobi');
-  assert.equal(text(await map.savedTile(...bernTile)), 'Bern');
-  assert.equal(await map.savedTile(8, 0, 0), undefined, 'and nothing for the rest of the world');
+  assert.equal(await savedText(nairobiTile), 'Nairobi');
+  assert.equal(await savedText(bernTile), 'Bern');
+  assert.equal(await savedText([8, 0, 0]), undefined, 'and nothing for the rest of the world');
 
   await store.removePack('nairobi');
   assert.deepEqual(await names(), ['Bern']);
-  assert.equal(await map.savedTile(...nairobiTile), undefined);
-  assert.equal(text(await map.savedTile(...bernTile)), 'Bern', 'the other area stays whole');
+  assert.equal(await savedText(nairobiTile), undefined);
+  assert.equal(await savedText(bernTile), 'Bern', 'the other area stays whole');
   assert.equal(worker.unregistered, 0);
   await store.removePack('bern');
   assert.deepEqual(await caches.keys(), [], 'nothing is left behind');
@@ -100,14 +101,14 @@ test('an update that stops halfway keeps the version before it, and only fetches
   await assert.rejects(install('bern', () => {}, stop.signal));
   web.answer = undefined;
   assert.equal((await store.installedPacks())[0].version, old.version);
-  assert.equal(text(await map.savedTile(...bernTile)), 'Bern');
+  assert.equal(await savedText(bernTile), 'Bern');
 
   assert.equal(await store.downloadSize(update), newAssets.length, 'the map is here already');
   web.asked = [];
   await install('bern');
   assert.deepEqual(web.asked.filter((path) => path.startsWith('packs/files/')), ['packs/files/' + update.parts[1].file]);
   assert.equal((await store.installedPacks())[0].version, update.version);
-  assert.equal(text(await map.savedTile(...bernTile)), 'New Bern');
+  assert.equal(await savedText(bernTile), 'New Bern');
   const files = await caches.open('wayline-offline:/:files');
   assert.equal((await files.keys()).length, 1, 'the old map is gone');
 });
@@ -128,7 +129,7 @@ test('a download goes on from where the connection dropped', async () => {
   };
   await install('bern');
   assert.ok(web.asked.includes('packs/files/' + file + ' bytes=40-'), web.asked.join('\n'));
-  assert.equal(text(await map.savedTile(...bernTile)), 'Bern');
+  assert.equal(await savedText(bernTile), 'Bern');
 });
 
 test('a damaged file, a full device and a changed list are said plainly, and nothing is kept as an area', async () => {
@@ -159,7 +160,7 @@ test('the map reads the site first, and the saved areas when it can’t be reach
   const header = await started.getHeader();
   assert.deepEqual([header.maxZoom, header.minLon, header.maxLat], [14, bern[0], bern[3]]);
   assert.equal(text(await started.getZxy(...bernTile)), 'Bern');
-  await assert.rejects(started.getZxy(...nairobiTile), /fetch/, 'an area that isn’t here is a failure, not an empty sea');
+  assert.equal(await started.getZxy(...nairobiTile), undefined, 'elsewhere the map draws a wider tile');
 
   device.onLine = false;
   web.asked = [];
@@ -168,6 +169,10 @@ test('the map reads the site first, and the saved areas when it can’t be reach
 
   device.onLine = web.online = true;
   assert.equal(text(await started.getZxy(...bernTile)), 'online Bern', 'and it recovers');
+
+  await store.removePack('bern');
+  web.online = false;
+  await assert.rejects(new map.Basemap(url).getZxy(...bernTile), /fetch/, 'with nothing saved the map says it could not load');
 });
 
 /** Runs the worker as a browser would, and asks it for a path. */

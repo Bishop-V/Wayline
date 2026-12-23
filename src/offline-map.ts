@@ -22,15 +22,16 @@ export function tileBounds(z: number, x: number, y: number) {
   return [x / size * 360 - 180, latitude(y + 1), (x + 1) / size * 360 - 180, latitude(y)];
 }
 
-/** The tile from an area on this device, or nothing when no area reaches it. */
-export async function savedTile(z: number, x: number, y: number): Promise<RangeResponse | undefined> {
+/** The tile from the areas on this device. `found` is false when there are no areas to look in. */
+export async function savedTile(z: number, x: number, y: number): Promise<{ found: boolean; tile?: RangeResponse }> {
   const [west, south, east, north] = tileBounds(z, x, y);
-  for (const { bounds, map } of await savedMaps()) {
+  const maps = await savedMaps();
+  for (const { bounds, map } of maps) {
     if (bounds[0] > east || bounds[2] < west || bounds[1] > north || bounds[3] < south) continue;
     const tile = await map.getZxy(z, x, y).catch(() => undefined);
-    if (tile) return tile;
+    if (tile) return { found: true, tile };
   }
-  return undefined;
+  return { found: maps.length > 0 };
 }
 
 /** The site's basemap, with the areas on this device behind it. */
@@ -77,7 +78,12 @@ export class Basemap extends PMTiles {
     });
   }
 
-  override getZxy(z: number, x: number, y: number, signal?: AbortSignal): Promise<RangeResponse | undefined> {
-    return this.orSaved(() => super.getZxy(z, x, y, signal), () => savedTile(z, x, y), signal);
+  override async getZxy(z: number, x: number, y: number, signal?: AbortSignal): Promise<RangeResponse | undefined> {
+    // A tile that no saved area holds is missing, not broken: the map draws the nearest wider one in its place.
+    const { tile } = await this.orSaved(async () => ({ tile: await super.getZxy(z, x, y, signal) }), async () => {
+      const { found, tile } = await savedTile(z, x, y);
+      return found ? { tile } : undefined;
+    }, signal);
+    return tile;
   }
 }
