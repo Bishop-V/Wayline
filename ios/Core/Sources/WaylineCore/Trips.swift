@@ -25,6 +25,12 @@ public struct TripStop: Equatable, Sendable, Decodable {
 
     private enum CodingKeys: String, CodingKey { case name, lat, lon }
 
+    init(name: String, lat: Double, lon: Double) {
+        self.name = name
+        self.lat = lat
+        self.lon = lon
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         name = try values.decodeIfPresent(String.self, forKey: .name) ?? ""
@@ -64,13 +70,32 @@ public struct Leg: Equatable, Sendable, Decodable {
     }
 }
 
-/// One way to make a trip, as MOTIS plans it.
+/// One way to make a trip: a street route from MOTIS, or a transit trip from the server (see Transit.swift).
 public struct Journey: Equatable, Sendable, Decodable {
     public var duration: Double
     public var startTime: String
     public var endTime: String
     public var legs: [Leg]
     public var transfers: Int
+    /// The time zones where a transit trip starts and ends, when the planner knows them.
+    public var startTimeZone: String?
+    public var endTimeZone: String?
+    /// Whether Transitous planned the trip, which asks apps to credit it.
+    public var fromTransitous = false
+
+    init(
+        duration: Double, startTime: String, endTime: String, legs: [Leg], transfers: Int,
+        startTimeZone: String?, endTimeZone: String?, fromTransitous: Bool
+    ) {
+        self.duration = duration
+        self.startTime = startTime
+        self.endTime = endTime
+        self.legs = legs
+        self.transfers = transfers
+        self.startTimeZone = startTimeZone
+        self.endTimeZone = endTimeZone
+        self.fromTransitous = fromTransitous
+    }
 
     private enum CodingKeys: String, CodingKey { case duration, startTime, endTime, legs, transfers }
 
@@ -96,13 +121,11 @@ public struct Journey: Equatable, Sendable, Decodable {
 
 struct PlanResponse: Decodable {
     var direct: [Journey]
-    var itineraries: [Journey]
 
-    private enum CodingKeys: String, CodingKey { case direct, itineraries }
+    private enum CodingKeys: String, CodingKey { case direct }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         direct = try values.decodeIfPresent([Journey].self, forKey: .direct) ?? []
-        itineraries = try values.decodeIfPresent([Journey].self, forKey: .itineraries) ?? []
     }
 }

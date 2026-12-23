@@ -24,6 +24,18 @@ public enum Format {
         formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
     }
+
+    /// A trip's start and end, each on its own clock. Both zones are named when the clocks differ: "9:31 AM GMT – 12:57 PM GMT+1".
+    public static func tripTimes(start: Date, startZone: TimeZone, end: Date, endZone: TimeZone, locale: Locale = .current) -> String {
+        let differ = startZone.secondsFromGMT(for: end) != endZone.secondsFromGMT(for: end)
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = differ ? "h:mm a z" : "h:mm a"
+        formatter.timeZone = startZone
+        let from = formatter.string(from: start)
+        formatter.timeZone = endZone
+        return from + " – " + formatter.string(from: end)
+    }
 }
 
 /// Reads an ISO 8601 time with or without fractional seconds, as MOTIS and region.json write them.

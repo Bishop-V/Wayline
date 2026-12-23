@@ -25,4 +25,11 @@ object Format {
 
     fun clock(time: String, zone: ZoneId, locale: Locale = Locale.getDefault()): String =
         DateTimeFormatter.ofPattern("h:mm a", locale).withZone(zone).format(Instant.parse(time))
+
+    /** A trip's start and end, each on its own clock. Both zones are named when the clocks differ: "9:31 AM GMT – 12:57 PM CET". */
+    fun tripTimes(start: Instant, startZone: ZoneId, end: Instant, endZone: ZoneId, locale: Locale = Locale.getDefault()): String {
+        val differ = startZone.rules.getOffset(end) != endZone.rules.getOffset(end)
+        val clock = DateTimeFormatter.ofPattern(if (differ) "h:mm a z" else "h:mm a", locale)
+        return clock.withZone(startZone).format(start) + " – " + clock.withZone(endZone).format(end)
+    }
 }

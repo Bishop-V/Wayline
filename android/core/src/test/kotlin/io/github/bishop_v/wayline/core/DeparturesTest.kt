@@ -6,93 +6,82 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DeparturesTest {
-    @Test
-    fun queriesStopIdsDedupesAndSortsChronologically() = runBlocking {
+    private fun withServer(response: MockResponse, test: suspend (MockWebServer, WaylineApi) -> Unit) = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(
-                MockResponse()
-                    .addHeader("Content-Type", "application/json")
-                    .setBody(
-                        """
-                        {
-                          "stopTimes": [
-                            {
-                              "place": { "name": "City Hall", "departure": "2026-12-14T18:15:00Z", "track": "2" },
-                              "mode": "TRAM",
-                              "realTime": true,
-                              "cancelled": false,
-                              "headsign": "Saddletowne",
-                              "routeShortName": "202",
-                              "routeColor": "0055AA",
-                              "tripId": "t2"
-                            },
-                            {
-                              "place": { "name": "City Hall", "scheduledDeparture": "2026-12-14T18:05:00Z" },
-                              "mode": "TRAM",
-                              "realTime": false,
-                              "headsign": "Tuscany",
-                              "routeShortName": "201",
-                              "tripId": "t1"
-                            }
-                          ]
-                        }
-                        """.trimIndent(),
-                    ),
-            )
-            server.enqueue(
-                MockResponse()
-                    .addHeader("Content-Type", "application/json")
-                    .setBody(
-                        """
-                        {
-                          "stopTimes": [
-                            {
-                              "place": { "name": "City Hall", "departure": "2026-12-14T18:15:00Z", "track": "2" },
-                              "mode": "TRAM",
-                              "realTime": true,
-                              "headsign": "Saddletowne",
-                              "routeShortName": "202",
-                              "tripId": "t2"
-                            }
-                          ]
-                        }
-                        """.trimIndent(),
-                    ),
-            )
-            val api = WaylineApi(server.url("/").toString(), OkHttpClient(), "Wayline-Test")
-            val departures = api.departures(
-                Place("motis:stop", "City Hall", LonLat(-114.058, 51.046), "station", stopIds = listOf("S1", "S2")),
-            )
-            val firstReq = server.takeRequest()
-            val secondReq = server.takeRequest()
-            assertEquals("S1", firstReq.requestUrl?.queryParameter("stopId"))
-            assertEquals("0", firstReq.requestUrl?.queryParameter("radius"))
-            assertEquals("S2", secondReq.requestUrl?.queryParameter("stopId"))
-            assertEquals(2, departures.size)
-            assertEquals("201", departures[0].routeShortName)
-            assertEquals("202", departures[1].routeShortName)
-            assertTrue(departures[1].realTime)
-            assertEquals("2", departures[1].place.platform)
+            server.enqueue(response)
+            test(server, WaylineApi(server.url("/").toString(), OkHttpClient(), "Wayline-Test"))
         }
     }
 
     @Test
-    fun fallsBackToCenterAnd100mRadiusWhenStopIdsMissing() = runBlocking {
-        MockWebServer().use { server ->
-            server.enqueue(
-                MockResponse()
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"stopTimes": []}"""),
-            )
-            val api = WaylineApi(server.url("/").toString(), OkHttpClient(), "Wayline-Test")
-            val result = api.departures(Place("map:stop", "Central Stop", LonLat(2.35, 48.85), "bus_stop"))
-            assertTrue(result.isEmpty())
-            val req = server.takeRequest()
-            assertEquals("48.850000,2.350000", req.requestUrl?.queryParameter("center"))
-            assertEquals("100", req.requestUrl?.queryParameter("radius"))
-        }
+    fun asksForAllOfAStationsStopsAtOnce() = withServer(MockResponse().setBody(BOARD)) { server, api ->
+        val departures = api.departures(Place("stop", "Central", LonLat(2.35, 48.85), "station", stopIds = listOf("a_1", "a_2")))
+        val request = server.takeRequest().requestUrl!!
+        assertEquals("/api/wayline/v1/transit/departures", request.encodedPath)
+        assertEquals(listOf<String?>("a_1", "a_2"), request.queryParameterValues("stop"))
+        assertNull(request.queryParameter("lat"))
+        assertEquals(1, server.requestCount)
+
+        assertEquals(listOf("1", "7"), departures.map { it.lineName })
+        val tram = departures[0]
+        assertEquals("Harbour", tram.headsign)
+        assertEquals("Platform 3", tram.platform?.label)
+        assertEquals("#0055aa", tram.colors?.background)
+        assertEquals("Europe/Paris", tram.timeZone)
+        assertTrue(tram.realTime)
+        assertFalse(tram.isCancelled)
+        assertEquals("2026-12-14T18:05:00Z", tram.time)
+    }
+
+    @Test
+    fun showsWhenACancelledDepartureWasDue() = withServer(MockResponse().setBody(BOARD)) { _, api ->
+        val bus = api.departures(Place("stop", "Central", LonLat(2.35, 48.85), "station", stopIds = listOf("a_1")))[1]
+        assertTrue(bus.isCancelled)
+        assertEquals("2026-12-14T18:10:00Z", bus.time)
+        assertNull(bus.platform)
+    }
+
+    @Test
+    fun asksAroundThePlaceWhenStopIdsAreMissing() = withServer(MockResponse().setBody("""{"departures": []}""")) { server, api ->
+        assertTrue(api.departures(Place("map:stop", "Central Stop", LonLat(2.35, 48.85), "bus_stop")).isEmpty())
+        val request = server.takeRequest().requestUrl!!
+        assertEquals("48.850000", request.queryParameter("lat"))
+        assertEquals("2.350000", request.queryParameter("lon"))
+        assertEquals("bus", request.queryParameter("kind"))
+        assertNull(request.queryParameter("stop"))
+    }
+
+    @Test
+    fun explainsAMissingBoard() = withServer(MockResponse().setResponseCode(503)) { _, api ->
+        val error = assertFailsWith<WaylineException> { api.departures(Place("map:stop", "Central Stop", LonLat(2.35, 48.85), "station")) }
+        assertEquals("Transit departures are unavailable right now.", error.message)
+    }
+
+    private companion object {
+        const val BOARD = """
+            {
+              "stop_ids": ["a_1", "a_2"], "time_zone": "Europe/Paris", "has_real_time": true, "line_groups": [],
+              "departures": [
+                {
+                  "trip_id": "t1", "mode": "TRAM", "kind": "light-rail", "line_id": "1", "line_name": "1", "headsign": "Harbour",
+                  "stop_name": "Central", "departure": "2026-12-14T18:05:00Z", "scheduled_departure": "2026-12-14T18:01:00Z",
+                  "time_zone": "Europe/Paris", "real_time": true, "cancelled": false, "trip_cancelled": false,
+                  "platform": { "label": "Platform 3", "changed_from": "Platform 2" },
+                  "colors": { "background": "#0055aa", "text": "#ffffff" }
+                },
+                {
+                  "trip_id": "t2", "mode": "BUS", "kind": "bus", "line_id": "7", "line_name": "7", "headsign": "",
+                  "stop_name": "Central", "departure": "2026-12-14T18:12:00Z", "scheduled_departure": "2026-12-14T18:10:00Z",
+                  "real_time": true, "cancelled": false, "trip_cancelled": true
+                }
+              ]
+            }
+        """
     }
 }

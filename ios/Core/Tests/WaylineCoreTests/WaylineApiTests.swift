@@ -45,13 +45,12 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertNil(far)
     }
 
-    func testPlansStreetAndTransitTrips() async throws {
+    func testPlansStreetTrips() async throws {
         let leg = """
         {"mode":"WALK","duration":300,"distance":400,"startTime":"2026-12-10T20:00:00Z","endTime":"2026-12-10T20:05:00Z",
          "from":{"name":"A","lat":38.5,"lon":-120.2},"to":{"name":"B","lat":40.7,"lon":-120.95},
          "legGeometry":{"points":"_p~iF~ps|U_ulLnnqC","precision":5,"length":2}}
         """
-        let bus = leg.replacingOccurrences(of: "\"WALK\"", with: "\"BUS\"").replacingOccurrences(of: "\"distance\":400,", with: "\"routeShortName\":\"201\",")
         StubServer.enqueue(#"{"direct":[{"duration":300,"startTime":"2026-12-10T20:00:00Z","endTime":"2026-12-10T20:05:00Z","legs":[\#(leg)]}],"itineraries":[]}"#)
         let walks = try await api.plan(from: LonLat(-120.2, 38.5), to: LonLat(-120.95, 40.7), mode: .walk)
         let walkRequest = StubServer.takeRequest()
@@ -61,12 +60,61 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertEqual(400, walks[0].distanceMeters)
         XCTAssertNil(walks[0].transitSummary)
         XCTAssertEqual(-120.95, try XCTUnwrap(walks[0].bounds).west, accuracy: 1e-9)
+    }
 
-        StubServer.enqueue(#"{"direct":[],"itineraries":[{"duration":900,"startTime":"2026-12-10T20:00:00Z","endTime":"2026-12-10T20:15:00Z","transfers":0,"legs":[\#(leg),\#(bus)]}]}"#)
-        let trips = try await api.plan(from: LonLat(-120.2, 38.5), to: LonLat(-120.95, 40.7), mode: .transit)
-        XCTAssertEqual("TRANSIT", StubServer.takeRequest().query("transitModes"))
+    func testPlansTransitTripsThroughTheServer() async throws {
+        StubServer.enqueue("""
+        {"answered_by":"transitous","providers":[],"source":{"id":"x","name":"X"},"trips":[{
+          "duration_s":900,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:15:00Z","transfers":0,
+          "start_time_zone":"Europe/London","end_time_zone":"Europe/Paris","legs":[
+            {"mode":"WALK","duration_s":300,"distance_m":400,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:05:00Z",
+             "from":{"name":"A","location":[-120.2,38.5]},"to":{"name":"B","location":[-120.95,40.7]},"shape":""},
+            {"mode":"BUS","duration_s":600,"start_time":"2026-12-10T20:05:00Z","end_time":"2026-12-10T20:15:00Z","line_name":"201",
+             "headsign":"Harbour","agency_name":"City Transit","colors":{"background":"#0055aa","text":"#ffffff"},
+             "from":{"name":"B","location":[-120.95,40.7]},"to":{"name":"C","location":[-120.2,38.5]},"shape":"_izlhA~rlgdF_{geC~ywl@"}
+          ]}]}
+        """)
+        let trips = try await api.plan(
+            from: LonLat(-120.2, 38.5), to: LonLat(-120.95, 40.7), mode: .transit, departAt: parseInstant("2026-12-10T19:55:00Z")
+        )
+        let trip = try XCTUnwrap(trips.first)
+        let request = StubServer.takeRequest()
+        XCTAssertEqual("POST", request.httpMethod)
+        XCTAssertEqual("/wayline/api/wayline/v1/trips", request.path)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.sentBody) as? NSDictionary)
+        XCTAssertEqual([
+            "from": [-120.2, 38.5], "to": [-120.95, 40.7], "timing": ["kind": "depart", "time": "2026-12-10T19:55:00Z"],
+        ] as NSDictionary, body)
         XCTAssertEqual(1, trips.count)
-        XCTAssertEqual("201", trips.first?.transitSummary)
+        XCTAssertEqual("201", trip.transitSummary)
+        XCTAssertEqual(900, trip.duration)
+        XCTAssertEqual("Europe/London", trip.startTimeZone)
+        XCTAssertEqual("Europe/Paris", trip.endTimeZone)
+        XCTAssertTrue(trip.fromTransitous)
+        XCTAssertEqual("City Transit", trip.legs[1].agencyName)
+        XCTAssertEqual("#0055aa", trip.legs[1].routeColor)
+        XCTAssertEqual(LonLat(-120.95, 40.7), trip.legs[1].from.point)
+        XCTAssertEqual(2, try Polyline.decode(trip.legs[1].legGeometry).count)
+    }
+
+    func testExplainsWhyThereAreNoTransitTrips() async {
+        func message() async -> String? {
+            do {
+                _ = try await api.plan(from: LonLat(0, 0), to: LonLat(1, 1), mode: .transit)
+                return nil
+            } catch {
+                return (error as? WaylineError)?.message
+            }
+        }
+        StubServer.enqueue(#"{"title":"Too many requests","status":429,"detail":"Too many trips from here."}"#, status: 429)
+        let limited = await message()
+        XCTAssertEqual("Too many trips from here.", limited)
+        StubServer.enqueue(#"{"title":"Bad request","status":400,"detail":"x"}"#, status: 400)
+        let refused = await message()
+        XCTAssertEqual("The server couldn't use these places.", refused)
+        StubServer.enqueue("", status: 404, contentType: nil)
+        let missing = await message()
+        XCTAssertEqual("Transit directions are unavailable right now.", missing)
     }
 
     func testExplainsServerFailures() async {

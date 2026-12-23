@@ -26,61 +26,6 @@ struct GeocodeMatch: Decodable {
     var modes: [String]?
 }
 
-public struct DeparturePlace: Equatable, Sendable, Decodable {
-    public var name: String?
-    public var stopId: String?
-    public var departure: String?
-    public var scheduledDeparture: String?
-    public var track: String?
-    public var scheduledTrack: String?
-
-    public init(name: String? = nil, stopId: String? = nil, departure: String? = nil, scheduledDeparture: String? = nil, track: String? = nil, scheduledTrack: String? = nil) {
-        self.name = name
-        self.stopId = stopId
-        self.departure = departure
-        self.scheduledDeparture = scheduledDeparture
-        self.track = track
-        self.scheduledTrack = scheduledTrack
-    }
-
-    public var time: String? { departure ?? scheduledDeparture }
-    public var scheduled: String? { scheduledDeparture ?? departure }
-    public var platform: String? { track ?? scheduledTrack }
-}
-
-public struct Departure: Equatable, Sendable, Decodable {
-    public var place: DeparturePlace
-    public var mode: String
-    public var realTime: Bool
-    public var cancelled: Bool
-    public var headsign: String
-    public var routeShortName: String
-    public var routeColor: String?
-    public var routeTextColor: String?
-    public var tripId: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case place, mode, realTime, cancelled, headsign, routeShortName, routeColor, routeTextColor, tripId
-    }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        place = try values.decodeIfPresent(DeparturePlace.self, forKey: .place) ?? DeparturePlace()
-        mode = try values.decodeIfPresent(String.self, forKey: .mode) ?? ""
-        realTime = try values.decodeIfPresent(Bool.self, forKey: .realTime) ?? false
-        cancelled = try values.decodeIfPresent(Bool.self, forKey: .cancelled) ?? false
-        headsign = try values.decodeIfPresent(String.self, forKey: .headsign) ?? ""
-        routeShortName = try values.decodeIfPresent(String.self, forKey: .routeShortName) ?? ""
-        routeColor = try values.decodeIfPresent(String.self, forKey: .routeColor)
-        routeTextColor = try values.decodeIfPresent(String.self, forKey: .routeTextColor)
-        tripId = try values.decodeIfPresent(String.self, forKey: .tripId)
-    }
-}
-
-struct StopTimesResponse: Decodable {
-    var stopTimes: [Departure]?
-}
-
 struct OfflineAssets: Decodable {
     var files: [String]?
 }
@@ -288,20 +233,38 @@ public final class WaylineApi: @unchecked Sendable {
 
     /// Up to six ways to make the trip. Transit uses timetables; the other modes are street routes.
     public func plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Date? = nil) async throws -> [Journey] {
-        let transit = mode == .transit
+        if mode == .transit { return try await planTransit(from: from, to: to, departAt: departAt) }
         var params: [(String, String)] = [
             ("fromPlace", from.toLatLonParam()),
             ("toPlace", to.toLatLonParam()),
-            ("transitModes", transit ? "TRANSIT" : ""),
-            ("directModes", transit ? "" : mode.motisMode),
+            ("transitModes", ""),
+            ("directModes", mode.motisMode),
+            ("maxDirectTime", "14400"),
         ]
-        if !transit { params.append(("maxDirectTime", "14400")) }
         if let departAt {
             params.append(("time", formatInstant(departAt)))
             params.append(("arriveBy", "false"))
         }
         let result: PlanResponse = try await get("api/v6/plan", params, unavailable: "Directions are unavailable right now.")
-        return Array((transit ? result.itineraries : result.direct).prefix(6))
+        return Array(result.direct.prefix(6))
+    }
+
+    private func planTransit(from: LonLat, to: LonLat, departAt: Date?) async throws -> [Journey] {
+        let unavailable = "Transit directions are unavailable right now."
+        var payload: [String: Any] = ["from": [from.lon, from.lat], "to": [to.lon, to.lat]]
+        if let departAt { payload["timing"] = ["kind": "depart", "time": formatInstant(departAt)] }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let (status, data) = try await postData(resolve(base, "api/wayline/v1/trips", []), body: body, unavailable: unavailable)
+        if status == 429 {
+            // Says which limit was reached, such as Transitous's daily one.
+            let reason = try? JSONDecoder().decode(ProblemDto.self, from: data).detail
+            throw WaylineError(reason ?? "The server is busy. Try again in a moment.")
+        }
+        if status == 400 { throw WaylineError("The server couldn't use these places.") }
+        guard (200..<300).contains(status), let answer = try? JSONDecoder().decode(TripsResponse.self, from: data) else {
+            throw WaylineError(unavailable)
+        }
+        return answer.toJourneys()
     }
 
     private func postData(_ url: URL, body: Data, unavailable: String) async throws -> (Int, Data) {
@@ -421,36 +384,23 @@ public final class WaylineApi: @unchecked Sendable {
         return resolve(base, listed ?? "maps/\(fallbackArchive)").absoluteString
     }
 
-    /// Upcoming transit departures at a stop or within 100 m of its coordinates.
-    public func departures(_ place: Place, mode: String? = nil) async throws -> [Departure] {
-        let unavailable = "Transit departures are unavailable right now."
-        let modeParam: [(String, String)] = mode.map { $0.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [("mode", $0)] } ?? []
-        var raw: [Departure] = []
-        if !place.stopIds.isEmpty {
-            for stopId in place.stopIds {
-                let response: StopTimesResponse = try await get(
-                    "api/v6/stoptimes", [("stopId", stopId), ("radius", "0"), ("n", "24")] + modeParam, unavailable: unavailable
-                )
-                raw += response.stopTimes ?? []
-            }
+    /// Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first.
+    public func departures(_ place: Place) async throws -> [Departure] {
+        var params: [(String, String)]
+        if place.stopIds.isEmpty {
+            let posix = Locale(identifier: "en_US_POSIX")
+            params = [
+                ("lat", String(format: "%.6f", locale: posix, place.point.lat)),
+                ("lon", String(format: "%.6f", locale: posix, place.point.lon)),
+            ]
+            if let kind = boardKind(place) { params.append(("kind", kind)) }
         } else {
-            let response: StopTimesResponse = try await get(
-                "api/v6/stoptimes", [("center", place.point.toLatLonParam()), ("radius", "100"), ("n", "24")] + modeParam,
-                unavailable: unavailable
-            )
-            raw = response.stopTimes ?? []
+            params = place.stopIds.prefix(maxBoardStops).map { ("stop", $0) }
         }
-        var seen = Set<String>()
-        let unique = raw.filter { departure in
-            let key = [departure.tripId ?? departure.routeShortName, departure.headsign, departure.place.time ?? ""].joined(separator: "|")
-            return seen.insert(key).inserted
-        }
-        // A stable sort, so departures at the same time keep the server's order.
-        return unique.enumerated().sorted { a, b in
-            let first = a.element.place.time.flatMap(parseInstant) ?? .distantFuture
-            let second = b.element.place.time.flatMap(parseInstant) ?? .distantFuture
-            return first == second ? a.offset < b.offset : first < second
-        }.map(\.element)
+        let board: DeparturesResponse = try await get(
+            "api/wayline/v1/transit/departures", params, unavailable: "Transit departures are unavailable right now."
+        )
+        return board.departures
     }
 }
 

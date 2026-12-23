@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -142,6 +143,17 @@ fun RouteList(
                 JourneyRow(journey, directions.mode, region, selected = index == directions.selected) { onSelect(index) }
             }
         }
+        // Transitous asks apps to link to its data sources wherever its trips appear.
+        if (directions.journeys.any { it.fromTransitous }) {
+            val uriHandler = LocalUriHandler.current
+            Text(
+                "Trips planned with Transitous using open transit data",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { uriHandler.openUri("https://transitous.org/sources/") }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
+        }
         if (directions.mode != TravelMode.TRANSIT && directions.journeys.isNotEmpty() && !directions.loading) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -161,8 +173,11 @@ fun RouteList(
 
 @Composable
 private fun JourneyRow(journey: Journey, mode: TravelMode, region: Region, selected: Boolean, onClick: () -> Unit) {
-    val zone = region.zoneAt(runCatching { Instant.parse(journey.startTime) }.getOrDefault(Instant.now()))
-    val times = runCatching { Format.clock(journey.startTime, zone) + " – " + Format.clock(journey.endTime, zone) }.getOrNull()
+    val times = runCatching {
+        val start = Instant.parse(journey.startTime)
+        val end = Instant.parse(journey.endTime)
+        Format.tripTimes(start, region.zoneAt(start, journey.startTimeZone), end, region.zoneAt(end, journey.endTimeZone))
+    }.getOrNull()
     val detail = when {
         journey.transitSummary != null -> listOfNotNull(
             journey.transitSummary,

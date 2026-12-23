@@ -238,7 +238,7 @@ Transit trips and departure boards come from the Wayline server's `transit` modu
 
    `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. For it, also set `contact` to your website or a `mailto:` address, which goes into the `User-Agent` that Transitous asks for. Leave `transitous_daily_limit` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers. The gateway's `WAYLINE_TRANSIT`, `WAYLINE_CONTACT`, `TRANSITOUS_DAILY_LIMIT` and `TRANSITOUS_CLIENT_LIMIT` are now `mode`, `contact`, `transitous_daily_limit` and `transitous_client_limit`.
 2. Restart `wayline`. `wayline doctor` and `/readyz` say when MOTIS can't be reached.
-3. If the gateway ran, stop its service and remove its Caddy block. Keep the MOTIS routes (`/api/v1/*` and `/api/v6/*`): address search, the phone apps, and street routes on a server without Valhalla still use them.
+3. If the gateway ran, stop its service and remove its Caddy block. Keep the MOTIS routes (`/api/v1/*` and `/api/v6/*`): address search, the phone apps' street routes, street routes on a server without Valhalla, and phone apps from before this change still use them.
 
 **Check** (use two places in your area):
 

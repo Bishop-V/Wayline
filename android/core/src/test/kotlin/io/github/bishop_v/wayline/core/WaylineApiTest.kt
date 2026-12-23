@@ -1,14 +1,17 @@
 package io.github.bishop_v.wayline.core
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import java.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class WaylineApiTest {
     private val server = MockWebServer()
@@ -57,11 +60,10 @@ class WaylineApiTest {
     }
 
     @Test
-    fun plansStreetAndTransitTrips() = runTest {
+    fun plansStreetTrips() = runTest {
         val leg = """{"mode":"WALK","duration":300,"distance":400,"startTime":"2026-12-10T20:00:00Z","endTime":"2026-12-10T20:05:00Z",
             "from":{"name":"A","lat":38.5,"lon":-120.2},"to":{"name":"B","lat":40.7,"lon":-120.95},
             "legGeometry":{"points":"_p~iF~ps|U_ulLnnqC","precision":5,"length":2}}"""
-        val bus = leg.replace("\"WALK\"", "\"BUS\"").replace("\"distance\":400,", "\"routeShortName\":\"201\",")
         json("""{"direct":[{"duration":300,"startTime":"2026-12-10T20:00:00Z","endTime":"2026-12-10T20:05:00Z","legs":[$leg]}],"itineraries":[]}""")
         val walks = api.plan(LonLat(-120.2, 38.5), LonLat(-120.95, 40.7), TravelMode.WALK)
         val walkRequest = server.takeRequest().requestUrl!!
@@ -71,11 +73,51 @@ class WaylineApiTest {
         assertEquals(400.0, walks[0].distanceMeters)
         assertNull(walks[0].transitSummary)
         assertEquals(-120.95, walks[0].bounds!!.west, 1e-9)
+    }
 
-        json("""{"direct":[],"itineraries":[{"duration":900,"startTime":"2026-12-10T20:00:00Z","endTime":"2026-12-10T20:15:00Z","transfers":0,"legs":[$leg,$bus]}]}""")
-        val trips = api.plan(LonLat(-120.2, 38.5), LonLat(-120.95, 40.7), TravelMode.TRANSIT)
-        assertEquals("TRANSIT", server.takeRequest().requestUrl!!.queryParameter("transitModes"))
-        assertEquals("201", trips.single().transitSummary)
+    @Test
+    fun plansTransitTripsThroughTheServer() = runTest {
+        json(
+            """{"answered_by":"transitous","providers":[],"source":{"id":"x","name":"X"},"trips":[{
+              "duration_s":900,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:15:00Z","transfers":0,
+              "start_time_zone":"Europe/London","end_time_zone":"Europe/Paris","legs":[
+                {"mode":"WALK","duration_s":300,"distance_m":400,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:05:00Z",
+                 "from":{"name":"A","location":[-120.2,38.5]},"to":{"name":"B","location":[-120.95,40.7]},"shape":""},
+                {"mode":"BUS","duration_s":600,"start_time":"2026-12-10T20:05:00Z","end_time":"2026-12-10T20:15:00Z","line_name":"201",
+                 "headsign":"Harbour","agency_name":"City Transit","colors":{"background":"#0055aa","text":"#ffffff"},
+                 "from":{"name":"B","location":[-120.95,40.7]},"to":{"name":"C","location":[-120.2,38.5]},"shape":"_izlhA~rlgdF_{geC~ywl@"}
+              ]}]}""",
+        )
+        val trip = api.plan(LonLat(-120.2, 38.5), LonLat(-120.95, 40.7), TravelMode.TRANSIT, Instant.parse("2026-12-10T19:55:00Z")).single()
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/wayline/api/wayline/v1/trips", request.requestUrl!!.encodedPath)
+        assertEquals(
+            Json.parseToJsonElement("""{"from":[-120.2,38.5],"to":[-120.95,40.7],"timing":{"kind":"depart","time":"2026-12-10T19:55:00Z"}}"""),
+            Json.parseToJsonElement(request.body.readUtf8()),
+        )
+        assertEquals("201", trip.transitSummary)
+        assertEquals(900.0, trip.duration)
+        assertEquals("Europe/London", trip.startTimeZone)
+        assertEquals("Europe/Paris", trip.endTimeZone)
+        assertTrue(trip.fromTransitous)
+        assertEquals("City Transit", trip.legs[1].agencyName)
+        assertEquals("#0055aa", trip.legs[1].routeColor)
+        assertEquals(LonLat(-120.95, 40.7), trip.legs[1].from.point)
+        assertEquals(2, Polyline.decode(trip.legs[1].legGeometry).size)
+    }
+
+    @Test
+    fun explainsWhyThereAreNoTransitTrips() = runTest {
+        suspend fun message() = assertFailsWith<WaylineException> {
+            api.plan(LonLat(0.0, 0.0), LonLat(1.0, 1.0), TravelMode.TRANSIT)
+        }.message
+        json("""{"title":"Too many requests","status":429,"detail":"Too many trips from here."}""", code = 429)
+        assertEquals("Too many trips from here.", message())
+        json("""{"title":"Bad request","status":400,"detail":"x"}""", code = 400)
+        assertEquals("The server couldn't use these places.", message())
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertEquals("Transit directions are unavailable right now.", message())
     }
 
     @Test

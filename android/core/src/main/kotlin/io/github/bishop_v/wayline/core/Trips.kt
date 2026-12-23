@@ -41,7 +41,7 @@ data class Leg(
     }
 }
 
-/** One way to make a trip, as MOTIS plans it. */
+/** One way to make a trip: a street route from MOTIS, or a transit trip from the server (see Transit.kt). */
 @Serializable
 data class Journey(
     val duration: Double,
@@ -49,6 +49,11 @@ data class Journey(
     val endTime: String,
     val legs: List<Leg>,
     val transfers: Int = 0,
+    /** The time zones where a transit trip starts and ends, when the planner knows them. */
+    val startTimeZone: String? = null,
+    val endTimeZone: String? = null,
+    /** Whether Transitous planned the trip, which asks apps to credit it. */
+    val fromTransitous: Boolean = false,
 ) {
     val distanceMeters get() = legs.sumOf { it.distance ?: 0.0 }
     val walkingSeconds get() = legs.filter { it.mode == "WALK" }.sumOf { it.duration }
@@ -60,4 +65,4 @@ data class Journey(
 }
 
 @Serializable
-internal data class PlanResponse(val direct: List<Journey> = emptyList(), val itineraries: List<Journey> = emptyList())
+internal data class PlanResponse(val direct: List<Journey> = emptyList())
