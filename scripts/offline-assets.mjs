@@ -54,9 +54,12 @@ for (const file of files) {
   hashes[file] = digest.digest('hex');
   hash.update(JSON.stringify([file, hashes[file]]));
 }
-// The phone apps look here for the name of a regional build's map. Saving the app leaves it out.
-const archives = serverData || process.env.WAYLINE_BASEMAP ? [] : (await readdir(join(root, 'maps')))
-  .filter((file) => /\.[a-f0-9]{64}\.pmtiles$/.test(file)).map((file) => 'maps/' + file);
+// The phone apps look here for the name of a regional build's map, and for its fonts and icons. Saving the app in a
+// browser leaves these out.
+const maps = join(root, 'maps');
+const forPhones = serverData || process.env.WAYLINE_BASEMAP ? [] : (await readdir(maps, { recursive: true, withFileTypes: true }))
+  .filter((item) => item.isFile()).map((item) => relative(root, join(item.parentPath, item.name)).replaceAll('\\', '/'))
+  .filter((file) => /^maps\/(fonts|sprites)\/|^maps\/[^/]+\.[a-f0-9]{64}\.pmtiles$/.test(file)).sort();
 await writeFile(join(root, 'offline-assets.json'), JSON.stringify({
-  version: hash.digest('hex').slice(0, 20), size, files: [...files, ...archives], hashes,
+  version: hash.digest('hex').slice(0, 20), size, files: [...files, ...forPhones], hashes,
 }) + '\n');
