@@ -4,7 +4,6 @@ import { link, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
 import { defineConfig } from 'vite';
-import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
@@ -21,7 +20,6 @@ const api = {
   '/api/v1/geocode': { target: motis, changeOrigin: true },
   '/api/v1/reverse-geocode': { target: motis, changeOrigin: true },
   '/api/v6/plan': { target: motis, changeOrigin: true },
-  '/api/v6/stoptimes': { target: motis, changeOrigin: true },
   '/api/wikimedia/oauth2/access_token': {
     target: 'https://meta.wikimedia.org',
     changeOrigin: true,
@@ -34,14 +32,6 @@ const api = {
     },
   },
 };
-
-let gateway;
-function transitPlans(server) {
-  gateway ??= createTransitGateway();
-  server.middlewares.use((request, response, next) => {
-    gateway(request, response, next).catch(next);
-  });
-}
 
 function transitSnapshots(server) {
   server.middlewares.use(async (request, response, next) => {
@@ -126,7 +116,6 @@ export default defineConfig(async ({ command }) => {
           }
         },
       },
-      { name: 'wayline-transit-plans', configureServer: transitPlans, configurePreviewServer: transitPlans },
       { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
     ],
     build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html', embed: 'embed.html' } } },

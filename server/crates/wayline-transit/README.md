@@ -18,7 +18,7 @@ Every answer names this server as its `source` and credits the engines and data 
 
 ## Transitous rules
 
-When `mode` is `hybrid` or `transitous`, requests to Transitous enforce the same rules as `scripts/transit-gateway.mjs`:
+When `mode` is `hybrid` or `transitous`, requests to Transitous follow its [usage policy](https://transitous.org/api/):
 
 - `local` (default): only the local MOTIS server is queried. No trip details leave the server.
 - `hybrid`: local MOTIS is queried first. If it returns no itineraries (or fails), Transitous is queried.

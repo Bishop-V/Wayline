@@ -337,7 +337,8 @@ mod tests {
     use wayline_model::{Departure, TransitMode};
 
     use super::{
-        departure_platform, group_station_lines, line_colors, platform_label, service_kind,
+        contrast_ratio, departure_platform, group_station_lines, line_colors, platform_label,
+        service_kind,
     };
 
     #[test]
@@ -351,6 +352,9 @@ mod tests {
         assert_eq!(service_kind("AIRPLANE", None), TransitMode::Air);
         assert_eq!(service_kind("UNKNOWN", Some(900)), TransitMode::LightRail);
         assert_eq!(service_kind("UNKNOWN", Some(700)), TransitMode::Bus);
+        assert_eq!(service_kind("TRANSIT", Some(1)), TransitMode::Metro);
+        assert_eq!(service_kind("TRANSIT", Some(1200)), TransitMode::Ferry);
+        assert_eq!(service_kind("TRANSIT", Some(109)), TransitMode::Rail);
         assert_eq!(service_kind("UNKNOWN", None), TransitMode::Other);
     }
 
@@ -362,12 +366,28 @@ mod tests {
 
         let keep = line_colors(Some("#0055aa"), Some("#ffffff")).expect("valid pair");
         assert_eq!(keep.text, "#ffffff");
+
+        // Yellow with white text is unreadable, so the text turns black.
+        let yellow = line_colors(Some("#FFD700"), Some("FFFFFF")).expect("valid bg");
+        assert_eq!(yellow.text, "#000000");
+        assert_eq!(line_colors(Some(""), None), None);
+        assert_eq!(line_colors(Some("red"), None), None);
+        for color in ["FF0000", "00FF00", "808080", "B52343", "00A0E0"] {
+            let colors = line_colors(Some(color), Some(color)).expect("valid bg");
+            assert!(
+                contrast_ratio(&colors.background, &colors.text) >= 4.5,
+                "{color}"
+            );
+        }
     }
 
     #[test]
     fn formats_platforms_and_changes() {
         assert_eq!(platform_label(Some("3")), Some("Platform 3".to_owned()));
         assert_eq!(platform_label(Some("Bay A")), Some("Bay A".to_owned()));
+        assert_eq!(platform_label(Some(" 2A ")), Some("Platform 2A".to_owned()));
+        assert_eq!(platform_label(Some("Voie 4")), Some("Voie 4".to_owned()));
+        assert_eq!(platform_label(Some("")), None);
         let changed = departure_platform(Some("5"), Some("2")).expect("platform");
         assert_eq!(changed.label, "Platform 5");
         assert_eq!(changed.changed_from.as_deref(), Some("Platform 2"));

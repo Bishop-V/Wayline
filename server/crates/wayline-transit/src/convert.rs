@@ -90,8 +90,17 @@ pub fn convert_leg(leg: &MotisLeg) -> TripLeg {
 /// so trips crossing zones display both.
 pub fn convert_itinerary(itinerary: &MotisItinerary) -> Trip {
     let legs: Vec<TripLeg> = itinerary.legs.iter().map(convert_leg).collect();
-    let start_time_zone = legs.first().and_then(|l| l.from.time_zone.clone());
-    let end_time_zone = legs.last().and_then(|l| l.to.time_zone.clone());
+    // MOTIS gives zones for stops only, so a trip that starts or ends with a walk takes the zone of
+    // the nearest stop along it.
+    let start_time_zone = legs
+        .iter()
+        .flat_map(|leg| [&leg.from, &leg.to])
+        .find_map(|stop| stop.time_zone.clone());
+    let end_time_zone = legs
+        .iter()
+        .rev()
+        .flat_map(|leg| [&leg.to, &leg.from])
+        .find_map(|stop| stop.time_zone.clone());
     Trip {
         duration_s: itinerary.duration,
         start_time: itinerary.start_time.clone(),
@@ -209,4 +218,35 @@ pub fn convert_departures<'a>(
     let mut deps: Vec<Departure> = unique.into_values().collect();
     deps.sort_by_key(|a| parse_timestamp(&a.departure));
     deps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::convert_itinerary;
+    use crate::engine::{MotisItinerary, MotisLeg, MotisPlace};
+
+    #[test]
+    fn a_walk_at_either_end_takes_the_zone_of_the_nearest_stop() {
+        let place = |zone: Option<&str>| MotisPlace {
+            time_zone: zone.map(str::to_owned),
+            ..MotisPlace::default()
+        };
+        let leg = |mode: &str, from: Option<&str>, to: Option<&str>| MotisLeg {
+            mode: mode.to_owned(),
+            from: place(from),
+            to: place(to),
+            ..MotisLeg::default()
+        };
+        let (lisbon, madrid) = (Some("Europe/Lisbon"), Some("Europe/Madrid"));
+        let trip = convert_itinerary(&MotisItinerary {
+            legs: vec![
+                leg("WALK", None, lisbon),
+                leg("NIGHT_RAIL", lisbon, madrid),
+                leg("WALK", madrid, None),
+            ],
+            ..MotisItinerary::default()
+        });
+        assert_eq!(trip.start_time_zone.as_deref(), lisbon);
+        assert_eq!(trip.end_time_zone.as_deref(), madrid);
+    }
 }

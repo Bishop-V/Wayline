@@ -1,4 +1,4 @@
-//! Ports of `scripts/transit-gateway.test.mjs` rules tests.
+//! The rules for when Transitous is asked, and how often.
 
 use std::{
     net::{IpAddr, Ipv4Addr},
