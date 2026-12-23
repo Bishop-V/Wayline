@@ -26,6 +26,8 @@ after(async () => {
 
 function answer(status: number, body: unknown, seen: string[]): typeof fetch {
   return async (input) => {
+    // The server's area, which it's asked for once per page.
+    if (String(input).endsWith('/meta')) return Response.json({ server: {} });
     seen.push(String(input));
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   };
