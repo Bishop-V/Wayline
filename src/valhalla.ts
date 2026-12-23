@@ -121,6 +121,8 @@ async function legacyValhallaRoutes({ points, mode, options, heading, alternates
     shape_format: 'polyline6',
     banner_instructions: true,
     voice_instructions: true,
+    // Guidance shows the speed limit along the way.
+    ...(mode === 'CAR' ? { filters: { action: 'include', attributes: ['shape_attributes.speed_limit'] } } : {}),
     units: resolveDistanceUnits(),
     language: routing.valhalla.language,
     // Valhalla only returns alternates for two-point routes.

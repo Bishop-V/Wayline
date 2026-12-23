@@ -63,7 +63,7 @@ Links to the walkthroughs in docs/backend/extending.md that apply here.
 The root [AGENTS.md](../../AGENTS.md) holds the contributor rules for server changes. The workflow details live in this page and [Extending the server](extending.md). For each change:
 
 1. Read the root `AGENTS.md`, the README of the crate being changed, and the relevant walkthrough in [Extending the server](extending.md).
-2. Run `cargo xtask check` in `server/`; it runs everything CI runs on the server.
+2. Run `cargo xtask check` in `server/`; CI also runs `cargo deny check`.
 3. Use fixtures rather than live services in tests.
 4. Keep each pull request to one step of a phase; split it if it grows beyond that.
 
@@ -73,18 +73,16 @@ All server commands go through `cargo xtask`, so there is nothing else to instal
 
 | Command | What it does |
 | --- | --- |
-| `cargo xtask check` | Format, lints, tests, boundaries, spec, breaking-change check, example config, privacy test, doc links |
-| `cargo xtask spec` | Regenerate `server/openapi.json` |
-| `cargo xtask clients` | Regenerate the TypeScript types and check the Kotlin and Swift generation |
+| `cargo xtask check` | Format, lints, tests (including the committed spec, the example config and privacy) and crate boundaries |
+| `cargo xtask boundaries` | Only the crate boundary check |
+| `cargo xtask spec` | Regenerate `server/openapi.json`; then run `npm run api:types` at the root for the TypeScript types |
 | `cargo xtask new-module <name>` | Create a module crate from the template and register it, switched off |
 | `cargo xtask new-endpoint <module> <method> <path>` | Add a handler stub with its OpenAPI description, its route and a test |
-| `cargo xtask new-migration <module> <name>` | Add a numbered migration to a module |
-| `cargo xtask db-prepare` | Refresh the committed query data after changing a query |
-| `cargo xtask fixtures` | Build the small fixture data release used by tests |
-| `cargo test -p wayline-build --test search_quality` | Run the search quality cases: real places in several countries, in `tests/fixtures/cities.json`, and what should come first |
-| `cargo xtask compare <feature>` | Compare a new endpoint with the old path it replaces. So far `search`: the server's search and the web app's own ranking, on the search quality cases (needs Node and `npm ci`) |
-| `cargo xtask bench` | Run benchmarks and compare with `main` |
-| `cargo run -p wayline-server -- serve --config server/config/dev.toml` | Run the server locally on the fixture data |
+| `cargo test -p wayline-build --test search_quality` | Run the search quality cases: real places in several countries, in `server/crates/wayline-build/tests/fixtures/cities.json`, and what should come first |
+| `cargo xtask compare search` | Compare the server's search and the web app's own ranking on the search quality cases (needs Node and `npm ci`) |
+| `cargo xtask bench` | Time search, places in view and place pages ([benchmarks](benchmarks.md)) |
+| `cargo xtask release <version>` | Set the version and date the changelog ([releases](releases.md)) |
+| `cargo run -p wayline-server -- serve --config <file>` | Run the server locally with your settings |
 
 The web and Android checks in [AGENTS.md](../../AGENTS.md#verification-before-merging) stay as they are.
 
@@ -107,7 +105,6 @@ Each choice in [options weighed](options.md) becomes a short record in [`docs/ba
 
 ## Keeping docs true
 
-- `cargo xtask check` fails on a broken link in `docs/backend/` or a crate guide, and when `wayline.example.toml` and the config types disagree.
-- Examples in the API reference come from the snapshot tests, so they can't drift from real answers.
-- The endpoint tables in [API](api.md) and each crate guide are checked against the spec's list of operations.
+- `cargo xtask check` fails when `wayline.example.toml` and the config types disagree. Links aren't checked automatically.
+- The endpoint tables in [API](api.md) and each crate guide are kept by hand; compare them with `server/openapi.json`.
 - When a phase lands, its pages here change from "plan" to "how it works", and the status line at the top of [the overview](README.md) is updated.

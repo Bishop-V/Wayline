@@ -65,11 +65,33 @@ public struct OsrmVoiceInstruction: Equatable, Sendable, Decodable {
     }
 }
 
+/// One part of a banner. Those of type `lane` are the road's lanes before the turn, from left to right.
+public struct OsrmBannerComponent: Equatable, Sendable, Decodable {
+    public var type: String
+    public var directions: [String]
+    public var active: Bool
+    public var activeDirection: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case type, directions, active
+        case activeDirection = "active_direction"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        type = try values.decodeIfPresent(String.self, forKey: .type) ?? ""
+        directions = try values.decodeIfPresent([String].self, forKey: .directions) ?? []
+        active = try values.decodeIfPresent(Bool.self, forKey: .active) ?? false
+        activeDirection = try values.decodeIfPresent(String.self, forKey: .activeDirection)
+    }
+}
+
 public struct OsrmBannerText: Equatable, Sendable, Decodable {
     public var text: String
     public var type: String?
     public var modifier: String?
     public var degrees: Double?
+    public var components: [OsrmBannerComponent]?
 
     public init(text: String, type: String? = nil, modifier: String? = nil, degrees: Double? = nil) {
         self.text = text
@@ -108,6 +130,9 @@ public struct OsrmStep: Equatable, Sendable, Decodable {
     public var duration: Double
     public var voiceInstructions: [OsrmVoiceInstruction]
     public var bannerInstructions: [OsrmBannerInstruction]
+    /// How this country writes speeds (`km/h` or `mph`) and shapes its signs (`vienna`, round, or `mutcd`, square).
+    public var speedLimitUnit: String?
+    public var speedLimitSign: String?
 
     public init(
         geometry: String = "",
@@ -133,6 +158,7 @@ public struct OsrmStep: Equatable, Sendable, Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case geometry, maneuver, name, ref, mode, distance, duration, voiceInstructions, bannerInstructions
+        case speedLimitUnit, speedLimitSign
     }
 
     public init(from decoder: Decoder) throws {
@@ -146,7 +172,32 @@ public struct OsrmStep: Equatable, Sendable, Decodable {
         duration = try values.decodeIfPresent(Double.self, forKey: .duration) ?? 0
         voiceInstructions = try values.decodeIfPresent([OsrmVoiceInstruction].self, forKey: .voiceInstructions) ?? []
         bannerInstructions = try values.decodeIfPresent([OsrmBannerInstruction].self, forKey: .bannerInstructions) ?? []
+        speedLimitUnit = try values.decodeIfPresent(String.self, forKey: .speedLimitUnit)
+        speedLimitSign = try values.decodeIfPresent(String.self, forKey: .speedLimitSign)
     }
+}
+
+/// The posted limit on one stretch of a leg. `none` is a road without a limit, `unknown` one nobody has tagged.
+public struct OsrmMaxSpeed: Equatable, Sendable, Decodable {
+    public var speed: Double?
+    public var unit: String?
+    public var none: Bool
+    public var unknown: Bool
+
+    private enum CodingKeys: String, CodingKey { case speed, unit, none, unknown }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        speed = try values.decodeIfPresent(Double.self, forKey: .speed)
+        unit = try values.decodeIfPresent(String.self, forKey: .unit)
+        none = try values.decodeIfPresent(Bool.self, forKey: .none) ?? false
+        unknown = try values.decodeIfPresent(Bool.self, forKey: .unknown) ?? false
+    }
+}
+
+/// What a leg says about each segment between its points.
+public struct OsrmAnnotation: Equatable, Sendable, Decodable {
+    public var maxspeed: [OsrmMaxSpeed]?
 }
 
 public struct OsrmLeg: Equatable, Sendable, Decodable {
@@ -154,6 +205,7 @@ public struct OsrmLeg: Equatable, Sendable, Decodable {
     public var distance: Double
     public var duration: Double
     public var summary: String?
+    public var annotation: OsrmAnnotation?
 
     public init(steps: [OsrmStep] = [], distance: Double = 0, duration: Double = 0, summary: String? = nil) {
         self.steps = steps
@@ -162,7 +214,7 @@ public struct OsrmLeg: Equatable, Sendable, Decodable {
         self.summary = summary
     }
 
-    private enum CodingKeys: String, CodingKey { case steps, distance, duration, summary }
+    private enum CodingKeys: String, CodingKey { case steps, distance, duration, summary, annotation }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -170,6 +222,7 @@ public struct OsrmLeg: Equatable, Sendable, Decodable {
         distance = try values.decodeIfPresent(Double.self, forKey: .distance) ?? 0
         duration = try values.decodeIfPresent(Double.self, forKey: .duration) ?? 0
         summary = try values.decodeIfPresent(String.self, forKey: .summary)
+        annotation = try values.decodeIfPresent(OsrmAnnotation.self, forKey: .annotation)
     }
 }
 
@@ -211,6 +264,8 @@ public struct NavStep: Equatable, Sendable {
     /// Distance along the whole trip where this step starts, in metres.
     public var start: Double
     public var length: Double
+    /// The posted limit on each segment between the step's points, when the route has them.
+    public var limits: [OsrmMaxSpeed] = []
 
     public init(step: OsrmStep, leg: Int, points: [LonLat], offsets: [Double], start: Double, length: Double) {
         self.step = step
@@ -374,11 +429,13 @@ public struct GuidanceState: Equatable, Sendable {
     public var destination: Place
     public var trip: NavTrip
     public var progress: NavProgress
-    public var muted: Bool
+    public var sound: GuidanceSound
     public var overview: Bool
     public var rerouting: Bool
     public var offRouteStrikes: Int
     public var lastAnnouncement: String?
+    /// Lanes, the speed limit and the speed. Only while driving.
+    public var drive: DriveStatus?
     /// Legs of this route already driven, so a new route only goes to the stops still ahead.
     public var legsDone = 0
 
@@ -389,21 +446,23 @@ public struct GuidanceState: Equatable, Sendable {
         destination: Place,
         trip: NavTrip,
         progress: NavProgress,
-        muted: Bool = false,
+        sound: GuidanceSound = .all,
         overview: Bool = false,
         rerouting: Bool = false,
         offRouteStrikes: Int = 0,
-        lastAnnouncement: String? = nil
+        lastAnnouncement: String? = nil,
+        drive: DriveStatus? = nil
     ) {
         self.mode = mode
         self.destination = destination
         self.trip = trip
         self.progress = progress
-        self.muted = muted
+        self.sound = sound
         self.overview = overview
         self.rerouting = rerouting
         self.offRouteStrikes = offRouteStrikes
         self.lastAnnouncement = lastAnnouncement
+        self.drive = drive
     }
 
     public func etaText(now: Date = Date(), zone: TimeZone) -> String {
@@ -473,6 +532,7 @@ public enum NavigationCore {
         var points: [LonLat] = []
         var start = 0.0
         for (legIndex, leg) in route.legs.enumerated() {
+            var legSteps: [NavStep] = []
             for step in leg.steps {
                 var stepPoints: [LonLat] = []
                 if !step.geometry.isEmpty, let decoded = try? Polyline.decode(step.geometry, precision: 6) {
@@ -484,12 +544,13 @@ public enum NavigationCore {
                     offsets.append(offsets[index - 1] + distance(stepPoints[index - 1], stepPoints[index]))
                 }
                 let length = offsets.last ?? 0
-                steps.append(NavStep(step: step, leg: legIndex, points: stepPoints, offsets: offsets, start: start, length: length))
+                legSteps.append(NavStep(step: step, leg: legIndex, points: stepPoints, offsets: offsets, start: start, length: length))
                 for point in stepPoints {
                     if points.last != point { points.append(point) }
                 }
                 start += length
             }
+            steps += DriveGuidance.withLimits(legSteps, limits: leg.annotation?.maxspeed)
         }
         return NavTrip(steps: steps, length: start, duration: route.duration, points: points)
     }
@@ -699,6 +760,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
     private var offRouteStrikes: Int = 0
     private var arrived = false
     private let voiceQueue = VoiceQueue()
+    private let laneVoice = LaneVoice()
 
     public init() {}
 
@@ -709,6 +771,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
         offRouteStrikes = 0
         arrived = false
         voiceQueue.clear()
+        laneVoice.clear()
     }
 
     public func replaceRoute(route: OsrmRoute) {
@@ -717,6 +780,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
         offRouteStrikes = 0
         arrived = false
         voiceQueue.clear()
+        laneVoice.clear()
     }
 
     public func update(fix: LocationFix) -> GuidanceUpdate? {
@@ -743,7 +807,8 @@ public final class WaylineNavigationEngine: NavigationEngine {
             )
         }
         offRouteStrikes = check.strikes
-        let voice = onRoute ? voiceQueue.due(trip: trip, stepIndex: progress.stepIndex, distanceToManeuver: progress.distanceToManeuver)?.announcement : nil
+        let due = onRoute ? voiceQueue.due(trip: trip, stepIndex: progress.stepIndex, distanceToManeuver: progress.distanceToManeuver) : nil
+        let voice = due.map { mode == .car ? laneVoice.words(trip: trip, stepIndex: progress.stepIndex, due: $0) : $0.announcement }
         return GuidanceUpdate(
             progress: progress,
             spokenAnnouncement: voice,
@@ -759,10 +824,11 @@ public final class WaylineNavigationEngine: NavigationEngine {
         offRouteStrikes = 0
         arrived = false
         voiceQueue.clear()
+        laneVoice.clear()
     }
 }
 
-/// Coordinates an active guidance session: mute, overview, rerouting state, and spoken output.
+/// Coordinates an active guidance session: sound, overview, rerouting state, and spoken output.
 public final class GuidanceSession {
     private let engine: NavigationEngine
     public private(set) var state: GuidanceState?
@@ -774,7 +840,7 @@ public final class GuidanceSession {
     }
 
     @discardableResult
-    public func start(route: OsrmRoute, destination: Place, mode: TravelMode, muted: Bool = false) -> GuidanceState {
+    public func start(route: OsrmRoute, destination: Place, mode: TravelMode, sound: GuidanceSound = .all) -> GuidanceState {
         engine.start(route: route, mode: mode)
         lastRerouteMs = nil
         let trip = engine.currentTrip ?? NavigationCore.createTrip(route)
@@ -786,11 +852,12 @@ public final class GuidanceSession {
             destination: destination,
             trip: trip,
             progress: progress,
-            muted: muted,
+            sound: sound,
             overview: false,
             rerouting: false,
             offRouteStrikes: 0,
-            lastAnnouncement: nil
+            lastAnnouncement: nil,
+            drive: mode == .car ? DriveGuidance.status(trip: trip, progress: progress, metresPerSecond: nil) : nil
         )
         state = next
         return next
@@ -799,7 +866,7 @@ public final class GuidanceSession {
     /// Processes a new location fix and returns the updated state plus any announcement to speak now.
     public func onLocation(_ fix: LocationFix) -> (state: GuidanceState, spokenAnnouncement: String?)? {
         guard var current = state, let update = engine.update(fix: fix) else { return nil }
-        let spoken = current.muted ? nil : update.spokenAnnouncement
+        let spoken = current.sound == .all ? update.spokenAnnouncement : nil
         // Without a wait, a failed reroute would ask the server again with every fix. The web app waits as long.
         let waited = lastRerouteMs.map { fix.timestampMs - $0 >= Self.rerouteWaitMs } ?? true
         let shouldReroute = update.shouldReroute && !current.rerouting && waited
@@ -813,6 +880,13 @@ public final class GuidanceSession {
         current.offRouteStrikes = update.offRouteStrikes
         if let announcement = update.spokenAnnouncement {
             current.lastAnnouncement = announcement
+        }
+        if current.mode == .car, !update.progress.arrived {
+            current.drive = DriveGuidance.status(
+                trip: current.trip, progress: update.progress, metresPerSecond: fix.speed, onRoute: update.onRoute
+            )
+        } else {
+            current.drive = nil
         }
         state = current
         return (current, spoken)
@@ -842,10 +916,11 @@ public final class GuidanceSession {
         return current
     }
 
+    /// Goes from all directions to alerts only, then muted, then back.
     @discardableResult
-    public func toggleMute() -> GuidanceState? {
+    public func nextSound() -> GuidanceState? {
         guard var current = state else { return nil }
-        current.muted.toggle()
+        current.sound = current.sound.next
         state = current
         return current
     }
