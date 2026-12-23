@@ -191,8 +191,28 @@ pub struct TripLeg {
     /// Intermediate stops between `from` and `to`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intermediate_stops: Vec<TripStop>,
+    /// What to do along a leg on foot, when the planner says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<TripStep>,
     /// Leg path as an encoded polyline with precision 6.
     pub shape: String,
+}
+
+/// One instruction on a leg on foot: which way to go and onto what.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct TripStep {
+    /// `depart`, `continue`, `left`, `right`, `slightly-left`, `slightly-right`, `hard-left`,
+    /// `hard-right`, `uturn-left`, `uturn-right`, `circle-clockwise`, `circle-counterclockwise`,
+    /// `stairs` or `elevator`. Treat any other as `continue`.
+    pub direction: String,
+    /// The street or path, when it has a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_name: Option<String>,
+    /// How far the step goes, in metres.
+    pub distance_m: f64,
+    /// Where it starts, as `[longitude, latitude]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<[f64; 2]>,
 }
 
 /// A stop or endpoint within a trip leg.

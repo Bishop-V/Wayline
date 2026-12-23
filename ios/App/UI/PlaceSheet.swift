@@ -453,7 +453,7 @@ private struct DeparturesSection: View {
             } else if departures.isEmpty {
                 Text("No upcoming departures for this stop.").font(.footnote).foregroundStyle(WaylineColors.onSurfaceVariant)
             } else {
-                let groups = departureGroups(Array(departures.prefix(24)))
+                let groups = departureGroups(departures)
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                     if groups.count > 1 {
                         Text(group.kind.group).font(.footnote.weight(.semibold)).foregroundStyle(WaylineColors.onSurfaceVariant)
@@ -473,32 +473,30 @@ private struct DepartureRow: View {
     let use24Hour: Bool
 
     var body: some View {
-        let routeColor = UIColor.fromHex(departure.routeColor)
-        let background = routeColor.map { Color($0) } ?? WaylineColors.secondaryContainer
-        let foreground = UIColor.fromHex(departure.routeTextColor).map { Color($0) }
-            ?? (routeColor != nil ? Color.white : WaylineColors.onSecondaryContainer)
+        let background = UIColor.fromHex(departure.colors?.background).map { Color($0) } ?? WaylineColors.secondaryContainer
+        let foreground = UIColor.fromHex(departure.colors?.text).map { Color($0) } ?? WaylineColors.onSecondaryContainer
         HStack(spacing: 10) {
-            Text(departure.routeShortName.isEmpty ? departure.mode.lowercased() : departure.routeShortName)
+            Text(departure.lineName.isEmpty ? departure.mode.lowercased() : departure.lineName)
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .foregroundStyle(foreground)
                 .background(background, in: RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
-                Text(departure.headsign.isEmpty ? (departure.place.name ?? departure.routeShortName) : departure.headsign)
+                Text(departure.headsign.isEmpty ? departure.stopName : departure.headsign)
                     .font(.subheadline)
                     .lineLimit(1)
                     .foregroundStyle(WaylineColors.onSurface)
-                if let platform = departure.place.platform, !platform.isEmpty {
-                    Text("Platform \(platform)").font(.footnote).foregroundStyle(WaylineColors.onSurfaceVariant)
+                if let platform = departure.platform {
+                    Text(platform.label).font(.footnote).foregroundStyle(WaylineColors.onSurfaceVariant)
                 }
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(departureTime(departure.place.time, zone: zone, use24Hour: use24Hour))
+                Text(departureTime(departure.time, zone: zone ?? departure.timeZone.flatMap(TimeZone.init(identifier:)), use24Hour: use24Hour))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(WaylineColors.onSurface)
-                if departure.cancelled {
+                if departure.isCancelled {
                     Text("Cancelled").font(.caption).foregroundStyle(WaylineColors.error)
                 } else if departure.realTime {
                     Text("Live").font(.caption).foregroundStyle(WaylineColors.primary)

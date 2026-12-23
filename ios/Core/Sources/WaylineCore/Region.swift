@@ -104,6 +104,12 @@ public struct Region: Sendable {
         return TimeZone(identifier: config.timeZone) ?? .current
     }
 
+    /// A named zone's clock at a moment, or the region's own for its zone, an unknown one or none.
+    public func zoneAt(_ instant: Date, timeZone: String?) -> TimeZone {
+        guard let timeZone, timeZone != config.timeZone, let zone = TimeZone(identifier: timeZone) else { return zoneAt(instant) }
+        return zone
+    }
+
     public static func parse(_ data: Data) throws -> Region {
         Region(try JSONDecoder().decode(RegionConfig.self, from: data))
     }

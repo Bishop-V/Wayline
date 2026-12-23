@@ -69,6 +69,11 @@ class Region(val config: RegionConfig) {
         return if (fixed != null && !instant.isBefore(Instant.parse(fixed.from))) ZoneId.of(fixed.id) else ZoneId.of(config.timeZone)
     }
 
+    /** A named zone's clock at a moment, or the region's own for its zone, an unknown one or none. */
+    fun zoneAt(instant: Instant, timeZone: String?): ZoneId =
+        if (timeZone == null || timeZone == config.timeZone) zoneAt(instant)
+        else runCatching { ZoneId.of(timeZone) }.getOrElse { zoneAt(instant) }
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         fun parse(text: String) = Region(json.decodeFromString<RegionConfig>(text))

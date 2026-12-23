@@ -572,6 +572,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::TripsResponse,
             wayline_model::Trip,
             wayline_model::TripLeg,
+            wayline_model::TripStep,
             wayline_model::TripStop,
             wayline_model::TransitLineColors,
             wayline_model::TransitLine,

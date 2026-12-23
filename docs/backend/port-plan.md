@@ -25,8 +25,8 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 | Accounts, OpenStreetMap link | Node accounts service (now removed), SQLite, `/api/account/*` | `accounts` module on the same SQLite file and cookies; `/api/account/*` kept as an alias until the web app moves | 1 |
 | Worldwide name search | Node middleware (now removed) passing to Photon at `/api/geocode` | `search` module's Photon adapter, with the same cache, spacing and rounding. Serves `/api/geocode` as an alias first, then feeds `/search` | 1, then 4 |
 | Street routes, navigation, travel time areas | Browser calls Valhalla at `/api/valhalla/*` ([valhalla.ts](../../src/valhalla.ts)) | `POST /routes`, `/routes/navigation`, `/isochrones` | 2 |
-| Transit plans | Web app: moved ([transit.ts](../../src/transit.ts)). Phone apps call MOTIS at `/api/v6/plan` | `POST /trips` with the Transitous rules in Rust | 3 |
-| Departure boards, station pages | Web app: moved ([departure-board.ts](../../src/departure-board.ts)). Phone apps call MOTIS at `/api/v6/stoptimes` | `/transit/departures` and `/transit/stops/{id}`, grouped on the server | 3 |
+| Transit plans | Moved on the web ([transit.ts](../../src/transit.ts)) and in the phone apps | `POST /trips` with the Transitous rules in Rust | 3 |
+| Departure boards, station pages | Moved on the web ([departure-board.ts](../../src/departure-board.ts)) and in the phone apps | `/transit/departures` and `/transit/stops/{id}`, grouped on the server | 3 |
 | Live vehicles, alerts | Node poller [live-vehicles.mjs](../../scripts/live-vehicles.mjs) writes files Caddy serves | `live` module: snapshot endpoints and WebSocket | 3 |
 | Region place search, categories, cuisine and open-now filters | Browser downloads the place catalog and ranks in TypeScript ([places.ts](../../src/places.ts), [place-search.ts](../../src/place-search.ts)) | `/search`, `/search/suggest`, `/search/categories` online; `wayline-core` in WebAssembly offline | 4, then 5 |
 | Address search and reverse lookup | MOTIS geocoder `/api/v1/geocode`, `/api/v1/reverse-geocode` | `/search` and `/reverse` from Wayline's index | 4 |

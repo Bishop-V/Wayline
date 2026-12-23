@@ -47,7 +47,8 @@ const trip: Trip = {
     leg('WALK', stop('START'), stop('Platform 1', { time_zone: 'America/Denver' })),
     { ...leg('LONG_DISTANCE', stop('Platform 1', { time_zone: 'America/Denver', stop_code: '12' }), stop('Chicago', { time_zone: 'America/Chicago' })),
       route_short_name: 'CZ' },
-    leg('WALK', stop('Chicago', { time_zone: 'America/Chicago' }), stop('END')),
+    { ...leg('WALK', stop('Chicago', { time_zone: 'America/Chicago' }), stop('END')),
+      steps: [{ direction: 'slightly-left', street_name: 'West Jackson Boulevard', distance_m: 250 }] },
   ],
 };
 const options: RouteOptions = { transitServices: ['TRAM', 'REGIONAL_RAIL,SUBURBAN'], preference: 'transfers' };
@@ -69,6 +70,7 @@ test('transit trips come from the Wayline server, with each end in its own time 
   assert.equal(journey.legs.at(-1)!.to.timeZone, 'America/Chicago');
   assert.equal(journey.legs[1].routeShortName, 'CZ');
   assert.equal(journey.legs[1].from.stopCode, '12');
+  assert.deepEqual(journey.legs[2].steps, [{ relativeDirection: 'SLIGHTLY_LEFT', streetName: 'West Jackson Boulevard', distance: 250 }]);
   assert.deepEqual(motis.decodeLine(journey.legs[1].legGeometry), [[-120.2, 38.5], [-120.95, 40.7]]);
 });
 

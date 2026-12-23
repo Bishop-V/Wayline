@@ -41,6 +41,9 @@ function toLeg(leg: TripLeg): Leg {
     headsign: leg.headsign ?? undefined,
     agencyName: leg.agency_name ?? undefined, agencyUrl: leg.agency_url ?? undefined, agencyFareUrl: leg.agency_fare_url ?? undefined,
     intermediateStops: leg.intermediate_stops?.map(toStop),
+    steps: leg.steps?.map((step) => ({
+      relativeDirection: step.direction.toUpperCase().replaceAll('-', '_'), streetName: step.street_name ?? undefined, distance: step.distance_m,
+    })),
     legGeometry: { points: leg.shape, precision: 6 },
   };
 }
@@ -78,6 +81,9 @@ export async function planTransit(from: Point, to: Point, timing: RouteTiming, s
 /** How far ahead a station page looks, so a line that runs every hour or two still shows beside frequent ones. */
 export const departureWindowSeconds = 2 * 60 * 60;
 
+/** How many stops the server answers on one board. */
+const maxBoardStops = 24;
+
 /**
  * A station's departure board: at least the next 24 departures, and every one in the next two hours, with its lines
  * grouped by kind of service. A busy kind can't push a rarer one out.
@@ -91,7 +97,7 @@ export async function departures(place: Place) {
   const [lon, lat] = place.point;
   try {
     return await serverDepartures(thisSite(), {
-      ...(place.stopIds?.length ? { stop: place.stopIds } : { lat: lat.toFixed(6), lon: lon.toFixed(6), ...(kind ? { kind } : {}) }),
+      ...(place.stopIds?.length ? { stop: place.stopIds.slice(0, maxBoardStops) } : { lat: lat.toFixed(6), lon: lon.toFixed(6), ...(kind ? { kind } : {}) }),
       window: String(departureWindowSeconds),
     }, { signal: timeLimit(lookupTimeLimit) });
   } catch (error) {
