@@ -2,13 +2,13 @@
 
 A native Android app for Wayline, written in Kotlin with Jetpack Compose and [MapLibre Native](https://maplibre.org/projects/native/). It talks to the same Wayline server as the web app and draws the same map.
 
-This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), downloads map areas for offline browsing and place search (Wi-Fi only by default, with a mobile-data switch), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts) and transit departures, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
+This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), downloads map areas for offline browsing and place search (Wi-Fi only by default, with a mobile-data switch), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts), photos, reviews and transit departures, drops a pin on a long press, follows your location, plans driving, transit, walking and cycling trips, and gives spoken turn-by-turn guidance.
 
 ## What it shares with the web app
 
 - **Map style:** `app/src/main/assets/styles/` holds the web style from `src/map-style.ts`, written out as JSON. After changing the map style, run `npm run android:style` in the repository root and commit the result. `npm test` fails while the copies are out of date.
 - **Region:** the build copies `config/region.json` into the app, so the map extent and the areas with search, routing and transit match the web app.
-- **Server endpoints:** search uses `api/wayline/v1/search`, `/search/suggest`, `api/v1/geocode` and `api/v1/reverse-geocode`, street trips use `api/wayline/v1/routes/navigation` and `api/v6/plan`, and transit trips and departure boards use `api/wayline/v1/trips` and `api/wayline/v1/transit/departures`, all relative to the site's address. The map archive is found through `offline-assets.json`, because the web build names it after its contents.
+- **Server endpoints:** search uses `api/wayline/v1/search`, `/search/suggest`, `api/v1/geocode` and `api/v1/reverse-geocode`, street trips use `api/wayline/v1/routes/navigation` and `api/v6/plan`, transit trips and departure boards use `api/wayline/v1/trips` and `api/wayline/v1/transit/departures`, and photos and reviews come from `api/wayline/v1/places/{id}`, all relative to the site's address. The map archive is found through `offline-assets.json`, because the web build names it after its contents.
 
 ## Building
 
@@ -38,4 +38,4 @@ The app has no Google Play Services or other proprietary libraries. Location com
 
 ## Not yet
 
-Saved lists, layers, photos and editing. Android and iOS are built in step; see [Native apps](../docs/native-apps.md) for current feature parity.
+Saved lists, layers, contributing (edits, photos and reviews) and accounts. [Native apps](../docs/native-apps.md) tracks feature parity with iOS.

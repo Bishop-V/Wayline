@@ -86,7 +86,7 @@ server/
     wayline-server/       the binary: loads config, builds enabled modules, serves
     wayline-build/        the data build: stages, releases and `data sync`
     wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core
-  fixtures/               small test area data, recorded engine answers, search quality cases (planned)
+  fixtures/               shared test data (planned; each crate keeps its own in tests/fixtures/)
   xtask/                  cargo xtask: check, boundaries, spec, new-module, new-endpoint, release, release-notes
 clients/
   typescript/             present today: generated API types in schema.d.ts
@@ -156,7 +156,7 @@ pub trait Module: Send + Sync + 'static {
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | Nothing (in-memory daily/hourly counters) | Present |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | GTFS-Realtime feeds; `BoardSource` (from transit). Gives transit its alerts as `AlertSource` | Nothing (memory only) | Present |
 | `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing | Planned |
-| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: `/api/account/*` and the v1 `/account` endpoints; device tokens and `/sync/*` are planned |
+| `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present, with `/api/account/*`, device tokens and `/sync/*` |
 | `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing | Present |
 
 ## Engines and upstream services behind traits

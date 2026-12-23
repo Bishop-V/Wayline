@@ -1,21 +1,22 @@
 # Turn-by-turn navigation
 
-Wayline gives spoken, turn-by-turn guidance for driving, cycling and walking. Street routes come from [Valhalla](https://github.com/valhalla/valhalla), and MOTIS keeps planning transit trips and departure boards. The web app has a working prototype of the guidance. The Android and iOS apps are meant to use [Ferrostar](https://github.com/stadiamaps/ferrostar) with the same Valhalla service.
+Wayline gives spoken, turn-by-turn guidance for driving, cycling and walking. Street routes come from [Valhalla](https://github.com/valhalla/valhalla), and MOTIS keeps planning transit trips and departure boards. The web app has a working prototype of the guidance, and the Android and iOS apps have their own on the same route format ([Native apps](#native-apps)). They can move to [Ferrostar](https://github.com/stadiamaps/ferrostar) later.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
   Web[Web app] --> Caddy
-  Android[Android app, Ferrostar] -.-> Caddy
-  iOS[iOS app, Ferrostar] -.-> Caddy
+  Android[Android app] --> Caddy
+  iOS[iOS app] --> Caddy
   Caddy -->|/api/valhalla/route| Valhalla[Valhalla: car, bike, walk]
-  Caddy -->|/api/wayline/v1/trips, transit| Server[Wayline server]
+  Caddy -->|/api/wayline/v1| Server[Wayline server]
+  Server -->|routes| Valhalla
   Server --> MOTIS[MOTIS: transit, geocoding]
   Caddy -->|/api/v6/plan, geocode| MOTIS
 ```
 
-- **One route format for every client.** Wayline asks Valhalla for routes with `format: "osrm"`, `banner_instructions` and `voice_instructions`. That is the response shape Ferrostar parses on Android, iOS and the web, so the native apps can point Ferrostar's Valhalla route provider at `/api/valhalla/route` without a separate API. [Request builder](../src/valhalla.ts)
+- **One route format for every client.** Wayline asks Valhalla for routes with `format: "osrm"`, `banner_instructions` and `voice_instructions`. That is the response shape Ferrostar parses on Android, iOS and the web, so a move to Ferrostar in the native apps needs no separate API. [Request builder](../src/valhalla.ts)
 - **Engine choice per mode.** `config/routing.json` lists the modes Valhalla handles. When the server has no Valhalla service, or Valhalla can't plan a route, the app quietly uses MOTIS as before, and routes from MOTIS show no Start button. [Engine switch](../src/routing.ts), [settings](../config/routing.json)
 - **Guidance logic without the page.** Snapping a location to the route, picking the next instruction, deciding when to speak, and spotting a missed turn live in [navigation-core.ts](../src/navigation-core.ts), which has no DOM code and is covered by `npm test`. It follows Ferrostar's rules: an announcement plays once the distance left in a step falls below its `distanceAlongGeometry`, and three location fixes in a row away from the route trigger a new route from where you are.
 - **The guidance screen.** [navigation.ts](../src/navigation.ts) watches the device location, shows the next maneuver and arrival time, reads instructions aloud with the browser's speech synthesis, follows your heading on the map, and reroutes through Valhalla. It asks the browser to keep the screen on.
@@ -24,7 +25,7 @@ flowchart LR
 
 The Wayline server can now plan street routes itself, as its routing module (see [its README](../server/crates/wayline-routing/README.md)). It answers `POST /api/wayline/v1/routes` with Wayline's own route shape, `POST /api/wayline/v1/routes/navigation` with the same OSRM-style answer that Ferrostar reads, and `POST /api/wayline/v1/isochrones` with the areas reachable in a few minutes. It checks only the stops against the area the server covers (not the road segments in between) and keeps no record of where anyone asked to go.
 
-The web app now asks the Wayline server first (`/api/wayline/v1/routes/navigation` and `/api/wayline/v1/isochrones`), and falls back to `/api/valhalla/*` when the routing module isn't running. Native apps move next, and `/api/valhalla/` is removed afterwards.
+The web app now asks the Wayline server first (`/api/wayline/v1/routes/navigation` and `/api/wayline/v1/isochrones`), and falls back to `/api/valhalla/*` when the routing module isn't running. The phone apps do the same. `/api/valhalla/` is to be removed once no client needs the fallback.
 
 ## Using the prototype
 

@@ -22,14 +22,14 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 - **Stable IDs.** Places use OpenStreetMap IDs (`osm:node:123`, `osm:way:45`, `osm:relation:6`). Transit uses `feed:stop_id` and `feed:trip_id`. A server's own features use `{server-id}:{local-id}`, where the server id is a lower-case domain name with at least one dot (`maps.example.org:room-101`), so ids from many servers never collide and never look like `osm` or `feed`.
 - **Language.** `Accept-Language` picks names and instructions where the data has them.
 - **Reads are `GET`, actions with bodies are `POST`.** Route and trip requests are `POST` because their bodies are structured and can be long, and so stop lists don't end up in access logs.
-- **Paging** uses an opaque `cursor`, never page numbers.
+- **Paging** uses an opaque `cursor`, never page numbers (no endpoint pages yet).
 - **Coverage is explicit.** An answer that depends on regional data says when a place or route is outside coverage, instead of returning nothing.
-- **Caching.** Read-only answers send `Cache-Control` and `ETag`, and honour `If-None-Match`. Answers that depend on the visitor's account send `no-store`.
+- **Caching.** Read-only answers send `Cache-Control`; `ETag` and `If-None-Match` are planned, apart from account pictures, which have them. Answers that depend on the visitor's account send `no-store`.
 - **Limits** are returned in `RateLimit` and `RateLimit-Policy` headers, and a refusal is `429` with `Retry-After`.
 - **Attribution.** Answers carry the sources they used in an `attribution` list, so every client shows the right credits.
 - **Source.** Every result, place and layer says which server it came from in a `source` field (`server` id and `name`), so apps can label and merge answers from several servers.
 - **Any origin for public reads.** Public, read-only endpoints answer any web origin with no cookies or credentials. Endpoints that need a sign-in allow only the origins in `server.cors.allowed_origins`.
-- **Every endpoint has an example.** Each operation in the spec has at least one request and response example, taken from the snapshot tests so they can't go stale.
+- **Every endpoint has an example** (planned): at least one request and response example per operation, taken from tests so they can't go stale.
 
 ## Versioning and deprecation
 
@@ -46,7 +46,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Server | `GET /meta` | Server and API versions, data release, enabled modules, limits, and the server document |
 | | `GET /.well-known/wayline-server` | The server document on its own, outside the versioned path: who runs the server, its kind (`region` or `overlay`), coverage, the modules it offers (each with its own coverage when smaller), access and privacy promise. [Federation](federation.md) explains how apps use many servers |
 | | `GET /openapi.json` | This API's OpenAPI description |
-| | `GET /coverage` | Areas and what each offers (search, routing modes, transit, live data, packs) as GeoJSON, with versions and source dates |
+| | `GET /coverage` (planned) | Areas and what each offers (search, routing modes, transit, live data, packs) as GeoJSON, with versions and source dates |
 | Search | `GET /search` | Text search (`q`) with optional focus point, `bbox`, category, filters (open now, cuisine, price) and `cursor` |
 | | `GET /search/suggest` | Search as you type: places, addresses, categories. Kept small and fast |
 | | `GET /search/categories` | Category list with icons and filter options, so every client shows the same chips |
@@ -67,14 +67,13 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | | `GET /transit/alerts` | Every service alert in force. Departure boards carry their own in `alerts` |
 | Live | `GET /live/vehicles` | Vehicle positions in a map view (snapshot) |
 | | `GET /live` (WebSocket) | Subscribe to a map view or a stop and receive updates |
-| Packs | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
+| Packs (planned) | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
 | | `GET /packs/{id}/manifest` | One pack's files with hashes, source dates and attribution |
 | Context | `GET /weather`, `GET /air-quality`, `POST /oauth/wikimedia/token` | Cached forecasts and readings for rounded positions, and the Wikimedia sign-in token exchange ([wayline-context](../../server/crates/wayline-context/README.md)) |
 | Accounts | `GET/POST/PATCH/DELETE /account`, `POST /account/sessions`, `DELETE /account/sessions/current`, `POST /account/password` | Create account, sign in, sign out, account settings |
 | | `POST /account/osm`, `DELETE /account/osm` | Finish OpenStreetMap sign-in, link or unlink |
 | | `POST /account/devices`, `GET /account/devices`, `DELETE /account/devices/{id}` | Tokens for native apps, one per device |
 | Sync | `GET /sync/changes?since=`, `POST /sync/changes` | Saved places and lists (and Recents only if the person turns sync on) as a change log of items encrypted on the device. Built for saved places and lists, with `GET /account/sync-key` for the key ([accounts](../accounts.md)) |
-| Sign-in helpers | `POST /oauth/wikimedia/token` | Finish the Wikimedia sign-in for photo uploads |
 | Operations | `GET /healthz`, `GET /readyz` | Liveness and readiness, outside the versioned path |
 
 The first version of each endpoint returns what today's clients already show. Later fields are additions. [The port plan](port-plan.md#every-feature-today-and-where-it-goes) maps each one to the code it replaces.
@@ -134,9 +133,9 @@ Two shapes, on purpose:
 ## Generated clients and docs
 
 - **Spec:** `server/openapi.json`, generated by `cargo xtask spec` and committed. The server also serves it at `/api/wayline/v1/openapi.json`.
-- **Browsable docs:** the server serves an API reference page built from the spec at `/api/wayline/v1/docs` when `server.docs = true` (on by default in development, off by default on public hosts).
+- **Browsable docs** (planned): an API reference page built from the spec.
 - **TypeScript:** types generated with [openapi-typescript](https://github.com/openapi-ts/openapi-typescript) into `clients/typescript/` by `npm run api:types`, used by the typed fetch wrapper in `src/server-api.ts`. CI regenerates them and fails if the committed copy differs.
 - **Breaking changes:** CI compares a pull request's spec with the target branch's using [oasdiff](https://github.com/oasdiff/oasdiff) and fails on a breaking change inside v1.
-- **Kotlin:** generated with [OpenAPI Generator](https://openapi-generator.tech/) (kotlinx.serialization) into `android/core`.
-- **Swift:** generated with [Swift OpenAPI Generator](https://github.com/apple/swift-openapi-generator) in the iOS app's build.
-- **Check:** `cargo xtask clients` regenerates all three and fails if the committed TypeScript output differs, and CI compiles the Kotlin and Swift output.
+- **Kotlin** (planned): generated with [OpenAPI Generator](https://openapi-generator.tech/) (kotlinx.serialization) into `android/core`.
+- **Swift** (planned): generated with [Swift OpenAPI Generator](https://github.com/apple/swift-openapi-generator) in the iOS app's build.
+- **Check** (planned): `cargo xtask clients` to regenerate all three and compile the Kotlin and Swift output. Today the web CI job runs `npm run api:types` and fails on a difference.
