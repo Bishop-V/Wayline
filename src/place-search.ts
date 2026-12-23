@@ -1,6 +1,7 @@
 import { normalizeAddress, oneEdit } from './place-index-fields';
 import { cuisineTerms, nameCandidates, normalize, osmFeature, placeDetails, proximityTo, searchPlaceIndex, withinPlaceBounds } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceBounds, Point } from './places';
+import region from '../config/region.json';
 import { coverageAt } from './region';
 
 const browseCategories = new Map<string, Category>([
@@ -81,8 +82,12 @@ export function parseBrowseQuery(input: string, terms = browseTerms): BrowseQuer
 
 const railKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail']);
 const busKinds = new Set(['stop', 'bus_stop', 'bus_station', 'platform', 'stop_position']);
+// People also ask for a station by what their city calls its trains, which the region's settings name. "Metro" and
+// "subway" stay out, as both are big store chains.
+const localTrains: string[] = [(region.transit as { lightRail?: { network: string } } | undefined)?.lightRail?.network]
+  .flatMap((name) => name ? [normalize(name)] : []);
 const explicitIntents = [
-  { words: /\b(?:station|stn|ctrain|lrt)\b/, keyword: 'station', kinds: railKinds },
+  { words: new RegExp(`\\b(?:${['station', 'stn', 'lrt', 'tram', ...localTrains].join('|')})\\b`), keyword: 'station', kinds: railKinds },
   { words: /\b(?:parking|parkade)\b/, keyword: 'parking', kinds: new Set(['parking']) },
   { words: /\b(?:bookstore|book shop|bookshop)\b/, keyword: 'bookstore', kinds: new Set(['books']) },
   { words: /\b(?:bus|stop|platform)\b/, keyword: 'stop', kinds: busKinds },

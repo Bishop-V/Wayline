@@ -1,6 +1,7 @@
 import { asset } from './region';
 import { osmFeature, placeReference, serverPlaceId } from './places';
 import type { Place } from './places';
+import { serverHolds } from './server-area';
 import { serverPlaceReviews, thisSite } from './server-api';
 import type { PlaceReviews } from './server-api';
 
@@ -111,12 +112,12 @@ export function reviewsFromServer(answer: PlaceReviews): Review[] {
  */
 export async function placeReviews(place: Place, options: { fetch?: typeof fetch } = {}) {
   const id = serverPlaceId(place);
-  if (id) {
+  if (id && await serverHolds(place.point, options.fetch)) {
     try {
       const answer = await serverPlaceReviews(thisSite(), id, { signal: AbortSignal.timeout(8000), fetch: options.fetch });
       return reviewsFromServer(answer);
     } catch {
-      // Until every Wayline site runs the server's places module, and for places outside its data.
+      // Until every Wayline site runs the server's places module.
     }
   }
   return reviewsFor(await loadReviews(), place);

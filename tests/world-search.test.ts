@@ -83,6 +83,16 @@ test('a campus’s car parks come after its other places, unless the search asks
   assert.equal((await ids('Riverton College parking'))[0], 'lot');
 });
 
+test('a search for a station finds it first, also by what the city calls its trains', async () => {
+  const localTrain = (region.transit as { lightRail?: { network: string } } | undefined)?.lightRail?.network ?? 'LRT';
+  const aliases = ['Riverton Station', 'Riverton Tram', 'Riverton LRT', 'Riverton ' + localTrain];
+  const station = place('station', 'Riverton', near(inRegion, 0.03), { kind: 'station', aliases });
+  const college = place('college', 'Riverton', near(inRegion, 0.01), { kind: 'college', aliases });
+  const first = async (query: string) => (await search.searchPlaces(query, inRegion, [college, station], 5))[0].id;
+  assert.equal(await first('Riverton'), 'college');
+  for (const name of aliases) assert.equal(await first(name), 'station', name);
+});
+
 test('the region’s own places rank first when searching from inside it', async () => {
   const local = place('motis:1', 'Main Street', near(inRegion, 0.01), { kind: 'street', source: 'motis' });
   const elsewhere = place('osm:way/2', 'Main Street', farAway, { kind: 'street', source: 'world', area: 'Riverton' });
