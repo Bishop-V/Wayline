@@ -17,15 +17,23 @@ enum Origin: Equatable {
 
 struct Directions: Equatable {
     var origin: Origin
+    /// Stops on the way, in order.
+    var stops: [Place] = []
     var destination: Place
     var mode: TravelMode
+    var timing: TripTiming = .now
+    var options = TripOptions()
     var journeys: [Journey] = []
+    /// The quickest time found for each travel mode, shown on the mode tabs.
+    var modeTimes: [TravelMode: Double] = [:]
     var selected = 0
     var loading = false
     var error: String?
+    /// A step picked in the step list, shown up close on the map.
+    var focus: LonLat?
 }
 
-enum SearchTarget { case place, origin, destination }
+enum SearchTarget { case place, origin, destination, stop }
 
 /// The screen's state, as in the Android app's MapViewModel.
 @MainActor
@@ -71,8 +79,28 @@ final class MapViewModel {
     var departuresLoading: Bool { departuresLoadingState && extrasPlaceId == selected?.id }
     var departuresError: String? { extrasPlaceId == selected?.id ? departuresErrorState : nil }
 
+    @ObservationIgnored private let recentSearchStore = RecentSearchStore()
+    private(set) var recentSearches: [RecentSearch] = []
+    private(set) var searchResultPlaces: [Place] = []
+    private(set) var searchResultsTitle = ""
+    private(set) var searchResultsLoading = false
+    private(set) var searchResultsError: String?
+    private(set) var searchFilter = SearchFilter()
+    @ObservationIgnored private var searchAreaCenter: LonLat?
+    @ObservationIgnored private var searchAreaZoom: Double?
+    @ObservationIgnored private var searchAreaCategory: String?
+    private(set) var showSearchThisArea = false
+
+    var filteredSearchResults: [Place] {
+        searchFilter.apply(searchResultPlaces, now: Date()) { point in hourZone(for: point) }
+    }
+
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var resultsTask: Task<Void, Never>?
     @ObservationIgnored private var routeTask: Task<Void, Never>?
+    @ObservationIgnored private var editingStop: Int?
+    /// The stops on the way for the trip being guided, so a reroute still goes through the ones not reached yet.
+    @ObservationIgnored private var guidanceStops: [LonLat] = []
     @ObservationIgnored private var guidanceTask: Task<Void, Never>?
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
@@ -86,10 +114,12 @@ final class MapViewModel {
         homeState.hasPlace = selected != nil
         homeState.hasDirections = directions != nil
         homeState.hasGuidance = guidance != nil
+        homeState.hasSearchResults = !searchResultPlaces.isEmpty || searchResultsLoading
     }
 
     /// Set by the map: where the camera is, so search prefers nearby places.
     @ObservationIgnored var cameraCenter: () -> LonLat
+    @ObservationIgnored var cameraZoom: () -> Double = { 13 }
 
     /// The person's latest position, while location is on.
     private(set) var myLocation: LonLat?
@@ -99,6 +129,7 @@ final class MapViewModel {
         region = services.region
         let center = services.region.center
         cameraCenter = { center }
+        recentSearches = recentSearchStore.load()
         Task { archiveUrl = await services.api.mapArchiveUrl(fallbackArchive: services.region.config.archive) }
     }
 
@@ -128,7 +159,7 @@ final class MapViewModel {
     func openSearch(_ target: SearchTarget = .place) {
         searchTarget = target
         searchOpen = true
-        if target == .origin || target == .destination { updateQuery("") }
+        if target != .place { updateQuery("") }
         syncHomeOverlays()
     }
 
@@ -140,7 +171,7 @@ final class MapViewModel {
         searchOpen = false
         searchTask?.cancel()
         searching = false
-        if searchTarget == .origin || searchTarget == .destination {
+        if searchTarget != .place {
             searchTarget = .place
             query = selected?.name ?? ""
             results = []
@@ -178,6 +209,8 @@ final class MapViewModel {
             closeDirections()
         case .dismissPlace:
             dismissPlace()
+        case .clearSearchResults:
+            clearSearchResults()
         case .collapseSheet, .returnToExplore:
             homeState = result.state
         case .exitApp:
@@ -212,23 +245,185 @@ final class MapViewModel {
         return nil
     }
 
+    func onMapViewportChanged(center: LonLat, zoom: Double? = nil) {
+        guard !searchResultPlaces.isEmpty || searchResultsLoading else {
+            showSearchThisArea = false
+            return
+        }
+        showSearchThisArea = SearchAreaPrompt.shouldShow(
+            searchCenter: searchAreaCenter,
+            currentCenter: center,
+            searchZoom: searchAreaZoom,
+            currentZoom: zoom ?? cameraZoom()
+        )
+    }
+
+    private func recordRecentQuery(_ text: String, subtitle: String? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let item = RecentSearch(
+            id: "q:\(trimmed.lowercased())",
+            query: trimmed,
+            subtitle: subtitle,
+            timestampMs: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        recentSearches = RecentSearches.add(recentSearches, item: item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    private func recordRecentPlace(_ place: Place) {
+        let item = RecentSearch(
+            id: "p:\(place.id)",
+            query: place.name,
+            subtitle: place.subtitle.isEmpty ? nil : place.subtitle,
+            placeId: place.id,
+            lat: place.point.lat,
+            lon: place.point.lon,
+            kind: place.kind,
+            timestampMs: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        recentSearches = RecentSearches.add(recentSearches, item: item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    func removeRecentSearch(_ id: String) {
+        recentSearches = RecentSearches.remove(recentSearches, id: id)
+        recentSearchStore.save(recentSearches)
+    }
+
+    func clearRecentSearches() {
+        recentSearches = RecentSearches.clear()
+        recentSearchStore.save(recentSearches)
+    }
+
+    func chooseRecentSearch(_ recent: RecentSearch) {
+        if let placeId = recent.placeId, let lat = recent.lat, let lon = recent.lon {
+            let place = Place(id: placeId, name: recent.query, point: LonLat(lon, lat), kind: recent.kind ?? "place")
+            choose(place)
+        } else {
+            query = recent.query
+            submitSearch(recent.query)
+        }
+    }
+
     func selectCategory(_ category: QuickCategory) {
         if activeCategoryId == category.id {
-            activeCategoryId = nil
-            searchOpen = false
-            selected = nil
-            updateQuery("")
-            syncHomeOverlays()
+            clearSearchResults()
             return
         }
         activeCategoryId = category.id
         searchTarget = .place
-        searchOpen = true
+        searchOpen = false
         selected = nil
         directions = nil
         query = category.title
+        runFullSearch(category.title, category: category.id, near: cameraCenter())
+    }
+
+    func submitSearch(_ explicitQuery: String? = nil) {
+        let text = (explicitQuery ?? query).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        searchOpen = false
+        searchTask?.cancel()
+        searching = false
+        if searchTarget != .place {
+            if let first = results.first { choose(first) }
+            return
+        }
+        query = text
+        selected = nil
+        directions = nil
+        recordRecentQuery(text)
+        runFullSearch(text, category: nil, near: cameraCenter())
+    }
+
+    func searchThisArea() {
+        let title = (searchResultsTitle.isEmpty ? query : searchResultsTitle).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty || (searchAreaCategory != nil && !searchAreaCategory!.isEmpty) else { return }
+        runFullSearch(
+            searchAreaCategory != nil ? "" : title,
+            category: searchAreaCategory,
+            near: cameraCenter(),
+            displayTitle: title
+        )
+    }
+
+    private func runFullSearch(_ text: String, category: String?, near: LonLat, displayTitle: String? = nil) {
+        resultsTask?.cancel()
+        searchResultsTitle = displayTitle ?? (text.isEmpty ? (category ?? "") : text)
+        searchResultsLoading = true
+        searchResultsError = nil
+        searchAreaCenter = near
+        searchAreaZoom = cameraZoom()
+        searchAreaCategory = category
+        showSearchThisArea = false
+        searchFilter = SearchFilter()
         syncHomeOverlays()
-        runSearch(category.title, delay: false)
+        resultsTask = Task {
+            do {
+                let found = try await api.search(text, near: near, category: category)
+                if Task.isCancelled { return }
+                searchResultPlaces = found
+                if found.isEmpty { searchResultsError = "No matching places found." }
+            } catch let error as WaylineError {
+                if !Task.isCancelled { searchResultsError = error.message }
+            } catch {}
+            if !Task.isCancelled {
+                searchResultsLoading = false
+                syncHomeOverlays()
+            }
+        }
+    }
+
+    func clearSearchResults() {
+        resultsTask?.cancel()
+        activeCategoryId = nil
+        searchResultPlaces = []
+        searchResultsTitle = ""
+        searchResultsLoading = false
+        searchResultsError = nil
+        searchFilter = SearchFilter()
+        searchAreaCenter = nil
+        searchAreaZoom = nil
+        searchAreaCategory = nil
+        showSearchThisArea = false
+        if selected == nil { query = "" }
+        syncHomeOverlays()
+    }
+
+    func toggleOpenNowFilter() {
+        searchFilter.openNow.toggle()
+    }
+
+    func cycleRatingFilter() {
+        let options = SearchFilter.ratingOptions
+        if let current = searchFilter.minRating {
+            searchFilter.minRating = options.first { $0 > current }
+        } else {
+            searchFilter.minRating = options.first
+        }
+    }
+
+    func cyclePriceFilter() {
+        let available = SearchFilter.availablePrices(searchResultPlaces)
+        guard !available.isEmpty else { return }
+        if let current = searchFilter.maxPrice {
+            searchFilter.maxPrice = available.first { $0 > current }
+        } else {
+            searchFilter.maxPrice = available.first
+        }
+    }
+
+    func toggleCategoryFilter(_ kind: String) {
+        if searchFilter.category?.caseInsensitiveCompare(kind) == .orderedSame {
+            searchFilter.category = nil
+        } else {
+            searchFilter.category = kind
+        }
+    }
+
+    func clearSearchFilters() {
+        searchFilter = searchFilter.clear()
     }
 
     func updateQuery(_ text: String) {
@@ -256,13 +451,13 @@ final class MapViewModel {
         searching = false
         searchTask = Task {
             if delay {
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 if Task.isCancelled { return }
             }
             searching = true
             defer { if searchRun == run { searching = false } }
             do {
-                let found = try await api.geocode(text, near: near)
+                let found = try await api.suggest(text, near: near, limit: 5)
                 if Task.isCancelled { return }
                 results = found
                 if found.isEmpty { searchError = "No places match \"\(text)\"." }
@@ -275,18 +470,38 @@ final class MapViewModel {
     func clearSearch() {
         activeCategoryId = nil
         updateQuery("")
-        if !searchOpen { dismissPlace() }
+        if !searchOpen {
+            dismissPlace()
+            clearSearchResults()
+        }
     }
 
     func choose(_ place: Place) {
         searchOpen = false
+        if searchTarget == .stop {
+            searchTarget = .place
+            query = selected?.name ?? ""
+            results = []
+            if var trip = directions {
+                if let index = editingStop, trip.stops.indices.contains(index) {
+                    trip.stops[index] = place
+                } else {
+                    trip.stops.append(place)
+                }
+                if trip.stops.count > 0 && trip.mode == .transit { trip.mode = .car }
+                planTrip(trip, refreshTimes: true)
+            }
+            editingStop = nil
+            syncHomeOverlays()
+            return
+        }
         if searchTarget == .origin {
             searchTarget = .place
             query = selected?.name ?? ""
             results = []
             if var trip = directions {
                 trip.origin = .chosen(place)
-                planTrip(trip)
+                planTrip(trip, refreshTimes: true)
             }
             syncHomeOverlays()
             return
@@ -297,8 +512,14 @@ final class MapViewModel {
             query = place.name
             results = []
             selected = place
+            recordRecentPlace(place)
             loadPlaceExtras(place)
-            startDirections(place)
+            if var trip = directions {
+                trip.destination = place
+                planTrip(trip, refreshTimes: true)
+            } else {
+                startDirections(place)
+            }
             syncHomeOverlays()
             return
         }
@@ -306,6 +527,7 @@ final class MapViewModel {
         query = place.name
         selected = place
         directions = nil
+        recordRecentPlace(place)
         syncHomeOverlays()
         loadPlaceExtras(place)
     }
@@ -316,7 +538,7 @@ final class MapViewModel {
         query = selected?.name ?? ""
         if var trip = directions {
             trip.origin = .myLocation
-            planTrip(trip)
+            planTrip(trip, refreshTimes: true)
         }
         syncHomeOverlays()
     }
@@ -417,18 +639,78 @@ final class MapViewModel {
             syncHomeOverlays()
             return
         }
-        planTrip(start)
+        planTrip(start, refreshTimes: true)
         syncHomeOverlays()
     }
 
     func setMode(_ mode: TravelMode) {
         guard var trip = directions, trip.mode != mode else { return }
+        if mode == .transit && !trip.stops.isEmpty {
+            message = "Choose walking, biking, or driving for more than one stop."
+            return
+        }
         trip.mode = mode
-        planTrip(trip)
+        planTrip(trip, refreshTimes: false)
     }
 
     func selectJourney(_ index: Int) {
+        guard let trip = directions, trip.journeys.indices.contains(index) else { return }
         directions?.selected = index
+        directions?.focus = nil
+    }
+
+    /// Shows a step from the step list up close on the map; nil frames the whole route again.
+    func previewStep(_ point: LonLat?) {
+        directions?.focus = point
+    }
+
+    func addStop() {
+        editingStop = nil
+        openSearch(.stop)
+    }
+
+    func editStop(_ index: Int) {
+        editingStop = index
+        openSearch(.stop)
+    }
+
+    func removeStop(_ index: Int) {
+        guard var trip = directions, trip.stops.indices.contains(index) else { return }
+        trip.stops.remove(at: index)
+        planTrip(trip, refreshTimes: true)
+    }
+
+    /// Moves a stop one place earlier on the way.
+    func moveStopUp(_ index: Int) {
+        guard var trip = directions, index > 0, trip.stops.indices.contains(index) else { return }
+        trip.stops.swapAt(index, index - 1)
+        planTrip(trip, refreshTimes: true)
+    }
+
+    /// Turns the trip around: the destination becomes the start, and the stops run the other way.
+    func swapEnds() {
+        guard var trip = directions else { return }
+        let newDestination: Place
+        switch trip.origin {
+        case .chosen(let place): newDestination = place
+        case .myLocation:
+            guard let here = myLocation else {
+                message = "Turn on location or choose a starting point first."
+                return
+            }
+            newDestination = Place(id: "my-location", name: "Your location", point: here, kind: "Coordinates")
+        }
+        trip.origin = trip.destination.id == "my-location" ? .myLocation : .chosen(trip.destination)
+        trip.destination = newDestination
+        trip.stops.reverse()
+        planTrip(trip, refreshTimes: true)
+    }
+
+    func setTripOptions(timing: TripTiming, options: TripOptions) {
+        guard var trip = directions, trip.timing != timing || trip.options != options else { return }
+        trip.timing = timing
+        trip.options = options
+        planTrip(trip, refreshTimes: true)
     }
 
     func closeDirections() {
@@ -438,13 +720,13 @@ final class MapViewModel {
     }
 
     func retryDirections() {
-        if let trip = directions { planTrip(trip) }
+        if let trip = directions { planTrip(trip, refreshTimes: true) }
     }
 
     /// Location has its first fix, so a trip waiting for a start can go ahead.
     private func locationAvailable() {
         guard let current = directions else { return }
-        if current.origin == .myLocation && current.journeys.isEmpty && !current.loading { planTrip(current) }
+        if current.origin == .myLocation && current.journeys.isEmpty && !current.loading { planTrip(current, refreshTimes: true) }
     }
 
     func messageShown() {
@@ -471,9 +753,17 @@ final class MapViewModel {
         guidanceTask = Task {
             defer { guidanceLoading = false }
             do {
-                let routes = try await api.navigationRoutes(from: from, to: current.destination.point, mode: current.mode)
+                let picked = current.journeys.indices.contains(current.selected) ? current.journeys[current.selected].navigationRoute : nil
+                let route: OsrmRoute
+                if let picked {
+                    route = picked
+                } else {
+                    let stops = [from] + current.stops.map(\.point) + [current.destination.point]
+                    let routes = try await api.navigationRoutes(stops: stops, mode: current.mode, options: current.options)
+                    route = routes[0]
+                }
                 if Task.isCancelled { return }
-                let route = routes.indices.contains(current.selected) ? routes[current.selected] : routes[0]
+                guidanceStops = current.stops.map(\.point)
                 guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
                 syncHomeOverlays()
             } catch let error as WaylineError {
@@ -517,9 +807,11 @@ final class MapViewModel {
         speak("Rerouting")
         guidanceTask = Task {
             do {
+                let steps = current.trip.steps
+                let leg = steps.indices.contains(current.progress.stepIndex) ? steps[current.progress.stepIndex].leg : 0
+                let remaining = Array(guidanceStops.dropFirst(leg))
                 let routes = try await api.navigationRoutes(
-                    from: fix.point,
-                    to: current.destination.point,
+                    stops: [fix.point] + remaining + [current.destination.point],
                     mode: current.mode,
                     heading: fix.bearing
                 )
@@ -546,9 +838,10 @@ final class MapViewModel {
         spokenPrompt = nil
     }
 
-    private func planTrip(_ next: Directions) {
+    private func planTrip(_ next: Directions, refreshTimes: Bool) {
         routeTask?.cancel()
         var trip = next
+        trip.focus = nil
         let from: LonLat?
         switch next.origin {
         case .myLocation: from = myLocation
@@ -561,32 +854,51 @@ final class MapViewModel {
             directions = trip
             return
         }
+        let points = [from] + next.stops.map(\.point) + [next.destination.point]
         let transit = next.mode == .transit
         let service: Service = transit ? .transit : .routing
-        if region.coverageAt(from, service) == nil || region.coverageAt(next.destination.point, service) == nil {
+        if points.contains(where: { region.coverageAt($0, service) == nil }) {
             trip.journeys = []
             trip.loading = false
             trip.error = "\(transit ? "Transit directions" : "Directions") work within \(region.coverageNames(service)) for now."
             directions = trip
             return
         }
+        let originName: String = {
+            if case .chosen(let place) = next.origin { return place.name }
+            return "Your location"
+        }()
+        let stops = [TripStop(name: originName, point: from)] +
+            next.stops.map { TripStop(name: $0.name, point: $0.point) } +
+            [TripStop(name: next.destination.name, point: next.destination.point)]
         trip.journeys = []
         trip.selected = 0
         trip.loading = true
         trip.error = nil
+        if refreshTimes { trip.modeTimes = [:] }
         directions = trip
+        let api = api
         routeTask = Task {
             do {
-                let journeys = try await api.plan(from: from, to: next.destination.point, mode: next.mode)
+                let journeys = try await api.planTrip(stops: stops, mode: next.mode, timing: next.timing, options: next.options)
                 if Task.isCancelled { return }
                 directions?.journeys = journeys
                 directions?.loading = false
                 directions?.error = journeys.isEmpty ? "No \(next.mode.label.lowercased()) routes found." : nil
+                if let best = journeys.map(\.duration).min() { directions?.modeTimes[next.mode] = best }
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
                 directions?.loading = false
                 directions?.error = error.message
             } catch {}
+            guard refreshTimes, !Task.isCancelled else { return }
+            // The other modes' quickest times, for the mode tabs.
+            for mode in TravelMode.allCases where mode != next.mode && !(mode == .transit && stops.count > 2) {
+                guard let best = try? await api.planTrip(stops: stops, mode: mode, timing: next.timing, options: next.options)
+                    .map(\.duration).min() else { continue }
+                if Task.isCancelled { return }
+                directions?.modeTimes[mode] = best
+            }
         }
     }
 }

@@ -78,6 +78,7 @@ public enum HomeBackAction: Equatable, Sendable {
     case closeSearch
     case closeDirections
     case dismissPlace
+    case clearSearchResults
     case collapseSheet
     case returnToExplore
     case exitApp
@@ -102,6 +103,7 @@ public struct HomeNavigationState: Equatable, Sendable {
     public var hasPlace: Bool
     public var hasDirections: Bool
     public var hasGuidance: Bool
+    public var hasSearchResults: Bool
     public var accountOpen: Bool
 
     public init(
@@ -111,6 +113,7 @@ public struct HomeNavigationState: Equatable, Sendable {
         hasPlace: Bool = false,
         hasDirections: Bool = false,
         hasGuidance: Bool = false,
+        hasSearchResults: Bool = false,
         accountOpen: Bool = false
     ) {
         self.tab = tab
@@ -119,13 +122,14 @@ public struct HomeNavigationState: Equatable, Sendable {
         self.hasPlace = hasPlace
         self.hasDirections = hasDirections
         self.hasGuidance = hasGuidance
+        self.hasSearchResults = hasSearchResults
         self.accountOpen = accountOpen
     }
 
-    public var showsTabSheet: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance }
-    public var showsBottomBar: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance }
+    public var showsTabSheet: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults }
+    public var showsBottomBar: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults }
     public var canGoBack: Bool {
-        accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || detent != .small || tab != .explore
+        accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != .small || tab != .explore
     }
 
     public func selectTab(_ next: HomeTab) -> HomeNavigationState {
@@ -163,6 +167,10 @@ public struct HomeNavigationState: Equatable, Sendable {
         if hasPlace {
             copy.hasPlace = false
             return HomeBackResult(state: copy, action: .dismissPlace)
+        }
+        if hasSearchResults {
+            copy.hasSearchResults = false
+            return HomeBackResult(state: copy, action: .clearSearchResults)
         }
         if detent != .small {
             copy.detent = .small
