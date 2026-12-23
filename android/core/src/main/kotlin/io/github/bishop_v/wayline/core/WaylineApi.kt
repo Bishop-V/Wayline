@@ -473,6 +473,22 @@ class WaylineApi(
         return base.resolve(listed ?: "maps/$fallbackArchive").toString()
     }
 
+    /** Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none. */
+    suspend fun placePhotos(place: Place): List<PlacePhoto> {
+        val id = serverPlaceId(place) ?: return emptyList()
+        return try {
+            get<PlacePhotosResponse>("api/wayline/v1/places/$id/photos", emptyMap(), "Photos are unavailable right now.").photos
+        } catch (error: WaylineException) {
+            emptyList()
+        }
+    }
+
+    /** Reviews of a place from Mangrove, newest first, with the ratings summed up. */
+    suspend fun placeReviews(place: Place): PlaceReviews {
+        val id = serverPlaceId(place) ?: return PlaceReviews()
+        return get("api/wayline/v1/places/$id/reviews", emptyMap(), "Reviews are unavailable right now.")
+    }
+
     /** Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first. */
     suspend fun departures(place: Place): List<Departure> {
         val address = url("api/wayline/v1/transit/departures").newBuilder().apply {

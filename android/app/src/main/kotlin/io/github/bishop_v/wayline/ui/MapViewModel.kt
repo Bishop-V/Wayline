@@ -19,6 +19,8 @@ import io.github.bishop_v.wayline.core.LocationFix
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.PlacePhoto
+import io.github.bishop_v.wayline.core.PlaceReviews
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
 import io.github.bishop_v.wayline.core.RecentSearch
@@ -33,8 +35,10 @@ import io.github.bishop_v.wayline.core.TripStop
 import io.github.bishop_v.wayline.core.TripTiming
 import io.github.bishop_v.wayline.core.WaylineException
 import io.github.bishop_v.wayline.core.approximateMeters
+import io.github.bishop_v.wayline.core.serverPlaceId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -138,6 +142,20 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         get() = departuresLoadingState && extrasPlaceId == selected?.id
     val departuresError: String?
         get() = if (extrasPlaceId == selected?.id) departuresErrorState else null
+
+    private var mediaPlaceId by mutableStateOf<String?>(null)
+    private var photosState by mutableStateOf<List<PlacePhoto>>(emptyList())
+    private var reviewsState by mutableStateOf<PlaceReviews?>(null)
+    private var reviewsErrorState by mutableStateOf<String?>(null)
+    private var mediaJob: Job? = null
+    val photos: List<PlacePhoto>
+        get() = if (mediaPlaceId == selected?.id) photosState else emptyList()
+
+    /** Null while the reviews are loading. */
+    val reviews: PlaceReviews?
+        get() = if (mediaPlaceId == selected?.id) reviewsState else null
+    val reviewsError: String?
+        get() = if (mediaPlaceId == selected?.id) reviewsErrorState else null
 
     private val recentSearchStore = RecentSearchStore(application)
     var recentSearches by mutableStateOf(recentSearchStore.load())
@@ -648,6 +666,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         if (!place.isTransitStop && updated.isTransitStop) {
                             loadDeparturesFor(updated)
                         }
+                        if (serverPlaceId(place) == null && serverPlaceId(updated) != null) loadMedia(updated)
                     }
                 } finally {
                     if (selected?.id == requestId) detailsLoadingState = false
@@ -657,6 +676,68 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
         if (place.isTransitStop) {
             loadDeparturesFor(place)
+        }
+        loadMedia(place)
+    }
+
+    /** Photos and reviews, from the server's Wikimedia Commons and Mangrove lookups, as on the web place page. */
+    private fun loadMedia(place: Place) {
+        mediaJob?.cancel()
+        val requestId = place.id
+        mediaPlaceId = requestId
+        photosState = emptyList()
+        reviewsState = null
+        reviewsErrorState = null
+        if (serverPlaceId(place) == null) {
+            reviewsState = PlaceReviews()
+            return
+        }
+        mediaJob = viewModelScope.launch {
+            val photos = async { api.placePhotos(place) }
+            try {
+                val found = api.placeReviews(place)
+                if (selected?.id == requestId) reviewsState = found
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: WaylineException) {
+                if (selected?.id == requestId) {
+                    reviewsErrorState = error.message
+                    reviewsState = PlaceReviews()
+                }
+            }
+            val list = photos.await()
+            if (selected?.id == requestId) photosState = list
+        }
+    }
+
+    /** Whether Start can begin guidance to a place straight away: location is on and it's in the routing area. */
+    fun canStartGuidance(place: Place): Boolean {
+        val here = currentLocation() ?: return false
+        return region.coverageAt(here, Service.ROUTING) != null && region.coverageAt(place.point, Service.ROUTING) != null
+    }
+
+    /** Starts driving guidance to a place from the place sheet, without stopping at the route list. */
+    fun startGuidance(place: Place) {
+        val here = currentLocation()
+        if (here == null) {
+            message = "Turn on location first."
+            return
+        }
+        guidanceJob?.cancel()
+        guidanceLoading = true
+        guidanceJob = viewModelScope.launch {
+            try {
+                val route = api.navigationRoutes(listOf(here, place.point), TravelMode.CAR).first()
+                guidanceStops = emptyList()
+                guidance = guidanceSession.start(route, place, TravelMode.CAR)
+                syncHomeOverlays()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                message = error.message
+            } finally {
+                guidanceLoading = false
+            }
         }
     }
 
