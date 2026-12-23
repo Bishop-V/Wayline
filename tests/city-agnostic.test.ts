@@ -19,7 +19,7 @@ let hours: typeof import('../src/place-hours.ts');
 let time: typeof import('../src/region-time.ts');
 let presentation: typeof import('../src/place-presentation.ts');
 let details: typeof import('../src/map-details.ts');
-let motis: typeof import('../src/motis.ts');
+let transit: typeof import('../src/transit.ts');
 let routePresentation: typeof import('../src/route-presentation.ts');
 let departureBoard: typeof import('../src/departure-board.ts');
 let tripCoverage: typeof import('../src/trip-coverage.ts');
@@ -41,6 +41,24 @@ function install(target: Record<string, unknown>) {
     if (target[key] !== undefined) Object.defineProperty(globals, key, { value: target[key], configurable: true, writable: true });
   }
 }
+
+// A departure board as the Wayline server answers it.
+type Row = import('../src/server-api.ts').Departure;
+type Board = import('../src/server-api.ts').DepartureBoard;
+const departure = (kind: Row['kind'], line: string, minutes: number, extra: Partial<Row> = {}): Row => ({
+  kind, mode: 'BUS', route_short_name: line, line_name: line, route_id: 'route-' + line, headsign: 'Towards ' + line,
+  real_time: false, agency_name: 'Any Operator', trip_id: 'trip-' + line + '-' + minutes, stop_name: 'Station',
+  departure: new Date(Date.now() + minutes * 60_000).toISOString(), ...extra,
+});
+const boardOf = (departures: Row[], groups: [Row['kind'], Row[]][] = []) => () => Response.json({
+  source: { server: 'maps.example.org', name: 'Example' }, providers: [], stop_ids: [], departures,
+  has_real_time: departures.some((row) => row.real_time),
+  line_groups: groups.map(([kind, rows]) => ({
+    kind, label: '', tab_label: '', icon: '',
+    lines: rows.map((row) => ({ key: row.line_name, name: row.line_name, colors: row.colors })),
+  })),
+} satisfies Board);
+const boardPath = /GET .*\/api\/wayline\/v1\/transit\/departures/;
 
 const osmNode = (id: number, tags: Record<string, string>) => new Response(
   `<osm><node id="${id}" version="3" visible="true" timestamp="2026-10-02T12:00:00Z" lat="49.28" lon="-123.12">`
@@ -66,7 +84,7 @@ before(async () => {
   time = await server.ssrLoadModule('/src/region-time.ts') as typeof time;
   presentation = await server.ssrLoadModule('/src/place-presentation.ts') as typeof presentation;
   details = await server.ssrLoadModule('/src/map-details.ts') as typeof details;
-  motis = await server.ssrLoadModule('/src/motis.ts') as typeof motis;
+  transit = await server.ssrLoadModule('/src/transit.ts') as typeof transit;
   routePresentation = await server.ssrLoadModule('/src/route-presentation.ts') as typeof routePresentation;
   departureBoard = await server.ssrLoadModule('/src/departure-board.ts') as typeof departureBoard;
   tripCoverage = await server.ssrLoadModule('/src/trip-coverage.ts') as typeof tripCoverage;
@@ -208,19 +226,20 @@ test('a city outside the region isn\'t labelled with the region\'s province', ()
 });
 
 test('regional light rail uses its configured name and network', async () => {
-  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [] })]);
+  routes.push([boardPath, boardOf([])]);
   const station = {
     id: 'light-rail-station', name: 'Central Station', point: calgary, kind: 'station',
-    network: region.transit.lightRail.network, stopIds: ['calgary_station'],
+    network: region.transit.lightRail.network, stopIds: ['calgary_station', 'calgary_platform'],
   };
-  await motis.departures(station);
+  await transit.departures(station);
   // The station's own stop ids: every kind that serves them, so buses at a light rail station show too.
-  assert.equal(new URL(requests[0].url).searchParams.get('mode'), null);
+  assert.deepEqual(new URL(requests[0].url).searchParams.getAll('stop'), ['calgary_station', 'calgary_platform']);
+  assert.equal(new URL(requests[0].url).searchParams.get('kind'), null);
   // Found by position, a stop keeps to its own kind so neighbouring stops don't join its board.
-  await motis.departures({ id: 'light-rail-stop', name: 'Platform', point: calgary, kind: 'tram_stop' });
-  assert.equal(new URL(requests[1].url).searchParams.get('mode'), 'TRAM');
-  await motis.departures({ id: 'bus-stop', name: 'Bus stop', point: calgary, kind: 'bus_stop' });
-  assert.equal(new URL(requests[2].url).searchParams.get('mode'), 'BUS');
+  await transit.departures({ id: 'light-rail-stop', name: 'Platform', point: calgary, kind: 'tram_stop' });
+  assert.equal(new URL(requests[1].url).searchParams.get('kind'), 'light-rail');
+  await transit.departures({ id: 'bus-stop', name: 'Bus stop', point: calgary, kind: 'bus_stop' });
+  assert.equal(new URL(requests[2].url).searchParams.get('kind'), 'bus');
 
   const leg = {
     mode: 'TRAM', duration: 300, startTime: '2026-12-14T08:00:00Z', endTime: '2026-12-14T08:05:00Z',
@@ -254,19 +273,12 @@ test('traffic lights and parking load from the grid cells around the view, in an
 });
 
 test('a station page in any city groups its lines by kind, with tabs and platforms from the feed', async () => {
-  const stopTime = (mode: string, line: string, minutes: number, extra: Record<string, unknown> = {}) => ({
-    mode, routeShortName: line, routeId: 'route-' + line, headsign: 'Towards ' + line, realTime: false, agencyName: 'Any Operator',
-    tripId: 'trip-' + line + '-' + minutes,
-    place: { name: 'Riverside Interchange', departure: new Date(Date.now() + minutes * 60_000).toISOString() },
-    ...extra,
+  const rail = departure('rail', 'R1', 6, {
+    colors: { background: '#ffd700', text: '#000000' }, platform: { label: 'Platform 4', changed_from: 'Platform 3' },
   });
-  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [
-    stopTime('BUS', '24', 4),
-    stopTime('REGIONAL_RAIL', 'R1', 6, { routeColor: 'FFD700', routeTextColor: 'FFFFFF',
-      place: { name: 'Riverside Interchange', departure: new Date(Date.now() + 6 * 60_000).toISOString(), track: '4', scheduledTrack: '3' } }),
-    stopTime('BUS', '7', 9),
-    stopTime('FERRY', '', 12, { displayName: 'River bus', routeColor: '0060A9' }),
-  ] })]);
+  const [bus24, bus7] = [departure('bus', '24', 4), departure('bus', '7', 9)];
+  const ferry = departure('ferry', 'River bus', 12);
+  routes.push([boardPath, boardOf([bus24, rail, bus7, ferry], [['rail', [rail]], ['bus', [bus7, bus24]], ['ferry', [ferry]]])]);
   routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
   const station = { id: 'interchange', name: 'Riverside Interchange', point: london, kind: 'station', stopIds: ['uk_interchange'] };
   const time = (start: string, _end?: string, className = '') => {
@@ -286,10 +298,10 @@ test('a station page in any city groups its lines by kind, with tabs and platfor
     ['Buses', ['7', '24']],
     ['Ferries', ['River bus']],
   ]);
-  // The feed's white text on yellow isn't readable, so the chip uses black text.
-  const rail = board.summary.querySelector<HTMLElement>('.transit-route-colored')!;
-  assert.equal(rail.textContent, 'R1');
-  assert.match(rail.style.color, /^(#000000|rgb\(0, 0, 0\)|black)$/);
+  // The chip has the line's own colours, with the text the server says is readable on them.
+  const chip = board.summary.querySelector<HTMLElement>('.transit-route-colored')!;
+  assert.equal(chip.textContent, 'R1');
+  assert.match(chip.style.color, /^(#000000|rgb\(0, 0, 0\)|black)$/);
 
   const tabs = [...board.panel.querySelectorAll<HTMLButtonElement>('.departure-kinds [role="tab"]')];
   assert.deepEqual(tabs.map((tab) => tab.textContent), ['Train', 'Bus', 'Ferry']);
@@ -308,10 +320,7 @@ test('a station page in any city groups its lines by kind, with tabs and platfor
 });
 
 test('a station with one kind of service gets no tabs', async () => {
-  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [
-    { mode: 'BUS', routeShortName: '3', headsign: 'North', realTime: true,
-      place: { name: 'Main St', departure: new Date(Date.now() + 120_000).toISOString() } },
-  ] })]);
+  routes.push([boardPath, boardOf([departure('bus', '3', 2, { real_time: true })])]);
   routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
   const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
   const board = departureBoard.stationDepartures({ id: 'stop', name: 'Main St', point: seattle, kind: 'bus_stop' }, time, () => () => {});
@@ -322,14 +331,9 @@ test('a station with one kind of service gets no tabs', async () => {
 });
 
 test('a busy stop still shows a rarer kind of service, with its own tab and departures', async () => {
-  const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
-  const buses = Array.from({ length: 40 }, (_, index) => ({
-    mode: 'BUS', routeShortName: String(index % 2 ? 9 : 14), headsign: 'Crosstown', realTime: false, tripId: 'bus-' + index,
-    place: { name: 'Harbour Square', departure: soon(index * 2 + 1) },
-  }));
-  const train = { mode: 'RAIL', routeShortName: 'X', headsign: 'Airport', realTime: false, tripId: 'train-1',
-    place: { name: 'Harbour Square', departure: soon(95), track: '2' } };
-  routes.push([/GET .*\/api\/v6\/stoptimes/, () => Response.json({ stopTimes: [...buses, train] })]);
+  const buses = Array.from({ length: 40 }, (_, index) => departure('bus', String(index % 2 ? 9 : 14), index * 2 + 1));
+  const train = departure('rail', 'X', 95);
+  routes.push([boardPath, boardOf([...buses, train], [['rail', [train]], ['bus', buses.slice(0, 2)]])]);
   routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
   const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
   const board = departureBoard.stationDepartures(
@@ -337,9 +341,9 @@ test('a busy stop still shows a rarer kind of service, with its own tab and depa
   document.body.append(board.summary, board.panel);
   await board.showBoard();
 
-  const query = new URL(requests.find(({ url }) => url.includes('/stoptimes'))!.url).searchParams;
-  assert.equal(query.get('window'), String(motis.departureWindowSeconds));
-  assert.equal(query.get('mode'), null);
+  const query = new URL(requests.find(({ url }) => url.includes('/transit/departures'))!.url).searchParams;
+  assert.equal(query.get('window'), String(transit.departureWindowSeconds));
+  assert.equal(query.get('kind'), null);
   const kinds = [...board.summary.querySelectorAll('.station-lines strong')].map((label) => label.textContent);
   assert.deepEqual(kinds, ['Trains', 'Buses']);
   const tabs = [...board.panel.querySelectorAll<HTMLButtonElement>('.departure-kinds [role="tab"]')];

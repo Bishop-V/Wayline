@@ -18,7 +18,7 @@
 | `inputs` | Pinned source list: OpenStreetMap extracts or the planet, the basemap, timetables, optional Who's On First, OpenAddresses, Wikidata | Downloaded files, each with version, checksum and licence recorded |
 | `places` | OpenStreetMap, Wikidata | Places, addresses, streets and boundaries with kinds and subtitles from the same tables the web app uses today (`place-types.json`, `place-subtitles.json`) and an importance score |
 | `admin-areas` | Boundaries, Who's On First | The administrative areas with their outlines; the place store then holds the area hierarchy for each place and an index for reverse lookup |
-| `addresses` | Places, OpenAddresses | Address points and street interpolation where house numbers are missing |
+| `addresses` | Places, OpenAddresses | Address points, and the house numbers missing between them |
 | `search-index` | Places, areas, addresses | The server's tantivy index: all names, alternate and multilingual names, prefixes, categories, importance |
 | `place-store` | Places, areas | The read-only SQLite place store with details |
 | `map-details` | OpenStreetMap | Traffic lights, parking lots and aisles, and restrooms in grid cells, as `data:prepare` makes them; the `indoor` stage makes the indoor maps |
@@ -27,7 +27,7 @@
 | `coverage` | Everything above | The coverage manifest |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
 
-The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads`, `street-markings`, `map-details`, `indoor`, `rail-lines` and `area-outlines` stages are built, `wayline data sync` also downloads the map's fonts and icon sheets in a `map-assets` stage (from `protomaps.github.io` and `raw.githubusercontent.com`, once per data folder), a `place-reviews` stage downloads the Mangrove reviews of the extract's places for the ratings in the web app's lists (from `api.mangrove.reviews`, again when the places change), and a `basemap` stage cuts the web app's basemap with `pmtiles` when `[data.basemap]` is set; street interpolation in `addresses` comes later. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
+The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads`, `street-markings`, `map-details`, `indoor`, `rail-lines` and `area-outlines` stages are built, `wayline data sync` also downloads the map's fonts and icon sheets in a `map-assets` stage (from `protomaps.github.io` and `raw.githubusercontent.com`, once per data folder), a `place-reviews` stage downloads the Mangrove reviews of the extract's places for the ratings in the web app's lists (from `api.mangrove.reviews`, again when the places change), and a `basemap` stage cuts the web app's basemap with `pmtiles` when `[data.basemap]` is set. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
 
 A stage that needs an outside program, such as `osmium`, names it, and `data sync` stops before any stage runs when one isn't on `PATH`. Nothing is downloaded or installed but the extract.
 

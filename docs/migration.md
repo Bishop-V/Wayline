@@ -8,7 +8,7 @@ This guide is for a server that already runs Wayline 0.2.0 or later. Each sectio
 | --- | --- |
 | 0.3.0 | [`wayline data sync`](#building-the-data-with-wayline-data-sync) builds the data in place of `wayline-build`. Optional: [accounts](#accounts-in-the-rust-server), [the site](#serving-the-site-from-the-wayline-server-optional), and [routing and transit](#routing-and-transit-from-the-data-release-030) from the Wayline server. |
 | 0.4.0 | On NixOS, [updates come through Nix again](#back-to-updates-through-nix-040). |
-| After 0.4.0 | Trips and departure boards can come [from the Wayline server](#transit-in-the-rust-server). |
+| After 0.4.0 | [Transit](#transit-in-the-rust-server) comes from the Wayline server only, so its `transit` module has to be on. |
 
 Steps for a server older than 0.2.0, or one that still serves the site with Node, are in [older moves](migrations-old.md).
 
@@ -275,10 +275,26 @@ From then on:
 
 ## Transit in the Rust server
 
-The Rust server's `transit` module answers trips, stop pages and departure boards from the MOTIS on the same host, with the same Transitous rules as the Node gateway. It stays off until you add this to `wayline.toml` (on NixOS, add `"transit"` to `services.wayline.roles`). Keep the `/api/v6/*` routes and the gateway until the apps have moved over:
+Transit trips and departure boards come from the Wayline server's `transit` module, not straight from MOTIS, and the Node Transitous gateway (`npm run transit:gateway`) is gone. A server that doesn't switch the module on loses both in the web app.
 
-```toml
-[modules.transit]
-enabled = true
-mode = "local"                 # local, hybrid, or transitous
-motis_url = "http://127.0.0.1:8097"
+1. Keep MOTIS running as it is, and add this to `wayline.toml` (on NixOS, add `"transit"` to `services.wayline.roles`, and put other settings in `services.wayline.settings.modules.transit`):
+
+   ```toml
+   [modules.transit]
+   enabled = true
+   mode = "local"                 # local, hybrid, or transitous
+   motis_url = "http://127.0.0.1:8097"
+   ```
+
+   `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. For it, also set `contact` to your website or a `mailto:` address, which goes into the `User-Agent` that Transitous asks for. Leave `transitous_daily_limit` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers. The gateway's `WAYLINE_TRANSIT`, `WAYLINE_CONTACT`, `TRANSITOUS_DAILY_LIMIT` and `TRANSITOUS_CLIENT_LIMIT` are now `mode`, `contact`, `transitous_daily_limit` and `transitous_client_limit`.
+2. Restart `wayline`. `wayline doctor` and `/readyz` say when MOTIS can't be reached.
+3. If the gateway ran, stop its service and remove its Caddy block. Keep the MOTIS routes (`/api/v1/*` and `/api/v6/*`): address search, the phone apps, and street routes on a server without Valhalla still use them.
+
+**Check** (use two places in your area):
+
+```sh
+curl -s http://127.0.0.1:8100/api/wayline/v1/trips -H 'content-type: application/json' \
+  -d '{"from": [-114.0719, 51.0447], "to": [-114.1300, 51.0782]}' | head -c 300
+```
+
+It should answer with `"answered_by":"local"` and a list of trips. Other settings are in [transit](transit.md#trip-planning).

@@ -1,9 +1,10 @@
 // Photos section on a place's Overview: Commons photos (including new uploads),
-// Panoramax street-level pictures, and the "Add photo" flow to Wikimedia Commons.
+// Panoramax street-level pictures, and the "Add photo" flow to Wikimedia Commons, or the way
+// to its own upload page where the site has no Wikimedia app.
 import './place-media.css';
 import { createElement, ImagePlus, LogOut, X, type IconNode } from 'lucide';
 import {
-  acceptedImageTypes, cleanFileName, exifDate, fileDescriptionPage, fileExtension, isIsoDate, parseCategories,
+  acceptedImageTypes, cleanFileName, commonsUploadPage, exifDate, fileDescriptionPage, fileExtension, isIsoDate, parseCategories,
   suggestedFileName, uploadSummary, validWikidata, type CommonsPlace,
 } from './commons-file';
 import { liveCommonsPhotos, livePhotosEnabled, wikidataCategory } from './commons-live';
@@ -13,7 +14,7 @@ import { setPlacePhoto } from './place-photos';
 import { placeReference, type Place, type PlacePhoto } from './places';
 import { element, externalLink, message } from './ui';
 import {
-  beginSignIn, currentSession, resumesUploadFor, signInReturn, signOut, uploadsEnabled, type WikimediaSession,
+  beginSignIn, currentSession, resumesUploadFor, signInReturn, signOut, uploadsEnabled, uploadsOnCommons, type WikimediaSession,
 } from './wikimedia-auth';
 
 type OpenGallery = (photos: PlacePhoto[], index: number, trigger: HTMLButtonElement) => void;
@@ -68,7 +69,7 @@ function wantsStreetPictures(place: Place) {
 
 export function renderPlaceMedia(container: HTMLElement, place: Place, photos: PlacePhoto[], openGallery: OpenGallery) {
   const reference = placeReference(place);
-  const canUpload = uploadsEnabled() && Boolean(reference);
+  const canUpload = (uploadsOnCommons() || uploadsEnabled()) && Boolean(reference);
   const streetLevel = panoramaxEnabled && wantsStreetPictures(place);
   if (!canUpload && !streetLevel && !(livePhotosEnabled && validWikidata(place.wikidata)) && photos.length < 2) return;
   const id = 'place-media-' + ++sectionCount;
@@ -392,6 +393,22 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
     actions.querySelector<HTMLButtonElement>('.primary-button')?.focus();
   }
 
+  function showCommons() {
+    const intro = element('p', '', 'Your photo is uploaded on Wikimedia Commons, and shows on this place once Commons and Wikidata link it.');
+    const open = externalLink('Continue to Commons', commonsUploadPage(place));
+    open.className = 'primary-button';
+    open.addEventListener('click', () => dialog.close());
+    body.replaceChildren(intro, open);
+    open.focus();
+    void wikidataCategory(place.wikidata).then((category) => {
+      if (category) open.href = commonsUploadPage(place, category);
+    }).catch(() => {});
+  }
+
+  if (uploadsOnCommons()) {
+    showCommons();
+    return;
+  }
   const session = currentSession();
   if (session) {
     showForm(session);

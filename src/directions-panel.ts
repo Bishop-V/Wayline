@@ -8,6 +8,7 @@ import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { parseCoordinates } from './places';
 import type { Place } from './places';
+import type { RenderTime } from './trip-clock';
 import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
 import type { Endpoint } from './route-stops';
 import { action, element, message } from './ui';
@@ -48,7 +49,7 @@ export type DirectionsPanelHost = {
   /** Formats a timestamp for the trip's starting time zone. */
   time: (value: string) => string;
   /** Renders a live-updating trip time element. */
-  routeTime: (start: string, end?: string, className?: string) => HTMLTimeElement;
+  routeTime: RenderTime;
   /** Sets the trip clock's time zone for a point. */
   useZoneAt: (point: [number, number]) => void;
   /** Converts a datetime-local form value to a UTC instant using the trip clock. */
@@ -160,7 +161,7 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
   /**
    * Plans one mode. Street modes go wherever this server's Valhalla tiles reach, and are held to the
    * region's routing coverage only when MOTIS has to plan them. Transit always asks the server first,
-   * because its gateway can send plans on to Transitous beyond the region's own feeds.
+   * because it can send plans on to Transitous beyond the region's own feeds.
    */
   async function planTrip(places: Place[], travelMode: Mode, schedule: RouteTiming, options: RouteOptions, signal: AbortSignal) {
     const streetRouter = travelMode !== 'TRANSIT' && await valhallaServes(travelMode);

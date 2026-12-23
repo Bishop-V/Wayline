@@ -56,3 +56,26 @@ test('a local date and time turns into the right instant, including across a clo
   assert.throws(() => clock.instant('2027-03-28T01:30'), /valid date and time/);
   assert.throws(() => clock.instant('2026-13-45T25:99'), /Choose a date and time/);
 });
+
+test('a stop on another clock shows its own time and names the zone', () => {
+  const { clock, set24h } = setup(london);
+  const at = '2026-12-22T17:30:00Z';
+  assert.equal(clock.time(at, 'Europe/London'), clock.time(at));
+  // Lisbon keeps the same time as London, so there is nothing to tell apart.
+  assert.equal(clock.time(at, 'Europe/Lisbon'), clock.time(at));
+  assert.match(clock.time(at, 'Europe/Paris'), /^6:30\sp\.m\.\s(CET|GMT\+1)$/);
+  set24h(true);
+  assert.match(clock.time(at, 'Europe/Paris'), /^18:30\s(CET|GMT\+1)$/);
+});
+
+test('a trip that crosses time zones shows both clocks', () => {
+  const { clock, set24h } = setup(london);
+  set24h(true);
+  const [start, end] = ['2026-12-22T09:31:00Z', '2026-12-22T11:57:00Z'];
+  assert.match(clock.range(start, end, ['Europe/London', 'Europe/Paris']), /^09:31\sGMT – 12:57\s(CET|GMT\+1)$/);
+  assert.equal(clock.range(start, end, ['Europe/London', 'Europe/Lisbon']), '09:31 – 11:57');
+  assert.equal(clock.range(start, end, [undefined, null]), '09:31 – 11:57');
+  // Still the same day in London, but already the next one in Paris.
+  assert.match(clock.range('2026-12-22T21:00:00Z', '2026-12-22T23:30:00Z', ['Europe/London', 'Europe/Paris']),
+    /^Dec\.? 22,? 21:00\sGMT – Dec\.? 23,? 00:30\s(CET|GMT\+1)$/);
+});

@@ -83,6 +83,10 @@ impl Record {
     }
 }
 
+/// How the id of an address starts when OpenStreetMap doesn't have it and the data build worked
+/// it out from the numbers beside it. Its place on the street is a good guess.
+pub const ESTIMATED_ID: &str = "estimated:";
+
 /// One thing to find, as the data build hands it to [`IndexWriter::add`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
