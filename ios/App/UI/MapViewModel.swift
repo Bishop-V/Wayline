@@ -63,9 +63,11 @@ final class MapViewModel {
     private(set) var directions: Directions?
     private(set) var guidance: GuidanceState?
     private(set) var guidanceLoading = false
-    private(set) var spokenPrompt: (seq: Int, text: String)?
     @ObservationIgnored private let guidanceSession = GuidanceSession()
-    @ObservationIgnored private var spokenSeq = 0
+    /// Says a direction aloud. Called directly, since the screen's own updates stop while the phone is locked.
+    @ObservationIgnored var onSpeak: ((String) -> Void)?
+    @ObservationIgnored private var guidanceOptions = TripOptions()
+    @ObservationIgnored private var rerouteAnnounced = false
     private(set) var message: String?
     private(set) var archiveUrl: String?
 
@@ -946,6 +948,7 @@ final class MapViewModel {
                 let routes = try await api.navigationRoutes(stops: [here, place.point], mode: .car)
                 if Task.isCancelled { return }
                 guidanceStops = []
+                guidanceOptions = TripOptions()
                 guidance = guidanceSession.start(route: routes[0], destination: place, mode: .car)
                 syncHomeOverlays()
             } catch let error as WaylineError {
@@ -1117,6 +1120,7 @@ final class MapViewModel {
                 }
                 if Task.isCancelled { return }
                 guidanceStops = current.stops.map(\.point)
+                guidanceOptions = current.options
                 guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
                 syncHomeOverlays()
             } catch let error as WaylineError {
@@ -1130,7 +1134,7 @@ final class MapViewModel {
         guidanceLoading = false
         guidanceSession.stop()
         guidance = nil
-        spokenPrompt = nil
+        rerouteAnnounced = false
         syncHomeOverlays()
     }
 
@@ -1150,6 +1154,7 @@ final class MapViewModel {
         if let announcement = result.spokenAnnouncement {
             speak(announcement)
         }
+        if result.state.offRouteStrikes == 0 { rerouteAnnounced = false }
         if result.state.rerouting && !wasRerouting {
             rerouteGuidance(from: fix, current: result.state)
         }
@@ -1157,23 +1162,27 @@ final class MapViewModel {
 
     private func rerouteGuidance(from fix: LocationFix, current: GuidanceState) {
         guidanceTask?.cancel()
-        speak("Rerouting")
+        // Later tries, after one that failed, are quiet.
+        let firstTry = !rerouteAnnounced
+        rerouteAnnounced = true
+        if firstTry { speak("Rerouting") }
         guidanceTask = Task {
             do {
-                let steps = current.trip.steps
-                let leg = steps.indices.contains(current.progress.stepIndex) ? steps[current.progress.stepIndex].leg : 0
-                let remaining = Array(guidanceStops.dropFirst(leg))
+                let stopsAhead = Array(guidanceStops.dropFirst(current.legsDone))
                 let routes = try await api.navigationRoutes(
-                    stops: [fix.point] + remaining + [current.destination.point],
+                    stops: [fix.point] + stopsAhead + [current.destination.point],
                     mode: current.mode,
-                    heading: fix.bearing
+                    // Standing still, a phone's heading is only noise.
+                    heading: (fix.speed ?? 0) > 1 ? fix.bearing : nil,
+                    options: guidanceOptions
                 )
                 if Task.isCancelled { return }
+                guidanceStops = stopsAhead
                 guidance = guidanceSession.onRerouted(routes[0])
             } catch let error as WaylineError {
                 if !Task.isCancelled {
                     guidance = guidanceSession.onRerouteFailed()
-                    message = error.message
+                    if firstTry { message = error.message }
                 }
             } catch {
                 if !Task.isCancelled { guidance = guidanceSession.onRerouteFailed() }
@@ -1183,12 +1192,7 @@ final class MapViewModel {
 
     private func speak(_ text: String) {
         guard guidance?.muted != true else { return }
-        spokenSeq += 1
-        spokenPrompt = (seq: spokenSeq, text: text)
-    }
-
-    func clearSpokenPrompt() {
-        spokenPrompt = nil
+        onSpeak?(text)
     }
 
     private func planTrip(_ next: Directions, refreshTimes: Bool) {
