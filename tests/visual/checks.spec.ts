@@ -149,6 +149,22 @@ test('“Save to a list” fits on screen, and Escape closes only it', async ({ 
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
 });
 
+test('the lists in the Saved panel have their icon beside the name, not lower or touching it', async ({ page }, testInfo) => {
+  await openTown(page);
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-view-link="saved"]')?.click());
+  const rows = page.locator('.saved-list-row');
+  await expect(rows.first()).toBeVisible();
+  for (const row of await rows.all()) {
+    const [badge, label] = await Promise.all([row.locator('.saved-list-badge').boundingBox(), row.locator('.result-label').boundingBox()]);
+    expect(badge).not.toBeNull();
+    expect(label).not.toBeNull();
+    if (!badge || !label) return;
+    expect(Math.abs(badge.y + badge.height / 2 - (label.y + label.height / 2)), 'centred on the text').toBeLessThan(1.5);
+    expect(label.x - (badge.x + badge.width), 'a clear gap before the text').toBeGreaterThanOrEqual(6);
+  }
+  await page.screenshot({ path: testInfo.outputPath('saved-lists.png') });
+});
+
 test('the account menu opens on screen', async ({ page }) => {
   await openTown(page);
   const username = 'checker' + Math.random().toString(36).slice(2, 8);
