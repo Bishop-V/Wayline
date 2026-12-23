@@ -591,7 +591,7 @@ Sync publishes the fonts with the rest of the map assets.
 
 ## Weather, air quality and Wikimedia sign-in from the Wayline server
 
-The app now asks the site's Wayline server (`wayline serve`, see [server/RUNNING.md](../server/RUNNING.md)) for the weather card, the air quality layer and the Wikimedia sign-in for Commons uploads, under `/api/wayline/v1/`. The server rounds positions to about 5 km before asking MET Norway or Open-Meteo, keeps answers for as long as the provider allows, and sends nothing about the visitor. Until the server runs on a site, the app falls back to the older routes (`/api/weather`, Open-Meteo straight from the browser, `/api/wikimedia/oauth2/access_token`), so a pull and a build change nothing on their own.
+The app now asks the site's Wayline server (`wayline serve`, see [server/RUNNING.md](../server/RUNNING.md)) for the weather card, the air quality layer and the Wikimedia sign-in for Commons uploads, under `/api/wayline/v1/`. The server rounds positions to about 5 km before asking MET Norway or Open-Meteo, keeps answers for as long as the provider allows, and sends nothing about the visitor. Until the server runs on a site, the app falls back to the older routes (`/api/weather`, Open-Meteo straight from the browser, `/api/wikimedia/oauth2/access_token`), so a pull and a build change nothing on their own. The weather card's fallback has since been removed with the Node services, so the weather card needs the server's `context` module.
 
 To switch a site over, turn the context module on in the server's settings and start it:
 
