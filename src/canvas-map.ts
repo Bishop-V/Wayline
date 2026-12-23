@@ -13,11 +13,11 @@ import { areaLabelHoverColor, campusKinds, mainRoadsMaxZoom, mainRoadsSource, ma
 import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
 import type { ArrivalGuidance } from './arrival';
-import { browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiMarkerSize, poiOverlay, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
 import { indoorColors } from './indoor';
 import { drawRestroom, mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, mapDetailZoom, parkingEdgeStops, restroomSize, trafficSignalSize } from './map-details';
-import type { MapClick, MapPlaceHover, MapView, MeasureEdit } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView, MeasureEdit, RouteChoiceBadge } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mainRoadsArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
@@ -260,6 +260,11 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
   let routeChoices: Journey[] = [];
   let selectRoute: ((journey: Journey) => void) | undefined;
   const routeBadges = L.layerGroup().addTo(map);
+  let badges: RouteChoiceBadge[] = [];
+  let badgeMarkers: L.Marker[] = [];
+  const arrangeBadges = () => arrangeRouteBadges(badges, (point) => map.latLngToContainerPoint(latLng(point)),
+    (index, point) => badgeMarkers[index].setLatLng(latLng(point)));
+  map.on('moveend', arrangeBadges);
   const otherRoutes = L.geoJSON(undefined, {
     style: { color: '#78849d', weight: 6, opacity: 0.8 },
     onEachFeature(feature, layer) {
@@ -997,14 +1002,16 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
       start.remove();
       finish.remove();
       stopMarkers.clearLayers();
-      const badges = routeChoiceBadges(choices, journey, select);
+      badges = routeChoiceBadges(choices, journey, select);
+      badgeMarkers = [];
       const focused = document.activeElement?.closest('.route-choice-badge')?.getAttribute('aria-label');
       routeBadges.clearLayers();
-      for (const { point, button } of badges) {
+      for (const { points, button } of badges) {
         const icon = L.divIcon({ className: 'route-choice-leaflet-icon', html: button, iconSize: [0, 0] });
-        L.marker(latLng(point), { icon, keyboard: false }).addTo(routeBadges);
+        badgeMarkers.push(L.marker(latLng(points[0]), { icon, keyboard: false }).addTo(routeBadges));
         if (focused === button.getAttribute('aria-label')) button.focus({ preventScroll: true });
       }
+      arrangeBadges();
       if (!data.features.length) return;
       clearSelectedArea();
       marker.remove();

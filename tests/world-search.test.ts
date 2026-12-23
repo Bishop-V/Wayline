@@ -71,6 +71,16 @@ test('a city outside the region is found by name, ahead of streets that only con
   assert.deepEqual(found.map(({ name }) => name), ['Riverton', 'Riverton Crescent']);
 });
 
+test('a campus’s car parks come after its other places, unless the search asks for parking', async () => {
+  const lot = place('lot', 'Riverton College Lot 32', near(inRegion, 0.01), { kind: 'parking' });
+  const arch = place('arch', 'Riverton College Arch', near(inRegion, 0.02), { kind: 'artwork' });
+  const college = place('college', 'Riverton College', near(inRegion, 0.03), { kind: 'college' });
+  const ids = async (query: string) => (await search.searchPlaces(query, inRegion, [lot, arch, college], 5)).map(({ id }) => id);
+  assert.deepEqual(await ids('Riverton College'), ['college', 'arch', 'lot']);
+  assert.deepEqual(await ids('Riverton Coll'), ['college', 'arch', 'lot']);
+  assert.equal((await ids('Riverton College parking'))[0], 'lot');
+});
+
 test('the region’s own places rank first when searching from inside it', async () => {
   const local = place('motis:1', 'Main Street', near(inRegion, 0.01), { kind: 'street', source: 'motis' });
   const elsewhere = place('osm:way/2', 'Main Street', farAway, { kind: 'street', source: 'world', area: 'Riverton' });
