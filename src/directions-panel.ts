@@ -5,7 +5,7 @@ import type { MapView } from './map-renderer';
 import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
 import { geocode as motisGeocode, hasRouteElevation } from './motis';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
-import { canNavigate, startNavigation, stopNavigation } from './navigation';
+import { canNavigate, startNavigation, stopNavigation } from './navigation-start';
 import { parseCoordinates } from './places';
 import type { Place } from './places';
 import type { RenderTime } from './trip-clock';

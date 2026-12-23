@@ -38,14 +38,14 @@ private struct LaneArrows: View {
                 line.addLine(to: CGPoint(x: 0, y: size.height))
                 context.stroke(line, with: .color(.white.opacity(Self.dimmed)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
-            let unit = size.height / 24
-            let left = (size.width - size.height) / 2 + drawing.shift * unit
+            let unit: CGFloat = size.height / 24
+            let left: CGFloat = (size.width - size.height) / 2 + CGFloat(drawing.shift) * unit
             for arrow in drawing.arrows {
                 var path = Path()
                 for points in [arrow.line, arrow.head] where !points.isEmpty {
-                    path.addLines(points.map { CGPoint(x: left + $0.x * unit, y: $0.y * unit) })
+                    path.addLines(points.map { CGPoint(x: left + CGFloat($0.x) * unit, y: CGFloat($0.y) * unit) })
                 }
-                let strength = (lane.usable ? 1 : Self.dimmed) * (arrow.dim ? Self.dimmed : 1)
+                let strength: Double = (lane.usable ? 1 : Self.dimmed) * (arrow.dim ? Self.dimmed : 1)
                 context.stroke(
                     path,
                     with: .color(.white.opacity(strength)),
