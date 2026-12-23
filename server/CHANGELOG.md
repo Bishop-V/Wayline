@@ -6,9 +6,13 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Upgrade steps
+
+- The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
+
 ### Added
 
-- Servers can offer areas for people to keep on their device, with the map and places to search. Name the areas under `[data.packs]`, switch on the new `packs` module, and `wayline data sync` cuts them out of the basemap and the place store. `GET /api/wayline/v1/packs`, `/packs/{id}/manifest` and `/coverage` list them, and `/packs/files/{file}` hands out their files. Files are named by their contents, so an update downloads only what changed. [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. In the web app they are under **Offline maps** in the menu, in place of the one regional download that was built into it. ([#344](https://github.com/Bishop-V/Wayline/pull/344))
+- Servers can offer areas for people to keep on their device, with the map and places to search. Name the areas under `[data.packs]`, switch on the new `packs` module, and `wayline data sync` cuts them out of the basemap and the place store. `GET /api/wayline/v1/packs`, `/packs/{id}/manifest` and `/coverage` list them, and `/packs/files/{file}` hands out their files. Files are named by their contents, so an update downloads only what changed. ([#344](https://github.com/Bishop-V/Wayline/pull/344))
 - `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
 
 ### Changed
