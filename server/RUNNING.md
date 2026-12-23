@@ -143,19 +143,7 @@ services.wayline = {
 
 After `nixos-rebuild switch`, `wayline doctor --config /etc/wayline/wayline.toml` lists what to fix before going public.
 
-To have the `wayline` command look after the host from then on, so later versions need no change to the system's configuration, set `manageWithCli = true` once:
-
-```nix
-services.wayline = {
-  enable = true;
-  manageWithCli = true;
-  webApp = pkgs.wayline-web.override { basemap = "north-america"; };
-  settings.update.web = "north-america";   # the basemap of the web app `wayline update` installs
-  # identity, roles and the rest as above
-};
-```
-
-The server then runs the release in `/opt/wayline/current`, which starts as the package and which `sudo wayline update` replaces; `wayline` on the PATH is always that release. `/etc/wayline/wayline.toml` is written from `settings` only when it doesn't exist yet, and is then the host's to edit (`wayline check` checks it), so later changes to `settings` don't reach it. `tools` (`pmtiles` by default) are on the PATH for `wayline data sync`.
+Nix installs the program, the web app and `/etc/wayline/wayline.toml`, so a new version comes with the flake, as under [Updating](#updating). `tools` (`pmtiles` by default) are on the PATH for `wayline data sync`, which builds new map, routing and transit data with no change to the configuration.
 
 To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 
@@ -165,7 +153,7 @@ Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under
 
 - **Containers:** change `WAYLINE_VERSION` in `.env`, then `docker compose pull && docker compose up -d`. To go back, set the old version and run the same commands.
 - **Without containers:** `sudo wayline update`. It downloads the latest release (and the web app for `update.web`), checks both against the release's `SHA256SUMS` and the checksums GitHub records, makes sure the new program accepts the settings, points `/opt/wayline/current` at it and restarts `update.service` (`wayline`). If the server isn't ready within three minutes, it puts the last release back and restarts that. `sudo wayline update --to 0.3.0` installs or goes back to a given version, `wayline update --check` only says whether a newer release is out, and `--no-restart` leaves the restart to you. The last `update.keep` releases (3) stay installed.
-- **NixOS:** with `manageWithCli`, `sudo wayline update`, as without containers. Otherwise change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `nixos-rebuild switch`; `nixos-rebuild switch --rollback` goes back.
+- **NixOS:** change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `sudo nixos-rebuild switch`; `sudo nixos-rebuild switch --rollback` goes back. `wayline update` changes nothing on a program Nix installed, and says this.
 
 The server updates its own database files when it starts, and refuses to start with a file made by a newer release, so going back after a release that changed a database needs a copy of the file from before. The changelog says when that is the case.
 
