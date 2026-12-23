@@ -57,7 +57,9 @@ before(async () => {
   window = new Window({ url: 'https://maps.example.org/wayline/' });
   Object.assign(globalThis, { window, document: window.document });
   server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true },
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    // Vite's file watcher sets timers too, which would land among the test's own.
+    server: { middlewareMode: true, watch: null, ws: false },
   });
   live = await server.ssrLoadModule('/src/live-transit.ts') as Transit;
   ({ roomyBox } = await server.ssrLoadModule('/src/live-connection.ts') as typeof import('../src/live-connection.ts'));
