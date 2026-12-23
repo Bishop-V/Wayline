@@ -75,12 +75,28 @@ pub struct OsmLink {
     pub name: String,
 }
 
-/// One signed-in browser, found by the SHA-256 of its cookie.
+/// One signed-in browser or device, found by the SHA-256 of its cookie or device token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoredSession {
     /// The account it is signed in to.
     pub account_id: AccountId,
     /// When it stops working, in milliseconds since 1970 (UTC).
+    pub expires_at: i64,
+    /// Whether it is a named device's token, sent as `Authorization: Bearer`, rather than a
+    /// browser's cookie.
+    pub device: bool,
+}
+
+/// A device signed in with its own token, as the account page lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredDevice {
+    /// The SHA-256 of the token, as stored. Only its start is ever shown, as the device's id.
+    pub hash: String,
+    /// The name the device gave itself.
+    pub name: String,
+    /// When it signed in, in milliseconds since 1970 (UTC).
+    pub created_at: i64,
+    /// When its token stops working unless it is used, in milliseconds since 1970 (UTC).
     pub expires_at: i64,
 }
 
@@ -279,6 +295,22 @@ pub trait AccountStore: Send + Sync + 'static {
     ) -> impl Future<Output = StoreResult<()>> + Send;
     /// Removes sessions that ended before `now`.
     fn expire_sessions(&self, now: i64) -> impl Future<Output = StoreResult<()>> + Send;
+    /// Turns a new session into a named device's token, ending at `expires_at`.
+    fn make_device(
+        &self,
+        hash: &str,
+        name: &str,
+        expires_at: i64,
+    ) -> impl Future<Output = StoreResult<()>> + Send;
+    /// The account's devices, newest first.
+    fn devices(&self, id: AccountId)
+    -> impl Future<Output = StoreResult<Vec<StoredDevice>>> + Send;
+    /// Ends the account's device whose token hash starts with `prefix`. False when it has none.
+    fn end_device(
+        &self,
+        id: AccountId,
+        prefix: &str,
+    ) -> impl Future<Output = StoreResult<bool>> + Send;
 }
 
 /// One step in the accounts database's history: the statements that bring a file from the
@@ -359,10 +391,18 @@ const MIGRATIONS: &[Migration] = &[
         ],
         record: "PRAGMA user_version = 4",
     },
+    Migration {
+        version: 5,
+        // The name of a phone or other device that signed in with its own token, sent as
+        // `Authorization: Bearer`. `NULL` for a browser's cookie. The previous release reads
+        // such a row as an ordinary session.
+        statements: &["ALTER TABLE sessions ADD COLUMN device TEXT"],
+        record: "PRAGMA user_version = 5",
+    },
 ];
 
 /// The schema version this program writes: the last step's.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
 /// from the start, so two servers starting at once take turns. Refuses a file made by a newer
@@ -892,7 +932,7 @@ impl AccountStore for SqliteStore {
     }
 
     async fn session(&self, hash: &str) -> StoreResult<Option<StoredSession>> {
-        let row = sqlx::query("SELECT account_id, expires_at FROM sessions WHERE id = ?")
+        let row = sqlx::query("SELECT account_id, expires_at, device FROM sessions WHERE id = ?")
             .bind(hash)
             .fetch_optional(&self.pool)
             .await?;
@@ -901,6 +941,7 @@ impl AccountStore for SqliteStore {
                 Ok(StoredSession {
                     account_id: row.try_get("account_id")?,
                     expires_at: row.try_get("expires_at")?,
+                    device: row.try_get::<Option<String>, _>("device")?.is_some(),
                 })
             })
             .transpose()?)
@@ -951,6 +992,50 @@ impl AccountStore for SqliteStore {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    async fn make_device(&self, hash: &str, name: &str, expires_at: i64) -> StoreResult<()> {
+        sqlx::query("UPDATE sessions SET device = ?, expires_at = ? WHERE id = ?")
+            .bind(name)
+            .bind(expires_at)
+            .bind(hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    async fn devices(&self, id: AccountId) -> StoreResult<Vec<StoredDevice>> {
+        let rows = sqlx::query(
+            "SELECT id, device, created_at, expires_at FROM sessions
+             WHERE account_id = ? AND device IS NOT NULL ORDER BY created_at DESC, id",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                Ok(StoredDevice {
+                    hash: row.try_get("id")?,
+                    name: row.try_get("device")?,
+                    created_at: row.try_get("created_at")?,
+                    expires_at: row.try_get("expires_at")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()?)
+    }
+
+    async fn end_device(&self, id: AccountId, prefix: &str) -> StoreResult<bool> {
+        // The prefix is hex only, checked by the caller, so it can't widen the match.
+        let ended = sqlx::query(
+            "DELETE FROM sessions WHERE account_id = ? AND device IS NOT NULL AND substr(id, 1, ?) = ?",
+        )
+        .bind(id)
+        .bind(i64::try_from(prefix.len()).unwrap_or(0))
+        .bind(prefix)
+        .execute(&self.pool)
+        .await?;
+        Ok(ended.rows_affected() > 0)
     }
 }
 
