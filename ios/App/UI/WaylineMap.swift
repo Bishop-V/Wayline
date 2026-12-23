@@ -478,7 +478,6 @@ private func firstLabelLayer(_ style: MLNStyle) -> MLNStyleLayer? {
 }
 
 private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
-    hideStopNames(style)
     style.setImage(selectedPinImage(), forName: pinImage)
     style.setImage(trafficSignalImageFor(dark: dark), forName: trafficSignalImage)
     style.setImage(parkingHatchImageFor(dark: dark), forName: parkingHatchImage)
@@ -532,15 +531,6 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
 
 /// Bus stops show as icons alone, as on the web map where their names are off unless turned on in the Layers menu.
 /// The app has no such menu yet, so here they simply stay off.
-private func hideStopNames(_ style: MLNStyle) {
-    guard let layer = style.layer(withIdentifier: "pois") as? MLNSymbolStyleLayer, let name = layer.text else { return }
-    layer.text = NSExpression(
-        forConditional: NSPredicate(format: "kind == 'bus_stop'"),
-        trueExpression: NSExpression(forConstantValue: ""),
-        falseExpression: name
-    )
-}
-
 private func image(width: CGFloat, height: CGFloat, draw: (CGContext) -> Void) -> UIImage {
     UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { context in draw(context.cgContext) }
 }
