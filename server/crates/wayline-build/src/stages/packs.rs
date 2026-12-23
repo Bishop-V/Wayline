@@ -727,20 +727,17 @@ async fn write_search(connection: &mut SqliteConnection) -> anyhow::Result<()> {
         if id.is_some_and(|id| wikidata.contains(id)) {
             continue;
         }
+        let kind: &str = place.try_get("kind")?;
+        let street: Option<&str> = place.try_get("street")?;
         finder
             .add(Found {
                 kind: "place",
                 item: place.try_get("item")?,
-                importance: importance(
-                    place.try_get("kind")?,
-                    place.try_get("area_m2")?,
-                    id.is_some(),
-                ),
+                importance: importance(kind, place.try_get("area_m2")?, id.is_some()),
                 name: place.try_get("name")?,
                 other_names: texts(place, "aliases")?.join(" "),
-                other_words: place
-                    .try_get::<Option<String>, _>("street")?
-                    .unwrap_or_default(),
+                // What it is, so "cafe" finds every café.
+                other_words: format!("{kind} {}", street.unwrap_or_default()),
                 areas: names_of(texts(place, "areas")?),
             })
             .await?;

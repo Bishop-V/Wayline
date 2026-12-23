@@ -21,7 +21,7 @@ A file is named after its contents. When a pack changes, the parts that came out
 
 The database has the same tables as the server's place store ([`wayline-places`](../wayline-places/README.md), `STORE_SCHEMA`), with only the area's rows, and two more for searching:
 
-- `search_text`, an FTS5 index over names, other names, other words (street, postcode, city) and the names of the areas each thing is in. It splits words as the server's search does and ignores accents.
+- `search_text`, an FTS5 index over names, other names, other words (what a place is, such as `cafe`, and its street; an address's postcode and city) and the names of the areas each thing is in. It splits words as the server's search does and ignores accents.
 - `search_items`, with a row of the same number for each: its `kind` (`place`, `area` or `address`), its `item` (the `rowid` in `places`, `areas` or `addresses`) and its `importance`, the same number the server ranks with.
 
 An area that reaches past the pack, such as the country it is in, is there by name with an empty outline.
