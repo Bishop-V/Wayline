@@ -53,6 +53,27 @@ final class OfflinePlaceSearchTests: XCTestCase {
         XCTAssertFalse(offline.contains("wayline.invalid"))
     }
 
+    func testNamesTheFontsAndIconsAnAreaDrawsWith() {
+        let latin = OfflineMapAssets.paths(glyphRanges: [0x1E00], devanagari: false)
+        XCTAssertTrue(latin.contains("maps/sprites/light.json") && latin.contains("maps/sprites/dark@2x.png"))
+        XCTAssertEqual(
+            ["0-255", "256-511", "7680-7935", "8192-8447"].map { "maps/fonts/Noto Sans Regular/\($0).pbf" },
+            latin.filter { $0.hasSuffix(".pbf") }
+        )
+        XCTAssertTrue(OfflineMapAssets.paths(glyphRanges: [0xE000], devanagari: true)
+            .contains("maps/fonts/Noto Sans Devanagari Regular v1/57344-57599.pbf"))
+    }
+
+    func testFindsFilesLeftFromADownloadThatWasCutShort() {
+        let area = OfflineArea(
+            id: "a1", name: "Nairobi", west: 36.7, south: -1.4, east: 36.9, north: -1.2,
+            archiveFile: "a1.pmtiles", placesFile: "a1.places.json", sizeBytes: 10, tileCount: 1, placeCount: 1,
+            createdAtEpochMs: 0, maxZoom: 15
+        )
+        let files = ["a1.pmtiles", "a1.places.json", "a2.pmtiles", "pmtiles_extract_1.tmp"]
+        XCTAssertEqual(["a2.pmtiles", "pmtiles_extract_1.tmp"], OfflineAreaStore.leftovers(files: files, areas: [area]))
+    }
+
     func testFormatsBytesHumanReadably() {
         XCTAssertEqual("512 B", FormatBytes.format(512))
         XCTAssertEqual("10 KB", FormatBytes.format(10_240))

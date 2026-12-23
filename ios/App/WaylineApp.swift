@@ -26,7 +26,7 @@ final class WaylineServices {
         serverBase = server
         api = WaylineApi(serverBase: server, session: session, userAgent: userAgent)
         osmApi = OsmApi(session: session, userAgent: userAgent)
-        offlineManager = OfflineManager(serverBaseURL: server, session: session, userAgent: userAgent, api: api)
+        offlineManager = OfflineManager(serverBaseURL: server, session: session, userAgent: userAgent)
     }
 }
 

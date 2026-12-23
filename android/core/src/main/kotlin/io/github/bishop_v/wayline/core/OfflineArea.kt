@@ -51,6 +51,25 @@ data class OfflinePlaceRecord(
     }
 }
 
+/** The files of the map's fonts and icons that a downloaded area draws with, as paths on the server. */
+object OfflineMapAssets {
+    const val FONT = "Noto Sans Regular"
+    const val DEVANAGARI_FONT = "Noto Sans Devanagari Regular v1"
+
+    /** Digits, Latin letters and punctuation, which any map needs. */
+    private val always = listOf(0x0, 0x100, 0x2000)
+
+    /** The files for names written with these blocks of 256 code points. */
+    fun paths(glyphRanges: Set<Int>, devanagari: Boolean): List<String> {
+        val icons = listOf("light", "dark").flatMap { theme ->
+            listOf("", "@2x").flatMap { scale -> listOf("json", "png").map { "maps/sprites/$theme$scale.$it" } }
+        }
+        val fonts = if (devanagari) listOf(FONT, DEVANAGARI_FONT) else listOf(FONT)
+        val ranges = (always + glyphRanges).distinct().sorted()
+        return icons + fonts.flatMap { font -> ranges.map { "maps/fonts/$font/$it-${it + 255}.pbf" } }
+    }
+}
+
 object OfflineAreaStore {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
@@ -58,6 +77,12 @@ object OfflineAreaStore {
 
     fun decodeAreas(raw: String): List<OfflineArea> =
         runCatching { json.decodeFromString<List<OfflineArea>>(raw) }.getOrDefault(emptyList())
+
+    /** Files in the areas folder that no saved area uses, such as those of a download the phone cut short. */
+    fun leftovers(files: List<String>, areas: List<OfflineArea>): List<String> {
+        val used = areas.flatMap { listOf(it.archiveFile, it.placesFile) }.toSet()
+        return files.filter { it !in used }
+    }
 
     fun encodePlaces(places: List<Place>): String =
         json.encodeToString(places.map(OfflinePlaceRecord::fromPlace))
