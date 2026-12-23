@@ -19,6 +19,10 @@ type Options = {
   open(place: Place): void;
   /** Called after any change, to redraw pins and the place page. */
   changed(): void;
+  /** Called after a change made here, not one that came from another device. */
+  edited?(): void;
+  /** Whether the lists are kept in step with the signed-in account. */
+  synced?(): boolean;
 };
 
 export type SavedListsView = ReturnType<typeof savedListsView>;
@@ -34,8 +38,8 @@ function listBadge(list: Pick<SavedList, 'icon' | 'color'>) {
 }
 
 /**
- * Saved lists in the side panel and the Save picker on place pages. Lists stay in this browser, private, until
- * an account's home server can keep a private copy.
+ * Saved lists in the side panel and the Save picker on place pages. Lists stay in this browser, private, and when
+ * an account is signed in its home server keeps a private copy, encrypted on the device, for its other devices.
  */
 export function savedListsView(options: Options) {
   const load = () => { const { stored, legacy } = options.read(); return readSavedLists(stored, legacy); };
@@ -54,6 +58,7 @@ export function savedListsView(options: Options) {
     }
     state = next;
     refresh();
+    options.edited?.();
     return true;
   }
   function refresh() {
@@ -270,7 +275,7 @@ export function savedListsView(options: Options) {
     const title = element('h2', 'saved-list-title', list.name);
     title.tabIndex = -1;
     heading.append(listBadge(list), title);
-    const meta = element('p', 'muted', privateCount(list) + ' · only on this device');
+    const meta = element('p', 'muted', privateCount(list) + (options.synced?.() ? ' · on your signed-in devices' : ' · only on this device'));
     const tools = element('div', 'saved-list-tools');
     tools.append(
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
@@ -418,6 +423,14 @@ export function savedListsView(options: Options) {
 
   return {
     get state() { return state; },
+    /** Takes lists that came from the account's other devices. */
+    replace(next: SavedLists) {
+      if (!options.store(next)) return;
+      state = next;
+      refresh();
+    },
+    /** Redraws the panel, as when the lists start or stop syncing. */
+    refresh,
     saveButton,
     render,
     closePicker: () => picker?.close(),

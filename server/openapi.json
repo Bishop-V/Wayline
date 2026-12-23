@@ -1136,6 +1136,38 @@
         }
       }
     },
+    "/api/wayline/v1/account/sync-key": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Read the key synced items are encrypted with",
+        "description": "Gives a signed-in device the account's sync key, making one the first time. Devices encrypt\neach saved place and list with it (AES-256-GCM) before sending them, and decrypt what they\nfetch. The server holds the key, so its operator could read synced lists.",
+        "operationId": "get_sync_key",
+        "responses": {
+          "200": {
+            "description": "The account's sync key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/air-quality": {
       "get": {
         "tags": [
@@ -2271,6 +2303,142 @@
           },
           "400": {
             "description": "A missing query or an invalid parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/sync/changes": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Read synced changes",
+        "description": "The account's items whose newest change came after `since`, oldest first, each once. A removed\nitem comes with `data` set to `null`. When `more` is true, ask again with `since` set to\n`latest`.",
+        "operationId": "get_changes",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "path",
+            "description": "The `latest` from the last answer, or 0 for everything.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changes after `since`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Send synced changes",
+        "description": "Stores the changes in order, each at the next point in the account's change log. The newest\nchange to an item wins. Every item must already be encrypted on the device. Answers with the\nchange log from `since`, so the device learns what other devices sent in the same request.",
+        "operationId": "post_changes",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "path",
+            "description": "The `latest` from the last answer, or 0 for everything.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncChangesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changes after `since`, these included",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncChanges"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A change could not be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request refused (must be JSON from this site)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account would hold too many items",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5684,6 +5852,120 @@
           "drive",
           "bike",
           "walk"
+        ]
+      },
+      "SyncChange": {
+        "type": "object",
+        "description": "One item as the server last received it.",
+        "required": [
+          "item",
+          "seq"
+        ],
+        "properties": {
+          "data": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The item, encrypted on the device, or `null` when it was removed."
+          },
+          "item": {
+            "type": "string",
+            "description": "The item's id."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where this change sits in the account's change log."
+          }
+        }
+      },
+      "SyncChangeInput": {
+        "type": "object",
+        "description": "One change a device sends: an item, encrypted on the device, or its removal.",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "data": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The item, encrypted on the device, as base64url without padding; `null` removes it."
+          },
+          "item": {
+            "type": "string",
+            "description": "The item's id, chosen by the device: 1 to 64 letters, digits, `-` or `_`. Devices derive it\nfrom the key, so the server can't tell which list or place it is."
+          }
+        }
+      },
+      "SyncChanges": {
+        "type": "object",
+        "description": "The account's items changed since a point in its change log, oldest first.",
+        "required": [
+          "changes",
+          "latest",
+          "more"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncChange"
+            },
+            "description": "The changes after `since`, each item once, at its newest."
+          },
+          "latest": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The newest point in the change log that this answer covers; pass it as `since` next time."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether more changes follow; ask again with `since` set to `latest`."
+          }
+        }
+      },
+      "SyncChangesRequest": {
+        "type": "object",
+        "description": "Changes a device sends, applied in order. The newest change to an item wins.",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncChangeInput"
+            },
+            "description": "The changes, at most 500."
+          }
+        }
+      },
+      "SyncKey": {
+        "type": "object",
+        "description": "The key a signed-in device encrypts and decrypts synced saved places and lists with.",
+        "required": [
+          "key",
+          "holder"
+        ],
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/SyncKeyHolder",
+            "description": "Who holds the key."
+          },
+          "key": {
+            "type": "string",
+            "description": "32 random bytes, base64url without padding: an AES-256-GCM key."
+          }
+        }
+      },
+      "SyncKeyHolder": {
+        "type": "string",
+        "description": "Who holds the key that a person's synced saved places and lists are encrypted with.",
+        "enum": [
+          "server"
         ]
       },
       "TransitLine": {

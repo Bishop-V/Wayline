@@ -302,6 +302,8 @@ private fun EmptyTabContent(title: String, body: String) {
 fun AccountInfoSheet(
     serverUrl: String,
     regionName: String,
+    offlineAreaCount: Int,
+    onOpenOfflineAreas: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -329,7 +331,32 @@ fun AccountInfoSheet(
             Spacer(Modifier.height(12.dp))
             Text("Region", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(regionName, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenOfflineAreas)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Offline areas", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (offlineAreaCount == 0) {
+                            "Download an area to browse and search offline"
+                        } else if (offlineAreaCount == 1) {
+                            "1 area downloaded"
+                        } else {
+                            "$offlineAreaCount areas downloaded"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
         }
     }
 }

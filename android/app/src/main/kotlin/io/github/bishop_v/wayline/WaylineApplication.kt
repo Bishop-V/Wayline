@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.bishop_v.wayline.core.OsmApi
 import io.github.bishop_v.wayline.core.Region
 import io.github.bishop_v.wayline.core.WaylineApi
+import io.github.bishop_v.wayline.offline.OfflineManager
 import okhttp3.OkHttpClient
 import org.maplibre.android.MapLibre
 import java.util.concurrent.TimeUnit
@@ -14,6 +15,8 @@ class WaylineApplication : Application() {
     lateinit var api: WaylineApi
         private set
     lateinit var osmApi: OsmApi
+        private set
+    lateinit var offlineManager: OfflineManager
         private set
 
     override fun onCreate() {
@@ -27,5 +30,6 @@ class WaylineApplication : Application() {
         val userAgent = "Wayline-Android/${BuildConfig.VERSION_NAME} (+https://github.com/Bishop-V/Wayline)"
         api = WaylineApi(BuildConfig.WAYLINE_SERVER, client, userAgent)
         osmApi = OsmApi(client = client, userAgent = userAgent)
+        offlineManager = OfflineManager(this, BuildConfig.WAYLINE_SERVER, client, userAgent, api)
     }
 }
