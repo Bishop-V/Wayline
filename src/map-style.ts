@@ -255,7 +255,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
         ...(water ? {} : { 'text-halo-blur': labelGlow.blur }) };
     }
     if (layer.id === 'pois') {
-      if (layer.filter) layer.filter = ['all', layer.filter as ExpressionSpecification, ['!=', ['get', 'kind'], 'building']];
+      if (layer.filter) layer.filter = ['all', layer.filter as ExpressionSpecification, ['!=', ['get', 'kind'], 'building'],
+        // A park can hold dozens of benches, so only the ones with a name get an icon.
+        ['any', ['has', 'name'], ['!=', ['get', 'kind'], 'bench']]];
       layer.layout['symbol-sort-key'] = ['number', ['get', 'min_zoom'], 24];
     }
     // The web renderer installs Wayline's pin images before assigning them to the layer.

@@ -7,6 +7,8 @@ import { openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { serverPlace, serverPlacesIn, thisSite } from './server-api';
 import type { PlaceSummary } from './server-api';
+import { serverPins } from './server-pins';
+import type { OrderedPlace, PinIndex } from './server-pins';
 
 export type Point = [number, number];
 export type PlaceBounds = [Point, Point];
@@ -326,9 +328,7 @@ export async function findPlaceByReference(reference: string) {
   return known?.name && known.kind && known.point ? { ...known, id: 'osm:' + reference, name: known.name, kind: known.kind, point: known.point } : undefined;
 }
 
-type OrderedPlace = { place: Place; order: number };
-
-export async function poiPlaceIndex() {
+export async function poiPlaceIndex(): Promise<PinIndex> {
   const { places, index, poiOrder } = await loadCatalog();
   if (index && poiOrder) {
     return {
@@ -344,7 +344,7 @@ export async function poiPlaceIndex() {
     };
   }
   const imported = places.length ? places.filter((place) => !place.id.startsWith('places:')) : await loadBasePlaces();
-  if (!imported.length) return serverPoiIndex();
+  if (!imported.length) return serverPins(summaryPlace);
   const cells = new Map<string, OrderedPlace[]>();
   for (const [order, place] of imported.entries()) {
     const [lon, lat] = place.point;
@@ -353,46 +353,7 @@ export async function poiPlaceIndex() {
     if (bucket) bucket.push({ place, order });
     else cells.set(key, [{ place, order }]);
   }
-  return { hasPlaces: imported.length > 0, cell: (key: string) => cells.get(key) ?? [], subscribe: undefined };
-}
-
-/** How many grid cells of the server's places the map keeps. */
-const serverCellCache = 400;
-
-/**
- * The map's pins from this site's server, for a site with no place list of its own: each grid cell is asked for
- * the first time the map needs it, answers empty until the server replies, and `subscribe` hears when one arrives.
- */
-function serverPoiIndex() {
-  const cells = new Map<string, OrderedPlace[]>();
-  const asking = new Set<string>();
-  const listeners = new Set<() => void>();
-  let found = false;
-  let order = 0;
-  return {
-    get hasPlaces() { return found; },
-    subscribe(listener: () => void) { listeners.add(listener); },
-    cell(key: string): OrderedPlace[] {
-      const known = cells.get(key);
-      if (known) return known;
-      if (asking.has(key)) return [];
-      const [x, y] = key.split(':').map(Number);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return [];
-      asking.add(key);
-      const bbox = [x / 20, y / 20, (x + 1) / 20, (y + 1) / 20].map((value) => value.toFixed(5)).join(',');
-      void serverPlacesIn(thisSite(), { bbox, limit: '500' }, { signal: AbortSignal.timeout(8000) }).then((answer) => {
-        const list = answer.places.flatMap((summary) => {
-          const place = summaryPlace(summary);
-          return place ? [{ place, order: order++ }] : [];
-        });
-        if (cells.size >= serverCellCache) cells.delete(cells.keys().next().value!);
-        cells.set(key, list);
-        found ||= list.length > 0;
-        for (const listener of listeners) listener();
-      }, () => {}).finally(() => asking.delete(key));
-      return [];
-    },
-  };
+  return { hasPlaces: imported.length > 0, cell: (key: string) => cells.get(key) ?? [] };
 }
 
 export function proximityTo([lon, lat]: Point) {
