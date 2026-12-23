@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- The `place-store` stage of `wayline data sync` writes its rows in batches and makes its indexes once the rows are in, which makes it about four times faster: 23 s down to 6 s for 300,000 places and 200,000 addresses on a test machine. The file it writes holds the same rows.
 - `wayline data sync` logs each stage's peak memory next to its time (on Linux, for the `wayline` program itself, not the programs a stage runs), and ends with a line listing the stages that ran, slowest first, with both.
 
 ## 0.4.0 - 2026-12-23
