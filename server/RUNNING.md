@@ -248,7 +248,64 @@ osm_client_id = ""          # your OpenStreetMap app, for OpenStreetMap sign-in
 cookie_path = "/"           # the public path the site is served under, such as "/wayline/"
 ```
 
-Register your own OpenStreetMap app for `osm_client_id`; it needs no approval. Signed in to openstreetmap.org, open My Settings, then OAuth 2 applications, then Register new application. Give it your site's name, the redirect URI `https://<your site><base_path>osm-login.html` (such as `https://example.org/wayline/osm-login.html`), leave it not confidential, and tick Read user preferences, Modify the map and Modify notes (`read_prefs write_api write_notes`), which the app asks for so people can edit the map. Put the client ID it shows in `osm_client_id`; there is no secret to keep. Set `cookie_path` to the path your site is served under, so the sign-in cookie isn't sent to the rest of the domain. `wayline doctor` warns when it doesn't match `[web] base_path`. A server moving from the older Node accounts service keeps the same file: see [moving a server](../docs/migration.md#accounts-in-the-rust-server).
+[Register your own OpenStreetMap app](#register-your-apps) for `osm_client_id`. Set `cookie_path` to the path your site is served under, so the sign-in cookie isn't sent to the rest of the domain. `wayline doctor` warns when it doesn't match `[web] base_path`. A server moving from the older Node accounts service keeps the same file: see [moving a server](../docs/migration.md#accounts-in-the-rust-server).
+
+## Register your apps
+
+Two services let people sign in with their own account there: OpenStreetMap, to edit the map, and Wikimedia, to upload photos to Wikimedia Commons. Each asks every site to register itself as an app, once, and gives it a client ID. A client ID is not a secret. Without them the rest of the server works as usual.
+
+Each ID goes in two places that must match: the server's settings, and the web app when it is built. The ready-made web app from a release carries another site's OpenStreetMap ID and no Wikimedia one, so to use your own, build the web app yourself:
+
+```sh
+VITE_OSM_CLIENT_ID=<OpenStreetMap ID> VITE_WIKIMEDIA_CLIENT_ID=<Wikimedia ID> \
+  WAYLINE_DATA=server WAYLINE_BASEMAP=<basemap> npm run build
+```
+
+`config/contributions.json` (`clientId`) and `config/contribute.json` (`wikimedia.clientId`) hold the same IDs for a build without those variables.
+
+Below, `https://maps.example.org/` stands for your site's address. A site served under a path includes it, such as `https://example.org/maps/`.
+
+### OpenStreetMap
+
+It takes a minute and nobody has to approve it.
+
+1. Sign in to [openstreetmap.org](https://www.openstreetmap.org) and open your account's settings, then **OAuth 2 applications**, then **Register new application**.
+2. Give it your site's name.
+3. **Redirect URIs:** `https://maps.example.org/osm-login.html`.
+4. Leave **Confidential application** unticked.
+5. **Permissions:** Read user preferences, Modify the map and Modify notes (`read_prefs write_api write_notes`).
+6. Register it, and put the client ID in the settings:
+
+   ```toml
+   [modules.accounts]
+   osm_client_id = "<OpenStreetMap ID>"
+   ```
+
+7. Build the web app with the same ID, as above.
+
+### Wikimedia
+
+This one is optional. Without it, **Add photo** opens Wikimedia Commons' own upload page with the place's details filled in. That is how every server starts, and nothing is broken. With it, people upload without leaving your site.
+
+1. Sign in to [meta.wikimedia.org](https://meta.wikimedia.org) and open **Special:OAuthConsumerRegistration/propose/oauth2**.
+2. Give it your site's name, and say in the description that people upload their own photos of places to Commons with their own account, and that your site's server finishes the sign-in.
+3. **OAuth "callback" URL:** `https://maps.example.org/`, with the slash at the end. It must match exactly.
+4. Untick **Client is confidential**, and tick only **Authorization code** as the grant type.
+5. **Applicable project:** `commonswiki`.
+6. Ask for **Basic rights**, **Upload new files** and **Edit existing pages**. The last one adds the caption and what the photo shows.
+7. Submit it, and put the client ID in the settings. Wayline has no use for the secret that comes with it.
+
+   ```toml
+   [modules.context]
+   enabled = true
+   wikimedia_client_id = "<Wikimedia ID>"
+   ```
+
+8. Build the web app with the same ID, as above.
+
+Wikimedia's volunteers review apps that upload files, which can take days or longer. Until they approve yours, only the account that registered it can sign in. Their [guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) turn down apps that run only in the browser, which is why the sign-in goes through your server and why the description should say so. They may still say no; the Commons upload page keeps working. [Place photos](../docs/commons-photos.md) has the details of each field.
+
+`wayline doctor` says which of the two ways photos are added.
 
 ## Kinds of server
 
