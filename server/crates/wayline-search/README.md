@@ -61,7 +61,7 @@ A query's `kinds` keeps only entries of those kinds. With kinds and no words, ev
 
 `SearchIndex::nearest` finds the entries of given kinds within a distance of a point, nearest first, for `/reverse`.
 
-The score is tantivy's text score multiplied by `1 + importance`, and, when the query gives a position, by a closeness factor that runs from 1.5 at that position through 1.0 at 10 km to 0.5 far away. Importance comes from the build: areas by their level, towns and cities above other places, big parks and campuses by their size, and anything with a Wikidata item a little higher.
+The score is tantivy's text score multiplied by `1 + importance`, and, when the query gives a position, by a closeness factor that runs from 1.5 at that position through 1.0 at 10 km to 0.5 far away. When what was typed is the whole of a place's name, or of another name it has, give or take one wrong letter in a word, the text score is evened out between such places, so importance and distance decide: otherwise the many names of a well-known place would count against it. Importance comes from the build: areas by their level, towns and cities above other places, big parks and campuses by their size, and anything with a Wikidata item a little higher.
 
 Words are split on letters and digits only, so a name written without spaces, as Chinese and Japanese names are, is one word: it's found by the whole name or its start, not by a word inside it. Splitting those scripts into words is a later step, in `wayline-core`, so the apps' offline search splits them the same way.
 
@@ -78,5 +78,7 @@ Words are split on letters and digits only, so a name written without spaces, as
 tantivy (no zstd, so no C code), axum, tokio, serde, utoipa, tracing and anyhow, `wayline-model` for the API types and `wayline-kit` for the shared outbound client.
 
 ## Tests
+
+`cargo test -p wayline-build --test search_quality` asks for real places in Osaka, Lisbon, Nairobi and Bogotá, with and without accents, in Japanese and English, misspelt and half typed, and checks what comes first. Add a search that went wrong to `wayline-build/tests/fixtures/cities.json`. `cargo xtask compare search` asks the web app's own ranking the same.
 
 `cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/api/geocode` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. `tests/api.rs` runs the v1 endpoints over a small index with a fake geocoder: the fallback asked only when the index has nothing, kinds of place by word and by category, the category chips, suggestions, `/reverse`, no index, and bad parameters. No test reaches the network.

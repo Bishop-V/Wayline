@@ -169,7 +169,9 @@ impl Fields {
             id: builder.add_text_field("id", STRING | STORED),
             record: builder.add_text_field("record", STRING | STORED),
             name: builder.add_text_field("name", STORED),
-            names: builder.add_text_field("names", words.clone()),
+            // Kept as written too, to see whether what was typed is a whole name. An index from
+            // before has only the first name to compare.
+            names: builder.add_text_field("names", words.clone().set_stored()),
             kind: builder.add_text_field("kind", STRING | STORED),
             kind_words: builder.add_text_field("kind_words", words.clone()),
             areas: builder.add_text_field("areas", STORED),
@@ -393,8 +395,8 @@ impl SearchIndex {
 
     /// The best matches for a query, best first.
     pub fn search(&self, query: &Query) -> anyhow::Result<Vec<Hit>> {
-        let words = normalise(&query.text);
-        if (words.is_empty() && query.kinds.is_empty()) || query.limit == 0 {
+        let typed = normalise(&query.text);
+        if (typed.is_empty() && query.kinds.is_empty()) || query.limit == 0 {
             return Ok(Vec::new());
         }
         let kinds = (!query.kinds.is_empty()).then(|| {
@@ -415,20 +417,20 @@ impl SearchIndex {
             Box::new(ConstScoreQuery::new(Box::new(BooleanQuery::new(any)), 1.0))
                 as Box<dyn TantivyQuery>
         });
-        let text_query: Box<dyn TantivyQuery> = match (words.is_empty(), kinds) {
+        let text_query: Box<dyn TantivyQuery> = match (typed.is_empty(), kinds) {
             (true, Some(kinds)) => kinds,
             (false, Some(kinds)) => Box::new(BooleanQuery::new(vec![
                 (
                     Occur::Must,
-                    Box::new(self.text_query(&words, query.prefix)) as Box<dyn TantivyQuery>,
+                    Box::new(self.text_query(&typed, query.prefix)) as Box<dyn TantivyQuery>,
                 ),
                 (Occur::Must, kinds),
             ])),
-            (_, None) => Box::new(self.text_query(&words, query.prefix)),
+            (_, None) => Box::new(self.text_query(&typed, query.prefix)),
         };
         let near = query.near;
         let collector =
-            TopDocs::with_limit(query.limit).tweak_score(move |segment: &SegmentReader| {
+            TopDocs::with_limit(query.limit + SPARE).tweak_score(move |segment: &SegmentReader| {
                 let columns = segment.fast_fields();
                 let importance = columns
                     .f64("importance")
@@ -441,22 +443,41 @@ impl SearchIndex {
                     .map(|column| column.first_or_default_col(0.0));
                 move |doc: DocId, score: Score| {
                     let importance = importance.as_ref().map_or(0.0, |c| c.get_val(doc));
+                    let words = score;
                     let mut score = f64::from(score) * (1.0 + importance);
                     if let (Some(near), Ok(lon), Ok(lat)) = (near, lon.as_ref(), lat.as_ref()) {
                         score *= closeness(near, [lon.get_val(doc), lat.get_val(doc)]);
                     }
-                    score as f32
+                    (score as f32, words)
                 }
             });
         let searcher = self.reader.searcher();
-        let found: Vec<(Score, DocAddress)> = searcher.search(text_query.as_ref(), &collector)?;
-        found
+        let found: Vec<((Score, Score), DocAddress)> =
+            searcher.search(text_query.as_ref(), &collector)?;
+        let mut found = found
             .into_iter()
-            .map(|(score, address)| {
+            .map(|((score, words), address)| {
                 let document: TantivyDocument = searcher.doc(address)?;
-                self.hit(&document, score)
+                let hit = self.hit(&document, score)?;
+                let mistakes = document
+                    .get_all(self.fields.names)
+                    .filter_map(|name| name.as_str())
+                    .chain([hit.name.as_str()])
+                    .filter_map(|name| whole_name(&typed, query.prefix, &normalise(name)))
+                    .min();
+                Ok(Found {
+                    hit,
+                    words,
+                    mistakes,
+                })
             })
-            .collect()
+            .collect::<anyhow::Result<Vec<Found>>>()?;
+        even_out_whole_names(&mut found);
+        Ok(found
+            .into_iter()
+            .take(query.limit)
+            .map(|found| found.hit)
+            .collect())
     }
 
     /// The entries of the given kinds within `within_m` metres of a point, nearest first, each
@@ -557,7 +578,7 @@ impl SearchIndex {
                         )),
                     ));
                 }
-                if word.chars().count() >= FUZZY_FROM && !word.chars().all(|c| c.is_ascii_digit()) {
+                if can_be_misspelt(word) {
                     any.push((
                         Occur::Should,
                         Box::new(BoostQuery::new(
@@ -613,6 +634,89 @@ impl SearchIndex {
     }
 }
 
+/// How many more results than asked for are compared by their whole names.
+const SPARE: usize = 20;
+
+/// A result while the results are put in order.
+struct Found {
+    hit: Hit,
+    /// How well its words matched, before importance and distance.
+    words: Score,
+    /// How many words are misspelt, where what was typed is the whole of one of its names.
+    mistakes: Option<usize>,
+}
+
+/// Makes the words count the same for every result with a name that is exactly what was typed,
+/// so that importance and distance decide between them. The text score alone would put a
+/// well-known place last, since it counts every other name a place has as more words that
+/// weren't typed. Only the names with the fewest mistakes count, so that a name spelt right
+/// isn't passed by a better-known one that differs by a letter.
+fn even_out_whole_names(found: &mut [Found]) {
+    let Some(fewest) = found.iter().filter_map(|found| found.mistakes).min() else {
+        return;
+    };
+    let whole = |found: &Found| found.mistakes == Some(fewest);
+    let best = found
+        .iter()
+        .filter(|found| whole(found))
+        .map(|found| found.words)
+        .fold(0.0, f32::max);
+    for Found { hit, words, .. } in found.iter_mut().filter(|found| whole(found)) {
+        if *words > 0.0 {
+            hit.score *= best / *words;
+        }
+    }
+    // Stable, so equal scores keep the order the index gave them.
+    found.sort_by(|a, b| b.hit.score.total_cmp(&a.hit.score));
+}
+
+/// How many of the words typed are misspelt, if they are the whole of a name, allowing for the
+/// mistakes the search allows.
+fn whole_name(typed: &[String], prefix: bool, name: &[String]) -> Option<usize> {
+    if typed.is_empty() || typed.len() != name.len() {
+        return None;
+    }
+    let mut mistakes = 0;
+    for (index, (word, meant)) in typed.iter().zip(name).enumerate() {
+        let unfinished = prefix && index + 1 == typed.len();
+        if word == meant || (unfinished && meant.starts_with(word.as_str())) {
+            continue;
+        }
+        if !can_be_misspelt(word) || !one_mistake(word, meant) {
+            return None;
+        }
+        mistakes += 1;
+    }
+    Some(mistakes)
+}
+
+/// Whether a word is long enough for one wrong letter to leave it recognisable. A number with a
+/// wrong digit is another number.
+fn can_be_misspelt(word: &str) -> bool {
+    word.chars().count() >= FUZZY_FROM && !word.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether one letter was missed, added or changed, or two neighbours swapped.
+fn one_mistake(typed: &str, meant: &str) -> bool {
+    let (typed, meant): (Vec<char>, Vec<char>) = (typed.chars().collect(), meant.chars().collect());
+    let same_start = typed.iter().zip(&meant).take_while(|(a, b)| a == b).count();
+    let (typed, meant) = (&typed[same_start..], &meant[same_start..]);
+    let same_end = typed
+        .iter()
+        .rev()
+        .zip(meant.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (typed, meant) = (
+        &typed[..typed.len() - same_end],
+        &meant[..meant.len() - same_end],
+    );
+    match (typed, meant) {
+        (&[a, b], &[c, d]) => a == d && b == c,
+        _ => typed.len() <= 1 && meant.len() <= 1,
+    }
+}
+
 /// Metres in a degree of latitude, near enough everywhere.
 const METRES_PER_DEGREE: f64 = 111_320.0;
 
@@ -642,6 +746,34 @@ mod tests {
             ["cafe", "muller", "strasse", "4b"]
         );
         assert_eq!(normalise("  "), Vec::<String>::new());
+    }
+
+    #[test]
+    fn one_wrong_letter_is_still_the_whole_name() {
+        let mistakes = |typed: &str, prefix: bool, name: &str| {
+            whole_name(&normalise(typed), prefix, &normalise(name))
+        };
+        for (typed, name, expected) in [
+            ("museo del oro", "Museo del Oro", 0),
+            ("muzeo del oro", "Museo del Oro", 1),
+            ("pasteis de belem", "Pastéis de Belém", 0),
+            ("osaka caslte", "Osaka Castle", 1),
+            ("osaka castl", "Osaka Castle", 1),
+            ("osaka casttle", "Osaka Castle", 1),
+        ] {
+            assert_eq!(mistakes(typed, false, name), Some(expected), "{typed}");
+        }
+        for (typed, name) in [
+            ("museo", "Museo del Oro"),
+            ("museo del oro", "Museo del Oro Precolombino"),
+            ("museo dal oro", "Museo del Oro"),
+            ("osaka cattel", "Osaka Castle"),
+            ("route 10001", "Route 10002"),
+        ] {
+            assert_eq!(mistakes(typed, false, name), None, "{typed}");
+        }
+        assert_eq!(mistakes("museo del or", true, "Museo del Oro"), Some(0));
+        assert_eq!(mistakes("museo del or", false, "Museo del Oro"), None);
     }
 
     #[test]

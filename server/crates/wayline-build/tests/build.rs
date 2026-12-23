@@ -455,7 +455,11 @@ async fn an_extract_becomes_places_and_a_place_store() {
     assert_eq!(cafe[0].areas, ["Berlin"]);
     assert_eq!(search("yoyogi")[0].id, "osm:way:100");
     assert_eq!(search("代々木公園")[0].id, "osm:way:100");
-    let county = search("example cou");
+    // Both fit what has been typed so far, and a country matters more than a county.
+    let typed = search("example cou");
+    assert_eq!(typed[0].id, "osm:way:205");
+    assert_eq!(typed[1].id, "osm:relation:400");
+    let county = search("example county");
     assert_eq!(county[0].id, "osm:relation:400");
     assert_eq!(county[0].record, Record::Area);
     assert_eq!(county[0].kind.as_deref(), Some("administrative"));

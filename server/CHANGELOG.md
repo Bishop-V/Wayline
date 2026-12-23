@@ -12,6 +12,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- Search puts a well-known place first when its whole name is typed. Its other names, such as those in other languages, used to count against it, so a museum could come after the bus station named after it. Stops and car parks also rank a little lower than other places. The `search-index` stage runs again at the next `wayline data sync`; until then a server that is already updated keeps working with the index it has.
 - A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.
 
 ## 0.4.0 - 2026-12-23
