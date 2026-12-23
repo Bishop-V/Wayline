@@ -27,7 +27,10 @@ import io.github.bishop_v.wayline.core.PmTilesEstimate
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
 import io.github.bishop_v.wayline.core.RecentSearch
+import io.github.bishop_v.wayline.core.ListSync
+import io.github.bishop_v.wayline.core.ListSyncCrypto
 import io.github.bishop_v.wayline.core.SavedListRules
+import io.github.bishop_v.wayline.core.SignedOutException
 import io.github.bishop_v.wayline.core.SavedLists
 import io.github.bishop_v.wayline.core.RecentSearches
 import io.github.bishop_v.wayline.core.SearchAreaPrompt
@@ -42,6 +45,7 @@ import io.github.bishop_v.wayline.core.WaylineException
 import io.github.bishop_v.wayline.core.approximateMeters
 import io.github.bishop_v.wayline.core.serverPlaceId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -203,6 +207,115 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private fun changeLists(next: SavedLists) {
         savedLists = next
         savedListStore.save(next)
+        listsEdited()
+    }
+
+    // Signing in is optional. While signed in, saved lists sync with the account's other devices.
+    private val accountStore = DeviceAccountStore(application)
+    var deviceSignIn by mutableStateOf(accountStore.signIn())
+        private set
+    var listSyncMode by mutableStateOf(ListSyncMode.OFF)
+        private set
+    var accountBusy by mutableStateOf(false)
+        private set
+    var accountError by mutableStateOf<String?>(null)
+        private set
+    private var syncJob: Job? = null
+    private var syncAgain = false
+    private var editTimer: Job? = null
+
+    fun signIn(username: String, password: String) {
+        if (accountBusy) return
+        accountBusy = true
+        accountError = null
+        viewModelScope.launch {
+            try {
+                val signIn = api.signIn(username, password, "Wayline on " + android.os.Build.MODEL)
+                accountStore.saveSignIn(signIn)
+                deviceSignIn = signIn
+                syncLists()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                accountError = error.message ?: "Couldn't sign in. Try again."
+            } finally {
+                accountBusy = false
+            }
+        }
+    }
+
+    /** Signs this phone out. Its lists stay on it. */
+    fun signOut() {
+        val signIn = deviceSignIn ?: return
+        syncJob?.cancel()
+        accountStore.forget()
+        deviceSignIn = null
+        listSyncMode = ListSyncMode.OFF
+        accountError = null
+        viewModelScope.launch { runCatching { api.signOut(signIn.token) } }
+    }
+
+    private fun listsEdited() {
+        if (deviceSignIn == null) return
+        editTimer?.cancel()
+        editTimer = viewModelScope.launch {
+            delay(1500)
+            syncLists()
+        }
+    }
+
+    /** Syncs the lists with the account, when signed in; a sync asked for during one runs after it. */
+    fun syncLists() {
+        val signIn = deviceSignIn ?: return
+        if (syncJob?.isActive == true) {
+            syncAgain = true
+            return
+        }
+        syncJob = viewModelScope.launch {
+            try {
+                val key = api.syncKey(signIn.token)
+                if (key == null) {
+                    accountStore.saveSyncKey(null)
+                    listSyncMode = ListSyncMode.PRIVATE
+                    return@launch
+                }
+                if (accountStore.syncKey() != key) accountStore.saveSyncKey(key)
+                val before = savedLists
+                val result = ListSync.sync(
+                    api.listSyncServer(signIn.token),
+                    ListSyncCrypto(key),
+                    accountStore.syncState(signIn.accountId),
+                    before,
+                )
+                if (savedLists !== before) {
+                    // Edited while this sync ran: keep the edit, and sync again from where the last sync got to.
+                    syncAgain = true
+                    return@launch
+                }
+                if (result.changed) {
+                    savedLists = result.lists
+                    savedListStore.save(result.lists)
+                }
+                accountStore.saveSyncState(signIn.accountId, result.state)
+                listSyncMode = ListSyncMode.SERVER
+                if (result.again) syncAgain = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: SignedOutException) {
+                // The server no longer knows this sign-in, such as after a password change elsewhere.
+                accountStore.forget()
+                deviceSignIn = null
+                listSyncMode = ListSyncMode.OFF
+                accountError = "You were signed out on the server. Sign in again to sync your lists."
+            } catch (error: Exception) {
+                // Offline or the server is busy: the lists stay as they are, and the next sync tries again.
+            } finally {
+                if (syncAgain) {
+                    syncAgain = false
+                    viewModelScope.launch(Dispatchers.Main) { syncLists() }
+                }
+            }
+        }
     }
 
     fun openSavePicker() { savePickerOpen = selected != null }
@@ -288,6 +401,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        syncLists()
         viewModelScope.launch {
             offlineManager.online.collect { onlineNow ->
                 isOnline = onlineNow
@@ -457,6 +571,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: HomeTab) {
         homeState = homeState.selectTab(tab)
+        if (tab == HomeTab.YOU) syncLists()
     }
 
     fun setSheetDetent(detent: SheetDetent) {

@@ -50,6 +50,8 @@ struct YouTabContent: View {
     let lists: SavedLists
     let openList: SavedList?
     let recentPlaces: [RecentSearch]
+    /// How the lists sync with an account, for the list page's note.
+    var syncMode: ListSyncMode = .off
     let expanded: Bool
     let onOpenList: (String?) -> Void
     let onNewList: (String) -> Void
@@ -167,10 +169,19 @@ struct YouTabContent: View {
             .padding(.vertical, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(SavedListRules.summary(list) + " · only on this device")
+                    Text(SavedListRules.summary(list) + (syncMode == .server ? " · synced to your account"
+                        : syncMode == .private ? " · not syncing on this phone" : " · only on this device"))
                         .font(.subheadline)
                         .foregroundStyle(WaylineColors.onSurfaceVariant)
                         .padding(.horizontal, 20)
+                    if syncMode != .off {
+                        Text(syncMode == .server ? "Whoever runs this Wayline server could read your synced lists."
+                             : "Private sync is on for your account. This phone can't unlock it yet, so your lists don't sync here.")
+                            .font(.footnote)
+                            .foregroundStyle(WaylineColors.onSurfaceVariant)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 2)
+                    }
                     if !list.description.isEmpty {
                         Text(list.description).font(.subheadline).padding(.horizontal, 20).padding(.vertical, 4)
                     }

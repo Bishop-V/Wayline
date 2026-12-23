@@ -305,6 +305,8 @@ fun AccountInfoSheet(
     onOpenOfflineAreas: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Signing in to sync saved lists. */
+    accountContent: @Composable () -> Unit = {},
 ) {
     Surface(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -331,6 +333,7 @@ fun AccountInfoSheet(
             Text("Region", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(regionName, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
+            accountContent()
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier

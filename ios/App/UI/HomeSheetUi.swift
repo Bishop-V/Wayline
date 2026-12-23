@@ -243,10 +243,13 @@ struct AccountInfoSheet: View {
     let offlineAreaCount: Int
     let onOpenOfflineAreas: () -> Void
     let onClose: () -> Void
+    /// Signing in to sync saved lists.
+    var accountContent: AnyView? = nil
 
     var body: some View {
         NavigationStack {
             List {
+                if let accountContent { accountContent }
                 Section("Server") {
                     Text(serverUrl)
                         .font(.body)

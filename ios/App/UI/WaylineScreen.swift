@@ -160,7 +160,15 @@ struct WaylineScreen: View {
                 regionName: vm.region.name,
                 offlineAreaCount: vm.offlineAreas.count,
                 onOpenOfflineAreas: { vm.openOfflineAreas(visibleBounds: controller?.visibleBounds) },
-                onClose: { vm.handleBack() }
+                onClose: { vm.handleBack() },
+                accountContent: AnyView(AccountSyncSection(
+                    signedIn: vm.deviceSignIn,
+                    mode: vm.listSyncMode,
+                    busy: vm.accountBusy,
+                    error: vm.accountError,
+                    onSignIn: { vm.signIn(username: $0, password: $1) },
+                    onSignOut: { vm.signOut() }
+                ))
             )
         }
         .sheet(isPresented: Binding(
@@ -408,6 +416,7 @@ struct WaylineScreen: View {
                                 lists: vm.savedLists,
                                 openList: vm.openList,
                                 recentPlaces: recentPlaces(vm.recentSearches),
+                                syncMode: vm.deviceSignIn == nil ? .off : vm.listSyncMode,
                                 expanded: home.detent != .small,
                                 onOpenList: { id in
                                     vm.openSavedList(id)
