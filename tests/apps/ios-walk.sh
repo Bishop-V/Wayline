@@ -38,7 +38,6 @@ done
 xcrun simctl ui "$device" appearance light
 kill $logger 2>/dev/null || true
 ls -l screenshots
-grep -a 'TEMPFRAME\|setUserTracking' /tmp/wayline-app.log | cut -c1-400 | tail -20
 if [ $status -ne 0 ]; then
   echo "The app's log (last lines):"
   tail -40 /tmp/wayline-app.log | cut -c1-300

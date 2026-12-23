@@ -379,10 +379,8 @@ struct WaylineMap: UIViewRepresentable {
             if let bounds = map.journeys.indices.contains(map.selectedJourney) ? map.journeys[map.selectedJourney].bounds : nil {
                 if let framed = framedRoute, framed.journeys == map.journeys, framed.selected == map.selectedJourney, framed.insets == map.insets { return }
                 framedRoute = (map.journeys, map.selectedJourney, map.insets)
-                NSLog("TEMPFRAME bounds=\(bounds) insets=\(map.insets) view=\(view.bounds) safe=\(view.safeAreaInsets) content=\(view.contentInset) zoom=\(view.zoomLevel)")
                 view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true) { [weak view] in
-                    NSLog("TEMPFRAME after zoom=\(view?.zoomLevel ?? -1) center=\(String(describing: view?.centerCoordinate))")
-                }
+                    }
                 return
             }
             framedRoute = nil

@@ -97,28 +97,59 @@ function leg(mode, from, to, start, seconds, extra = {}) {
   };
 }
 
+/** Two bus trips with a walk at each end, as the transit planner answers them. */
+function transitItineraries(from, to, start) {
+  const stopA = { ...offset(from, 120, 40), name: 'First Stop' };
+  const stopB = { ...offset(to, -120, -40), name: 'Last Stop' };
+  const itineraries = [0, 1].map((later) => {
+    const begin = start + later * 10 * 60_000;
+    const legs = [
+      leg('WALK', from, stopA, begin, 180),
+      leg('BUS', stopA, stopB, begin + 180_000, 540, { routeShortName: later ? '7' : '3', headsign: 'Centre', routeColor: later ? '7A3E9D' : '0055AA' }),
+      leg('WALK', stopB, to, begin + 720_000, 180),
+    ];
+    return { duration: 900, startTime: legs[0].startTime, endTime: legs[2].endTime, transfers: 0, legs };
+  });
+  return itineraries;
+}
+
 function plan(params) {
   const from = point(params.get('fromPlace'));
   const to = point(params.get('toPlace'));
   const start = Date.now() + 5 * 60_000;
   if (params.get('transitModes') === 'TRANSIT') {
-    const stopA = { ...offset(from, 120, 40), name: 'First Stop' };
-    const stopB = { ...offset(to, -120, -40), name: 'Last Stop' };
-    const itineraries = [0, 1].map((later) => {
-      const begin = start + later * 10 * 60_000;
-      const legs = [
-        leg('WALK', from, stopA, begin, 180),
-        leg('BUS', stopA, stopB, begin + 180_000, 540, { routeShortName: later ? '7' : '3', headsign: 'Centre', routeColor: later ? '7A3E9D' : '0055AA' }),
-        leg('WALK', stopB, to, begin + 720_000, 180),
-      ];
-      return { duration: 900, startTime: legs[0].startTime, endTime: legs[2].endTime, transfers: 0, legs };
-    });
-    return { direct: [], itineraries };
+    return { direct: [], itineraries: transitItineraries(from, to, start) };
   }
   const mode = params.get('directModes') || 'CAR';
   const seconds = { CAR: 600, BIKE: 840, WALK: 1500 }[mode] ?? 600;
   const only = leg(mode, from, to, start, seconds);
   return { direct: [{ duration: seconds, startTime: only.startTime, endTime: only.endTime, legs: [only] }], itineraries: [] };
+}
+
+/** Wayline's own trip answer, which carries the same trips in its own shape. */
+function trips(body) {
+  const at = ([lon, lat]) => ({ lon, lat });
+  const stop = (place) => ({ name: place.name ?? '', location: [place.lon, place.lat] });
+  const list = transitItineraries(at(body.from), at(body.to), Date.now() + 5 * 60_000).map((itinerary) => ({
+    duration_s: itinerary.duration,
+    start_time: itinerary.startTime,
+    end_time: itinerary.endTime,
+    transfers: itinerary.transfers,
+    legs: itinerary.legs.map((leg) => ({
+      mode: leg.mode,
+      duration_s: leg.duration,
+      distance_m: leg.distance,
+      start_time: leg.startTime,
+      end_time: leg.endTime,
+      from: stop(leg.from),
+      to: stop(leg.to),
+      shape: leg.legGeometry.points,
+      ...(leg.routeShortName
+        ? { line_name: leg.routeShortName, headsign: leg.headsign, colors: { background: leg.routeColor, text: 'FFFFFF' } }
+        : {}),
+    })),
+  }));
+  return { source: 'stub', answered_by: 'stub', providers: [], trips: list };
 }
 
 function stopTimes() {
@@ -165,7 +196,15 @@ const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://stub');
   const answer = answers[url.pathname];
   console.log(`${request.method} ${url.pathname}${url.search}`);
-  if (answer) {
+  if (request.method === 'POST' && url.pathname === '/api/wayline/v1/trips') {
+    let text = '';
+    request.on('data', (chunk) => (text += chunk));
+    request.on('end', () => {
+      const body = Buffer.from(JSON.stringify(trips(JSON.parse(text))));
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length, connection: 'close' });
+      response.end(body);
+    });
+  } else if (answer) {
     const body = Buffer.from(JSON.stringify(answer(url.searchParams)));
     response.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length, connection: 'close' });
     response.end(body);
