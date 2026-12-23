@@ -71,6 +71,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     var topHeight by remember { mutableIntStateOf(0) }
     var sheetHeight by remember { mutableIntStateOf(0) }
     var followAfterGrant by remember { mutableStateOf(false) }
+    var tripOptionsShown by remember { mutableStateOf(false) }
 
     val guidance = vm.guidance
     val guidanceActive = guidance != null
@@ -154,10 +155,12 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenHeight = maxHeight
         val side = with(density) { 24.dp.roundToPx() }
+        val filteredResults = vm.filteredSearchResults
         WaylineMap(
             region = vm.region,
             styleJson = vm.style(dark),
             selected = guidance?.destination ?: directions?.destination ?: selected,
+            searchResults = if (guidance == null && directions == null) filteredResults else emptyList(),
             journeys = directions?.journeys.orEmpty(),
             selectedJourney = directions?.selected ?: 0,
             guidance = guidance,
@@ -167,21 +170,34 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             onReady = { map ->
                 controller = map
                 vm.cameraCenter = { map.center }
+                vm.cameraZoom = { map.zoom }
             },
             onLongPress = { point -> if (directions == null && guidance == null) { focus.clearFocus(); vm.dropPin(point) } },
             onLabelTap = { place -> if (directions == null && guidance == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
-            onCameraIdle = { center -> if (guidance == null) vm.loadNearbyPlaces(center) },
+            onCameraIdle = { center ->
+                if (guidance == null) {
+                    vm.loadNearbyPlaces(center)
+                    vm.onMapViewportChanged(center, controller?.zoom)
+                }
+            },
+            focus = directions?.focus,
+            onRouteTap = vm::selectJourney,
             modifier = Modifier.fillMaxSize(),
         )
 
         if (vm.searchOpen) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 SearchResults(
+                    query = vm.query,
                     results = vm.results,
+                    recentSearches = if (vm.searchTarget == SearchTarget.PLACE) vm.recentSearches else emptyList(),
                     searching = vm.searching,
                     error = vm.searchError,
                     offerMyLocation = vm.searchTarget == SearchTarget.ORIGIN,
                     onChoose = { place -> focus.clearFocus(); vm.choose(place) },
+                    onChooseRecent = { recent -> focus.clearFocus(); vm.chooseRecentSearch(recent) },
+                    onRemoveRecent = vm::removeRecentSearch,
+                    onClearRecents = vm::clearRecentSearches,
                     onChooseMyLocation = {
                         focus.clearFocus()
                         vm.chooseMyLocationAsOrigin()
@@ -206,13 +222,21 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     directions = directions,
                     onBack = { vm.handleBack() },
                     onChooseOrigin = { vm.openSearch(SearchTarget.ORIGIN) },
+                    onChooseDestination = { vm.openSearch(SearchTarget.DESTINATION) },
+                    onSwap = vm::swapEnds,
+                    onAddStop = vm::addStop,
+                    onEditStop = vm::editStop,
+                    onRemoveStop = vm::removeStop,
+                    onMoveStopUp = vm::moveStopUp,
                     onMode = vm::setMode,
+                    onOptions = { tripOptionsShown = true },
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 )
             } else {
                 val placeholder = when (vm.searchTarget) {
                     SearchTarget.ORIGIN -> "Choose a starting point"
                     SearchTarget.DESTINATION -> "Choose a destination"
+                    SearchTarget.STOP -> "Add a stop"
                     SearchTarget.PLACE -> "Search Wayline"
                 }
                 Column(
@@ -220,6 +244,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     SearchBar(
                         query = vm.query,
@@ -229,7 +254,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         onOpen = { vm.openSearch() },
                         onBack = { focus.clearFocus(); vm.handleBack() },
                         onClear = vm::clearSearch,
-                        onSubmit = { vm.results.firstOrNull()?.let { focus.clearFocus(); vm.choose(it) } },
+                        onSubmit = { focus.clearFocus(); vm.submitSearch() },
                         onAccountClick = { focus.clearFocus(); vm.openAccount() },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
@@ -242,6 +267,10 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 vm.selectCategory(category)
                             },
                         )
+                        if (vm.showSearchThisArea && directions == null && guidance == null) {
+                            Spacer(Modifier.height(8.dp))
+                            SearchThisAreaButton(onClick = vm::searchThisArea)
+                        }
                     } else {
                         Spacer(Modifier.height(8.dp))
                     }
@@ -312,6 +341,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             directions = directions,
                             region = vm.region,
                             onSelect = vm::selectJourney,
+                            onPreviewStep = vm::previewStep,
                             onStartGuidance = {
                                 if (!locationGranted) requestLocation(follow = false)
                                 vm.startGuidance()
@@ -332,14 +362,41 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 departures = vm.departures,
                                 departuresLoading = vm.departuresLoading,
                                 departuresError = vm.departuresError,
+                                photos = vm.photos,
+                                reviews = vm.reviews,
+                                reviewsError = vm.reviewsError,
                                 hourZone = vm.hourZoneFor(selected.point),
                                 use24Hour = DateFormat.is24HourFormat(context),
+                                canStart = locationGranted && vm.canStartGuidance(selected),
                                 onDirections = {
                                     if (!locationGranted) requestLocation(follow = false)
                                     vm.startDirections(selected)
                                 },
+                                onStart = { vm.startGuidance(selected) },
                                 onShare = { share(context, selected) },
                                 onClose = { vm.handleBack() },
+                            )
+                        }
+                    }
+                    home.hasSearchResults -> Surface(
+                        shape = sheetShape, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
+                    ) {
+                        Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+                            SearchResultsSheet(
+                                title = vm.searchResultsTitle.ifBlank { vm.query },
+                                allResults = vm.searchResultPlaces,
+                                filteredResults = filteredResults,
+                                filter = vm.searchFilter,
+                                loading = vm.searchResultsLoading,
+                                error = vm.searchResultsError,
+                                onToggleOpenNow = vm::toggleOpenNowFilter,
+                                onCycleRating = vm::cycleRatingFilter,
+                                onCyclePrice = vm::cyclePriceFilter,
+                                onToggleCategory = vm::toggleCategoryFilter,
+                                onClearFilters = vm::clearSearchFilters,
+                                onChoose = { place -> focus.clearFocus(); vm.choose(place) },
+                                onClose = vm::clearSearchResults,
                             )
                         }
                     }
@@ -375,6 +432,21 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        val trip = directions
+        if (tripOptionsShown && trip != null) {
+            TripOptionsDialog(
+                mode = trip.mode,
+                timing = trip.timing,
+                options = trip.options,
+                zone = vm.region.zoneAt(java.time.Instant.now()),
+                onDismiss = { tripOptionsShown = false },
+                onDone = { timing, options ->
+                    tripOptionsShown = false
+                    vm.setTripOptions(timing, options)
+                },
+            )
         }
 
         if (home.accountOpen) {

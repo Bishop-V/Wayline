@@ -23,7 +23,7 @@ export type AccountPicture = 'letter' | 'osm' | 'upload';
 export const pictureTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 export const maximumPictureBytes = 5 * 1024 * 1024;
 
-/** Passwords need at least this many characters. Keep it in step with scripts/accounts.mjs. */
+/** Passwords need at least this many characters. Keep it in step with the server's accounts module. */
 export const minimumPassword = 10;
 
 const root = new URL('api/account/', new URL(import.meta.env.BASE_URL, document.baseURI));

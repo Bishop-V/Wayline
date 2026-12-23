@@ -15,136 +15,340 @@ struct SheetHandle: View {
     }
 }
 
+private enum PlaceTab: String, CaseIterable {
+    case overview = "Overview", reviews = "Reviews", about = "About"
+}
+
+/// A place's sheet, laid out like the web place page: Overview, Reviews and About tabs, with the main actions docked
+/// at the bottom while the sheet scrolls.
 struct PlaceSheet: View {
     let place: Place
     var detailsLoading = false
     var departures: [Departure] = []
     var departuresLoading = false
     var departuresError: String?
+    var photos: [PlacePhoto] = []
+    var reviews: PlaceReviews?
+    var reviewsError: String?
     var hourZone: TimeZone?
     var use24Hour = false
+    var canStart = false
     let onDirections: () -> Void
+    var onStart: () -> Void = {}
     let onClose: () -> Void
 
     @Environment(\.openURL) private var openURL
     @State private var hoursExpanded = false
+    @State private var tab = PlaceTab.overview
 
     var body: some View {
         let wheelchairKey = place.wheelchair?.trimmingCharacters(in: .whitespaces).lowercased()
         let wheelchairLabel = wheelchairKey.flatMap { GoodToKnow.wheelchairLabels[$0] }
         let wheelchairBadge = wheelchairKey == "yes" || wheelchairKey == "designated" || wheelchairKey == "limited"
-        let facts = GoodToKnow.goodToKnowFacts(place)
-        let evaluatedHours = place.openingHours.flatMap { PlaceHours.evaluate($0, clock24h: use24Hour, zone: hourZone) }
-        let hasDetails = evaluatedHours != nil || place.openingHours != nil || wheelchairLabel != nil || place.phone != nil
-            || place.website != nil || place.cuisine != nil || place.operator != nil || !facts.isEmpty || place.isTransitStop
 
         VStack(alignment: .leading, spacing: 0) {
             SheetHandle()
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(place.name).font(.title2).foregroundStyle(WaylineColors.onSurface)
-                    if !place.subtitle.isEmpty || wheelchairBadge {
-                        HStack(spacing: 6) {
-                            if !place.subtitle.isEmpty {
-                                Text(place.subtitle).font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let cover = photos.first {
+                        PhotoTile(photo: cover, height: 150)
+                    }
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(place.name).font(.title2).foregroundStyle(WaylineColors.onSurface)
+                            if !place.subtitle.isEmpty || wheelchairBadge {
+                                HStack(spacing: 6) {
+                                    if !place.subtitle.isEmpty {
+                                        Text(place.subtitle).font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
+                                    }
+                                    if wheelchairBadge {
+                                        Button { tab = .about } label: {
+                                            Image(systemName: "figure.roll").font(.system(size: 13))
+                                        }
+                                        .foregroundStyle(WaylineColors.onSurfaceVariant)
+                                        .accessibilityLabel(wheelchairLabel ?? "")
+                                    }
+                                }
                             }
-                            if wheelchairBadge {
-                                Image(systemName: "figure.roll")
-                                    .font(.system(size: 13))
+                            if let summary = reviews?.summary, let average = summary.average, summary.count > 0 {
+                                Text(String(format: "%.1f ★ · %ld review%@", average, summary.count, summary.count == 1 ? "" : "s"))
+                                    .font(.subheadline)
                                     .foregroundStyle(WaylineColors.onSurfaceVariant)
-                                    .accessibilityLabel(wheelchairLabel ?? "")
                             }
                         }
+                        .padding(.top, 4)
+                        Spacer()
+                        Button(action: onClose) {
+                            Image(systemName: "xmark").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Close")
+                        .foregroundStyle(WaylineColors.onSurfaceVariant)
+                    }
+                    Picker("Place details", selection: $tab) {
+                        ForEach(PlaceTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if detailsLoading { ProgressView().progressViewStyle(.linear) }
+                    switch tab {
+                    case .overview: overview
+                    case .reviews: ReviewsTab(reviews: reviews, error: reviewsError, available: serverPlaceId(place) != nil)
+                    case .about: about(wheelchairLabel: wheelchairLabel)
                     }
                 }
-                .padding(.top, 4)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Close")
-                .foregroundStyle(WaylineColors.onSurfaceVariant)
+                .padding(.bottom, 12)
             }
+            .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
+            .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            actionBar
+                .padding(.top, 10)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .onChange(of: place.id) { _, _ in
+            hoursExpanded = false
+            tab = .overview
+        }
+    }
+
+    /// Directions, Start, Call and Share, each shown only when it works.
+    private var actionBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Button(action: onDirections) {
                     Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond")
                 }
                 .buttonStyle(.borderedProminent)
+                if canStart {
+                    Button(action: onStart) { Label("Start", systemImage: "location.north.fill") }
+                        .buttonStyle(.bordered)
+                }
+                if let phone = place.phone, let url = phoneURL(phone) {
+                    Button { openURL(url) } label: { Label("Call", systemImage: "phone") }
+                        .buttonStyle(.bordered)
+                }
                 ShareLink(item: shareText(place)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.bordered)
             }
-            .padding(.top, 14)
+        }
+    }
 
-            if detailsLoading && !hasDetails {
-                ProgressView().progressViewStyle(.linear).padding(.top, 12)
-            }
-
-            if hasDetails {
-                Divider().padding(.top, 12)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if detailsLoading { ProgressView().progressViewStyle(.linear) }
-                        if let evaluatedHours {
-                            HoursRow(hours: evaluatedHours, expanded: $hoursExpanded)
-                        } else if let hours = place.openingHours, !hours.trimmingCharacters(in: .whitespaces).isEmpty {
-                            DetailRow(icon: "clock", label: hours, description: "Hours")
-                        }
-                        if let wheelchairLabel {
-                            DetailRow(icon: "figure.roll", label: wheelchairLabel, description: "Accessibility")
-                        }
-                        if let phone = place.phone {
-                            DetailRow(icon: "phone", label: phone, description: "Phone", isLink: true) {
-                                let digits = phone.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? phone
-                                if let url = URL(string: "tel:" + digits) { openURL(url) }
-                            }
-                        }
-                        if let website = place.website {
-                            let lower = website.lowercased()
-                            let address = lower.hasPrefix("http://") || lower.hasPrefix("https://") ? website : "https://" + website
-                            DetailRow(icon: "globe", label: websiteLabel(website), description: "Website", isLink: true) {
-                                if let url = URL(string: address) { openURL(url) }
-                            }
-                        }
-                        let meta = metaParts(place)
-                        if !meta.isEmpty {
-                            DetailRow(icon: "info.circle", label: meta.joined(separator: " · "), description: "Details")
-                        }
-                        if !facts.isEmpty {
-                            Divider()
-                            Text("Good to know").font(.subheadline.weight(.semibold)).foregroundStyle(WaylineColors.onSurface)
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                                    HStack(spacing: 12) {
-                                        Image(systemName: goodToKnowIcon(fact.icon))
-                                            .font(.system(size: 15))
-                                            .frame(width: 20)
-                                            .foregroundStyle(WaylineColors.onSurfaceVariant)
-                                            .accessibilityHidden(true)
-                                        Text(fact.text).font(.subheadline).foregroundStyle(WaylineColors.onSurface)
-                                    }
-                                }
-                            }
-                        }
-                        if place.isTransitStop {
-                            Divider()
-                            DeparturesSection(
-                                place: place, departures: departures, loading: departuresLoading,
-                                error: departuresError, zone: hourZone, use24Hour: use24Hour
-                            )
-                        }
-                    }
-                    .padding(.top, 12)
+    @ViewBuilder private var overview: some View {
+        let evaluatedHours = place.openingHours.flatMap { PlaceHours.evaluate($0, clock24h: use24Hour, zone: hourZone) }
+        let facts = GoodToKnow.goodToKnowFacts(place)
+        let hasContact = (place.address != nil) || place.openingHours != nil || place.website != nil || place.phone != nil
+        if hasContact {
+            Card {
+                if let address = place.address {
+                    DetailRow(icon: "mappin.and.ellipse", label: address, description: "Address")
                 }
-                .frame(maxHeight: UIScreen.main.bounds.height * 0.4)
-                .fixedSize(horizontal: false, vertical: true)
+                if let evaluatedHours {
+                    HoursRow(hours: evaluatedHours, expanded: $hoursExpanded)
+                } else if let hours = place.openingHours, !hours.trimmingCharacters(in: .whitespaces).isEmpty {
+                    DetailRow(icon: "clock", label: hours, description: "Hours")
+                }
+                if let website = place.website {
+                    let lower = website.lowercased()
+                    let address = lower.hasPrefix("http://") || lower.hasPrefix("https://") ? website : "https://" + website
+                    DetailRow(icon: "globe", label: websiteLabel(website), description: "Website", isLink: true) {
+                        if let url = URL(string: address) { openURL(url) }
+                    }
+                }
+                if let phone = place.phone {
+                    DetailRow(icon: "phone", label: phone, description: "Phone", isLink: true) {
+                        if let url = phoneURL(phone) { openURL(url) }
+                    }
+                }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
-        .onChange(of: place.id) { _, _ in hoursExpanded = false }
+        if !facts.isEmpty {
+            Card {
+                Text("Good to know").font(.subheadline.weight(.semibold)).foregroundStyle(WaylineColors.onSurface)
+                ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                    HStack(spacing: 12) {
+                        Image(systemName: goodToKnowIcon(fact.icon))
+                            .font(.system(size: 15))
+                            .frame(width: 20)
+                            .foregroundStyle(WaylineColors.onSurfaceVariant)
+                            .accessibilityHidden(true)
+                        Text(fact.text).font(.subheadline).foregroundStyle(WaylineColors.onSurface)
+                    }
+                }
+            }
+        }
+        if photos.count > 1 {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Photos").font(.subheadline.weight(.semibold)).foregroundStyle(WaylineColors.onSurface)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(photos.dropFirst()) { photo in
+                            PhotoTile(photo: photo, height: 120).frame(width: 160)
+                        }
+                    }
+                }
+            }
+        }
+        if place.isTransitStop {
+            Card {
+                DeparturesSection(
+                    place: place, departures: departures, loading: departuresLoading,
+                    error: departuresError, zone: hourZone, use24Hour: use24Hour
+                )
+            }
+        }
     }
+
+    @ViewBuilder private func about(wheelchairLabel: String?) -> some View {
+        let links = osmLinks(place)
+        Card {
+            if place.address == nil {
+                DetailRow(icon: "mappin.and.ellipse", label: String(format: "%.6f, %.6f", place.point.lat, place.point.lon), description: "Coordinates")
+            }
+            if let op = place.operator, !op.trimmingCharacters(in: .whitespaces).isEmpty, op != place.network {
+                DetailRow(icon: "info.circle", label: "Operated by " + op, description: "Operator")
+            }
+            let meta = metaParts(place)
+            if !meta.isEmpty {
+                DetailRow(icon: "fork.knife", label: meta.joined(separator: " · "), description: "Details")
+            }
+            if let wheelchairLabel {
+                DetailRow(icon: "figure.roll", label: wheelchairLabel, description: "Accessibility")
+            }
+        }
+        VStack(alignment: .leading, spacing: 10) {
+            if let url = URL(string: links.view) {
+                Link(destination: url) { Label("View or edit in OpenStreetMap", systemImage: "arrow.up.right.square") }
+            }
+            if let url = URL(string: links.report) {
+                Link(destination: url) { Label("Report a map issue", systemImage: "exclamationmark.bubble") }
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(WaylineColors.primary)
+    }
+}
+
+/// Fields grouped on a card, as on the web place page.
+private struct Card<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { content }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(WaylineColors.surfaceVariant.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// A photo with its credit; tapping it opens the photo's page on Wikimedia Commons.
+private struct PhotoTile: View {
+    let photo: PlacePhoto
+    let height: CGFloat
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            if let url = URL(string: photo.page) { openURL(url) }
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                AsyncImage(url: URL(string: photo.url)) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    WaylineColors.surfaceVariant
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .clipped()
+                Text(photo.credit)
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+                    .padding(6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Photo by " + photo.credit)
+    }
+}
+
+/// Reviews from Mangrove, the open review service, with each review's credit.
+private struct ReviewsTab: View {
+    let reviews: PlaceReviews?
+    let error: String?
+    let available: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let error {
+                Text(error).font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
+            } else if let reviews {
+                if let average = reviews.summary.average, reviews.summary.count > 0 {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(String(format: "%.1f", average)).font(.largeTitle.weight(.semibold))
+                        VStack(alignment: .leading) {
+                            StarRow(stars: Int(average.rounded()))
+                            Text("\(reviews.summary.count) rating\(reviews.summary.count == 1 ? "" : "s")")
+                                .font(.footnote).foregroundStyle(WaylineColors.onSurfaceVariant)
+                        }
+                    }
+                }
+                if reviews.reviews.isEmpty {
+                    Text(available ? "No reviews yet." : "Reviews show for places from the map's data.")
+                        .font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
+                }
+                ForEach(reviews.reviews) { review in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(review.nickname?.isEmpty == false ? review.nickname! : "Someone")
+                                .font(.subheadline.weight(.semibold))
+                            if let stars = review.stars { StarRow(stars: stars) }
+                            if let issued = review.issued.flatMap(parseInstant) {
+                                Text(issued.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.footnote).foregroundStyle(WaylineColors.onSurfaceVariant)
+                            }
+                        }
+                        if let opinion = review.opinion, !opinion.isEmpty {
+                            Text(opinion).font(.subheadline).foregroundStyle(WaylineColors.onSurface)
+                        }
+                        Text(review.license).font(.caption).foregroundStyle(WaylineColors.onSurfaceVariant)
+                    }
+                    Divider()
+                }
+                if !reviews.reviews.isEmpty, let url = URL(string: "https://mangrove.reviews/") {
+                    Link("Reviews from Mangrove", destination: url).font(.footnote)
+                }
+            } else {
+                ProgressView()
+            }
+        }
+    }
+}
+
+private struct StarRow: View {
+    let stars: Int
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(1...5, id: \.self) { value in
+                Image(systemName: value <= stars ? "star.fill" : "star").font(.system(size: 11))
+            }
+        }
+        .foregroundStyle(WaylineColors.primary)
+        .accessibilityElement()
+        .accessibilityLabel("\(stars) out of 5 stars")
+    }
+}
+
+private func phoneURL(_ phone: String) -> URL? {
+    let first = phone.split(separator: ";").first.map(String.init) ?? phone
+    let digits = first.filter { $0.isNumber || $0 == "+" }
+    return digits.isEmpty ? nil : URL(string: "tel:" + digits)
 }
 
 private struct HoursRow: View {
@@ -249,8 +453,14 @@ private struct DeparturesSection: View {
             } else if departures.isEmpty {
                 Text("No upcoming departures for this stop.").font(.footnote).foregroundStyle(WaylineColors.onSurfaceVariant)
             } else {
-                ForEach(Array(departures.prefix(12).enumerated()), id: \.offset) { _, departure in
-                    DepartureRow(departure: departure, zone: zone, use24Hour: use24Hour)
+                let groups = departureGroups(Array(departures.prefix(24)))
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                    if groups.count > 1 {
+                        Text(group.kind.group).font(.footnote.weight(.semibold)).foregroundStyle(WaylineColors.onSurfaceVariant)
+                    }
+                    ForEach(Array(group.departures.prefix(8).enumerated()), id: \.offset) { _, departure in
+                        DepartureRow(departure: departure, zone: zone, use24Hour: use24Hour)
+                    }
                 }
             }
         }

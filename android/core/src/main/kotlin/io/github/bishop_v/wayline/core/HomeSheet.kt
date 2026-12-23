@@ -69,6 +69,7 @@ enum class HomeBackAction {
     CLOSE_SEARCH,
     CLOSE_DIRECTIONS,
     DISMISS_PLACE,
+    CLEAR_SEARCH_RESULTS,
     COLLAPSE_SHEET,
     RETURN_TO_EXPLORE,
     EXIT_APP,
@@ -90,12 +91,13 @@ data class HomeNavigationState(
     val hasPlace: Boolean = false,
     val hasDirections: Boolean = false,
     val hasGuidance: Boolean = false,
+    val hasSearchResults: Boolean = false,
     val accountOpen: Boolean = false,
 ) {
-    val showsTabSheet: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance
-    val showsBottomBar: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance
+    val showsTabSheet: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults
+    val showsBottomBar: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults
     val canGoBack: Boolean
-        get() = accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || detent != SheetDetent.SMALL || tab != HomeTab.EXPLORE
+        get() = accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != SheetDetent.SMALL || tab != HomeTab.EXPLORE
 
     fun selectTab(next: HomeTab): HomeNavigationState {
         val nextDetent = if (next == tab) {
@@ -112,6 +114,7 @@ data class HomeNavigationState(
         searchOpen -> HomeBackResult(copy(searchOpen = false), HomeBackAction.CLOSE_SEARCH)
         hasDirections -> HomeBackResult(copy(hasDirections = false), HomeBackAction.CLOSE_DIRECTIONS)
         hasPlace -> HomeBackResult(copy(hasPlace = false), HomeBackAction.DISMISS_PLACE)
+        hasSearchResults -> HomeBackResult(copy(hasSearchResults = false), HomeBackAction.CLEAR_SEARCH_RESULTS)
         detent != SheetDetent.SMALL -> HomeBackResult(copy(detent = SheetDetent.SMALL), HomeBackAction.COLLAPSE_SHEET)
         tab != HomeTab.EXPLORE -> HomeBackResult(copy(tab = HomeTab.EXPLORE, detent = SheetDetent.SMALL), HomeBackAction.RETURN_TO_EXPLORE)
         else -> HomeBackResult(this, HomeBackAction.EXIT_APP)

@@ -19,12 +19,16 @@ public struct Place: Equatable, Identifiable, Sendable {
     public var cuisine: String?
     public var checkDate: String?
     public var practicalDetails: PracticalDetails?
+    public var rating: Double?
+    public var priceLevel: Int?
+    public var foundWorldwide: Bool
 
     public init(
         id: String, name: String, point: LonLat, kind: String, area: String? = nil, address: String? = nil,
         stopIds: [String] = [], osmId: String? = nil, openingHours: String? = nil, wheelchair: String? = nil,
         phone: String? = nil, website: String? = nil, operator: String? = nil, network: String? = nil,
-        cuisine: String? = nil, checkDate: String? = nil, practicalDetails: PracticalDetails? = nil
+        cuisine: String? = nil, checkDate: String? = nil, practicalDetails: PracticalDetails? = nil,
+        rating: Double? = nil, priceLevel: Int? = nil, foundWorldwide: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -43,6 +47,9 @@ public struct Place: Equatable, Identifiable, Sendable {
         self.cuisine = cuisine
         self.checkDate = checkDate
         self.practicalDetails = practicalDetails
+        self.rating = rating
+        self.priceLevel = priceLevel
+        self.foundWorldwide = foundWorldwide
     }
 
     private static let transitKinds: Set<String> = [
