@@ -8,7 +8,7 @@ func installTempCrashLog() {
     let path = NSTemporaryDirectory() + "crash.txt"
     crashFd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
     let size = 1 << 20
-    var stack = stack_t(ss_sp: malloc(size), ss_flags: 0, ss_size: size)
+    var stack = stack_t(ss_sp: malloc(size), ss_size: size, ss_flags: 0)
     sigaltstack(&stack, nil)
     var action = sigaction()
     action.__sigaction_u.__sa_handler = { signal in
