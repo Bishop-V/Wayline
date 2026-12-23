@@ -65,7 +65,7 @@ final class ScreenshotTour: XCTestCase {
         sleep(2)
         // Any touch lets the location question above be answered; the status bar leaves the map where it is.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).tap()
-        waitFor(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "10 min")).firstMatch, in: app, timeout: 45)
+        waitFor(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "15 min")).firstMatch, in: app, timeout: 45)
         sleep(3)
         screenshot("ios-\(theme)-4-directions")
         app.terminate()

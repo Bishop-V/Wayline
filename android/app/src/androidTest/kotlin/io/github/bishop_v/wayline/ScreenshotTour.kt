@@ -76,7 +76,7 @@ class ScreenshotTour {
         screenshot("android-$theme-3-place")
 
         compose.onAllNodesWithText("Directions").onFirst().performClick()
-        waitForText("10 min", seconds = 45) // the drive time, shown whichever way the trip opens
+        waitForText("15 min", seconds = 45)
         Thread.sleep(3_000)
         screenshot("android-$theme-4-directions")
     }
