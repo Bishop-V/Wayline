@@ -14,6 +14,8 @@ pub struct Config {
     pub commons_url: String,
     /// Mangrove's reviews address, or a mirror of it.
     pub mangrove_url: String,
+    /// OpenStreetMap's API address, for reading a place again after an edit.
+    pub osm_api: String,
     /// The most places whose photo lists, and separately review lists, are kept at once.
     pub cache_entries: usize,
     /// Limits for each outside service.
@@ -27,6 +29,7 @@ impl Default for Config {
             wikidata_url: "https://www.wikidata.org/w/api.php".to_owned(),
             commons_url: "https://commons.wikimedia.org/w/api.php".to_owned(),
             mangrove_url: "https://api.mangrove.reviews/reviews".to_owned(),
+            osm_api: "https://api.openstreetmap.org".to_owned(),
             cache_entries: 10_000,
             http: UpstreamSettings::default(),
         }
@@ -48,6 +51,7 @@ impl Validate for Config {
             ("wikidata_url", &self.wikidata_url),
             ("commons_url", &self.commons_url),
             ("mangrove_url", &self.mangrove_url),
+            ("osm_api", &self.osm_api),
         ] {
             if !(url.starts_with("https://") || url.starts_with("http://")) {
                 return Err(format!("`{key}` must be an http:// or https:// address"));

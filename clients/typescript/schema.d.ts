@@ -510,6 +510,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/places/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh a place after an edit
+         * @description Reads one place again from OpenStreetMap and answers with it as it is now, so an edit shows
+         *     straight away. From then on `/places` and `/places/{id}` give the new details too, until a
+         *     data build with a later edit replaces them or the server restarts. Search keeps the older
+         *     name and address until the next data build. Call it once a change is saved: a visitor can
+         *     refresh 20 places a minute. A place that was deleted, or that lost its name, is not found.
+         */
+        post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/places/{id}/reviews": {
         parameters: {
             query?: never;
@@ -3844,6 +3868,56 @@ export interface operations {
                 };
             };
             /** @description Wikimedia couldn't be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The place's id, such as `osm:node:123` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place as OpenStreetMap has it now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceDetails"];
+                };
+            };
+            /** @description This server's data has no place with that id, or it is no longer on OpenStreetMap */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many refreshes; `Retry-After` says how many seconds to wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description OpenStreetMap couldn't be reached */
             503: {
                 headers: {
                     [name: string]: unknown;
