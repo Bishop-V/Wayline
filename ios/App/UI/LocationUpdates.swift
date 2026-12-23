@@ -40,10 +40,19 @@ final class LocationUpdates: NSObject, CLLocationManagerDelegate {
         if granted { manager.startUpdatingLocation() }
     }
 
-    func setNavigationMode(_ active: Bool) {
+    func setNavigationMode(_ active: Bool, mode: TravelMode? = nil) {
         manager.allowsBackgroundLocationUpdates = active
         manager.pausesLocationUpdatesAutomatically = !active
-        manager.activityType = active ? .automotiveNavigation : .other
+        if active {
+            switch mode {
+            case .walk, .bike:
+                manager.activityType = .fitness
+            case .car, .transit, nil:
+                manager.activityType = .automotiveNavigation
+            }
+        } else {
+            manager.activityType = .other
+        }
         manager.distanceFilter = active ? 2 : 5
         if active && granted {
             manager.startUpdatingLocation()

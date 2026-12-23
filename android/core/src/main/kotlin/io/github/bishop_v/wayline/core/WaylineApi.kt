@@ -3,6 +3,10 @@ package io.github.bishop_v.wayline.core
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -261,11 +265,19 @@ class WaylineApi(
         }
         val unavailable = "Turn-by-turn routing is unavailable right now."
         val normalizedHeading = heading?.takeIf { it.isFinite() }?.let { ((Math.round(it).toInt() % 360) + 360) % 360 }
-        val serverBody = buildString {
-            append("""{"mode":"$serverMode","stops":[[${from.lon},${from.lat}],[${to.lon},${to.lat}]],"units":"$units","language":"$language"""")
-            if (normalizedHeading != null) append(""","heading":$normalizedHeading""")
-            append("}")
-        }
+        val serverBody = buildJsonObject {
+            put("mode", serverMode)
+            put(
+                "stops",
+                buildJsonArray {
+                    add(buildJsonArray { add(JsonPrimitive(from.lon)); add(JsonPrimitive(from.lat)) })
+                    add(buildJsonArray { add(JsonPrimitive(to.lon)); add(JsonPrimitive(to.lat)) })
+                },
+            )
+            put("units", units)
+            put("language", language)
+            if (normalizedHeading != null) put("heading", normalizedHeading)
+        }.toString()
         val (status, text) = postJson(url("api/wayline/v1/routes/navigation"), serverBody, unavailable)
         if (status in 200..299) {
             val decoded = runCatching { json.decodeFromString<OsrmRoutesResponse>(text) }.getOrNull()
@@ -276,9 +288,43 @@ class WaylineApi(
         if (status != 404 && status != 501) throw WaylineException(unavailable)
 
         // Fall back to the legacy Valhalla proxy when the routing module isn't running.
-        val headingFields = if (normalizedHeading != null) ""","heading":$normalizedHeading,"heading_tolerance":45""" else ""
         val valhallaUnits = if (units == "imperial") "miles" else "kilometers"
-        val valhallaBody = """{"locations":[{"lat":${from.lat},"lon":${from.lon},"type":"break"$headingFields},{"lat":${to.lat},"lon":${to.lon},"type":"break"}],"costing":"$costing","format":"osrm","banner_instructions":true,"voice_instructions":true,"directions_options":{"units":"$valhallaUnits","language":"$language"}}"""
+        val valhallaBody = buildJsonObject {
+            put(
+                "locations",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("lat", from.lat)
+                            put("lon", from.lon)
+                            put("type", "break")
+                            if (normalizedHeading != null) {
+                                put("heading", normalizedHeading)
+                                put("heading_tolerance", 45)
+                            }
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("lat", to.lat)
+                            put("lon", to.lon)
+                            put("type", "break")
+                        },
+                    )
+                },
+            )
+            put("costing", costing)
+            put("format", "osrm")
+            put("banner_instructions", true)
+            put("voice_instructions", true)
+            put(
+                "directions_options",
+                buildJsonObject {
+                    put("units", valhallaUnits)
+                    put("language", language)
+                },
+            )
+        }.toString()
         val (fallbackStatus, fallbackText) = postJson(url("api/valhalla/route"), valhallaBody, unavailable)
         if (fallbackStatus == 429) throw WaylineException("The server is busy. Try again in a moment.")
         if (fallbackStatus !in 200..299) throw WaylineException(unavailable)

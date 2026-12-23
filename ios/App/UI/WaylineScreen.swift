@@ -111,7 +111,7 @@ struct WaylineScreen: View {
             vm.loadNearbyPlaces(near: vm.region.center)
         }
         .onChange(of: vm.guidance != nil) { _, active in
-            location?.setNavigationMode(active)
+            location?.setNavigationMode(active, mode: vm.guidance?.mode)
             if !active { announcer.stop() }
         }
         .onChange(of: vm.guidance?.muted) { _, muted in

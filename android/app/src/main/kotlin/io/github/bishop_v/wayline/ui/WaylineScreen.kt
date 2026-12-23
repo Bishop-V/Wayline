@@ -94,16 +94,22 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
         onFix = { fix -> if (vm.guidance != null) vm.onGuidanceLocation(fix) },
     ) { point -> vm.onLocation(point) }
 
-    LaunchedEffect(guidanceActive) {
-        if (guidanceActive) {
+    LaunchedEffect(Unit) {
+        NavigationService.stopRequests.collect {
+            vm.stopGuidance()
+        }
+    }
+    LaunchedEffect(guidanceActive, locationGranted) {
+        if (guidanceActive && locationGranted) {
             NavigationService.start(context, "Starting route", "Wayline turn-by-turn guidance active")
         } else {
-            announcer.stop()
+            if (!guidanceActive) announcer.stop()
             NavigationService.stop(context)
         }
     }
-    LaunchedEffect(guidance?.progress?.instruction?.text, guidance?.progress?.remainingDuration, guidance?.progress?.remainingDistance) {
+    LaunchedEffect(locationGranted, guidance?.progress?.instruction?.text, guidance?.progress?.remainingDuration, guidance?.progress?.remainingDistance) {
         val active = guidance ?: return@LaunchedEffect
+        if (!locationGranted) return@LaunchedEffect
         val title = active.progress.instruction.text
         val subtitle = if (active.arrived) {
             "Arrived at ${active.destination.name}"
