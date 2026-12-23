@@ -94,4 +94,41 @@ final class WaylineApiTests: XCTestCase {
         let fallback = await api.mapArchiveUrl(fallbackArchive: "calgary.pmtiles")
         XCTAssertEqual("https://wayline.test/wayline/maps/calgary.pmtiles", fallback)
     }
+
+    func testLoadsNearbyPlacesFromV1PlacesEndpoint() async throws {
+        StubServer.enqueue(#"""
+        {"source":{"id":"local","name":"Local"},"more":false,"attribution":[],"places":[
+            {"id":"osm:node:1","name":"Harbour Cafe","kind":"cafe","lat":49.28,"lon":-123.12},
+            {"id":"osm:node:2","name":"harbour cafe","kind":"cafe","lat":49.281,"lon":-123.121},
+            {"id":"osm:node:3","name":"City Park","kind":"park","lat":49.29,"lon":-123.13,"area":"West End"}
+        ]}
+        """#)
+        let places = try await api.nearbyPlaces(near: LonLat(-123.12, 49.28), limit: 5)
+        let req = StubServer.takeRequest()
+        XCTAssertEqual("/wayline/api/wayline/v1/places", req.path)
+        XCTAssertEqual("5", req.query("limit"))
+        XCTAssertEqual(2, places.count)
+        XCTAssertEqual("Harbour Cafe", places[0].name)
+        XCTAssertEqual("cafe", places[0].kind)
+        XCTAssertEqual("City Park", places[1].name)
+        XCTAssertEqual("West End", places[1].area)
+    }
+
+    func testFallsBackToReverseGeocodeWhenV1PlacesReturns404() async throws {
+        StubServer.enqueue("", status: 404, contentType: nil)
+        StubServer.enqueue(#"""
+        [
+            {"id":"s1","name":"Market Square","lat":51.5,"lon":-0.12,"type":"PLACE","category":"marketplace"},
+            {"id":"s2","name":"market square","lat":51.5,"lon":-0.12,"type":"PLACE"},
+            {"id":"s3","name":"River Walk","lat":51.501,"lon":-0.119,"type":"PLACE","category":"park"}
+        ]
+        """#)
+        let places = try await api.nearbyPlaces(near: LonLat(-0.12, 51.5), limit: 10)
+        XCTAssertEqual("/wayline/api/wayline/v1/places", StubServer.takeRequest().path)
+        let fallbackReq = StubServer.takeRequest()
+        XCTAssertEqual("/wayline/api/v1/reverse-geocode", fallbackReq.path)
+        XCTAssertEqual(2, places.count)
+        XCTAssertEqual("Market Square", places[0].name)
+        XCTAssertEqual("River Walk", places[1].name)
+    }
 }

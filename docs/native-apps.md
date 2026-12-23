@@ -10,7 +10,7 @@ Every pull request that changes either app updates its row in the table below. S
 | User location & follow mode (native location, no proprietary SDKs) | Done | Done | Android uses the platform location service; iOS uses Core Location. |
 | Dropped pin (long press & reverse geocode) | Done | Done | Both apps drop a pin on a long press and name it via `api/v1/reverse-geocode`. |
 | Place search & quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`) | Partly | Partly | Both apps have search and quick category chips; no suggestions, recent searches, filters, or results list yet. |
-| Home screen (three-tab bottom bar & draggable sheets) | Not yet | Not yet | Both apps have a floating search bar and selection-triggered bottom sheets. |
+| Home screen (three-tab bottom bar & draggable sheets) | Done | Done | Both apps have `Explore`, `You`, and `Contribute` bottom tabs, rounded draggable sheets with small/half/full stops docked above the bar, account icon in the search bar, location and directions buttons, and Back handling shared in core. |
 | Place sheet (details, hours, accessibility, contacts, `Good to know`, departures) | Partly | Partly | Both apps have OSM details, hours, wheelchair badge, contacts, `Good to know`, transit departures, and share; no tabs, photos, reviews, or docked action bar yet. |
 | Directions (driving, transit, walking, cycling) | Partly | Partly | Both apps plan single-destination trips across all four modes via `api/v6/plan`; no multi-stop, route options, or full alternatives controls yet. |
 | Turn-by-turn navigation (Ferrostar) | Not yet | Not yet | Planned on top of Ferrostar and the Wayline server routing API. |

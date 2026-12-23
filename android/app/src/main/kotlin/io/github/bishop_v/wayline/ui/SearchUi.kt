@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsTransit
 import androidx.compose.material.icons.filled.LocalCafe
@@ -62,12 +63,13 @@ fun SearchBar(
     onBack: () -> Unit,
     onClear: () -> Unit,
     onSubmit: () -> Unit,
+    onAccountClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(open) { if (open) runCatching { focus.requestFocus() } }
     Surface(
-        modifier = modifier.fillMaxWidth().height(52.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = RoundedCornerShape(26.dp),
         shadowElevation = if (open) 0.dp else 4.dp,
         color = MaterialTheme.colorScheme.surface,
@@ -99,6 +101,14 @@ fun SearchBar(
             }
             if (query.isNotEmpty()) {
                 IconButton(onClick = onClear) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+            } else if (!open && onAccountClick != null) {
+                IconButton(onClick = onAccountClick) {
+                    Icon(
+                        Icons.Filled.AccountCircle,
+                        contentDescription = "Account and settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 Box(Modifier.size(12.dp))
             }
