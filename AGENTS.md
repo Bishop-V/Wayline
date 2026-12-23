@@ -55,6 +55,8 @@ Run the checks that match your changes before opening or merging a pull request 
   - `swift test --package-path ios/Core`
   - `cd ios && xcodegen && xcodebuild build -project Wayline.xcodeproj -scheme Wayline -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`
 
+Every pull request also runs the [Added files check](.github/workflows/added-files.yml), which fails on a new file over 5 MB or on build output such as `target/`, `dist/` or `node_modules/`. To run it, use `node scripts/check-added-files.mjs origin/main`. To keep such a file on purpose, add it to [.github/allowed-files.txt](.github/allowed-files.txt) with the reason.
+
 For server changes, read the crate's `README.md` and [Extending the server](docs/backend/extending.md) for the relevant workflow.
 
 Server-specific conventions:
