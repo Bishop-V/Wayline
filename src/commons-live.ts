@@ -6,7 +6,8 @@ import contribute from '../config/contribute.json';
 import { commonsKey, commonsPhoto, validWikidata } from './commons-file';
 import { rememberedUploads } from './commons-upload';
 import { placePhotos, serverPlaceId } from './places';
-import type { Place, PlacePhoto } from './places';
+import type { Place, PlacePhoto, Point } from './places';
+import { serverHolds } from './server-area';
 import { serverPlacePhotos, thisSite } from './server-api';
 import type { PlacePhotos } from './server-api';
 import { apiHeaders, commonsUrl, wikidataApi } from './wikimedia-auth';
@@ -84,7 +85,7 @@ export function photosFromServer(answer: PlacePhotos): PlacePhoto[] {
 /** The place's photos from this site's Wayline server, or undefined when it can't say. */
 async function serverPhotos(place: PhotoPlace, signal?: AbortSignal, send?: typeof fetch) {
   const id = place.id === undefined ? undefined : serverPlaceId({ id: place.id, osm: place.osm });
-  if (!id) return;
+  if (!id || !await serverHolds(place.point, send)) return;
   try {
     const timeout = AbortSignal.timeout(8000);
     const answer = await serverPlacePhotos(thisSite(), id, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, fetch: send });
@@ -94,7 +95,7 @@ async function serverPhotos(place: PhotoPlace, signal?: AbortSignal, send?: type
   }
 }
 
-type PhotoPlace = { id?: string; osm?: string; wikidata?: string };
+type PhotoPlace = { id?: string; osm?: string; wikidata?: string; point?: Point };
 
 /** Returns Commons photos for the place that the local photo index does not already have. */
 export async function liveCommonsPhotos(place: PhotoPlace, reference: string | undefined, known: PlacePhoto[], signal?: AbortSignal, send?: typeof fetch) {
@@ -150,7 +151,7 @@ export function liveCoverPhotos(place: PhotoPlace): Promise<PlacePhoto[]> {
   if (!livePhotosEnabled || !key) return Promise.resolve([]);
   let lookup = coverLookups.get(key);
   if (!lookup) {
-    lookup = liveCommonsPhotos({ id: place.id, osm: place.osm, wikidata }, undefined, []).catch(() => {
+    lookup = liveCommonsPhotos({ ...place, wikidata }, undefined, []).catch(() => {
       coverLookups.delete(key);
       return [];
     });
