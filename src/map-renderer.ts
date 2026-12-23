@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { glyphIcon, hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg, resultPinColors } from './poi-symbols';
+import { earlyKinds, earlyKindsZoom, glyphIcon, hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg, resultPinColors } from './poi-symbols';
 import type { SavedMark } from './saved-lists';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
@@ -743,6 +743,9 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
             ready = true;
             onReady?.();
           }
+          // Layouts made while these places were still on their way lack them.
+          placeCells.clear();
+          tileLayouts.clear();
           scheduleLayout();
         });
         scheduleLayout();
@@ -768,6 +771,9 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       [westEdge - longitudeBuffer / 2, southEdge - latitudeBuffer / 2],
       [eastEdge + longitudeBuffer / 2, northEdge + latitudeBuffer / 2],
     ] : undefined;
+    if (placeIndex && zoom >= poiOverlayZoom) {
+      placeIndex.want?.([[west, south], [east, north]], zoom, zoom < earlyKindsZoom ? earlyKinds : undefined);
+    }
     const inBuffer = ({ x, y }: PositionedPlace) => x >= -buffer && x <= width + buffer && y >= -buffer && y <= height + buffer;
     const foreground = makeLayout(zoom, labelCollides, basemapYields, groupsWithAreaLabels, resultKeys, selectedKey);
     // The selected place first, then results in their ranked order, so the best results get the pins.
