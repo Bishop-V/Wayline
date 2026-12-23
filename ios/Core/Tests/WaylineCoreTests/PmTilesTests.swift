@@ -6,11 +6,15 @@ private final class RangeArchiveProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var archiveData = Data()
     private static var rangeHeaders: [String] = []
+    private static var ignoresRanges = false
+    private static var swapsAfterFirst = false
 
-    static func session(serving data: Data) -> URLSession {
+    static func session(serving data: Data, ignoringRanges: Bool = false, swappingAfterFirst: Bool = false) -> URLSession {
         lock.lock()
         archiveData = data
         rangeHeaders = []
+        ignoresRanges = ignoringRanges
+        swapsAfterFirst = swappingAfterFirst
         lock.unlock()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RangeArchiveProtocol.self]
@@ -31,10 +35,12 @@ private final class RangeArchiveProtocol: URLProtocol {
         let archive = RangeArchiveProtocol.archiveData
         let range = request.value(forHTTPHeaderField: "Range") ?? ""
         RangeArchiveProtocol.rangeHeaders.append(range)
+        let whole = RangeArchiveProtocol.ignoresRanges
+        let version = RangeArchiveProtocol.swapsAfterFirst && RangeArchiveProtocol.rangeHeaders.count > 1 ? "\"b\"" : "\"a\""
         RangeArchiveProtocol.lock.unlock()
 
         let prefix = "bytes="
-        if range.hasPrefix(prefix) {
+        if range.hasPrefix(prefix), !whole {
             let parts = range.dropFirst(prefix.count).split(separator: "-")
             if parts.count == 2, let start = Int(parts[0]), let requestedEnd = Int(parts[1]) {
                 if start >= archive.count {
@@ -49,7 +55,7 @@ private final class RangeArchiveProtocol: URLProtocol {
                     url: request.url!,
                     statusCode: 206,
                     httpVersion: "HTTP/1.1",
-                    headerFields: ["Content-Range": "bytes \(start)-\(end)/\(archive.count)"]
+                    headerFields: ["Content-Range": "bytes \(start)-\(end)/\(archive.count)", "ETag": version]
                 )!
                 client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: Data(slice))
@@ -156,9 +162,70 @@ final class PmTilesTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: extractURL.path))
         XCTAssertTrue(RangeArchiveProtocol.recordedRangeHeaders().allSatisfy { $0.hasPrefix("bytes=") })
 
-        let extractedPlaces = MvtPlaceExtractor.extractFromArchive(fileURL: extractURL, bounds: parisBounds)
-        XCTAssertEqual(["Louvre Cafe", "Bistro Seine"], extractedPlaces.map(\.name))
+        let extractedPlaces = try MvtPlaceExtractor.extractFromArchive(fileURL: extractURL, bounds: parisBounds)
+        XCTAssertEqual(["Bistro Seine", "Louvre Cafe"], extractedPlaces.map(\.name))
         XCTAssertFalse(extractedPlaces.contains { $0.name == "Ueno Park" })
+    }
+
+    func testKeepsOnePlacePerFeatureAndNamesTheFontFilesItNeeds() throws {
+        let area = Bounds(west: 105.80, south: 21.00, east: 105.90, north: 21.06)
+        // The same feature as the tiles of three zooms have it, further off its spot in the wider ones.
+        func tile(_ shift: Int, _ name: String, _ id: Int64) throws -> Data {
+            try PmTiles.compress(
+                MvtPlaceExtractor.encodeSinglePointTile(layerName: "pois", name: name, kind: "cafe", px: 2048 + shift, py: 2048, featureId: id),
+                compression: pmTilesCompressionGzip
+            )
+        }
+        let archive = try buildSyntheticArchive(
+            tilesById: [
+                tileIdForCenter(z: 13, center: area.center): tile(300, "Phở Thìn", 7),
+                tileIdForCenter(z: 14, center: area.center): tile(60, "Phở Thìn", 7),
+                tileIdForCenter(z: 15, center: area.center): tile(0, "Phở Thìn", 7),
+                tileIdForCenter(z: 12, center: area.center): tile(0, "Hồ Gươm", 7),
+            ],
+            bounds: area, minZoom: 12, maxZoom: 15
+        )
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("places-\(UUID().uuidString).pmtiles")
+        try archive.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let found = try MvtPlaceExtractor.readArchive(fileURL: file, bounds: area)
+        XCTAssertEqual(["Phở Thìn", "Hồ Gươm"], found.places.map(\.name))
+        XCTAssertEqual(2, Set(found.places.map(\.id)).count, "Two places share an id")
+        let spot = Bounds(west: area.center.lon, south: area.center.lat, east: area.center.lon, north: area.center.lat)
+        let x = PmTiles.tileRangeForBounds(z: 15, bounds: spot).xs.lowerBound
+        XCTAssertEqual((Double(x) + 0.5) / 32768 * 360 - 180, found.places[0].point.lon, accuracy: 1e-9)
+        // Vietnamese letters are in a block of their own, far from the Latin ones.
+        XCTAssertEqual([0x0, 0x100, 0x1E00], found.glyphRanges)
+        XCTAssertFalse(found.devanagari)
+    }
+
+    func testStopsWhenTheArchiveChangesOrTheServerIgnoresRanges() async throws {
+        let area = Bounds(west: 2.25, south: 48.80, east: 2.45, north: 48.90)
+        let tile = try PmTiles.compress(
+            MvtPlaceExtractor.encodeSinglePointTile(layerName: "pois", name: "Louvre Cafe", kind: "cafe", px: 2048, py: 2048, featureId: 1),
+            compression: pmTilesCompressionGzip
+        )
+        let archive = try buildSyntheticArchive(tilesById: [tileIdForCenter(z: 12, center: area.center): tile], bounds: area, minZoom: 12, maxZoom: 12)
+        let url = URL(string: "https://example.invalid/maps/world.pmtiles")!
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("swap-\(UUID().uuidString).pmtiles")
+
+        let swapping = PmTilesClient(session: RangeArchiveProtocol.session(serving: archive, swappingAfterFirst: true), userAgent: "Wayline-Test")
+        do {
+            _ = try await swapping.downloadExtract(archiveURL: url, bounds: area, outURL: out, maxZoom: 15)
+            XCTFail("Two versions of a map were joined into one")
+        } catch let error as WaylineError {
+            XCTAssertEqual("The map changed while it was downloading. Try again.", error.message)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+
+        let whole = PmTilesClient(session: RangeArchiveProtocol.session(serving: archive, ignoringRanges: true), userAgent: "Wayline-Test")
+        do {
+            _ = try await whole.estimate(archiveURL: url, bounds: area, maxZoom: 15)
+            XCTFail("A whole archive was read as a part")
+        } catch let error as WaylineError {
+            XCTAssertEqual("This server can't send part of its map.", error.message)
+        }
     }
 
     private func tileIdForCenter(z: Int, center: LonLat) -> Int64 {

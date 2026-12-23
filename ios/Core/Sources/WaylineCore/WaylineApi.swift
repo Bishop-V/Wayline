@@ -437,6 +437,10 @@ public final class WaylineApi: @unchecked Sendable {
                 "language": language,
             ],
         ]
+        if mode == .car {
+            // Guidance shows the speed limit along the way.
+            valhallaPayload["filters"] = ["action": "include", "attributes": ["shape_attributes.speed_limit"]] as [String: Any]
+        }
         if !costingOptions.isEmpty { valhallaPayload["costing_options"] = [costing: costingOptions] }
         if alternatives && stops.count == 2 { valhallaPayload["alternates"] = 2 }
         let valhallaBody = try JSONSerialization.data(withJSONObject: valhallaPayload)
@@ -487,12 +491,6 @@ public final class WaylineApi: @unchecked Sendable {
         let assets: OfflineAssets? = try? await get("offline-assets.json", [], unavailable: "The map is unavailable right now.")
         let listed = assets?.files?.first { $0.hasPrefix("maps/") && $0.hasSuffix(".pmtiles") }
         return resolve(base, listed ?? "maps/\(fallbackArchive)").absoluteString
-    }
-
-    /// Relative paths inside offline-assets.json if present (e.g., fonts and sprites), else empty.
-    public func offlineAssetPaths() async -> [String] {
-        let assets: OfflineAssets? = try? await get("offline-assets.json", [], unavailable: "Offline assets unavailable.")
-        return assets?.files ?? []
     }
 
     /// Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none.

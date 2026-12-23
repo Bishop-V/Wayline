@@ -460,6 +460,16 @@ class WaylineApi(
             put("shape_format", "polyline6")
             put("banner_instructions", true)
             put("voice_instructions", true)
+            if (mode == TravelMode.CAR) {
+                // Guidance shows the speed limit along the way.
+                put(
+                    "filters",
+                    buildJsonObject {
+                        put("action", "include")
+                        put("attributes", buildJsonArray { add(JsonPrimitive("shape_attributes.speed_limit")) })
+                    },
+                )
+            }
             put(
                 "directions_options",
                 buildJsonObject {
@@ -486,11 +496,6 @@ class WaylineApi(
         }.getOrNull()?.files?.firstOrNull { it.startsWith("maps/") && it.endsWith(".pmtiles") }
         return base.resolve(listed ?: "maps/$fallbackArchive").toString()
     }
-
-    /** Relative paths inside offline-assets.json if present (e.g., fonts and sprites), else empty. */
-    suspend fun offlineAssetPaths(): List<String> = runCatching {
-        get<OfflineAssets>("offline-assets.json", emptyMap(), "Offline assets unavailable.").files
-    }.getOrDefault(emptyList())
 
     /** Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none. */
     suspend fun placePhotos(place: Place): List<PlacePhoto> {

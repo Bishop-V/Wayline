@@ -47,6 +47,7 @@ struct GuidanceTopBanner: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
+            if let lanes = guidance.drive?.lanes, !lanes.isEmpty { LaneStrip(lanes: lanes) }
             if guidance.rerouting {
                 ProgressView()
                     .progressViewStyle(.linear)
@@ -63,13 +64,21 @@ struct GuidanceTopBanner: View {
     }
 }
 
-/// Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, mute, overview, and End.
+/// Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, sound, overview, and End.
 struct GuidanceBottomBar: View {
     let guidance: GuidanceState
     let zone: TimeZone
-    let onToggleMute: () -> Void
+    let onNextSound: () -> Void
     let onToggleOverview: () -> Void
     let onEnd: () -> Void
+
+    private var soundSymbol: String {
+        switch guidance.sound {
+        case .all: return "speaker.wave.2.fill"
+        case .alerts: return "speaker.wave.1.fill"
+        case .muted: return "speaker.slash.fill"
+        }
+    }
 
     var body: some View {
         let eta = guidance.etaText(zone: zone)
@@ -93,13 +102,13 @@ struct GuidanceBottomBar: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Button(action: onToggleMute) {
-                    Image(systemName: guidance.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                Button(action: onNextSound) {
+                    Image(systemName: soundSymbol)
                         .font(.system(size: 18))
-                        .foregroundStyle(guidance.muted ? WaylineColors.onSurfaceVariant : WaylineColors.primary)
+                        .foregroundStyle(guidance.sound == .muted ? WaylineColors.onSurfaceVariant : WaylineColors.primary)
                         .frame(width: 40, height: 40)
                 }
-                .accessibilityLabel(guidance.muted ? "Unmute voice guidance" : "Mute voice guidance")
+                .accessibilityLabel("Sound: \(guidance.sound.label)")
 
                 Button(action: onToggleOverview) {
                     Image(systemName: guidance.overview ? "location.fill" : "map")
@@ -134,14 +143,39 @@ struct GuidanceBottomBar: View {
 
 /// Platform AVSpeechSynthesizer wrapper used only during active guidance.
 @MainActor
-final class VoiceAnnouncer {
+final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
 
     func speak(_ text: String) {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        // Heard with the phone locked or on silent, over music that turns down for as long as it takes.
+        let audio = AVAudioSession.sharedInstance()
+        try? audio.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        try? audio.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier) ?? AVSpeechSynthesisVoice(language: "en-US")
+        // The directions are in English, so another language's voice would misread them.
+        let own = Locale.preferredLanguages.first { $0.hasPrefix("en") }
+        utterance.voice = own.flatMap { AVSpeechSynthesisVoice(language: $0) } ?? AVSpeechSynthesisVoice(language: "en-US")
         synthesizer.speak(utterance)
+    }
+
+    /// Lets music back up once nothing more is being said.
+    private func finished() {
+        guard !synthesizer.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finished() }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finished() }
     }
 
     func stop() {

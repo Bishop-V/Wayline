@@ -192,7 +192,7 @@ async fn routes_come_back_as_wayline_routes() {
 
 #[tokio::test]
 async fn navigation_routes_keep_the_osrm_shape_for_guidance() {
-    let (address, _fake) = fake_valhalla().await;
+    let (address, fake) = fake_valhalla().await;
     let (app, _) = module(format!("http://{address}"), lisbon()).await;
     let mut trip = lisbon_trip();
     trip["units"] = json!("imperial");
@@ -216,6 +216,28 @@ async fn navigation_routes_keep_the_osrm_shape_for_guidance() {
         body.get("id").is_none(),
         "only the OSRM fields pass through"
     );
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(
+        fake.bodies[0]["filters"]["attributes"],
+        json!(["shape_attributes.speed_limit"]),
+        "guidance shows the speed limit"
+    );
+}
+
+#[tokio::test]
+async fn only_driving_guidance_asks_for_speed_limits() {
+    let (address, fake) = fake_valhalla().await;
+    let (app, _) = module(format!("http://{address}"), lisbon()).await;
+    let mut walk = lisbon_trip();
+    walk["mode"] = json!("walk");
+    walk["avoid"] = json!([]);
+    let (status, _, body) = post_json(&app, "/routes/navigation", &walk).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _, _) = post_json(&app, "/routes", &lisbon_trip()).await;
+    assert_eq!(status, StatusCode::OK);
+    let fake = fake.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(fake.bodies.len(), 2);
+    assert!(fake.bodies.iter().all(|body| body.get("filters").is_none()));
 }
 
 #[tokio::test]
