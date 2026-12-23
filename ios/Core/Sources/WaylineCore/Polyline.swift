@@ -61,4 +61,33 @@ public enum Polyline {
     public static func decode(_ line: EncodedLine) throws -> [LonLat] {
         try decode(line.points, precision: line.precision, length: line.length)
     }
+
+    /// Encodes points using the polyline algorithm at the given precision.
+    public static func encode(_ points: [LonLat], precision: Int = 6) -> String {
+        let factor = pow(10.0, Double(precision))
+        var output = ""
+        var lastLat: Int64 = 0
+        var lastLon: Int64 = 0
+        func write(_ value: Int64) {
+            var rest = value < 0 ? -value * 2 - 1 : value * 2
+            while rest >= 0x20 {
+                if let scalar = UnicodeScalar(Int((0x20 | (rest & 0x1f)) + 63)) {
+                    output.unicodeScalars.append(scalar)
+                }
+                rest >>= 5
+            }
+            if let scalar = UnicodeScalar(Int(rest + 63)) {
+                output.unicodeScalars.append(scalar)
+            }
+        }
+        for point in points {
+            let y = Int64((point.lat * factor).rounded())
+            let x = Int64((point.lon * factor).rounded())
+            write(y - lastLat)
+            write(x - lastLon)
+            lastLat = y
+            lastLon = x
+        }
+        return output
+    }
 }

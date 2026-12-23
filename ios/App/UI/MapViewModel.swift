@@ -52,6 +52,11 @@ final class MapViewModel {
     private(set) var searchError: String?
     private(set) var selected: Place?
     private(set) var directions: Directions?
+    private(set) var guidance: GuidanceState?
+    private(set) var guidanceLoading = false
+    private(set) var spokenPrompt: (seq: Int, text: String)?
+    @ObservationIgnored private let guidanceSession = GuidanceSession()
+    @ObservationIgnored private var spokenSeq = 0
     private(set) var message: String?
     private(set) var archiveUrl: String?
 
@@ -68,6 +73,7 @@ final class MapViewModel {
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var routeTask: Task<Void, Never>?
+    @ObservationIgnored private var guidanceTask: Task<Void, Never>?
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
     @ObservationIgnored private var departuresTask: Task<Void, Never>?
@@ -79,6 +85,7 @@ final class MapViewModel {
         homeState.searchOpen = searchOpen
         homeState.hasPlace = selected != nil
         homeState.hasDirections = directions != nil
+        homeState.hasGuidance = guidance != nil
     }
 
     /// Set by the map: where the camera is, so search prefers nearby places.
@@ -163,6 +170,8 @@ final class MapViewModel {
         switch result.action {
         case .closeAccount:
             closeAccount()
+        case .endGuidance:
+            stopGuidance()
         case .closeSearch:
             closeSearch()
         case .closeDirections:
@@ -440,6 +449,101 @@ final class MapViewModel {
 
     func messageShown() {
         message = nil
+    }
+
+    func startGuidance() {
+        guard let current = directions else { return }
+        if current.mode == .transit {
+            message = "Turn-by-turn guidance is available for driving, cycling, and walking."
+            return
+        }
+        let from: LonLat?
+        switch current.origin {
+        case .myLocation: from = myLocation
+        case .chosen(let place): from = place.point
+        }
+        guard let from else {
+            message = "Turn on location or choose a starting point first."
+            return
+        }
+        guidanceTask?.cancel()
+        guidanceLoading = true
+        guidanceTask = Task {
+            defer { guidanceLoading = false }
+            do {
+                let routes = try await api.navigationRoutes(from: from, to: current.destination.point, mode: current.mode)
+                if Task.isCancelled { return }
+                let route = routes.indices.contains(current.selected) ? routes[current.selected] : routes[0]
+                guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
+                syncHomeOverlays()
+            } catch let error as WaylineError {
+                if !Task.isCancelled { message = error.message }
+            } catch {}
+        }
+    }
+
+    func stopGuidance() {
+        guidanceTask?.cancel()
+        guidanceLoading = false
+        guidanceSession.stop()
+        guidance = nil
+        spokenPrompt = nil
+        syncHomeOverlays()
+    }
+
+    func toggleGuidanceMute() {
+        guidance = guidanceSession.toggleMute()
+    }
+
+    func toggleGuidanceOverview() {
+        guidance = guidanceSession.toggleOverview()
+    }
+
+    func onGuidanceLocation(_ fix: LocationFix) {
+        guard let current = guidance else { return }
+        let wasRerouting = current.rerouting
+        guard let result = guidanceSession.onLocation(fix) else { return }
+        guidance = result.state
+        if let announcement = result.spokenAnnouncement {
+            speak(announcement)
+        }
+        if result.state.rerouting && !wasRerouting {
+            rerouteGuidance(from: fix, current: result.state)
+        }
+    }
+
+    private func rerouteGuidance(from fix: LocationFix, current: GuidanceState) {
+        guidanceTask?.cancel()
+        speak("Rerouting")
+        guidanceTask = Task {
+            do {
+                let routes = try await api.navigationRoutes(
+                    from: fix.point,
+                    to: current.destination.point,
+                    mode: current.mode,
+                    heading: fix.bearing
+                )
+                if Task.isCancelled { return }
+                guidance = guidanceSession.onRerouted(routes[0])
+            } catch let error as WaylineError {
+                if !Task.isCancelled {
+                    guidance = guidanceSession.onRerouteFailed()
+                    message = error.message
+                }
+            } catch {
+                if !Task.isCancelled { guidance = guidanceSession.onRerouteFailed() }
+            }
+        }
+    }
+
+    private func speak(_ text: String) {
+        guard guidance?.muted != true else { return }
+        spokenSeq += 1
+        spokenPrompt = (seq: spokenSeq, text: text)
+    }
+
+    func clearSpokenPrompt() {
+        spokenPrompt = nil
     }
 
     private func planTrip(_ next: Directions) {
