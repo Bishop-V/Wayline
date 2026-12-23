@@ -203,6 +203,24 @@ The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archive
 
 The web app also calls routes this server doesn't answer yet: MOTIS's address search and street routes (`/api/v1/*`, `/api/v6/*`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
 
+## Areas to keep on a device
+
+People can download areas of your map and use them without a connection. Name the areas in the settings and switch on the `packs` module:
+
+```toml
+[data.packs.berlin]
+name = "Berlin"
+areas = ["osm:relation:62422"]
+
+[modules.packs]
+enabled = true
+folder = "/var/lib/wayline/data/current/packs"
+```
+
+`areas` takes the OpenStreetMap ids of administrative areas in your extract: open the city's boundary on openstreetmap.org and copy the number from its address. Give a `bbox` instead for anything else. Then run `wayline data sync`, which cuts each area's map out of the basemap (it needs `[data.basemap]` and the `pmtiles` program) and its places out of the place store, and restart the server once for the new module. **Offline maps** then shows in the web app's menu.
+
+Keep an area's id, the name after `data.packs.`, when its data changes: people who have it are offered the update, and download only what changed. A city's map is tens to hundreds of megabytes; `max_zoom` makes it smaller. `GET /api/wayline/v1/packs` lists the areas with their sizes. The files are part of the data release, so leave room for them.
+
 ## Routing
 
 Street routes and travel time areas come from [Valhalla](https://github.com/valhalla/valhalla), which runs as its own service beside `wayline`. Build its graph for your area, run it (the Docker image is the simplest way), and point the routing module at it:
