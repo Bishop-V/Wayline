@@ -201,8 +201,8 @@ fn area_importance(area: &Area) -> f64 {
     (by_level + known).min(1.0)
 }
 
-/// Towns and big parks rank above a corner shop, a shop above the bus stop named after it, and anything with a Wikidata item above
-/// what has none.
+/// Towns and big parks rank above a corner shop, a shop above the bus stop named after it, and
+/// anything with a Wikidata item above what has none.
 fn place_importance(place: &Place) -> f64 {
     let by_kind = match place.kind.as_str() {
         "country" => 0.9,
