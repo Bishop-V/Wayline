@@ -43,6 +43,13 @@
             webApp = self.packages.${pkgs.stdenv.hostPlatform.system}.wayline-web;
           }
         );
+        upgrade = pkgs.testers.runNixOSTest (
+          import ./nix/upgrade-test.nix {
+            module = self.nixosModules.wayline;
+            package = self.packages.${pkgs.stdenv.hostPlatform.system}.wayline;
+            webApp = self.packages.${pkgs.stdenv.hostPlatform.system}.wayline-web;
+          }
+        );
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-rfc-style);

@@ -200,6 +200,9 @@ jobs:
       - name: Run the NixOS module in a virtual machine
         if: needs.changes.outputs.nix == 'true'
         run: nix build .#checks.x86_64-linux.nixos -L
+      - name: Move a 0.3.0 host to this version in a virtual machine
+        if: needs.changes.outputs.nix == 'true'
+        run: nix build .#checks.x86_64-linux.upgrade -L
 
   api-changes:
     name: API breaking changes
