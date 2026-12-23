@@ -81,6 +81,11 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         )
         .route("/account/devices", get(get_devices::<S, O>))
         .route("/account/devices/{id}", delete(delete_device::<S, O>))
+        .route("/account/sync-key", get(crate::sync::get_sync_key::<S, O>))
+        .route(
+            "/sync/changes",
+            get(crate::sync::get_changes::<S, O>).post(crate::sync::post_changes::<S, O>),
+        )
         .with_state(service)
 }
 
@@ -104,7 +109,7 @@ fn read_cookies(headers: &HeaderMap) -> Vec<String> {
 /// The request's session: a device's token sent as `Authorization: Bearer`, or else the browser's
 /// session cookie. A request with a token that doesn't work is signed out; it doesn't fall back to
 /// a cookie.
-async fn session_for<S: AccountStore, O: OsmServer>(
+pub(crate) async fn session_for<S: AccountStore, O: OsmServer>(
     service: &Service<S, O>,
     headers: &HeaderMap,
 ) -> Result<Option<Session>, Refusal> {
@@ -161,7 +166,7 @@ fn visitor_of(visitor: Option<Extension<Visitor>>) -> IpAddr {
     }
 }
 
-fn problem_from_refusal(refusal: Refusal) -> ApiProblem {
+pub(crate) fn problem_from_refusal(refusal: Refusal) -> ApiProblem {
     let kind = match refusal.status {
         400 => ProblemKind::InvalidRequest,
         401 => ProblemKind::Unauthorized,
@@ -176,7 +181,7 @@ fn problem_from_refusal(refusal: Refusal) -> ApiProblem {
     ApiProblem(Problem::of(kind).with_detail(refusal.message.into_owned()))
 }
 
-fn reject_cross_site(headers: &HeaderMap) -> Result<(), ApiProblem> {
+pub(crate) fn reject_cross_site(headers: &HeaderMap) -> Result<(), ApiProblem> {
     let cross_site = headers
         .get("sec-fetch-site")
         .is_some_and(|value| value.as_bytes() == b"cross-site");
@@ -196,7 +201,7 @@ fn is_json_content_type(headers: &HeaderMap) -> bool {
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
 }
 
-fn require_json(headers: &HeaderMap) -> Result<(), ApiProblem> {
+pub(crate) fn require_json(headers: &HeaderMap) -> Result<(), ApiProblem> {
     reject_cross_site(headers)?;
     if !is_json_content_type(headers) {
         return Err(ApiProblem(
@@ -241,7 +246,7 @@ async fn read_optional_json<T: DeserializeOwned + Default>(
     })
 }
 
-fn send_json<T: serde::Serialize>(
+pub(crate) fn send_json<T: serde::Serialize>(
     status: StatusCode,
     value: &T,
     cookie: Option<HeaderValue>,
