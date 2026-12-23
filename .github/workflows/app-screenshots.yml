@@ -52,9 +52,6 @@ jobs:
           target: default
           disable-animations: true
           script: bash tests/apps/android-walk.sh
-      - name: TEMP print thumbnails
-        if: always()
-        run: for f in screenshots/*.png; do echo "THUMB $f"; base64 -w0 "$f"; echo; echo ENDTHUMB; done
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v5
@@ -82,9 +79,6 @@ jobs:
           xcodegen generate --spec ios/project.yml
       - name: Walk through the app on a simulator
         run: bash tests/apps/ios-walk.sh
-      - name: TEMP print thumbnails
-        if: always()
-        run: for f in screenshots/*.png; do echo "THUMB $f"; sips -s format jpeg -Z 640 "$f" --out /tmp/t.jpg >/dev/null; base64 -i /tmp/t.jpg; echo ENDTHUMB; done
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v5
