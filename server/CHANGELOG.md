@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Fixed
+
+- A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.
+
 ## 0.4.0 - 2026-12-23
 
 ### Upgrade steps

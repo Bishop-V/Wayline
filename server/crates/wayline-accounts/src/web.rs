@@ -40,16 +40,21 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         .with_state(service)
 }
 
-fn read_cookie(headers: &HeaderMap) -> Option<String> {
+/// Every session cookie the browser sent. A browser can send more than one with this name, each set for a
+/// different path (an older server set it on a narrower path), longest path first, so the first isn't always
+/// the live one.
+fn read_cookies(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|part| {
+        .filter_map(|part| {
             let (key, value) = part.trim().split_once('=')?;
             (key == COOKIE_NAME).then(|| value.to_owned())
         })
+        .take(4)
+        .collect()
 }
 
 fn cookie_header(change: &CookieChange, secure: bool, cookie_path: &str) -> Option<HeaderValue> {
@@ -232,7 +237,7 @@ async fn picture_image<S: AccountStore, O: OsmServer>(
     headers: &HeaderMap,
 ) -> Response {
     let found = async {
-        let session = service.session(read_cookie(headers).as_deref()).await?;
+        let session = service.session_from(&read_cookies(headers)).await?;
         service.picture_image(session.as_ref()).await
     }
     .await;
@@ -266,7 +271,7 @@ async fn upload_picture<S: AccountStore, O: OsmServer>(
         .await
         .map_err(|_| Refusal::new(413, "Pictures can be up to 5 MB."))?;
     service.sweep().await?;
-    let session = service.session(read_cookie(headers).as_deref()).await?;
+    let session = service.session_from(&read_cookies(headers)).await?;
     service
         .upload_picture(session.as_ref(), bytes.to_vec())
         .await
@@ -316,7 +321,7 @@ async fn answer<S: AccountStore, O: OsmServer>(
         }
         read_body(body).await?
     };
-    let session = service.session(read_cookie(headers).as_deref()).await?;
+    let session = service.session_from(&read_cookies(headers)).await?;
     let session = session.as_ref();
     // Sessions in use slide forward a day at a time.
     let extended = match (route, session) {
