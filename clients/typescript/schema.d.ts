@@ -274,6 +274,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/account/sync-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the key synced items are encrypted with
+         * @description Gives a signed-in device the account's sync key, making one the first time. Devices encrypt
+         *     each saved place and list with it (AES-256-GCM) before sending them, and decrypt what they
+         *     fetch. The server holds the key, so its operator could read synced lists.
+         */
+        get: operations["get_sync_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/air-quality": {
         parameters: {
             query?: never;
@@ -730,6 +752,34 @@ export interface paths {
         get: operations["suggest"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read synced changes
+         * @description The account's items whose newest change came after `since`, oldest first, each once. A removed
+         *     item comes with `data` set to `null`. When `more` is true, ask again with `since` set to
+         *     `latest`.
+         */
+        get: operations["get_changes"];
+        put?: never;
+        /**
+         * Send synced changes
+         * @description Stores the changes in order, each at the next point in the account's change log. The newest
+         *     change to an item wins. Every item must already be encrypted on the device. Answers with the
+         *     change log from `since`, so the device learns what other devices sent in the same request.
+         */
+        post: operations["post_changes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2124,6 +2174,57 @@ export interface components {
          * @enum {string}
          */
         StreetMode: "drive" | "bike" | "walk";
+        /** @description One item as the server last received it. */
+        SyncChange: {
+            /** @description The item, encrypted on the device, or `null` when it was removed. */
+            data?: string | null;
+            /** @description The item's id. */
+            item: string;
+            /**
+             * Format: int64
+             * @description Where this change sits in the account's change log.
+             */
+            seq: number;
+        };
+        /** @description One change a device sends: an item, encrypted on the device, or its removal. */
+        SyncChangeInput: {
+            /** @description The item, encrypted on the device, as base64url without padding; `null` removes it. */
+            data?: string | null;
+            /**
+             * @description The item's id, chosen by the device: 1 to 64 letters, digits, `-` or `_`. Devices derive it
+             *     from the key, so the server can't tell which list or place it is.
+             */
+            item: string;
+        };
+        /** @description The account's items changed since a point in its change log, oldest first. */
+        SyncChanges: {
+            /** @description The changes after `since`, each item once, at its newest. */
+            changes: components["schemas"]["SyncChange"][];
+            /**
+             * Format: int64
+             * @description The newest point in the change log that this answer covers; pass it as `since` next time.
+             */
+            latest: number;
+            /** @description Whether more changes follow; ask again with `since` set to `latest`. */
+            more: boolean;
+        };
+        /** @description Changes a device sends, applied in order. The newest change to an item wins. */
+        SyncChangesRequest: {
+            /** @description The changes, at most 500. */
+            changes: components["schemas"]["SyncChangeInput"][];
+        };
+        /** @description The key a signed-in device encrypts and decrypts synced saved places and lists with. */
+        SyncKey: {
+            /** @description Who holds the key. */
+            holder: components["schemas"]["SyncKeyHolder"];
+            /** @description 32 random bytes, base64url without padding: an AES-256-GCM key. */
+            key: string;
+        };
+        /**
+         * @description Who holds the key that a person's synced saved places and lists are encrypted with.
+         * @enum {string}
+         */
+        SyncKeyHolder: "server";
         /** @description One transit line serving a stop. */
         TransitLine: {
             /** @description Agency name, when provided by the feed. */
@@ -3435,6 +3536,35 @@ export interface operations {
             };
         };
     };
+    get_sync_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's sync key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncKey"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     air_quality: {
         parameters: {
             query: {
@@ -4284,6 +4414,110 @@ export interface operations {
             };
             /** @description A missing query or an invalid parameter */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `latest` from the last answer, or 0 for everything. */
+                since: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes after `since` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChanges"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    post_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `latest` from the last answer, or 0 for everything. */
+                since: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncChangesRequest"];
+            };
+        };
+        responses: {
+            /** @description The changes after `since`, these included */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChanges"];
+                };
+            };
+            /** @description A change could not be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The account would hold too many items */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
