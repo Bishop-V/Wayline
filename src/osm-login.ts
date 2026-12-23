@@ -21,6 +21,12 @@ void completeSignIn(url).then((result) => {
     status.textContent = result.error;
     return;
   }
+  if ('note' in result && result.note) {
+    status.textContent = result.note;
+    // The account dialog shows the note too, so a sign-in window can still close.
+    if (result.popup) window.close();
+    return;
+  }
   if (result.linkError) {
     status.textContent = `You're signed in to OpenStreetMap as ${result.user.name}, but it wasn't linked: ${result.linkError}`;
     return;
