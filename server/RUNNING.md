@@ -285,14 +285,9 @@ cookie_path = "/"           # the public path the site is served under, such as 
 
 Two services let people sign in with their own account there: OpenStreetMap, to edit the map, and Wikimedia, to upload photos to Wikimedia Commons. Each asks every site to register itself as an app, once, and gives it a client ID. A client ID is not a secret. Without them the rest of the server works as usual.
 
-Each ID goes in two places that must match: the server's settings, and the web app when it is built. The ready-made web app from a release carries another site's OpenStreetMap ID and no Wikimedia one, so to use your own, build the web app yourself:
+Put each ID in the server's settings, as below, and restart it. When `wayline` serves the web app (`[web] root`), it gives the app the same IDs, so the ready-made app from a release works on your site.
 
-```sh
-VITE_OSM_CLIENT_ID=<OpenStreetMap ID> VITE_WIKIMEDIA_CLIENT_ID=<Wikimedia ID> \
-  WAYLINE_DATA=server WAYLINE_BASEMAP=<basemap> npm run build
-```
-
-`config/contributions.json` (`clientId`) and `config/contribute.json` (`wikimedia.clientId`) hold the same IDs for a build without those variables.
+If something else serves the web app's files, such as Caddy, build the app with your IDs instead: `VITE_OSM_CLIENT_ID=<ID> VITE_WIKIMEDIA_CLIENT_ID=<ID>` in front of the build command in [Serving the web app too](#serving-the-web-app-too). An ID in the server's settings wins over one the app was built with.
 
 Below, `https://maps.example.org/` stands for your site's address. A site served under a path includes it, such as `https://example.org/maps/`.
 
@@ -305,14 +300,13 @@ It takes a minute and nobody has to approve it.
 3. **Redirect URIs:** `https://maps.example.org/osm-login.html`.
 4. Leave **Confidential application** unticked.
 5. **Permissions:** Read user preferences, Modify the map and Modify notes (`read_prefs write_api write_notes`).
-6. Register it, and put the client ID in the settings:
+6. Register it, and put the client ID in the settings. The accounts module has to be on:
 
    ```toml
    [modules.accounts]
+   enabled = true
    osm_client_id = "<OpenStreetMap ID>"
    ```
-
-7. Build the web app with the same ID, as above.
 
 ### Wikimedia
 
@@ -331,8 +325,6 @@ This one is optional. Without it, **Add photo** opens Wikimedia Commons' own upl
    enabled = true
    wikimedia_client_id = "<Wikimedia ID>"
    ```
-
-8. Build the web app with the same ID, as above.
 
 Wikimedia's volunteers review apps that upload files, which can take days or longer. Until they approve yours, only the account that registered it can sign in. Their [guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) turn down apps that run only in the browser, which is why the sign-in goes through your server and why the description should say so. They may still say no; the Commons upload page keeps working. [Place photos](../docs/commons-photos.md) has the details of each field.
 

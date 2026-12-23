@@ -1,8 +1,9 @@
-# A NixOS virtual machine that starts as a host the `wayline` command looked after in 0.3.0
-# (`manageWithCli`, a host-side netlink fix for routing, routing and transit from the data
-# release, an older basemap served as a fallback) and checks the move to this version through
-# Nix: the switch, the settings file going back to Nix, routing and transit staying up, the way
-# back to the 0.3.0 system, and a later version arriving with the flake. Run with
+# A NixOS virtual machine that starts as a host on the last release, set up like Wayline's own
+# server (routing and transit services serving a data release, accounts, an older basemap served
+# as a fallback), and checks the move to this version through Nix with the steps in
+# docs/migration.md: the switch, the settings file, routing and transit staying up, trips and
+# live vehicles through the server's transit and live modules, the way back to the last
+# release's system, and a later version arriving with the flake. Run with
 # `nix build .#checks.x86_64-linux.upgrade`.
 {
   module,
@@ -10,12 +11,12 @@
   webApp,
 }:
 let
-  # The 0.3.0 module, as hosts that are moving have it.
-  release030 = builtins.fetchTarball {
-    url = "https://github.com/Bishop-V/Wayline/archive/refs/tags/v0.3.0.tar.gz";
-    sha256 = "18dx7jclamvkvvbqd9v1kx1830qjlj9zyxxd0dg5q9ak8i7mp6q6";
+  # The last release's module, as hosts that are moving have it.
+  lastRelease = builtins.fetchTarball {
+    url = "https://github.com/Bishop-V/Wayline/archive/refs/tags/v0.4.0.tar.gz";
+    sha256 = "0gkmsb23dclgn74d6ii01733x6iml5yfzz5d53f2kl4m08ma9zsl";
   };
-  module030 = "${release030}/nix/module.nix";
+  lastModule = "${lastRelease}/nix/module.nix";
   identity = {
     id = "maps.example.org";
     name = "Example Maps";
@@ -36,15 +37,29 @@ in
   nodes.machine =
     { lib, pkgs, ... }:
     let
-      # Stands in for MOTIS: answers on its port from the transit folder.
-      motis = pkgs.writeShellScript "motis" ''
-        exec ${pkgs.python3}/bin/python3 -m http.server 8097 --bind 127.0.0.1
+      # Stands in for MOTIS: its health check, and a recorded trip plan for any plan asked for.
+      motisAnswers = pkgs.runCommand "motis-answers" { } ''
+        mkdir -p "$out/api/v1" "$out/api/v6"
+        echo '{}' > "$out/api/v1/health"
+        cp ${../server/crates/wayline-transit/tests/fixtures/plan-cross-tz-denver-chicago.json} "$out/api/v6/plan"
       '';
+      # Stands in for an agency's GTFS-Realtime feed; its log shows each time it is read.
+      feeds = pkgs.runCommand "feeds" { } ''
+        mkdir -p "$out"
+        cp ${../server/crates/wayline-live/tests/fixtures/city.pb} "$out/city.pb"
+      '';
+      motis = pkgs.writeShellScript "motis" ''
+        exec ${pkgs.python3}/bin/python3 -m http.server 8097 --bind 127.0.0.1 --directory ${motisAnswers}
+      '';
+      # The last release's server, built from its tag, as hosts that are moving run it.
+      lastPackage = pkgs.callPackage "${lastRelease}/nix/package.nix" { };
       # What the host's configuration has whatever the version.
       common = {
         services.wayline = {
           enable = true;
-          inherit package webApp;
+          # Above the module's own default, below a plain setting.
+          package = lib.mkOverride 900 lastPackage;
+          inherit webApp;
           roles = [ "accounts" ];
           routing.enable = true;
           transit.enable = true;
@@ -54,25 +69,27 @@ in
           settings.web.fallback = [ "/srv/wayline-basemap" ];
         };
       };
-      # The lines a 0.3.0 host added that 0.4.0's steps take out.
-      only030 = {
-        key = "wayline-0.3.0-host-lines";
-        services.wayline.manageWithCli = true;
-        services.wayline.settings.update.web = "north-america";
-        systemd.services.wayline-routing.serviceConfig.RestrictAddressFamilies = [
-          "AF_INET"
-          "AF_INET6"
-          "AF_UNIX"
-          "AF_NETLINK"
-        ];
-      };
-      # The same host on this version, from the flake.
+      # The same host on this version, from the flake, with the changes the migration guide
+      # lists for it.
       upgraded = {
-        disabledModules = [
-          module030
-          { key = only030.key; }
-        ];
+        disabledModules = [ lastModule ];
         imports = [ module ];
+        services.wayline.package = package;
+        services.wayline.roles = [
+          "transit"
+          "live"
+        ];
+        services.wayline.settings.modules.transit = {
+          mode = "local";
+          motis_url = "http://127.0.0.1:8097";
+        };
+        # Named after the timetable, as MOTIS names its stops, routes and trips.
+        services.wayline.settings.modules.live.feeds.city = {
+          name = "City Transit";
+          website = "https://transit.example.org/open-data";
+          vehicles = "http://127.0.0.1:8096/city.pb";
+          alerts = "http://127.0.0.1:8096/city.pb";
+        };
       };
       # A later version arriving with a flake update: another package in the store.
       later = pkgs.symlinkJoin {
@@ -83,15 +100,18 @@ in
     in
     {
       imports = [
-        module030
+        lastModule
         common
-        only030
       ];
       system.switch.enable = true;
       specialisation.upgraded.configuration = upgraded;
       specialisation.later.configuration = {
         imports = [ upgraded ];
         services.wayline.package = lib.mkForce later;
+      };
+      systemd.services.test-feed = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server 8096 --bind 127.0.0.1 --directory ${feeds}";
       };
       # Valhalla's settings for an empty graph, as the routing stage would write them.
       environment.etc."wayline-test/valhalla.json".source =
@@ -109,44 +129,65 @@ in
         machine.wait_for_unit("wayline.service")
         machine.wait_until_succeeds("curl --fail -s http://127.0.0.1:8100/readyz")
         machine.wait_until_succeeds("curl --fail -s http://127.0.0.1:8002/status")
-        machine.wait_until_succeeds("curl --fail -s http://127.0.0.1:8097/")
+        machine.wait_until_succeeds("curl --fail -s http://127.0.0.1:8097/api/v1/health")
         machine.succeed("systemctl is-active wayline-routing wayline-transit")
         print(f"{name}: wayline, routing and transit answer")
 
-    # 0.3.0 as a host has it after its first sync: the CLI's release in /opt/wayline, an
-    # ordinary settings file, and a data release that routing and transit serve.
+    def trips():
+        return machine.succeed(
+            "curl -s -o /dev/stderr -w '%{http_code}' http://127.0.0.1:8100/api/wayline/v1/trips"
+            " -H 'content-type: application/json'"
+            " -d '{\"from\": [0.2, 0.2], \"to\": [0.8, 0.8]}' 2>/tmp/trips.json"
+        )
+
+    # The last release as the host has it after a sync: a data release that routing and transit
+    # serve, and the web app asking MOTIS for trips itself.
     machine.wait_for_unit("multi-user.target")
     machine.succeed("install -d -m 0755 /srv/wayline-basemap /var/lib/wayline-data/current/routing/tiles /var/lib/wayline-data/current/transit")
     machine.succeed("install -m 0644 /etc/wayline-test/valhalla.json /var/lib/wayline-data/current/routing/valhalla.json")
     machine.succeed("touch /var/lib/wayline-data/current/transit/config.yml && chmod a+r /var/lib/wayline-data/current/transit/config.yml")
     machine.succeed("systemctl start wayline-routing wayline-transit")
-    serving("0.3.0")
-    machine.succeed("systemctl show -p ExecStart wayline | grep -q /opt/wayline/current/wayline")
-    machine.succeed("test -f /etc/wayline/wayline.toml && test ! -L /etc/wayline/wayline.toml")
-    machine.succeed("grep -q 'folder = \"/opt/wayline\"' /etc/wayline/wayline.toml")
-    # An edit made on the host, which the steps say to carry into the configuration first.
-    machine.succeed("echo '# edited on the host' >> /etc/wayline/wayline.toml")
+    serving("the last release")
+    machine.fail("grep -q 'modules.transit' /etc/wayline/wayline.toml")
+    status = trips()
+    assert status != "200", status
+    # The accounts database, copied as the migration guide says before the switch.
+    machine.succeed("test -f /var/lib/wayline/.data/accounts.db")
+    machine.succeed("systemctl stop wayline")
+    machine.succeed("cp -p /var/lib/wayline/.data/accounts.db /var/lib/wayline/.data/accounts.db.0.4.0")
 
-    # The switch to this version.
+    # The switch to this version, with the transit and live modules switched on.
     machine.succeed("/run/booted-system/specialisation/upgraded/bin/switch-to-configuration test")
+    machine.succeed("systemctl start wayline")
     machine.succeed("readlink /etc/wayline/wayline.toml | grep -q '^/etc/static/wayline/wayline.toml$'")
-    machine.fail("grep -q 'edited on the host' /etc/wayline/wayline.toml")
-    machine.fail("grep -q '/opt/wayline' /etc/wayline/wayline.toml")
-    machine.succeed("grep -q 'edited on the host' /etc/wayline/wayline.toml.before-nix")
+    machine.succeed("grep -q 'motis_url = \"http://127.0.0.1:8097\"' /etc/wayline/wayline.toml")
     machine.succeed("grep -q '/srv/wayline-basemap' /etc/wayline/wayline.toml")
-    machine.succeed("systemctl show -p ExecStart wayline | grep -q 'path=/nix/store/'")
-    machine.succeed("systemctl show -p RestrictAddressFamilies wayline-routing | grep -q AF_NETLINK")
-    machine.fail("systemctl show -p RestrictAddressFamilies wayline | grep -q AF_NETLINK")
     serving("this version")
+    status = trips()
+    assert status == "200", status
+    machine.succeed("grep -q '\"answered_by\":\"local\"' /tmp/trips.json")
+    machine.succeed("grep -q '\"trips\"' /tmp/trips.json")
+    # Live vehicles: the feed is read once someone asks for a view, and the answer names it.
+    live = machine.succeed("curl --fail -s 'http://127.0.0.1:8100/api/wayline/v1/live/vehicles?bbox=-10,38,-9,39'")
+    assert '"city"' in live, live
+    machine.wait_until_succeeds("journalctl -u test-feed | grep -q 'GET /city.pb'")
+    machine.succeed("curl --fail -s http://127.0.0.1:8100/api/wayline/v1/transit/alerts")
+    machine.succeed("wayline check")
     said = machine.fail("wayline update 2>&1")
     assert "installed by Nix" in said, said
-    machine.succeed("wayline check")
 
-    # Back to the 0.3.0 system: the CLI's release and an ordinary settings file again.
-    machine.succeed("/run/booted-system/bin/switch-to-configuration test")
-    machine.succeed("test -f /etc/wayline/wayline.toml && test ! -L /etc/wayline/wayline.toml")
-    machine.succeed("systemctl show -p ExecStart wayline | grep -q /opt/wayline/current/wayline")
-    serving("back on 0.3.0")
+    # Back to the last release's system. It won't open the accounts database this version moved
+    # on, until the copy from before the switch is back, as the migration guide says. So the
+    # switch itself reports that wayline didn't start.
+    machine.execute("/run/booted-system/bin/switch-to-configuration test")
+    machine.fail("grep -q 'modules.transit' /etc/wayline/wayline.toml")
+    machine.wait_until_succeeds("journalctl -u wayline | grep -q 'made by a newer wayline'")
+    machine.succeed("systemctl stop wayline")
+    machine.succeed("rm -f /var/lib/wayline/.data/accounts.db-wal /var/lib/wayline/.data/accounts.db-shm")
+    machine.succeed("cp -p /var/lib/wayline/.data/accounts.db.0.4.0 /var/lib/wayline/.data/accounts.db")
+    machine.succeed("systemctl reset-failed wayline")
+    machine.succeed("systemctl start wayline")
+    serving("back on the last release")
 
     # Forward again, then a later version from the flake: the server runs the new package.
     machine.succeed("/run/booted-system/specialisation/upgraded/bin/switch-to-configuration test")

@@ -7,7 +7,6 @@ final class OfflineManager: @unchecked Sendable {
     private let baseURL: URL
     private let session: URLSession
     private let userAgent: String
-    private let api: WaylineApi
     private let pmClient: PmTilesClient
 
     private let rootDir: URL
@@ -25,32 +24,15 @@ final class OfflineManager: @unchecked Sendable {
     private var onOnlineChange: (@Sendable (Bool) -> Void)?
 
     private static let keyAllowMobileData = "wayline_offline_allow_mobile_data"
-    private static let defaultMaxZoom = 14
+    private static let keyLastArchiveURL = "wayline_offline_last_archive_url"
+    /// The basemap's closest zoom. Most shops, cafes and buildings are only in its tiles.
+    private static let maxZoom = 15
     private static let estimatedSharedAssetBytes: Int64 = 350_000
-
-    private static let defaultSharedAssets = [
-        "maps/sprites/light.json",
-        "maps/sprites/light.png",
-        "maps/sprites/light@2x.json",
-        "maps/sprites/light@2x.png",
-        "maps/sprites/dark.json",
-        "maps/sprites/dark.png",
-        "maps/sprites/dark@2x.json",
-        "maps/sprites/dark@2x.png",
-        "maps/fonts/Noto Sans Regular/0-255.pbf",
-        "maps/fonts/Noto Sans Regular/256-511.pbf",
-        "maps/fonts/Noto Sans Regular/512-767.pbf",
-        "maps/fonts/Noto Sans Regular/768-1023.pbf",
-        "maps/fonts/Noto Sans Regular/1024-1279.pbf",
-        "maps/fonts/Noto Sans Regular/8192-8447.pbf",
-        "maps/fonts/Noto Sans Regular/8448-8703.pbf",
-    ]
 
     init(
         serverBaseURL: String,
         session: URLSession,
         userAgent: String,
-        api: WaylineApi,
         defaults: UserDefaults = .standard
     ) {
         self.defaults = defaults
@@ -58,7 +40,6 @@ final class OfflineManager: @unchecked Sendable {
         self.baseURL = URL(string: normalized)!
         self.session = session
         self.userAgent = userAgent
-        self.api = api
         self.pmClient = PmTilesClient(session: session, userAgent: userAgent)
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -72,7 +53,28 @@ final class OfflineManager: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: areasDir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: assetsRootDir, withIntermediateDirectories: true)
 
+        // Maps can be downloaded again, so they don't belong in the phone's backup.
+        var folder = rootDir
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+        removeLeftovers()
+
         startMonitor()
+    }
+
+    /// Nothing is downloading yet, so whatever no area uses is left from a download that was cut short.
+    private func removeLeftovers() {
+        let fm = FileManager.default
+        let index = fm.fileExists(atPath: areasIndexURL.path) ? (try? String(contentsOf: areasIndexURL, encoding: .utf8)) : "[]"
+        guard let index else { return }
+        let areas = OfflineAreaStore.decodeAreas(index)
+        // A list that can't be read says nothing about which areas there are, so leave the files alone.
+        guard !areas.isEmpty || index.trimmingCharacters(in: .whitespacesAndNewlines) == "[]" else { return }
+        let files = (try? fm.contentsOfDirectory(atPath: areasDir.path)) ?? []
+        for name in OfflineAreaStore.leftovers(files: files, areas: areas) {
+            try? fm.removeItem(at: areasDir.appendingPathComponent(name))
+        }
     }
 
     deinit {
@@ -108,6 +110,12 @@ final class OfflineManager: @unchecked Sendable {
     var allowMobileData: Bool {
         get { defaults.bool(forKey: Self.keyAllowMobileData) }
         set { defaults.set(newValue, forKey: Self.keyAllowMobileData) }
+    }
+
+    /// Where the online map was last read from, so a start without a connection still shows what the phone kept of it.
+    var lastArchiveURL: String? {
+        get { defaults.string(forKey: Self.keyLastArchiveURL) }
+        set { defaults.set(newValue, forKey: Self.keyLastArchiveURL) }
     }
 
     func isOnline() -> Bool {
@@ -147,7 +155,7 @@ final class OfflineManager: @unchecked Sendable {
         guard isOnline() else {
             throw WaylineError("Turn off airplane mode or connect to the internet to estimate download size.")
         }
-        let raw = try await pmClient.estimate(archiveURL: archiveURL, bounds: bounds, maxZoom: Self.defaultMaxZoom)
+        let raw = try await pmClient.estimate(archiveURL: archiveURL, bounds: bounds, maxZoom: Self.maxZoom)
         let extra = sharedAssetsCached() ? Int64(0) : Self.estimatedSharedAssetBytes
         return PmTilesEstimate(
             tileCount: raw.tileCount,
@@ -168,8 +176,7 @@ final class OfflineManager: @unchecked Sendable {
             throw WaylineError("Downloads use Wi-Fi only by default. Turn on \"Download over mobile data\" to continue.")
         }
 
-        try await ensureSharedAssets()
-
+        let wifiOnly = !allowMobileData
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let id = "area_\(nowMs)"
         let archiveName = "\(id).pmtiles"
@@ -182,10 +189,14 @@ final class OfflineManager: @unchecked Sendable {
                 archiveURL: archiveURL,
                 bounds: bounds,
                 outURL: outArchive,
-                maxZoom: Self.defaultMaxZoom,
+                maxZoom: Self.maxZoom,
+                wifiOnly: wifiOnly,
                 onProgress: onProgress
             )
-            let places = MvtPlaceExtractor.extractFromArchive(fileURL: outArchive, bounds: bounds)
+            let found = try MvtPlaceExtractor.readArchive(fileURL: outArchive, bounds: bounds)
+            let places = found.places
+            let assets = OfflineMapAssets.paths(glyphRanges: found.glyphRanges, devanagari: found.devanagari)
+            try await ensureSharedAssets(assets, wifiOnly: wifiOnly)
             let placesJson = OfflineAreaStore.encodePlaces(places)
             try placesJson.write(to: outPlaces, atomically: true, encoding: .utf8)
             let placesAttrs = try? FileManager.default.attributesOfItem(atPath: outPlaces.path)
@@ -209,18 +220,29 @@ final class OfflineManager: @unchecked Sendable {
                 maxZoom: extract.maxZoom
             )
 
-            lock.lock()
-            var updated = listAreasUnlocked()
-            updated.insert(area, at: 0)
-            saveAreasUnlocked(updated)
-            placesCache[area.id] = places
-            lock.unlock()
+            // Cancelled while the places were read: leave no area behind that nobody is told about.
+            try Task.checkCancellation()
+            add(area, places: places)
             return area
         } catch {
             try? FileManager.default.removeItem(at: outArchive)
             try? FileManager.default.removeItem(at: outPlaces)
-            throw error
+            if error is CancellationError { throw error }
+            if wifiOnly && isOnline() && !isUnmeteredWifi() {
+                throw WaylineError("The download stopped because Wi-Fi was lost.")
+            }
+            if error is WaylineError { throw error }
+            throw WaylineError("Couldn't save the area. Check that there's enough free space on this phone.")
         }
+    }
+
+    private func add(_ area: OfflineArea, places: [Place]) {
+        lock.lock()
+        defer { lock.unlock() }
+        var updated = listAreasUnlocked()
+        updated.insert(area, at: 0)
+        saveAreasUnlocked(updated)
+        placesCache[area.id] = places
     }
 
     func renameArea(id: String, newName: String) -> [OfflineArea] {
@@ -252,13 +274,15 @@ final class OfflineManager: @unchecked Sendable {
         return remaining
     }
 
-    func searchOffline(query: String, near: LonLat? = nil, limit: Int = 30) -> [Place] {
+    // These are async so that a large area is read and searched away from the main thread.
+
+    func searchOffline(query: String, near: LonLat? = nil, limit: Int = 30) async -> [Place] {
         let combined = combinedPlaces(in: listAreas())
         guard !combined.isEmpty else { return [] }
         return OfflinePlaceSearch.search(query, places: combined, near: near, limit: limit)
     }
 
-    func nearbyOffline(center: LonLat, limit: Int = 10) -> [Place] {
+    func nearbyOffline(center: LonLat, limit: Int = 10) async -> [Place] {
         let areas = listAreas()
         guard !areas.isEmpty else { return [] }
         let covering = areas.filter { $0.bounds.contains(center) }
@@ -286,11 +310,8 @@ final class OfflineManager: @unchecked Sendable {
         var combined: [Place] = []
         var seen = Set<String>()
         for area in areas {
-            for place in loadPlaces(for: area) {
-                let key = "\(place.name.lowercased()):\(place.point.toLatLonParam())"
-                if seen.insert(key).inserted {
-                    combined.append(place)
-                }
+            for place in loadPlaces(for: area) where seen.insert(place.id).inserted {
+                combined.append(place)
             }
         }
         return combined
@@ -312,42 +333,54 @@ final class OfflineManager: @unchecked Sendable {
         return loaded
     }
 
-    private func sharedAssetsCached() -> Bool {
-        let light = assetsRootDir.appendingPathComponent("maps/sprites/light.json").path
-        let dark = assetsRootDir.appendingPathComponent("maps/sprites/dark.json").path
-        let font = assetsRootDir.appendingPathComponent("maps/fonts/Noto Sans Regular/0-255.pbf").path
-        let fm = FileManager.default
-        return fm.fileExists(atPath: light) && fm.fileExists(atPath: dark) && fm.fileExists(atPath: font)
+    private func isCached(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: assetsRootDir.appendingPathComponent(path).path)
     }
 
-    private func ensureSharedAssets() async throws {
-        if sharedAssetsCached() { return }
-        let listed = await api.offlineAssetPaths()
-            .filter { $0.hasPrefix("maps/sprites/") || $0.hasPrefix("maps/fonts/") }
-        let targets = listed.isEmpty ? Self.defaultSharedAssets : listed
-        let fm = FileManager.default
+    private func sharedAssetsCached() -> Bool {
+        OfflineMapAssets.paths(glyphRanges: [], devanagari: false).allSatisfy(isCached)
+    }
 
-        for relPath in targets {
-            let dest = assetsRootDir.appendingPathComponent(relPath)
-            if fm.fileExists(atPath: dest.path) { continue }
-            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let url = relPath.split(separator: "/").reduce(baseURL) { partial, seg in
-                partial.appendingPathComponent(String(seg))
-            }
-            var req = URLRequest(url: url)
-            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            do {
-                let (data, response) = try await session.data(for: req)
-                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty {
-                    try data.write(to: dest, options: .atomic)
+    /// Downloads the fonts and icons that aren't here yet. An area without them would lose its icons or part of its names.
+    private func ensureSharedAssets(_ paths: [String], wifiOnly: Bool) async throws {
+        var missing = paths.filter { !isCached($0) }[...]
+        while !missing.isEmpty {
+            let batch = missing.prefix(6)
+            missing = missing.dropFirst(6)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for path in batch {
+                    group.addTask { try await self.downloadAsset(path, wifiOnly: wifiOnly) }
                 }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                if !isOnline() {
-                    throw WaylineError("Connection lost while downloading map styles.")
-                }
+                try await group.waitForAll()
             }
         }
+    }
+
+    private func downloadAsset(_ path: String, wifiOnly: Bool) async throws {
+        let dest = assetsRootDir.appendingPathComponent(path)
+        let url = path.split(separator: "/").reduce(baseURL) { $0.appendingPathComponent(String($1)) }
+        var request = URLRequest(url: url)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.allowsExpensiveNetworkAccess = !wifiOnly
+        request.allowsConstrainedNetworkAccess = !wifiOnly
+        let answer: (Data, URLResponse)
+        do {
+            answer = try await session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            throw WaylineError("The connection was lost while downloading the map's fonts and icons.")
+        }
+        let status = (answer.1 as? HTTPURLResponse)?.statusCode ?? 0
+        let bytes: Data
+        if (200..<300).contains(status) {
+            bytes = answer.0
+        } else if status == 404 && path.hasSuffix(".pbf") {
+            // A font has no file for letters it can't draw. An empty one says so, and isn't asked for again.
+            bytes = Data()
+        } else {
+            throw WaylineError("Couldn't download the map's fonts and icons (\(status)).")
+        }
+        try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: dest, options: .atomic)
     }
 }
