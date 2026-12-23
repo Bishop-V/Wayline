@@ -92,6 +92,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The stops on the way for the trip being guided, so a reroute still goes through the ones not reached yet. */
     private var guidanceStops: List<LonLat> = emptyList()
+    private var guidanceOptions = TripOptions()
+    private var rerouteAnnounced = false
 
     var homeState by mutableStateOf(HomeNavigationState())
         private set
@@ -126,9 +128,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var guidanceLoading by mutableStateOf(false)
         private set
-    var spokenPrompt by mutableStateOf<Pair<Long, String>?>(null)
-        private set
-    private var spokenSeq = 0L
+
+    /** Says a direction aloud. Called directly, since the screen's own updates stop while the phone is locked. */
+    var onSpeak: ((String) -> Unit)? = null
     var message by mutableStateOf<String?>(null)
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
@@ -973,6 +975,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val route = api.navigationRoutes(listOf(here, place.point), TravelMode.CAR).first()
                 guidanceStops = emptyList()
+                guidanceOptions = TripOptions()
                 guidance = guidanceSession.start(route, place, TravelMode.CAR)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -1144,6 +1147,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         options = current.options,
                     ).first()
                 guidanceStops = current.stops.map { it.point }
+                guidanceOptions = current.options
                 guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -1161,7 +1165,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         guidanceLoading = false
         guidanceSession.stop()
         guidance = null
-        spokenPrompt = null
+        rerouteAnnounced = false
         syncHomeOverlays()
     }
 
@@ -1179,6 +1183,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val result = guidanceSession.onLocation(fix) ?: return
         guidance = result.first
         result.second?.let { speak(it) }
+        if (result.first.offRouteStrikes == 0) rerouteAnnounced = false
         if (result.first.rerouting && !wasRerouting) {
             rerouteGuidance(fix, result.first)
         }
@@ -1186,33 +1191,34 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun rerouteGuidance(fix: LocationFix, current: GuidanceState) {
         guidanceJob?.cancel()
-        speak("Rerouting")
+        // Later tries, after one that failed, are quiet.
+        val firstTry = !rerouteAnnounced
+        rerouteAnnounced = true
+        if (firstTry) speak("Rerouting")
         guidanceJob = viewModelScope.launch {
             try {
-                val leg = current.trip.steps.getOrNull(current.progress.stepIndex)?.leg ?: 0
+                val stopsAhead = guidanceStops.drop(current.legsDone)
                 val routes = api.navigationRoutes(
-                    stops = listOf(fix.point) + guidanceStops.drop(leg) + current.destination.point,
+                    stops = listOf(fix.point) + stopsAhead + current.destination.point,
                     mode = current.mode,
-                    heading = fix.bearing,
+                    // Standing still, a phone's heading is only noise.
+                    heading = fix.bearing.takeIf { (fix.speed ?: 0.0) > 1.0 },
+                    options = guidanceOptions,
                 )
+                guidanceStops = stopsAhead
                 guidance = guidanceSession.onRerouted(routes.first())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {
                 guidance = guidanceSession.onRerouteFailed()
-                message = error.message
+                if (firstTry) message = error.message
             }
         }
     }
 
     private fun speak(text: String) {
         if (guidance?.muted == true) return
-        spokenSeq += 1
-        spokenPrompt = spokenSeq to text
-    }
-
-    fun clearSpokenPrompt() {
-        spokenPrompt = null
+        onSpeak?.invoke(text)
     }
 
     private fun planTrip(next: Directions, refreshTimes: Boolean) {
