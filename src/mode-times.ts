@@ -150,3 +150,32 @@ export function createModeTimes<T extends Trip>({ onChange, now = Date.now }: Mo
 }
 
 export type ModeTimes<T extends Trip> = ReturnType<typeof createModeTimes<T>>;
+
+function span(text: string, className = '') {
+  const node = document.createElement('span');
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+/** Shows a mode's travel time, loading dots or failure note on its tab label inside the route form. */
+export function showModeTime(container: ParentNode, travelMode: TravelMode, time: ModeTime) {
+  const label = container.querySelector<HTMLElement>('[data-mode-time="' + travelMode + '"]');
+  if (!label) return;
+  label.dataset.state = time.state;
+  label.removeAttribute('title');
+  if (time.state === 'ready') {
+    label.textContent = formatModeTime(time.seconds);
+  } else if (time.state === 'none') {
+    label.title = time.reason;
+    const dash = span('—');
+    dash.setAttribute('aria-hidden', 'true');
+    label.replaceChildren(dash, span(time.reason, 'sr-only'));
+  } else if (time.state === 'loading') {
+    const dots = span('…');
+    dots.setAttribute('aria-hidden', 'true');
+    label.replaceChildren(dots);
+  } else {
+    label.replaceChildren();
+  }
+}
