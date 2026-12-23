@@ -1140,8 +1140,10 @@ final class MapViewModel {
         syncHomeOverlays()
     }
 
-    func toggleGuidanceMute() {
-        guidance = guidanceSession.toggleMute()
+    /// Goes from all directions to alerts only, then muted, and says which.
+    func nextGuidanceSound() {
+        guidance = guidanceSession.nextSound()
+        if let guidance { message = guidance.sound.label }
     }
 
     func toggleGuidanceOverview() {
@@ -1167,7 +1169,7 @@ final class MapViewModel {
         // Later tries, after one that failed, are quiet.
         let firstTry = !rerouteAnnounced
         rerouteAnnounced = true
-        if firstTry { speak("Rerouting") }
+        if firstTry { speak("Rerouting", news: true) }
         guidanceTask = Task {
             do {
                 let stopsAhead = Array(guidanceStops.dropFirst(current.legsDone))
@@ -1192,8 +1194,10 @@ final class MapViewModel {
         }
     }
 
-    private func speak(_ text: String) {
-        guard guidance?.muted != true else { return }
+    /// Reads a direction out, or news that still matters when directions are off.
+    private func speak(_ text: String, news: Bool = false) {
+        let sound = guidance?.sound ?? .all
+        guard sound == .all || (sound == .alerts && news) else { return }
         onSpeak?(text)
     }
 

@@ -519,6 +519,16 @@ class WaylineApi(
             put("shape_format", "polyline6")
             put("banner_instructions", true)
             put("voice_instructions", true)
+            if (mode == TravelMode.CAR) {
+                // Guidance shows the speed limit along the way.
+                put(
+                    "filters",
+                    buildJsonObject {
+                        put("action", "include")
+                        put("attributes", buildJsonArray { add(JsonPrimitive("shape_attributes.speed_limit")) })
+                    },
+                )
+            }
             put(
                 "directions_options",
                 buildJsonObject {
