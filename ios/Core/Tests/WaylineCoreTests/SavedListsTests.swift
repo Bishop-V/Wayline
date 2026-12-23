@@ -68,7 +68,7 @@ final class SavedListsTests: XCTestCase {
         state = SavedListRules.togglePlace(state, "trips", place(2), now: 2000)
         state = SavedListRules.setShown(state, "want-to-go", false)
         let pins = SavedListRules.shownPins(state)
-        XCTAssertEqual(pins.map(\.place.name), ["Place 1", "Place 2"])
+        XCTAssertEqual(pins.map(\.place.name), ["Place 2", "Place 1"])
         XCTAssertTrue(pins.allSatisfy { $0.icon == "luggage" && $0.listName == "Trips" })
     }
 

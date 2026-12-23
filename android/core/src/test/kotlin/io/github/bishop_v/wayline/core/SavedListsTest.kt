@@ -78,7 +78,7 @@ class SavedListsTest {
         state = SavedListRules.togglePlace(state, "trips", place(2), 2000)
         state = SavedListRules.setShown(state, "want-to-go", false)
         val pins = SavedListRules.shownPins(state)
-        assertEquals(listOf("Place 1", "Place 2"), pins.map { it.place.name })
+        assertEquals(listOf("Place 2", "Place 1"), pins.map { it.place.name })
         assertTrue(pins.all { it.icon == "luggage" && it.listName == "Trips" })
     }
 

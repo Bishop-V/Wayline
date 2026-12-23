@@ -215,7 +215,7 @@ public enum SavedListRules {
         "list-" + String(now, radix: 36) + "-" + String(Int64.random(in: 0..<2_176_782_336) + Int64(salt), radix: 36)
     }
 
-    static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     /// Reads stored lists, cleaning what doesn't fit. With nothing stored, it starts the four starter lists.
     public static func read(_ raw: Data?, now: Int64 = nowMs()) -> SavedLists {
