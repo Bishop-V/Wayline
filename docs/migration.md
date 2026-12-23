@@ -37,7 +37,7 @@ From the release after 0.2.0, `wayline data sync` replaces running `wayline-buil
 3. **Switch and restart:** `nixos-rebuild switch`, then `sudo systemctl restart wayline`.
 4. **After each later sync** that says `current now points at` a new release, the sync reloads the server itself (`systemctl reload wayline`, which sends SIGHUP; the server opens the new search index and place store without dropping requests). A sync that says the data is unchanged needs no reload. To go back, point `current` at the older folder in `releases/` and run `sudo systemctl reload wayline`.
 
-**Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches in the section above still answer `"found_in": "index"`.
+**Check:** `ls -l /var/lib/wayline-data/current` shows a link into `releases/`, and the searches under [Search and place pages](migrations-old.md#search-and-place-pages-from-the-wayline-server) still answer `"found_in": "index"`.
 
 ## Accounts in the Rust server
 
