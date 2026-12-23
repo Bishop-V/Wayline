@@ -957,7 +957,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (!place.isDroppedPin) {
             detailsJob = viewModelScope.launch {
                 try {
-                    val details = osmApi.fetchDetails(place)
+                    val details = api.placeDetails(place) ?: osmApi.fetchDetails(place)
                     if (details != null && selected?.id == requestId) {
                         val updated = selected!!.mergeDetails(details)
                         selected = updated
