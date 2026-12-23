@@ -27,9 +27,9 @@ data class TripStop(
     }
 }
 
-/** A step as MOTIS sends it: a direction and a street, which read as one instruction. */
+/** A step as the timetable planner sends it: a direction and a street, which read as one instruction. */
 @Serializable
-internal data class MotisStep(
+data class MotisStep(
     val relativeDirection: String? = null,
     val streetName: String? = null,
     val distance: Double = 0.0,
@@ -74,8 +74,8 @@ data class Leg(
     val agencyName: String? = null,
     val routeColor: String? = null,
     val legGeometry: EncodedLine = EncodedLine("", 6, 0),
-    @SerialName("steps") internal val motisSteps: List<MotisStep> = emptyList(),
-    internal val intermediateStops: List<TripStop> = emptyList(),
+    @SerialName("steps") val motisSteps: List<MotisStep> = emptyList(),
+    val intermediateStops: List<TripStop> = emptyList(),
     @Transient private val points: List<LonLat>? = null,
     @Transient private val streetSteps: List<TripStep>? = null,
 ) {
