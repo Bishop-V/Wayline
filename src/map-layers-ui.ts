@@ -253,6 +253,12 @@ export function setupMapLayers(options: MapLayersOptions) {
   const travelSwitch = byId<HTMLInputElement>('travel-time-switch');
   const minutes = byId<HTMLSelectElement>('travel-minutes');
   const modeButtons = [...travelBar.querySelectorAll<HTMLButtonElement>('[data-travel-mode]')];
+  // The dropped pin's card sits above the bar, however many lines the bar's status takes.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      byId('app').style.setProperty('--travel-time-room', travelBar.hidden ? '0px' : `${travelBar.offsetHeight + 8}px`);
+    }).observe(travelBar);
+  }
   function startTravelTime() {
     options.stopMeasuring();
     travel.active = true;

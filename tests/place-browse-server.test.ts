@@ -16,7 +16,7 @@ const answer = {
   attribution: [],
   places: [
     { id: 'osm:node:10', name: 'Café Estrela', kind: 'cafe', lat: 38.71, lon: -9.16, opening_hours: '24/7', cuisine: ['coffee_shop', 'portuguese'] },
-    { id: 'osm:way:20', name: 'Harbour Park', kind: 'park', lat: 38.72, lon: -9.15 },
+    { id: 'osm:way:20', name: 'Harbour Park', kind: 'park', lat: 38.72, lon: -9.152 },
     { id: 'pois:3', name: 'Not from OpenStreetMap', kind: 'cafe', lat: 38.71, lon: -9.16 },
   ],
 };
@@ -80,9 +80,10 @@ test('the map\'s pins come from the server a grid cell at a time', async () => {
   const index = await places.poiPlaceIndex();
   assert.equal(index.hasPlaces, false);
   const arrived = new Promise<void>((resolve) => index.subscribe?.(resolve));
+  index.want?.([[-9.19, 38.705], [-9.155, 38.745]], 16);
   assert.deepEqual(index.cell('-184:774'), []);
   await arrived;
   assert.equal(index.hasPlaces, true);
   assert.deepEqual(index.cell('-184:774').map(({ place }) => place.name), ['Café Estrela', 'Harbour Park']);
-  assert.ok(asked.some((url) => url.includes('bbox=-9.20000%2C38.70000%2C-9.15000%2C38.75000') || url.includes('bbox=-9.20000,38.70000,-9.15000,38.75000')), asked.join('\n'));
+  assert.ok(asked.some((url) => url.includes('bbox=-9.2000000%2C38.7000000%2C-9.1500000%2C38.7500000') || url.includes('bbox=-9.2000000,38.7000000,-9.1500000,38.7500000')), asked.join('\n'));
 });

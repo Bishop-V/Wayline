@@ -1,6 +1,7 @@
 import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
 import type { DriveAvoidOption } from './drive-options';
+import { visitorLanguage } from './language';
 
 export type { DriveAvoidOption };
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
@@ -70,7 +71,7 @@ async function get<T>(path: string, params: Record<string, string>, signal?: Abo
 
 export async function geocode(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
   const matches = await get<Match[]>('api/v1/geocode', {
-    text, place: latLon(center), language: 'en', numResults: '10',
+    text, place: latLon(center), language: visitorLanguage(), numResults: '10',
   }, signal);
   return matches.filter((match) => match.name && Number.isFinite(match.lon) && Number.isFinite(match.lat))
     .map((match) => ({

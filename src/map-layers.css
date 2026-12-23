@@ -126,7 +126,8 @@
 .travel-time-switch input:checked + .map-menu-switch { justify-content: flex-end; border-color: #137a85; background: #137a85; }
 .travel-time-switch input:checked + .map-menu-switch::before { background: #fff; }
 .travel-time-switch input:focus-visible + .map-menu-switch { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 640px) {
+/* The same width at which the dropped pin card moves above the Layers button. */
+@media (max-width: 600px) {
   .travel-time-bar { left: var(--layers-left); bottom: calc(var(--map-controls-bottom) + var(--layers-size) + 0.5rem); max-width: calc(100% - var(--layers-left) - 3.5rem); }
 }
 

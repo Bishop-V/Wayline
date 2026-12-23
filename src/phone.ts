@@ -43,7 +43,12 @@ function splitExtension(text: string): [number: string, extension?: string] {
 
 function countryName(country: string | undefined) {
   if (!country) return undefined;
-  try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(country) ?? country; } catch { return country; }
+  // In the visitor's language, as the browser lists them, then English.
+  const languages = typeof navigator === 'undefined' ? [] : [...(navigator.languages ?? [])];
+  for (const locales of [[...languages, 'en'], ['en']]) {
+    try { return new Intl.DisplayNames(locales, { type: 'region' }).of(country) ?? country; } catch { /* a tag the browser can't read */ }
+  }
+  return country;
 }
 
 /** One number in the OSM format for its country. */
