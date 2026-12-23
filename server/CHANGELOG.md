@@ -6,13 +6,13 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Upgrade steps
+
+- **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
+
 ### Added
 
-- Two branches to follow on NixOS without changing the flake for each version: `stable`, the newest release, and `unstable`, the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the change. The container image has a `stable` tag too, the same as `latest`.
-
-### Fixed
-
-- A fix released for an older version no longer becomes the `latest` container image and GitHub release.
+- `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
 
 ## 0.5.0 - 2026-12-23
 
