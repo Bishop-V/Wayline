@@ -21,6 +21,7 @@ import type { MapClick, MapPlaceHover, MapView, MeasureEdit, RouteChoiceBadge } 
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mainRoadsArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
+import { sparseView } from './canvas-basemap';
 import { loadRailLines } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import { shortStreetName } from './street-names';
@@ -711,7 +712,10 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     const geometry = leafletLayer({ ...tileOptions, paintRules: paint, backgroundColor: palette.background });
     const text = leafletLayer({ ...tileOptions, pane: 'basemap-labels', labelRules: labels });
     // Decoded vector geometry is independent of the paint and label palettes.
-    tileViews ??= geometry.views;
+    if (!tileViews) {
+      tileViews = geometry.views;
+      if (onlineBasemap?.wrap) geometry.views.set('', sparseView(archive, header.maxZoom));
+    }
     geometry.views = text.views = tileViews;
     if (!(geometry instanceof L.GridLayer) || !(text instanceof L.GridLayer)) throw new Error('The 2D tile layers did not initialize.');
     for (const layer of [geometry, text]) {

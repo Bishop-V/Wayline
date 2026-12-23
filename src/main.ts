@@ -28,6 +28,8 @@ import { createDroppedPin } from './dropped-pin';
 import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
+import { addDetailRow, createPlaceRows, phoneNumbers } from './place-rows';
+import { createPlaceCover } from './place-cover';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -47,7 +49,6 @@ import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { browseHoursLabel, renderHoursStatus } from './browse-hours';
-import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
@@ -56,7 +57,7 @@ import { shownSavedPlaces } from './saved-lists';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import { worldSearch, worldSuggestions } from './world-search';
 import {
-  browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
+  browseCandidates, categories, findPlaceByReference, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
   parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, serverOpenState,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
@@ -166,6 +167,8 @@ areaWeatherCredit.hidden = true;
 byId('area-weather-icon').parentElement?.append(areaWeatherCredit);
 const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
+/** About 600 km across on a laptop. Further out, the weather at the middle says little about the rest. */
+const weatherMinZoom = 7;
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
 const routeStatus = byId('route-status');
@@ -548,8 +551,7 @@ function syncSearchExtras() {
   liveSearch.hidden = !showDropdown || !draft || !liveSearchMatches.childElementCount;
   recentSearchPanel.hidden = !showDropdown || Boolean(draft) || !recentSearches.length;
   searchDropdown.hidden = liveSearch.hidden && recentSearchPanel.hidden;
-  weatherPanel.hidden = !visible;
-  if (!weatherPanel.hidden) refreshAreaWeather();
+  showAreaWeather();
   if (recentsWereHidden) focusRecentSearchInput();
 }
 
@@ -614,6 +616,11 @@ function renderRecentSearches() {
   recentSearchPanel.replaceChildren(...rows);
 }
 
+/** Shows the weather with the search extras, once the map is close enough for one forecast to fit all of it. */
+function showAreaWeather() {
+  weatherPanel.hidden = !mapView || !canShowSearchExtras() || mapView.browseViewport().zoom < weatherMinZoom;
+  refreshAreaWeather();
+}
 function refreshAreaWeather() {
   if (weatherPanel.hidden) return;
   const point = mapView?.browseViewport().center ?? biasPoint();
@@ -1147,239 +1154,19 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
   contextMenu.open(items, { clientX: left + x, clientY: top + y }, keyboard);
 }
 
-function addDetailRow(list: HTMLElement, glyph: string, label: string | HTMLElement) {
-  const row = element('li', 'detail-info-row');
-  const item = typeof label === 'string' ? element('span', '', label) : label;
-  row.append(icon(glyph), item);
-  list.append(row);
-  return row;
-}
-
-function addCopyDetailRow(list: HTMLElement, glyph: string, label: string, text: string, value = text) {
-  const row = element('li', 'detail-info-row detail-copy-row detail-copy-' + glyph);
-  const copy = element('button', 'detail-copy-button');
-  copy.type = 'button';
-  const prompt = 'Copy ' + label.toLowerCase();
-  copy.dataset.tooltip = prompt;
-  copy.dataset.tooltipAlign = 'start';
-  copy.setAttribute('aria-label', prompt + ': ' + text);
-  const copyIcon = element('span', 'detail-copy-icon');
-  copyIcon.append(icon('copy'));
-  copy.append(icon(glyph), element('span', '', text), copyIcon);
-  copy.addEventListener('click', () => {
-    void copyToClipboard(value, prompt, copy);
-  });
-  row.append(copy);
-  list.append(row);
-}
-
-function addWebsiteRow(list: HTMLElement, website: URL) {
-  const row = element('li', 'detail-info-row detail-copy-row detail-website');
-  const link = externalLink('', website.href);
-  link.className = 'detail-website-link';
-  link.dataset.tooltip = 'Open website';
-  link.dataset.tooltipAlign = 'start';
-  const outbound = icon('external-link');
-  outbound.classList.add('detail-website-outbound');
-  link.append(icon('globe'), element('span', '', website.hostname.replace(/^www\./, '')), outbound);
-  const copy = action('', 'copy', () => { void copyToClipboard(website.href, 'Copy website link', copy); }, 'detail-website-copy');
-  copy.setAttribute('aria-label', 'Copy website link');
-  copy.dataset.tooltip = 'Copy website link';
-  row.append(link, copy);
-  list.append(row);
-}
-
-/** The place's clock for opening hours, kept on the element so a clock-format change can redraw it. */
-const hoursZone = (point: Point) => timeZoneAt(point) ?? '-';
-const zoneFromData = (value = '-') => value === '-' ? null : value;
-
-function openingHoursLabel(value: string, point: Point, now = new Date()) {
-  const zone = hoursZone(point);
-  const status = placeHours(value, now, clock24h, zoneFromData(zone));
-  if (!status) return;
-  const label = element('span');
-  label.dataset.openingStatus = value;
-  label.dataset.hoursZone = zone;
-  renderHoursStatus(label, status);
-  return label;
-}
-
-/** What Suggest new hours does under a place's hours, kept beside the element so a redraw keeps it. */
-const hoursSuggestions = new WeakMap<HTMLElement, () => void>();
-/** The server's word on whether a place is open, for hours Wayline can't read itself, kept for redraws. */
-const serverHours = new WeakMap<HTMLElement, ServerOpenState>();
-
-function renderHoursSchedule(hours: HTMLDetailsElement, value: string) {
-  const summary = element('summary');
-  const current = placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone));
-  hours.replaceChildren();
-  if (current) {
-    const label = element('span');
-    renderHoursStatus(label, current);
-    summary.append(label);
-    hours.append(summary);
-    // A place closed for now with no hours to come shows only that it's closed.
-    if (current.schedule.length) {
-      const schedule = element('dl', 'detail-schedule');
-      for (const day of current.schedule) {
-        const row = element('div', day.current ? 'current-day' : '');
-        row.append(element('dt', '', day.day), element('dd', '', day.hours));
-        schedule.append(row);
-      }
-      hours.append(schedule);
-    }
-  } else {
-    // Hours too complex to read here, such as ones for public holidays, still say whether the
-    // place is open when the server has worked it out.
-    const server = serverHours.get(hours);
-    const status = server && serverHoursStatus(server, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone));
-    const label = element('span');
-    if (status) renderHoursStatus(label, status);
-    else label.textContent = 'Opening hours';
-    summary.append(label);
-    const schedule = value.includes('"') ? value : value.replace(/;\s*/g, '\n');
-    hours.append(summary, element('p', '', schedule));
-  }
-  const suggest = hoursSuggestions.get(hours);
-  if (!current || current.schedule.length || suggest) summary.append(icon('chevron-down'));
-  if (suggest) {
-    const link = element('button', 'hours-suggest', 'Suggest new hours');
-    link.type = 'button';
-    link.addEventListener('click', suggest);
-    hours.append(link);
-  }
-}
-
-const isTemporarilyClosed = (place: Pick<Place, 'openingHours' | 'point'>) => Boolean(place.openingHours
-  && placeHours(place.openingHours, new Date(), clock24h, zoneFromData(hoursZone(place.point)))?.temporarilyClosed);
-
-function addHoursRow(list: HTMLElement, value: string, place: Place) {
-  if (value.trim() === '24/7') {
-    addDetailRow(list, 'clock', element('span', 'hours-open', 'Open 24 hours'));
-    return;
-  }
-  const hours = element('details', 'detail-hours');
-  hours.dataset.openingHours = value;
-  hours.dataset.hoursZone = hoursZone(place.point);
-  if (contributionsEnabled && osmFeature(place)) {
-    hoursSuggestions.set(hours, () => openContribution(place, 'edit', '', 'opening_hours'));
-  }
-  renderHoursSchedule(hours, value);
-  if (!placeHours(value, new Date(), clock24h, zoneFromData(hours.dataset.hoursZone))) {
-    void serverOpenState(place).then((state) => {
-      if (!state || !hours.isConnected) return;
-      serverHours.set(hours, state);
-      renderHoursSchedule(hours, value);
-    });
-  }
-  const closed = isTemporarilyClosed(place);
-  addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours).classList.toggle('detail-closed-row', closed);
-}
-
-function* phoneNumbers(value: string) {
-  for (const entry of value.split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
-    const phone = entry.trim();
-    if (!phone) continue;
-    const match = /^([+\d\s().-]+?)(?:\s*(?:x|ext\.?)\s*(\d+))?(?:\s*"([^"]+)")?$/i.exec(phone);
-    if (!match) {
-      yield { text: phone, number: phone };
-      continue;
-    }
-    const [, number, extension, description] = match;
-    const dial = number.replace(/[^\d+]/g, '');
-    const local = /^(?:\+?1)?(\d{3})(\d{3})(\d{4})$/.exec(dial);
-    const label = local ? `(${local[1]}) ${local[2]}-${local[3]}` : number.trim();
-    const numberToCopy = label + (extension ? ' ext. ' + extension : '');
-    const text = numberToCopy + (description ? ' (' + description + ')' : '');
-    yield { text, number: numberToCopy };
-  }
-}
-
-function addPhoneRows(list: HTMLElement, value: string) {
-  for (const { text, number } of phoneNumbers(value)) {
-    addCopyDetailRow(list, 'phone', 'Phone number', text, number);
-  }
-}
+// Rows of facts on a place page (see place-rows.ts).
+const { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHoursRow, isTemporarilyClosed, redrawHours } = createPlaceRows({
+  copy: (value, prompt, button) => { void copyToClipboard(value, prompt, button); },
+  use24h: () => clock24h,
+  suggestHours: (place) => contributionsEnabled && osmFeature(place)
+    ? () => openContribution(place, 'edit', '', 'opening_hours') : undefined,
+  serverOpenState: (place) => serverOpenState(place),
+});
 
 /** How long a place page waits for a Commons photo before it opens without one; a later photo still becomes the cover. */
 const coverPhotoWaitMs = 1200;
 
-function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto[]) {
-  // A photo found after the page opened takes the place of the placeholder.
-  if (photos.length) heading.parentElement?.querySelector(':scope > .detail-cover-placeholder')?.remove();
-  function showPlaceholder() {
-    if (isBusiness(place)) {
-      const placeholder = element('div', 'detail-cover-placeholder');
-      placeholder.setAttribute('aria-hidden', 'true');
-      // The cover shows the same sign as the place's pin and category line.
-      placeholder.append(poiIcon(place));
-      heading.before(placeholder);
-    }
-  }
-  if (!photos.length) {
-    showPlaceholder();
-    return;
-  }
-  const image = new Image();
-  image.alt = place.name;
-  image.decoding = 'async';
-  setPlacePhoto(image, photos[0]);
-  const preview = element('button', 'detail-photo');
-  preview.type = 'button';
-  preview.disabled = true;
-  preview.addEventListener('click', () => gallery.open(place, photos, preview));
-  preview.setAttribute('aria-label', 'See photos of ' + place.name);
-  preview.setAttribute('aria-haspopup', 'dialog');
-  preview.setAttribute('aria-controls', 'photo-viewer');
-  const prompt = element('span', 'detail-photo-prompt');
-  prompt.append(icon('images'), 'See photos');
-  preview.append(image, prompt);
-  heading.before(preview);
-  void image.decode().then(() => {
-    image.dataset.loaded = '';
-    preview.disabled = false;
-  }, () => {
-    preview.remove();
-    showPlaceholder();
-  });
-}
-
-const descriptionSentences = new Intl.Segmenter('en', { granularity: 'sentence' });
-
-function descriptionPreview(description: string) {
-  const [first] = descriptionSentences.segment(description.replace(/\s+/g, ' '));
-  const sentence = first.segment.trim();
-  const limit = 125;
-  if (sentence.length <= limit) return sentence;
-  return sentence.slice(0, limit - 1).replace(/\s+\S*$/, '').trimEnd() + '…';
-}
-
-function renderPlaceDescription(preview: HTMLElement, full: HTMLElement, place: Place, overview: PlaceOverview | undefined, readMore: () => void) {
-  let description = place.description?.trim();
-  let credit: HTMLElement | undefined;
-  if (!description) {
-    if (!overview) return;
-    const url = websiteUrl(overview.url);
-    const hosts = { Wikidata: 'www.wikidata.org', Wikipedia: 'en.wikipedia.org', Wikivoyage: 'en.wikivoyage.org' };
-    if (url?.protocol !== 'https:' || url.hostname !== hosts[overview.project] || !url.pathname.startsWith('/wiki/')) return;
-    const structuredData = overview.project === 'Wikidata';
-    const license = structuredData
-      ? externalLink('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
-      : externalLink('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/');
-    credit = element('p', 'detail-description-credit');
-    credit.append(structuredData ? 'From ' : 'Excerpt from ', externalLink(overview.project, url.href), ' · ', license);
-    description = overview.text?.trim();
-  }
-  if (!description) return;
-  full.append(element('p', 'detail-description-text', description));
-  if (credit) full.append(credit);
-  full.hidden = false;
-  const button = action('', 'chevron-right', readMore, 'detail-read-more');
-  button.setAttribute('aria-label', 'Read more');
-  button.setAttribute('aria-controls', full.id);
-  preview.append(element('p', '', descriptionPreview(description)), button);
-  preview.hidden = false;
-}
+const { renderPlaceCover, renderPlaceDescription } = createPlaceCover({ openPhotos: (place, photos, from) => gallery.open(place, photos, from) });
 
 const detailTabLabels = { overview: 'Overview', reviews: 'Reviews', about: 'About' } as const;
 type DetailTab = keyof typeof detailTabLabels;
@@ -3707,19 +3494,7 @@ clockSwitch.addEventListener('change', () => {
     const end = node.dataset.routeTime;
     node.textContent = end ? tripClock.range(node.dateTime, end) : time(node.dateTime);
   }
-  for (const hours of document.querySelectorAll<HTMLDetailsElement>('details[data-opening-hours]')) {
-    renderHoursSchedule(hours, hours.dataset.openingHours!);
-  }
-  const now = new Date();
-  for (const label of document.querySelectorAll<HTMLElement>('[data-opening-status]')) {
-    const status = placeHours(label.dataset.openingStatus!, now, clock24h, zoneFromData(label.dataset.hoursZone));
-    if (status) renderHoursStatus(label, status);
-  }
-  for (const label of document.querySelectorAll<HTMLElement>('[data-server-opening-status]')) {
-    const server = JSON.parse(label.dataset.serverOpeningStatus!) as ServerOpenState;
-    const status = serverHoursStatus(server, now, clock24h, zoneFromData(label.dataset.hoursZone));
-    if (status) renderHoursStatus(label, status);
-  }
+  redrawHours();
 });
 byId('locate').addEventListener('click', async () => {
   if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.', { dismissible: true, autoHideMs: 6000 }); return; }
@@ -3953,7 +3728,8 @@ async function startMap() {
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
   mapView.onMoveEnd(refreshBrowseArea);
-  mapView.onMoveEnd(refreshAreaWeather);
+  mapView.onMoveEnd(showAreaWeather);
+  showAreaWeather();
   mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
   syncSearchArea();

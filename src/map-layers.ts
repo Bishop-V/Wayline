@@ -168,6 +168,19 @@ export function sampleGrid([west, south, east, north]: readonly [number, number,
   return points;
 }
 
+/** Air quality is modelled over areas this wide or wider, so readings closer together would only repeat one number. */
+const airCellKm = 25;
+
+/** How many readings to ask for across and down a map view, at most one per 180 px. Up close, one covers the whole view. */
+export function airGrid([west, south, east, north]: readonly [number, number, number, number], width: number, height: number) {
+  const kmPerDegree = 111.32;
+  const cellsAcross = (east - west) * kmPerDegree * Math.cos((south + north) / 2 * Math.PI / 180) / airCellKm;
+  const cellsDown = (north - south) * kmPerDegree / airCellKm;
+  const count = (pixels: number, most: number, cells: number) =>
+    Math.max(1, Math.min(Math.max(2, Math.min(most, Math.round(pixels / 180))), Math.round(cells)));
+  return { columns: count(width, 7, cellsAcross), rows: count(height, 6, cellsDown) };
+}
+
 export type AirReading = { point: Point; aqi: number; scale: AqiScale };
 type AirIndexes = { european_aqi?: number | null; us_aqi?: number | null };
 /**
