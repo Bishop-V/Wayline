@@ -332,14 +332,8 @@ The feed should say `"stale":false` with vehicles after it while service is runn
 
 These steps move a NixOS host on 0.4.0 that runs `wayline-routing` and `wayline-transit` (the setup in [Routing and transit from the data release](#routing-and-transit-from-the-data-release-030)) to 0.5.0 in one switch. They do the two sections above in Nix, and the data sync that the new data stages need.
 
-1. **Copy the accounts database**, if accounts are on. 0.5.0 moves it to schema version 5 when it starts, and 0.4.0 refuses the file after that, so going back needs this copy. The file is `modules.accounts.database` in `/etc/wayline/wayline.toml`, `/var/lib/wayline/.data/accounts.db` by default:
-
-   ```sh
-   sudo cp -p /var/lib/wayline/.data/accounts.db /var/lib/wayline/.data/accounts.db.0.4.0
-   ```
-
-2. **Pin 0.5.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.5.0";`, then `nix flake update wayline`.
-3. **Switch the transit and live modules on** in the host's configuration:
+1. **Pin 0.5.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.5.0";`, then `nix flake update wayline`.
+2. **Switch the transit and live modules on** in the host's configuration:
 
    ```nix
    services.wayline = {
@@ -361,10 +355,18 @@ These steps move a NixOS host on 0.4.0 that runs `wayline-routing` and `wayline-
    ```
 
    Use your own agency's feeds outside Calgary. In Caddy, keep the MOTIS routes (`/api/v1/*`, `/api/v6/*`), which address search and older phone apps still use. Remove any `/api/vehicles` or `/api/transit-alerts` blocks, along with a Transitous gateway or live-vehicle poller service if the host still has one. The new routes are all under `/api/wayline/`, which already goes to the server, and Caddy passes the live WebSocket on as it is.
-4. **Build and compare** before switching: `sudo nixos-rebuild build`, then `diff /etc/wayline/wayline.toml result/etc/wayline/wayline.toml`. Only the new `[modules.transit]` and `[modules.live]` sections should differ.
-5. **Switch:** `sudo nixos-rebuild switch`. `wayline` restarts on 0.5.0. `wayline-routing` and `wayline-transit` keep serving the same data release.
-6. **Build the new data:** `sudo wayline data sync`. 0.5.0 changes the `addresses` stage (house numbers between the ones OpenStreetMap has) and the `rail-lines` stage (the file is now `maps/rail-lines.geojson`, with the old name kept for a release). The search index also changes, so whole names come first. So sync rebuilds those stages and the place store that reads them, and keeps the others. Finding the missing house numbers hasn't yet run on a whole country's extract, so this sync may take longer than usual. `wayline data sync` logs each stage's time and memory, and the server keeps serving the current release until the new one is finished. If the settings have a `data.stages` list, it needs `"rail-lines"` for the transit lines layer.
-7. **Check:**
+3. **Build and compare** before switching: `sudo nixos-rebuild build`, then `diff /etc/wayline/wayline.toml result/etc/wayline/wayline.toml`. Only the new `[modules.transit]` and `[modules.live]` sections should differ.
+4. **Copy the accounts database, then switch.** 0.5.0 moves the accounts database to schema version 6 when it starts, and 0.4.0 won't open it after that, so going back needs a copy from before. Skip the first two lines if accounts are off. The file is `modules.accounts.database` in `/etc/wayline/wayline.toml`, `/var/lib/wayline/.data/accounts.db` by default. Stop `wayline` first, so the copy has everything the server has written:
+
+   ```sh
+   sudo systemctl stop wayline
+   sudo cp -p /var/lib/wayline/.data/accounts.db /var/lib/wayline/.data/accounts.db.0.4.0
+   sudo nixos-rebuild switch
+   ```
+
+   `wayline` starts on 0.5.0. `wayline-routing` and `wayline-transit` keep serving the same data release.
+5. **Build the new data:** `sudo wayline data sync`. 0.5.0 changes the `addresses` stage (house numbers between the ones OpenStreetMap has) and the `rail-lines` stage (the file is now `maps/rail-lines.geojson`, with the old name kept for a release). The search index also changes, so whole names come first. So sync rebuilds those stages and the place store that reads them, and keeps the others. Finding the missing house numbers hasn't yet run on a whole country's extract, so this sync may take longer than usual. `wayline data sync` logs each stage's time and memory, and the server keeps serving the current release until the new one is finished. If the settings have a `data.stages` list, it needs `"rail-lines"` for the transit lines layer.
+6. **Check:**
 
    ```sh
    wayline version                                     # 0.5.0
@@ -378,4 +380,14 @@ These steps move a NixOS host on 0.4.0 that runs `wayline-routing` and `wayline-
 
    Trips should come back with `"answered_by":"local"`. The live feed should say `"stale":false`, with vehicles, while buses are running. Live vehicles have so far been tested only on made-up feeds, so this is the first check of a real one: if it stays stale, `journalctl -u wayline | grep wayline::live` says why. On the site, check a transit trip, a station's departure board and the live buses layer.
 
-`sudo nixos-rebuild switch --rollback` goes back to 0.4.0. If accounts are on, first stop `wayline`, put `accounts.db.0.4.0` back in place of `accounts.db`, and then roll back.
+`sudo nixos-rebuild switch --rollback` goes back to 0.4.0. With accounts on, 0.4.0 then won't start: its log says the accounts database was "made by a newer wayline". Put the copy back:
+
+```sh
+sudo systemctl stop wayline
+sudo rm -f /var/lib/wayline/.data/accounts.db-wal /var/lib/wayline/.data/accounts.db-shm
+sudo cp -p /var/lib/wayline/.data/accounts.db.0.4.0 /var/lib/wayline/.data/accounts.db
+sudo systemctl reset-failed wayline
+sudo systemctl start wayline
+```
+
+Anything people did with their accounts on 0.5.0 is lost that way, such as sign-ins, new devices and synced lists.

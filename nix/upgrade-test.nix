@@ -146,9 +146,14 @@ in
     machine.fail("grep -q 'modules.transit' /etc/wayline/wayline.toml")
     status = trips()
     assert status != "200", status
+    # The accounts database, copied as the migration guide says before the switch.
+    machine.succeed("test -f /var/lib/wayline/.data/accounts.db")
+    machine.succeed("systemctl stop wayline")
+    machine.succeed("cp -p /var/lib/wayline/.data/accounts.db /var/lib/wayline/.data/accounts.db.0.4.0")
 
-    # The switch to this version, with the transit module switched on.
+    # The switch to this version, with the transit and live modules switched on.
     machine.succeed("/run/booted-system/specialisation/upgraded/bin/switch-to-configuration test")
+    machine.succeed("systemctl start wayline")
     machine.succeed("readlink /etc/wayline/wayline.toml | grep -q '^/etc/static/wayline/wayline.toml$'")
     machine.succeed("grep -q 'motis_url = \"http://127.0.0.1:8097\"' /etc/wayline/wayline.toml")
     machine.succeed("grep -q '/srv/wayline-basemap' /etc/wayline/wayline.toml")
@@ -166,9 +171,16 @@ in
     said = machine.fail("wayline update 2>&1")
     assert "installed by Nix" in said, said
 
-    # Back to the last release's system, which goes on as before.
+    # Back to the last release's system. It won't open the accounts database this version moved
+    # on, until the copy from before the switch is back, as the migration guide says.
     machine.succeed("/run/booted-system/bin/switch-to-configuration test")
     machine.fail("grep -q 'modules.transit' /etc/wayline/wayline.toml")
+    machine.wait_until_succeeds("journalctl -u wayline | grep -q 'made by a newer wayline'")
+    machine.succeed("systemctl stop wayline")
+    machine.succeed("rm -f /var/lib/wayline/.data/accounts.db-wal /var/lib/wayline/.data/accounts.db-shm")
+    machine.succeed("cp -p /var/lib/wayline/.data/accounts.db.0.4.0 /var/lib/wayline/.data/accounts.db")
+    machine.succeed("systemctl reset-failed wayline")
+    machine.succeed("systemctl start wayline")
     serving("back on the last release")
 
     # Forward again, then a later version from the flake: the server runs the new package.
