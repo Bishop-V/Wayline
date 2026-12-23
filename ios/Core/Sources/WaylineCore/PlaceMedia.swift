@@ -48,6 +48,11 @@ public struct PlaceReview: Equatable, Sendable, Decodable, Identifiable {
 public struct RatingSummary: Equatable, Sendable, Decodable {
     public var average: Double?
     public var count: Int
+
+    public init(average: Double? = nil, count: Int = 0) {
+        self.average = average
+        self.count = count
+    }
 }
 
 public struct PlaceReviews: Equatable, Sendable, Decodable {

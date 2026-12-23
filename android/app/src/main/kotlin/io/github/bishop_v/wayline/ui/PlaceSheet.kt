@@ -179,7 +179,7 @@ fun PlaceSheet(
                     val average = summary?.average
                     if (summary != null && average != null && summary.count > 0) {
                         Text(
-                            String.format(java.util.Locale.getDefault(), "%.1f ★ · %d review%s", average, summary.count, if (summary.count == 1) "" else "s"),
+                            String.format(androidx.compose.ui.platform.LocalConfiguration.current.locales[0], "%.1f ★ · %d review%s", average, summary.count, if (summary.count == 1) "" else "s"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -443,7 +443,7 @@ private fun ReviewsTab(reviews: PlaceReviews?, error: String?, available: Boolea
                 val average = reviews.summary.average
                 if (average != null && reviews.summary.count > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(String.format(java.util.Locale.getDefault(), "%.1f", average), style = MaterialTheme.typography.headlineMedium)
+                        Text(String.format(androidx.compose.ui.platform.LocalConfiguration.current.locales[0], "%.1f", average), style = MaterialTheme.typography.headlineMedium)
                         Spacer(Modifier.width(8.dp))
                         Column {
                             StarRow(kotlin.math.round(average).toInt())
