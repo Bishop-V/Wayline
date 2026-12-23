@@ -189,7 +189,7 @@ final class MapViewModel {
             guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
                   let json = try? String(contentsOf: source, encoding: .utf8)
             else { return nil }
-            let resolved = NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive)
+            let resolved = hidingStopNames(NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive))
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-\(name)-\(abs(archive.hashValue)).json")
             guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
             styles[key] = file
@@ -208,17 +208,12 @@ final class MapViewModel {
         guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
               let json = try? String(contentsOf: source, encoding: .utf8)
         else { return nil }
-<<<<<<< HEAD
-        let resolved = hidingStopNames(NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive))
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-\(name)-\(abs(archive.hashValue)).json")
-=======
-        let resolved = NativeStyle.resolveOffline(
+        let resolved = hidingStopNames(NativeStyle.resolveOffline(
             json,
             localArchivePath: archiveURL.path,
             localAssetsRootPath: offlineManager.assetsRootDir.path
-        )
+        ))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-offline-\(name)-\(area.id).json")
->>>>>>> origin/main
         guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
         styles[key] = file
         return file
