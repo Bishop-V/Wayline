@@ -1,11 +1,11 @@
 package io.github.bishop_v.wayline.core
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import java.time.Instant
 import java.time.ZoneId
 
@@ -32,7 +32,6 @@ class PlaceHoursTest {
             zone = calgary,
         )
         assertNotNull(evaluated)
-        evaluated!!
         assertTrue(evaluated.open)
         assertEquals("Closes 5 p.m.", evaluated.transition)
         assertEquals("Monday", evaluated.schedule[0].day)

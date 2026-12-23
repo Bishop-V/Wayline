@@ -4,59 +4,63 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class DeparturesTest {
     @Test
     fun queriesStopIdsDedupesAndSortsChronologically() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(
-                MockResponse().setBody(
-                    """
-                    {
-                      "stopTimes": [
+                MockResponse()
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """
                         {
-                          "place": { "name": "City Hall", "departure": "2026-12-14T18:15:00Z", "track": "2" },
-                          "mode": "TRAM",
-                          "realTime": true,
-                          "cancelled": false,
-                          "headsign": "Saddletowne",
-                          "routeShortName": "202",
-                          "routeColor": "0055AA",
-                          "tripId": "t2"
-                        },
-                        {
-                          "place": { "name": "City Hall", "scheduledDeparture": "2026-12-14T18:05:00Z" },
-                          "mode": "TRAM",
-                          "realTime": false,
-                          "headsign": "Tuscany",
-                          "routeShortName": "201",
-                          "tripId": "t1"
+                          "stopTimes": [
+                            {
+                              "place": { "name": "City Hall", "departure": "2026-12-14T18:15:00Z", "track": "2" },
+                              "mode": "TRAM",
+                              "realTime": true,
+                              "cancelled": false,
+                              "headsign": "Saddletowne",
+                              "routeShortName": "202",
+                              "routeColor": "0055AA",
+                              "tripId": "t2"
+                            },
+                            {
+                              "place": { "name": "City Hall", "scheduledDeparture": "2026-12-14T18:05:00Z" },
+                              "mode": "TRAM",
+                              "realTime": false,
+                              "headsign": "Tuscany",
+                              "routeShortName": "201",
+                              "tripId": "t1"
+                            }
+                          ]
                         }
-                      ]
-                    }
-                    """.trimIndent(),
-                ),
+                        """.trimIndent(),
+                    ),
             )
             server.enqueue(
-                MockResponse().setBody(
-                    """
-                    {
-                      "stopTimes": [
+                MockResponse()
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """
                         {
-                          "place": { "name": "City Hall", "departure": "2026-12-14T18:15:00Z", "track": "2" },
-                          "mode": "TRAM",
-                          "realTime": true,
-                          "headsign": "Saddletowne",
-                          "routeShortName": "202",
-                          "tripId": "t2"
+                          "stopTimes": [
+                            {
+                              "place": { "name": "City Hall", "departure": "2026-12-14T18:15:00Z", "track": "2" },
+                              "mode": "TRAM",
+                              "realTime": true,
+                              "headsign": "Saddletowne",
+                              "routeShortName": "202",
+                              "tripId": "t2"
+                            }
+                          ]
                         }
-                      ]
-                    }
-                    """.trimIndent(),
-                ),
+                        """.trimIndent(),
+                    ),
             )
             val api = WaylineApi(server.url("/").toString(), OkHttpClient(), "Wayline-Test")
             val departures = api.departures(
@@ -78,12 +82,16 @@ class DeparturesTest {
     @Test
     fun fallsBackToCenterAnd100mRadiusWhenStopIdsMissing() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("""{"stopTimes": []}"""))
+            server.enqueue(
+                MockResponse()
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"stopTimes": []}"""),
+            )
             val api = WaylineApi(server.url("/").toString(), OkHttpClient(), "Wayline-Test")
             val result = api.departures(Place("map:stop", "Central Stop", LonLat(2.35, 48.85), "bus_stop"))
             assertTrue(result.isEmpty())
             val req = server.takeRequest()
-            assertEquals("48.85,2.35", req.requestUrl?.queryParameter("center"))
+            assertEquals("48.850000,2.350000", req.requestUrl?.queryParameter("center"))
             assertEquals("100", req.requestUrl?.queryParameter("radius"))
         }
     }
