@@ -6,6 +6,19 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Upgrade steps
+
+- **On NixOS, Wayline is updated through Nix again.** `services.wayline.manageWithCli` is gone: remove it from the configuration, or the rebuild stops with a message saying so. The next switch puts the program, the web app and `/etc/wayline/wayline.toml` back under Nix; a settings file the `wayline` command left is moved to `/etc/wayline/wayline.toml.before-nix`, so carry any hand edits into `services.wayline.settings` first. [Back to updates through Nix](../docs/migration.md#back-to-updates-through-nix-040) has the steps for a host that had it on.
+
+### Removed
+
+- `services.wayline.manageWithCli` in the NixOS module. New versions on NixOS come from a flake update and `nixos-rebuild switch`; `wayline data sync` still refreshes map, routing and transit data.
+
+### Fixed
+
+- The NixOS module's `wayline-routing` service starts: Valhalla reads the host's network interfaces when it starts, which needs a netlink socket, and the service's sandbox didn't allow one. Only that service gets it.
+- `wayline update` on a program Nix installed changes nothing and says to update the flake input and rebuild, instead of installing a release beside the one Nix manages.
+
 ### Changed
 
 - The place store keeps each place's position in an R*Tree as well, and places in a view are found from the middle of the view outward, so a large view no longer reads every place in its band of latitude: on the benchmark's 500,000 places, a view about 200 km across around a town takes 6 ms instead of 40 ms, and one about 10 km across 6 ms instead of 8 ms. The answers are the same. The next `wayline data sync` rebuilds the store; until then the server answers from the older store as before, and a 0.3.0 server can still read the new one.
@@ -30,7 +43,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Upgrade steps
 
 - None are needed to keep a server running as it does now. Moving to `wayline data sync`, serving the site from `wayline serve` and moving accounts into the server are each optional, with steps in [the migration guide](../docs/migration.md).
-- **On NixOS**, to have later versions and data come from `wayline update` and `wayline data sync` with no further change to the system, set `services.wayline.manageWithCli = true` (and `routing.enable` and `transit.enable` to have it run Valhalla and MOTIS from the data release), as in [handing the server to the `wayline` command](../docs/migration.md#handing-the-server-to-the-wayline-command-030).
+- **On NixOS**, to have later versions and data come from `wayline update` and `wayline data sync` with no further change to the system, set `services.wayline.manageWithCli = true` (and `routing.enable` and `transit.enable` to have it run Valhalla and MOTIS from the data release), as in [handing the server to the `wayline` command](../docs/migration.md#routing-and-transit-from-the-data-release-030) (removed again in 0.4.0).
 - To update with `wayline update` from now on (without containers or Nix), install this release once with `sudo ./wayline update --to <version> --no-restart` from its archive, change the unit's `ExecStart` to `/opt/wayline/current/wayline`, as in `deploy/wayline.service`, and link `/usr/local/bin/wayline` to it. Set `update.web` and `web.root = "/opt/wayline/current/web"` to have it install the web app too.
 
 ### Added
