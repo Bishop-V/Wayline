@@ -268,18 +268,20 @@ class NavigationTest {
     }
 
     @Test
-    fun muteAndOverviewTogglesBehaveProperly() {
+    fun soundAndOverviewButtonsBehaveProperly() {
         val session = GuidanceSession()
-        val start = session.start(recordedRoute(), destination, TravelMode.WALK, muted = false)
-        assertFalse(start.muted)
+        val start = session.start(recordedRoute(), destination, TravelMode.WALK)
+        assertEquals(GuidanceSound.ALL, start.sound)
         assertFalse(start.overview)
 
-        val muted = session.toggleMute()!!
-        assertTrue(muted.muted)
+        assertEquals(GuidanceSound.ALERTS, session.nextSound()!!.sound)
 
         val update = session.onLocation(LocationFix(LonLat(10.0000, 45.0002), accuracy = 5.0))!!
         assertNull(update.second)
         assertNotNull(update.first.lastAnnouncement)
+        assertNull(update.first.drive, "lanes and limits are for driving")
+        assertEquals(GuidanceSound.MUTED, session.nextSound()!!.sound)
+        assertEquals(GuidanceSound.ALL, session.nextSound()!!.sound)
 
         val overview = session.toggleOverview()!!
         assertTrue(overview.overview)

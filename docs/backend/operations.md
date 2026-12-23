@@ -14,7 +14,7 @@
 
 ## Deployment
 
-- **One binary, one NixOS module.** The repository is a Nix flake. `nix/package.nix` builds the `wayline` program (and `wayline-build` once it exists). `nix/module.nix` provides `services.wayline`, which writes the configuration from Nix and checks it at build time, runs the server as a locked-down systemd service (dynamic user, read-only system, no new privileges, private temp, an optional memory limit), and can add the Caddy site. `nix/test.nix` starts it in a NixOS virtual machine. How to use it is in [RUNNING.md](../../server/RUNNING.md#on-nixos). Valhalla and MOTIS keep their own services.
+- **One binary, one NixOS module.** The repository is a Nix flake. `nix/package.nix` builds the `wayline` program and `wayline-build`. `nix/module.nix` provides `services.wayline`, which writes the configuration from Nix and checks it at build time, runs the server as a locked-down systemd service (dynamic user, read-only system, no new privileges, private temp, an optional memory limit), and can add the Caddy site. `nix/test.nix` starts it in a NixOS virtual machine. How to use it is in [RUNNING.md](../../server/RUNNING.md#on-nixos). Valhalla and MOTIS keep their own services.
 - **Behind Caddy.** Caddy serves the web app, PMTiles and pack files, and forwards `/api/wayline/` to the server. During the port it also keeps today's paths ([port plan](port-plan.md#how-the-web-app-keeps-working-during-the-move)).
 - **Data releases** live in `/srv/data/wayline/releases/<id>/` with a `current` link. Moving the link and sending the server `SIGHUP` (or waiting for it to notice) swaps releases with no restart.
 - **Upgrades** are a new release and a restart: on NixOS a new tag in the flake input and `nixos-rebuild switch` ([releases](releases.md#updating-a-server)). The server updates its own database files when it starts. The server starts in under a few seconds because indexes are memory-mapped, and Caddy retries a request that arrives during the restart.
@@ -33,7 +33,7 @@ The server has to be easy to watch and debug, without ever recording what someon
 - **Traces** use the same spans as logs and can be exported with OpenTelemetry when a host turns it on. Spans record timings and outcomes, not arguments.
 - **Health.** `/healthz` says the process is alive. `/readyz` says every enabled module is ready (data loaded, engines reachable), and lists which aren't.
 - **Debugging a bad answer** uses the request id and a test request that reproduces it, not production logs. A debug mode that logs more exists only for local development, refuses to start on a public address, and says so on startup.
-- **Dashboards and alerts** ship with the NixOS module as a small set of Prometheus rules: error rate, budget breaches, open circuit breakers, stale live feeds, a failed release swap.
+- **Dashboards and alerts** (planned): the NixOS module will ship a small set of Prometheus rules: error rate, budget breaches, open circuit breakers, stale live feeds, a failed release swap.
 
 ## Privacy rules
 
@@ -110,30 +110,28 @@ Memory: about 18 MB resident when idle after start, 80 to 110 MB under these loa
 | Kind | What it checks | Where |
 | --- | --- | --- |
 | Unit | Services, core logic, conversions | Each crate, `cargo test` |
-| Snapshot | Every endpoint's JSON on the fixture area, with [insta](https://insta.rs/) | `wayline-server/tests/` |
-| Property | Query parsing, ID parsing, polyline encoding never panic and round-trip | `proptest` in `wayline-core` and `wayline-model` |
-| Contract | The committed spec matches the code; no breaking change inside v1; generated TypeScript, Kotlin and Swift clients compile | `cargo xtask spec`, `cargo xtask clients`, CI |
-| Engine fakes | Valhalla, MOTIS, Photon and other upstream answers recorded once and replayed | `server/fixtures/` |
-| Search quality | Known queries with expected top results in several countries and scripts, with accents, misspellings, alternate names and categories. No fixture depends on one city | `cargo xtask search-quality` |
-| Offline parity | The server and a pack give the same top results for the same queries | CI, from phase 5 |
+| Endpoint | Each module's answers on fixture data | `server/crates/<crate>/tests/` |
+| Property (planned) | Query parsing, ID parsing, polyline encoding never panic and round-trip | `proptest` |
+| Contract | The committed spec matches the code; no breaking change inside v1; generated TypeScript types match (Kotlin and Swift planned) | `cargo xtask spec`, CI |
+| Engine fakes | Valhalla, MOTIS, Photon and other upstream answers recorded once and replayed | Each crate's `tests/fixtures/` |
+| Search quality | Known queries with expected top results in several countries and scripts, with accents, misspellings, alternate names and categories. No fixture depends on one city | `cargo test -p wayline-build --test search_quality` |
+| Offline parity (planned) | The server and a pack give the same top results for the same queries | CI, from phase 5 |
 | Privacy | Logs and metrics hold no query text, coordinates, IDs or addresses | `wayline-server/tests/privacy.rs` |
 | Boundaries | Crates depend only on the layers below them | `cargo xtask check` |
-| Comparison | New endpoints against the old paths they replace, during the port | `cargo xtask compare` |
-| Load | A recorded request mix against the budgets | Before each release |
-| Live engines | A tiny extract with real Valhalla and MOTIS | Nightly |
+| Comparison | New endpoints against the old paths they replace, during the port (search so far) | `cargo xtask compare search` |
+| Load (planned) | A recorded request mix against the budgets | Before each release |
+| Live engines (planned) | A tiny extract with real Valhalla and MOTIS | Nightly |
 
 ## Continuous integration
 
-A server workflow runs when `server/`, `clients/`, `nix/` or `docs/backend/` change, beside today's web and Android jobs:
+The **Checks** workflow runs the server job and the container image when `server/` changes, and the Nix package and NixOS test when `server/`, `nix/`, the flake or the web app's dependencies change. The server job runs `cargo xtask check` (formatting, Clippy, tests and crate boundaries; the tests cover the committed spec, the example config and privacy) and `cargo deny check`. Pull requests also check the spec for breaking changes, and the web job checks the generated TypeScript types.
 
-1. `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
-2. `cargo test` for the workspace
-3. `cargo xtask check`: boundaries, spec matches code, breaking-change check, example config matches the config types, privacy test, links in `docs/backend/`
-4. `cargo xtask clients`, and the web job's `npm run check` against the regenerated TypeScript types
-5. `cargo deny check`
-6. WebAssembly build of `wayline-core` (from phase 5)
-7. `nix build` of the package, and the NixOS module started in a virtual machine
-8. Benchmarks on the fixture, compared with `main`, reported on the pull request
+Still planned:
+
+- Generating and compiling Kotlin and Swift clients
+- A WebAssembly build of `wayline-core` (from phase 5)
+- Benchmarks on the fixture, compared with `main`, reported on the pull request
+- A link check for `docs/backend/`
 
 ## Releases
 
