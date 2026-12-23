@@ -43,8 +43,7 @@ import { planRoute } from './routing';
 import { valhallaServes } from './valhalla';
 import type { StreetMode } from './valhalla';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
-import { createModeTimes, formatModeTime, noTripReason, travelModes } from './mode-times';
-import type { ModeTime, TravelMode } from './mode-times';
+import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
 import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
@@ -249,7 +248,7 @@ const routeLocation = byId<HTMLButtonElement>('route-location');
 const routeSuggestionStatus = byId('route-suggestion-status');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
 /** Travel times on the mode tabs for the trip in the form. */
-const modeTimes = createModeTimes<Journey>({ onChange: showModeTime });
+const modeTimes = createModeTimes<Journey>({ onChange: (travelMode, time) => showModeTime(routeForm, travelMode, time) });
 const savedHistory = readLocal<RecentSearch[]>('recent-searches', []);
 let recentSearches = Array.isArray(savedHistory) ? savedHistory : [];
 let renderedRecentSearches: RecentSearch[] | undefined;
@@ -3404,27 +3403,6 @@ function tripKey() {
     routeTiming.value === 'depart' || routeTiming.value === 'arrive' ? [routeTiming.value, routeDate.value] : 'now',
     options.transitServices, options.avoid ?? [],
   ]);
-}
-
-function showModeTime(travelMode: TravelMode, time: ModeTime) {
-  const label = routeForm.querySelector<HTMLElement>('[data-mode-time="' + travelMode + '"]');
-  if (!label) return;
-  label.dataset.state = time.state;
-  label.removeAttribute('title');
-  if (time.state === 'ready') {
-    label.textContent = formatModeTime(time.seconds);
-  } else if (time.state === 'none') {
-    label.title = time.reason;
-    const dash = element('span', '', '—');
-    dash.setAttribute('aria-hidden', 'true');
-    label.replaceChildren(dash, element('span', 'sr-only', time.reason));
-  } else if (time.state === 'loading') {
-    const dots = element('span', '', '…');
-    dots.setAttribute('aria-hidden', 'true');
-    label.replaceChildren(dots);
-  } else {
-    label.replaceChildren();
-  }
 }
 
 /**

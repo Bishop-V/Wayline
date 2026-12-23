@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { createModeTimes, fastestSeconds, formatModeTime, noTripReason } from '../src/mode-times.ts';
+import { after, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createModeTimes, fastestSeconds, formatModeTime, noTripReason, showModeTime } from '../src/mode-times.ts';
 import type { ModeTime, TravelMode } from '../src/mode-times.ts';
 
 type Trip = { duration: number };
@@ -86,4 +87,64 @@ test('requests in flight are not repeated, and results that leave now go stale',
   assert.equal(times.cached('a', 'WALK'), undefined);
   await times.fill('a', ['WALK'], async () => { calls++; return [{ duration: 660 }]; });
   assert.equal(calls, 2);
+});
+
+let domWindow: Window | undefined;
+const previousDocument = (globalThis as Record<string, unknown>).document;
+
+after(async () => {
+  if (previousDocument === undefined) delete (globalThis as Record<string, unknown>).document;
+  else (globalThis as Record<string, unknown>).document = previousDocument;
+  await domWindow?.happyDOM.close();
+});
+
+function setupLabels() {
+  if (!domWindow) {
+    domWindow = new Window({ url: 'https://wayline.test/' });
+    (globalThis as Record<string, unknown>).document = domWindow.document;
+  }
+  domWindow.document.body.innerHTML = `<form id="route-form">
+    <span data-mode-time="WALK"></span>
+    <span data-mode-time="TRANSIT"></span>
+  </form>`;
+  const form = domWindow.document.getElementById('route-form') as unknown as ParentNode;
+  const label = (mode: TravelMode) => form.querySelector<HTMLElement>('[data-mode-time="' + mode + '"]')!;
+  return { form, label };
+}
+
+test('showModeTime updates tab labels for ready, loading, none and idle states', () => {
+  const { form, label } = setupLabels();
+
+  showModeTime(form, 'TRANSIT', { state: 'loading' });
+  const transit = label('TRANSIT');
+  assert.equal(transit.dataset.state, 'loading');
+  assert.equal(transit.getAttribute('title'), null);
+  assert.equal(transit.children.length, 1);
+  assert.equal(transit.children[0].textContent, '…');
+  assert.equal(transit.children[0].getAttribute('aria-hidden'), 'true');
+
+  showModeTime(form, 'TRANSIT', { state: 'none', reason: 'No transit found' });
+  assert.equal(transit.dataset.state, 'none');
+  assert.equal(transit.title, 'No transit found');
+  assert.equal(transit.children.length, 2);
+  assert.equal(transit.children[0].textContent, '—');
+  assert.equal(transit.children[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(transit.children[1].className, 'sr-only');
+  assert.equal(transit.children[1].textContent, 'No transit found');
+
+  showModeTime(form, 'TRANSIT', { state: 'ready', seconds: 42 * 60 });
+  assert.equal(transit.dataset.state, 'ready');
+  assert.equal(transit.getAttribute('title'), null);
+  assert.equal(transit.textContent, '42 min');
+
+  showModeTime(form, 'TRANSIT', { state: 'idle' });
+  assert.equal(transit.dataset.state, 'idle');
+  assert.equal(transit.getAttribute('title'), null);
+  assert.equal(transit.textContent, '');
+  assert.equal(transit.children.length, 0);
+});
+
+test('showModeTime ignores a mode without a tab label', () => {
+  const { form } = setupLabels();
+  assert.doesNotThrow(() => showModeTime(form, 'CAR', { state: 'ready', seconds: 600 }));
 });
