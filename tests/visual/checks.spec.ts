@@ -337,6 +337,9 @@ test('an area downloaded from the menu opens the map without a connection', asyn
   await page.evaluate(() => window.__waylineReady?.());
   await expect(page.locator('#map-status')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('offline.png') });
+  const detail = await openCafe(page);
+  await expect(detail).toContainText('Harbour Light Cafe');
+  await page.screenshot({ path: testInfo.outputPath('offline-place.png') });
   await page.getByRole('button', { name: 'Open menu' }).first().click();
   await page.getByRole('button', { name: 'Offline maps' }).click();
   await expect(dialog.getByRole('status')).toHaveText('You’re offline. The areas above are on this device.');

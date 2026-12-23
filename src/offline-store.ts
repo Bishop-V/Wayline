@@ -13,7 +13,7 @@ type PartKind = components['schemas']['PackPartKind'];
 /** The layout of the packs' files that this app reads. */
 const packFormat = 1;
 /** The parts this app has a use for. */
-const usedParts: readonly PartKind[] = ['map', 'map-assets'];
+const usedParts: readonly PartKind[] = ['map', 'map-assets', 'places'];
 
 const site = thisSite();
 const prefix = 'wayline-offline:' + site.pathname + ':';
@@ -145,11 +145,13 @@ export function* tarFiles(bytes: Uint8Array): Generator<{ name: string; contents
 
 const contentTypes: Record<string, string> = { json: 'application/json', png: 'image/png', pbf: 'application/x-protobuf' };
 
+const unpacked = (packed: Uint8Array<ArrayBuffer>) => new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+
 /** Puts the map's fonts and icons where the map asks for them, for the offline worker to answer with. */
 async function unpackAssets(part: PackPart, packed: Uint8Array<ArrayBuffer>) {
-  const unpacked = new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')));
+  const archive = new Uint8Array(await new Response(unpacked(packed)).arrayBuffer());
   const cache = await caches.open(assetCache(part.sha256));
-  for (const { name, contents } of tarFiles(new Uint8Array(await unpacked.arrayBuffer()))) {
+  for (const { name, contents } of tarFiles(archive)) {
     const type = contentTypes[name.slice(name.lastIndexOf('.') + 1)] ?? 'text/plain';
     const path = name.split('/').map(encodeURIComponent).join('/');
     await cache.put(new URL('maps/' + path, site).href, new Response(contents.slice(), { headers: { 'Content-Type': type } }));
@@ -187,7 +189,7 @@ export function installPack(id: string, progress: (received: number, total: numb
         if (await stored(part)) continue;
         const bytes = await download(part, (received) => progress(done + received, total), signal);
         if (part.kind === 'map-assets') await unpackAssets(part, bytes);
-        else await (await caches.open(fileCache)).put(fileUrl(part.sha256), new Response(bytes));
+        else await (await caches.open(fileCache)).put(fileUrl(part.sha256), new Response(part.file.endsWith('.gz') ? unpacked(bytes) : bytes));
         done += part.size_bytes;
       }
       await saveApp(signal);
