@@ -74,6 +74,50 @@ test('a place page shows its photo at the top', async ({ page }) => {
   expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
 });
 
+test('reviews show a picture, stars and the date, with their source behind an info button', async ({ page }, testInfo) => {
+  const by = { license: 'CC-BY-4.0', issued: '2026-12-15T12:00:00Z' };
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/reviews(\?|$)/, (route) => route.fulfill({
+    json: {
+      reviews: [
+        { ...by, signature: 'one', nickname: 'Ash', rating: 100, opinion: 'Been going here for years, lovely place.' },
+        { ...by, signature: 'two', rating: 70, opinion: 'Good coffee, small room.\nCome early at weekends.' },
+        { ...by, signature: 'three', nickname: '李小龙', rating: 40 },
+        { ...by, signature: 'four', nickname: 'Someone with quite a long name for a narrow panel', opinion: 'No rating from me.', issued: undefined },
+      ],
+    },
+  }));
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('tab', { name: 'Reviews' }).click();
+  const reviews = detail.locator('.detail-review-list > li');
+  await expect(reviews).toHaveCount(4);
+  const first = reviews.filter({ hasText: 'lovely place' });
+  await expect(first.locator('.detail-review-picture')).toHaveText('A');
+  await expect(first.getByRole('img', { name: '5 out of 5 stars' })).toBeVisible();
+  // Stars once had no icon behind them and drew nothing, so look for the shape itself.
+  await expect(detail.locator('.detail-review-summary .detail-review-stars path')).toHaveCount(5);
+  const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
+  await expect(person.locator('path')).toBeVisible();
+  await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
+  const panel = (await detail.boundingBox())!;
+  for (const review of await reviews.all()) {
+    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
+      .map((part) => review.locator(part).first().boundingBox()));
+    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
+    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
+    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
+    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+  }
+  const source = first.getByRole('link', { name: 'Original on Mangrove' });
+  await expect(source).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('reviews-light.png') });
+  await first.getByRole('button', { name: /^Source and licence/ }).click();
+  await expect(source).toBeVisible();
+  await expect(first.getByRole('link', { name: 'CC BY 4.0' })).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.screenshot({ path: testInfo.outputPath('reviews-dark-source-open.png') });
+});
+
 test('right-click opens the menu for the spot that was clicked', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Phones open this menu with a long press, which a test browser can’t send.');
   await openTown(page);
