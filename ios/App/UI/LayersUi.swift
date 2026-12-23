@@ -96,6 +96,7 @@ private struct LayerTile: View {
             .foregroundStyle(tint)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(choice.label)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

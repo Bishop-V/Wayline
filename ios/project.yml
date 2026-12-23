@@ -20,7 +20,9 @@ targets:
   Wayline:
     type: application
     platform: iOS
-    scheme: {}
+    scheme:
+      testTargets:
+        - WaylineUITests
     sources:
       - path: App
       # The map style the web build writes for both apps (npm run android:style).
@@ -40,3 +42,15 @@ targets:
         # The server the app talks to. Override with: xcodebuild WAYLINE_SERVER=https://example.org/wayline/
         WAYLINE_SERVER: https://phobos-station.uk/wayline/
         TARGETED_DEVICE_FAMILY: "1,2"
+  # The screenshot walk, run on a simulator by the app screenshots workflow.
+  WaylineUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Wayline
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.bishop-v.wayline.uitests
+        GENERATE_INFOPLIST_FILE: YES
