@@ -19,7 +19,32 @@ Transitous is a community-run, non-commercial service. Its [usage policy](https:
 - The directions tabs show every mode's time, so planning a walk, bike or drive also asks for one transit plan once that route is shown. The answer is reused if you then open the Transit tab, so it doesn't add a second plan, and nothing is asked again until an end, the time or the options change (or, for "Leave now", after a minute and a half).
 - The gateway sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
 
-In development and `npm start`, Vite runs the gateway for you. Behind Caddy, trip plans go straight to MOTIS by default, so no gateway is needed. To use Transitous there, run `npm run transit:gateway` beside MOTIS with `WAYLINE_TRANSIT=hybrid`; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Then send `/api/v6/plan` to it with the commented block in [config/Caddyfile](../config/Caddyfile). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one. The server steps are in [Adding Transitous later](migration.md#adding-transitous-later).
+In development and `npm start`, Vite runs the gateway for you. Behind Caddy, trip plans go straight to MOTIS by default, so no gateway is needed. To use Transitous there, run `npm run transit:gateway` beside MOTIS with `WAYLINE_TRANSIT=hybrid`; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Then send `/api/v6/plan` to it with the commented block in [config/Caddyfile](../config/Caddyfile). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one. The server steps are in [Adding Transitous later](#using-transitous-behind-caddy).
+
+### Using Transitous behind Caddy
+
+Transitous is off by default, so trip plans stay on the server. When development is far enough along to use it:
+
+1. Run the gateway beside MOTIS, the same way you run MOTIS (a systemd service or similar), from the Wayline folder:
+
+   ```sh
+   WAYLINE_TRANSIT=hybrid \
+   WAYLINE_CONTACT=https://phobos-station.uk/wayline/ \
+   WAYLINE_VERSION=2026.12 \
+   npm run transit:gateway
+   ```
+
+   `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. `WAYLINE_CONTACT` goes into the `User-Agent` that Transitous asks for; use your website or a `mailto:` address. Leave `TRANSITOUS_DAILY_LIMIT` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers.
+2. In `config/Caddyfile`, remove `/api/v6/plan` from the `@journeys` line and uncomment the gateway block above it. Start the gateway **before** restarting Caddy, because every trip plan, walking and driving included, then goes through it.
+3. Check a trip outside the local timetables, for example within Edmonton:
+
+   ```sh
+   curl -s -D - -o /dev/null 'http://127.0.0.1:8088/api/v6/plan?fromPlace=53.544400,-113.490900&toPlace=53.523200,-113.526300&transitModes=TRANSIT'
+   ```
+
+   It should answer `200` with `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
+
+Other settings are in [Trip planning](#trip-planning).
 
 ## Hosting Transitous data yourself
 
