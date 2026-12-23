@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Added
+
+- The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It keeps the Node gateway's rules for Transitous (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
+
 ### Changed
 
 - The `place-store` stage of `wayline data sync` writes its rows in batches and makes its indexes once the rows are in, which makes it about four times faster: 23 s down to 6 s for 300,000 places and 200,000 addresses on a test machine. The file it writes holds the same rows.

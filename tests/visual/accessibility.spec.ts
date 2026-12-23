@@ -54,10 +54,17 @@ for (const [name, open] of Object.entries(screens)) {
     for (const theme of ['light', 'dark']) {
       await page.evaluate((next) => { document.documentElement.dataset.theme = next; }, theme);
       await page.waitForTimeout(400);
-      const { violations } = await page.evaluate((only) =>
-        (window as unknown as { axe: { run(options: object): Promise<AxeResults> } }).axe.run({ runOnly: only }), rules);
-      const found = violations.flatMap(({ id, impact, nodes }) => nodes.map(({ target, any, all, none }) =>
-        `${impact} ${id}: ${target.join(' ')} (${[...any, ...all, ...none].map(({ message }) => message).join('; ')})`));
+      const found = await page.evaluate(async (only) => {
+        const { violations } = await (window as unknown as { axe: { run(options: object): Promise<AxeResults> } }).axe
+          .run({ runOnly: only, elementRef: true });
+        // The WebGL map's pins are drawn on its canvas, which takes the clicks. The buttons over them are for the
+        // keyboard and screen readers alone and let every click through, so a pointer target's size isn't theirs.
+        const keyboardOnly = (element?: HTMLElement) => !!element?.matches('.map-pin-key') && getComputedStyle(element).pointerEvents === 'none';
+        return violations.flatMap(({ id, impact, nodes }) => nodes
+          .filter(({ element }) => !(id === 'target-size' && keyboardOnly(element)))
+          .map(({ target, any, all, none }) =>
+            `${impact} ${id}: ${target.join(' ')} (${[...any, ...all, ...none].map(({ message }) => message).join('; ')})`));
+      }, rules);
       expect.soft(found, `${name}, ${theme}`).toEqual([]);
     }
   });

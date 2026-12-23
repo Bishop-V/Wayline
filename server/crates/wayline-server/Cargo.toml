@@ -30,6 +30,7 @@ wayline-accounts.workspace = true
 wayline-build.workspace = true
 wayline-context.workspace = true
 wayline-routing.workspace = true
+wayline-transit.workspace = true
 wayline-search.workspace = true
 wayline-kit.workspace = true
 wayline-places.workspace = true

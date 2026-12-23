@@ -123,6 +123,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc.merge(wayline_search::openapi());
     doc.merge(wayline_places::openapi());
     doc.merge(wayline_accounts::openapi());
+    doc.merge(wayline_transit::openapi());
     // cargo xtask new-module adds each module's description above this line.
     doc.info.version = API_VERSION.to_owned();
     doc

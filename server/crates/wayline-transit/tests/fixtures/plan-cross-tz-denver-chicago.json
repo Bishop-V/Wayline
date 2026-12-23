@@ -1,0 +1,93 @@
+{
+  "direct": [],
+  "itineraries": [
+    {
+      "duration": 54000,
+      "startTime": "2026-12-10T08:00:00-07:00",
+      "endTime": "2026-12-11T00:00:00-06:00",
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "RAIL",
+          "duration": 53400,
+          "distance": 1650000,
+          "startTime": "2026-12-10T08:00:00-07:00",
+          "endTime": "2026-12-10T23:50:00-06:00",
+          "from": {
+            "stopId": "amtrak:DEN",
+            "name": "Denver Union Station",
+            "lat": 39.7525,
+            "lon": -104.9995,
+            "track": "5",
+            "scheduledTrack": "5",
+            "departure": "2026-12-10T08:00:00-07:00",
+            "scheduledDeparture": "2026-12-10T08:00:00-07:00",
+            "tz": "America/Denver"
+          },
+          "to": {
+            "stopId": "amtrak:CHI",
+            "name": "Chicago Union Station",
+            "lat": 41.8787,
+            "lon": -87.6403,
+            "track": "18",
+            "scheduledTrack": "16",
+            "arrival": "2026-12-10T23:50:00-06:00",
+            "scheduledArrival": "2026-12-10T23:45:00-06:00",
+            "tz": "America/Chicago"
+          },
+          "routeId": "amtrak:CZ",
+          "routeType": 2,
+          "routeShortName": "6",
+          "routeLongName": "California Zephyr",
+          "routeColor": "00537F",
+          "routeTextColor": "FFFFFF",
+          "headsign": "Chicago",
+          "agencyName": "Amtrak",
+          "tripId": "amtrak:trip-6",
+          "realTime": true,
+          "intermediateStops": [
+            {
+              "stopId": "amtrak:OMA",
+              "name": "Omaha",
+              "lat": 41.2504,
+              "lon": -95.9277,
+              "arrival": "2026-12-10T17:15:00-06:00",
+              "departure": "2026-12-10T17:30:00-06:00",
+              "tz": "America/Chicago"
+            }
+          ],
+          "legGeometry": {
+            "points": "_p~iF~ps|U_ulLnnqC",
+            "precision": 6
+          }
+        },
+        {
+          "mode": "WALK",
+          "duration": 600,
+          "distance": 450,
+          "startTime": "2026-12-10T23:50:00-06:00",
+          "endTime": "2026-12-11T00:00:00-06:00",
+          "from": {
+            "stopId": "amtrak:CHI",
+            "name": "Chicago Union Station",
+            "lat": 41.8787,
+            "lon": -87.6403,
+            "departure": "2026-12-10T23:50:00-06:00",
+            "tz": "America/Chicago"
+          },
+          "to": {
+            "name": "Destination",
+            "lat": 41.8819,
+            "lon": -87.6324,
+            "arrival": "2026-12-11T00:00:00-06:00",
+            "tz": "America/Chicago"
+          },
+          "legGeometry": {
+            "points": "",
+            "precision": 6
+          }
+        }
+      ]
+    }
+  ]
+}

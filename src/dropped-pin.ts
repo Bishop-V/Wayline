@@ -19,6 +19,8 @@ export type DroppedPinHost = {
   share: (place: Place, button: HTMLButtonElement) => void;
   /** Starts adding a missing place at the spot; absent when this server doesn't take new places. */
   addPlace?: (point: Point) => void;
+  /** The card opened for another spot, or closed. */
+  changed?: () => void;
 };
 
 export type DroppedPin = {
@@ -49,6 +51,7 @@ export function createDroppedPin(card: HTMLElement, host: DroppedPinHost): Dropp
     lookup?.abort();
     lookup = undefined;
     host.map()?.clearMark();
+    host.changed?.();
     if (restoreFocus && wasFocused) host.focusMap();
   }
 
@@ -75,6 +78,7 @@ export function createDroppedPin(card: HTMLElement, host: DroppedPinHost): Dropp
     card.hidden = false;
     host.map()?.mark(place.point, fly);
     if (fly) title.focus({ preventScroll: true });
+    host.changed?.();
     const current = new AbortController();
     lookup = current;
     void host.area(place.point).then((area) => {

@@ -138,6 +138,42 @@ test('right-click opens the menu for the spot that was clicked', async ({ page, 
   expect(Math.abs(right.lat - middle.lat)).toBeLessThan(0.0002);
 });
 
+test('travel time follows a spot clicked on the map, and its box keeps clear of the pin’s card', async ({ page }, testInfo) => {
+  const asked: number[][] = [];
+  await page.route('**/api/wayline/v1/isochrones', (route) => {
+    const { center: [lon, lat] } = route.request().postDataJSON() as { center: [number, number] };
+    asked.push([lon, lat]);
+    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => [lon + x * 0.0008, lat + y * 0.0008]);
+    return route.fulfill({ json: {
+      type: 'FeatureCollection', attribution: [],
+      features: [{ type: 'Feature', properties: { contour: 30 }, geometry: { type: 'Polygon', coordinates: [ring] } }],
+    } });
+  });
+  await openTown(page);
+  await page.locator('#map-type-toggle').focus();
+  await page.locator('#map-layer-quick').getByText('More').dispatchEvent('click');
+  await page.locator('#map-details-panel').getByText('Travel time').click();
+  const box = page.locator('#travel-time-bar');
+  await expect(box).toContainText('Choose a place on the map');
+  const map = await page.locator('#map').boundingBox();
+  expect(map).not.toBeNull();
+  if (!map) return;
+  // Up and to the right of the café in the middle, where the town has nothing.
+  await page.mouse.click(map.x + map.width * 0.8, map.y + map.height * 0.3);
+  const card = page.locator('#dropped-pin');
+  await expect(box).toContainText('Showing walking time around the dropped pin');
+  expect(asked).toHaveLength(1);
+  expect(asked[0][0]).toBeGreaterThan(cafe.lon);
+  expect(asked[0][1]).toBeGreaterThan(cafe.lat);
+  await onScreen(page, card);
+  await onScreen(page, box);
+  const [cardBox, barBox] = await Promise.all([card.boundingBox(), box.boundingBox()]);
+  expect(cardBox && barBox && cardBox.y + cardBox.height <= barBox.y, 'the card sits above the box').toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('travel-time-dropped-pin.png') });
+  await page.getByRole('button', { name: 'Close dropped pin' }).click();
+  await expect(box).toContainText('Choose a place on the map');
+});
+
 test('“Save to a list” fits on screen, and Escape closes only it', async ({ page }) => {
   await openTown(page);
   const detail = await openCafe(page);
@@ -147,6 +183,22 @@ test('“Save to a list” fits on screen, and Escape closes only it', async ({ 
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+});
+
+test('the lists in the Saved panel have their icon beside the name, not lower or touching it', async ({ page }, testInfo) => {
+  await openTown(page);
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-view-link="saved"]')?.click());
+  const rows = page.locator('.saved-list-row');
+  await expect(rows.first()).toBeVisible();
+  for (const row of await rows.all()) {
+    const [badge, label] = await Promise.all([row.locator('.saved-list-badge').boundingBox(), row.locator('.result-label').boundingBox()]);
+    expect(badge).not.toBeNull();
+    expect(label).not.toBeNull();
+    if (!badge || !label) return;
+    expect(Math.abs(badge.y + badge.height / 2 - (label.y + label.height / 2)), 'centred on the text').toBeLessThan(1.5);
+    expect(label.x - (badge.x + badge.width), 'a clear gap before the text').toBeGreaterThanOrEqual(6);
+  }
+  await page.screenshot({ path: testInfo.outputPath('saved-lists.png') });
 });
 
 test('the account menu opens on screen', async ({ page }) => {
