@@ -1254,6 +1254,8 @@ function placeDetailTabs(detail: HTMLElement, panels: Record<DetailTab, HTMLElem
 
 /** The signed-in Wayline account: null when signed out, undefined when this server has no accounts. */
 let reviewAccount: WaylineAccount | null | undefined;
+/** Opens the review form that sent someone to sign in, once they have. */
+let reviewAfterSignIn: (() => void) | undefined;
 
 /**
  * The form for writing a review of a place, or changing one of the account's own. It signs the review in this browser
@@ -1365,6 +1367,8 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
       // Read now, since the person may have signed in after the reviews were drawn.
       const writer = reviewAccount;
       if (!writer) {
+        // Once they've signed in, the form opens without a second press.
+        reviewAfterSignIn = () => { if (write.isConnected && !write.hidden) write.click(); };
         openAccount();
         return;
       }
@@ -3127,9 +3131,19 @@ const openAccount = setupAccount(accountDialog, accountButton);
 onAccountChange((account) => {
   if (account?.id !== reviewAccount?.id) forgetReviewKeys();
   reviewAccount = account;
+  const writeReview = account ? reviewAfterSignIn : undefined;
+  if (!writeReview) return;
+  reviewAfterSignIn = undefined;
+  // Close the account panel first, so the form opens in view and keeps the focus.
+  if (accountDialog.open) {
+    accountDialog.addEventListener('close', writeReview, { once: true });
+    accountDialog.close();
+  } else writeReview();
 });
 accountButton.addEventListener('click', () => openAccount());
 for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+// Closing the account panel without signing in drops the review that sent them there.
+accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterSignIn = undefined; });
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
 });
