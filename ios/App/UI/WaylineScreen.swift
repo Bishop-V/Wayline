@@ -306,12 +306,17 @@ struct WaylineScreen: View {
                         departures: vm.departures,
                         departuresLoading: vm.departuresLoading,
                         departuresError: vm.departuresError,
+                        photos: vm.photos,
+                        reviews: vm.reviews,
+                        reviewsError: vm.reviewsError,
                         hourZone: vm.hourZone(for: selected.point),
                         use24Hour: uses24HourClock(),
+                        canStart: locationGranted && vm.canStartGuidance(to: selected),
                         onDirections: {
                             if !locationGranted { requestLocation(follow: false) }
                             vm.startDirections(selected)
                         },
+                        onStart: { vm.startGuidance(to: selected) },
                         onClose: { vm.handleBack() }
                     )
                     .sheetBackground()
