@@ -375,10 +375,11 @@ mod tests {
     fn measures_peak_memory_since_it_was_reset() {
         reset_peak_memory();
         let before = peak_memory().expect("Linux says");
-        let held = vec![1_u8; 64 << 20];
+        // Kept visible to the compiler, which can otherwise leave out a buffer nothing reads.
+        let held = std::hint::black_box(vec![1_u8; 64 << 20]);
         let after = peak_memory().expect("Linux says");
         assert!(after >= before + (60 << 20), "{before} then {after}");
-        drop(held);
+        drop(std::hint::black_box(held));
     }
 
     #[test]
