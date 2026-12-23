@@ -64,6 +64,7 @@ enum class SheetDetent(val fraction: Double) {
 }
 
 enum class HomeBackAction {
+    CLOSE_OFFLINE_AREAS,
     CLOSE_ACCOUNT,
     END_GUIDANCE,
     CLOSE_SEARCH,
@@ -93,11 +94,12 @@ data class HomeNavigationState(
     val hasGuidance: Boolean = false,
     val hasSearchResults: Boolean = false,
     val accountOpen: Boolean = false,
+    val offlineAreasOpen: Boolean = false,
 ) {
     val showsTabSheet: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults
     val showsBottomBar: Boolean get() = !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults
     val canGoBack: Boolean
-        get() = accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != SheetDetent.SMALL || tab != HomeTab.EXPLORE
+        get() = offlineAreasOpen || accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != SheetDetent.SMALL || tab != HomeTab.EXPLORE
 
     fun selectTab(next: HomeTab): HomeNavigationState {
         val nextDetent = if (next == tab) {
@@ -109,6 +111,7 @@ data class HomeNavigationState(
     }
 
     fun back(): HomeBackResult = when {
+        offlineAreasOpen -> HomeBackResult(copy(offlineAreasOpen = false), HomeBackAction.CLOSE_OFFLINE_AREAS)
         accountOpen -> HomeBackResult(copy(accountOpen = false), HomeBackAction.CLOSE_ACCOUNT)
         hasGuidance -> HomeBackResult(copy(hasGuidance = false), HomeBackAction.END_GUIDANCE)
         searchOpen -> HomeBackResult(copy(searchOpen = false), HomeBackAction.CLOSE_SEARCH)
