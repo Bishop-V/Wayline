@@ -9,7 +9,8 @@ import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
-import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapStyle, neighbourhoodFilter } from './map-style';
+import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyle, neighbourhoodFilter } from './map-style';
+import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { sparseProtocol } from './sparse-basemap';
 import { loadRailLines } from './rail-lines';
@@ -164,7 +165,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   }
 
   function featurePlace(feature?: MapGeoJSONFeature): Place | undefined {
-    const label = feature?.properties['name:en'] || feature?.properties.name;
+    const label = featureName(feature?.properties, mapLanguage);
     if (feature?.geometry.type !== 'Point' || typeof label !== 'string') return;
     const [lon, lat] = feature.geometry.coordinates;
     return {
