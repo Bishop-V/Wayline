@@ -750,6 +750,8 @@ export interface paths {
          * Plan routes for turn-by-turn guidance
          * @description The same request as `POST /routes`, answered in the OSRM shape with banner and voice
          *     instructions, which turn-by-turn guidance (Ferrostar) reads on the web, Android and iOS.
+         *     Where OpenStreetMap has them, banners carry the lanes before a turn, and a driving route's
+         *     legs carry the speed limit of each stretch (`annotation.maxspeed`).
          */
         post: operations["navigation"];
         delete?: never;

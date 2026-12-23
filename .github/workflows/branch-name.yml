@@ -1,0 +1,25 @@
+name: Branch name
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  branch-name:
+    name: No private issue numbers in the branch name
+    runs-on: ubuntu-latest
+    steps:
+      # A tracker's number is a short key, a hyphen and digits at the start of a part of the
+      # name, like abc-123-fix-search or someone/abc-123. GitHub's own numbers (issue-123) are
+      # public, and Dependabot names its branches after versions, so both are fine.
+      - name: Check the branch name
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          case "$BRANCH" in dependabot/*) exit 0 ;; esac
+          if printf '%s\n' "$BRANCH" | tr '/' '\n' | grep -vixE '(issue|pr|gh)-[0-9]+(-.*)?' | grep -iqxE '[a-z]{2,6}-[0-9]+([-_].*)?'; then
+            echo "::error::'$BRANCH' looks like it holds a private tracker's issue number. Open the pull request from a branch named after the change, like fix-search-order."
+            exit 1
+          fi
+          echo "The branch name is fine."

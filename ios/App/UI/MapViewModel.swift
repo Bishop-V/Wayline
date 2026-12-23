@@ -195,7 +195,7 @@ final class MapViewModel {
             guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
                   let json = try? String(contentsOf: source, encoding: .utf8)
             else { return nil }
-            let resolved = NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive)
+            let resolved = hidingStopNames(NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive))
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-\(name)-\(abs(archive.hashValue)).json")
             guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
             styles[key] = file
@@ -207,11 +207,11 @@ final class MapViewModel {
         guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
               let json = try? String(contentsOf: source, encoding: .utf8)
         else { return nil }
-        let resolved = NativeStyle.resolveOffline(
+        let resolved = hidingStopNames(NativeStyle.resolveOffline(
             json,
             localArchivePath: archiveURL.path,
             localAssetsRootPath: offlineManager.assetsRootDir.path
-        )
+        ))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-offline-\(name)-\(area.id).json")
         guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
         styles[key] = file
@@ -1138,8 +1138,10 @@ final class MapViewModel {
         syncHomeOverlays()
     }
 
-    func toggleGuidanceMute() {
-        guidance = guidanceSession.toggleMute()
+    /// Goes from all directions to alerts only, then muted, and says which.
+    func nextGuidanceSound() {
+        guidance = guidanceSession.nextSound()
+        if let guidance { message = guidance.sound.label }
     }
 
     func toggleGuidanceOverview() {
@@ -1165,7 +1167,7 @@ final class MapViewModel {
         // Later tries, after one that failed, are quiet.
         let firstTry = !rerouteAnnounced
         rerouteAnnounced = true
-        if firstTry { speak("Rerouting") }
+        if firstTry { speak("Rerouting", news: true) }
         guidanceTask = Task {
             do {
                 let stopsAhead = Array(guidanceStops.dropFirst(current.legsDone))
@@ -1190,8 +1192,10 @@ final class MapViewModel {
         }
     }
 
-    private func speak(_ text: String) {
-        guard guidance?.muted != true else { return }
+    /// Reads a direction out, or news that still matters when directions are off.
+    private func speak(_ text: String, news: Bool = false) {
+        let sound = guidance?.sound ?? .all
+        guard sound == .all || (sound == .alerts && news) else { return }
         onSpeak?(text)
     }
 
@@ -1265,4 +1269,23 @@ final class MapViewModel {
             }
         }
     }
+}
+
+/// Bus stops keep their icon but drop their name, as on the web map. Done in the style itself, because changing the
+/// label expression on the loaded map makes MapLibre crash.
+private func hidingStopNames(_ json: String) -> String {
+    guard let data = json.data(using: .utf8),
+          var style = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          var layers = style["layers"] as? [[String: Any]],
+          let index = layers.firstIndex(where: { $0["id"] as? String == "pois" }),
+          var layout = layers[index]["layout"] as? [String: Any],
+          let name = layout["text-field"]
+    else { return json }
+    layout["text-field"] = ["case", ["==", ["get", "kind"], "bus_stop"], "", name] as [Any]
+    layers[index]["layout"] = layout
+    style["layers"] = layers
+    guard let out = try? JSONSerialization.data(withJSONObject: style),
+          let text = String(data: out, encoding: .utf8)
+    else { return json }
+    return text
 }

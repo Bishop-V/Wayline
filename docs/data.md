@@ -28,4 +28,4 @@ The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and pr
 
 ## Search filters
 
-Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. To make known price tiers searchable, add a `priceLevel` from 1 to 4 under the place’s OSM type and ID in `config/search-overrides.json`. The Price control is available when matching places have price tiers.
+Category and cuisine searches use the offline place index. Rating filters use imported Mangrove reviews. The Price control is available when matching places have price tiers, which no part of the data build sets today.

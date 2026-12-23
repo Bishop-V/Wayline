@@ -64,6 +64,16 @@ const feed = createServer((request, response) => {
 });
 await new Promise((ready) => { feed.listen(0, '127.0.0.1', ready); });
 
+// Stands in for Valhalla: every trip gets the same drive over streets with lanes and speed limits, recorded from the
+// real one on a made-up town.
+const drives = readFileSync(join(root, 'server', 'crates', 'wayline-routing', 'tests', 'fixtures', 'navigation-lanes.json'), 'utf8');
+const [drive] = JSON.parse(drives).routes;
+const valhalla = createServer((request, response) => {
+  response.setHeader('Content-Type', 'application/json');
+  response.end(JSON.stringify(request.url.startsWith('/route') ? { code: 'Ok', routes: [drive], waypoints: [] } : { version: 'demo' }));
+});
+await new Promise((ready) => { valhalla.listen(0, '127.0.0.1', ready); });
+
 const settings = join(folder, 'wayline.toml');
 writeFileSync(settings, `[server]
 listen = "127.0.0.1:${port}"
@@ -117,6 +127,10 @@ secure_cookies = false
 [modules.transit]
 enabled = true
 motis_url = "http://127.0.0.1:${motis.address().port}"
+
+[modules.routing]
+enabled = true
+valhalla_url = "http://127.0.0.1:${valhalla.address().port}"
 
 [modules.live]
 enabled = true

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AltRoute
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bishop_v.wayline.core.Format
+import io.github.bishop_v.wayline.core.GuidanceSound
 import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.NavInstruction
 import io.github.bishop_v.wayline.core.NavigationCore
@@ -125,6 +127,7 @@ fun GuidanceTopBanner(
                     }
                 }
             }
+            guidance.drive?.lanes?.takeIf { it.isNotEmpty() }?.let { LaneStrip(it) }
             if (guidance.rerouting) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
@@ -136,12 +139,12 @@ fun GuidanceTopBanner(
     }
 }
 
-/** Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, mute, overview, and End. */
+/** Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, sound, overview, and End. */
 @Composable
 fun GuidanceBottomBar(
     guidance: GuidanceState,
     zone: ZoneId,
-    onToggleMute: () -> Unit,
+    onNextSound: () -> Unit,
     onToggleOverview: () -> Unit,
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
@@ -188,11 +191,15 @@ fun GuidanceBottomBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onToggleMute) {
+                IconButton(onClick = onNextSound) {
                     Icon(
-                        imageVector = if (guidance.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = if (guidance.muted) "Unmute voice guidance" else "Mute voice guidance",
-                        tint = if (guidance.muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        imageVector = when (guidance.sound) {
+                            GuidanceSound.ALL -> Icons.AutoMirrored.Filled.VolumeUp
+                            GuidanceSound.ALERTS -> Icons.AutoMirrored.Filled.VolumeDown
+                            GuidanceSound.MUTED -> Icons.AutoMirrored.Filled.VolumeOff
+                        },
+                        contentDescription = "Sound: ${guidance.sound.label}",
+                        tint = if (guidance.sound == GuidanceSound.MUTED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     )
                 }
                 IconButton(onClick = onToggleOverview) {
