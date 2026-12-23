@@ -5,11 +5,27 @@ Place pages have a **Photos** section on the Overview tab. It shows:
 - Photos from the offline photo index built by `npm run data:prepare -- --photos`.
 - Newer Commons photos of places linked to Wikidata, looked up when the place opens: the Wikidata image (P18), the place's Commons category (P373), and files whose structured data says they depict the place (P180). Photos this browser uploaded appear straight away.
 - Street-level pictures from the [Panoramax](https://panoramax.fr/) federation taken within about 30 m and facing the place, with the photographer and licence, linking to the Panoramax viewer. Wayline only reads Panoramax; it does not run an instance or upload to one.
-- An **Add photo** button, once a Wikimedia sign-in app is configured. Contributors sign in with their own Wikimedia account and upload their own photo to Commons under CC BY-SA 4.0.
+- An **Add photo** button, which works in one of two ways:
+  - **On Commons' own upload page**, where the site has no Wikimedia app. This is how every site starts. See [Without a Wikimedia app](#without-a-wikimedia-app).
+  - **In Wayline**, once a Wikimedia sign-in app is configured. Contributors sign in with their own Wikimedia account and upload their own photo to Commons under CC BY-SA 4.0.
 
-All lookups are anonymous, send no cookies or referrer, and run only when the Overview is on screen. Set `livePhotos` to `false` or remove `panoramax.api` in [`config/contribute.json`](../config/contribute.json) to turn them off. The upload button stays hidden until `wikimedia.clientId` is set.
+All lookups are anonymous, send no cookies or referrer, and run only when the Overview is on screen. Set `livePhotos` to `false` or remove `panoramax.api` in [`config/contribute.json`](../config/contribute.json) to turn them off.
 
-## What an upload contains
+## Without a Wikimedia app
+
+While `wikimedia.clientId` is empty, **Add photo** says that the photo is uploaded on Wikimedia Commons and shows on the place once Commons and Wikidata link it, then opens Commons' [Upload Wizard](https://commons.wikimedia.org/wiki/Special:UploadWizard) in a new tab. The contributor signs in, chooses the photo and its licence there. Wayline takes no part in the upload.
+
+The link fills in what Commons [takes from a link](https://commons.wikimedia.org/wiki/Commons:Upload_Wizard/Fields_prefilling):
+
+| Field | Value |
+| --- | --- |
+| `caption` | The place's name |
+| `description` | The name and address, and a link to the place's Wikidata item when it has one |
+| `categories` | The place's Commons category, when Wikidata has one |
+
+Commons also takes `lat` and `lon`, but reads them as where the camera stood. Wayline only knows where the place is, so it leaves them out.
+
+## What an upload from Wayline contains
 
 - The file, uploaded with the contributor's account through the Commons Action API (`action=upload`), with the summary "Photo of *place*, uploaded with Wayline".
 - A file page with `{{Information}}` (description, date taken, `{{own}}`, the contributor as author), `{{Object location}}` at the place's coordinates, a link to the place's Wikidata item, `{{self|cc-by-sa-4.0}}`, and the categories the contributor chose. The place's Commons category is suggested when Wikidata has one. The page links to no other website: Commons can ask a new account to solve a CAPTCHA before it saves a page that adds one, and an upload from Wayline has no way to show it.
