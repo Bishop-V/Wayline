@@ -835,7 +835,7 @@
 .detail-review-byline { display: grid; flex: 1; gap: 0.15rem; min-width: 0; }
 .detail-review-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.5rem; color: var(--muted); font-size: 0.75rem; }
 .detail-review-picture { width: 2.25rem; height: 2.25rem; font-size: 1rem; }
-.detail-review-picture .lucide { width: 1.25rem; height: 1.25rem; }
+.detail-review-picture .lucide { width: 1.25rem; height: 1.25rem; color: inherit; }
 .credit-button { flex: none; color: var(--muted); }
 .credit-button .lucide { width: 1rem; height: 1rem; }
 .credit-line { margin: 0; color: var(--muted); font-size: 0.75rem; }
