@@ -99,6 +99,8 @@ final class MapViewModel {
     @ObservationIgnored private var resultsTask: Task<Void, Never>?
     @ObservationIgnored private var routeTask: Task<Void, Never>?
     @ObservationIgnored private var editingStop: Int?
+    /// The stops on the way for the trip being guided, so a reroute still goes through the ones not reached yet.
+    @ObservationIgnored private var guidanceStops: [LonLat] = []
     @ObservationIgnored private var guidanceTask: Task<Void, Never>?
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
@@ -761,6 +763,7 @@ final class MapViewModel {
                     route = routes[0]
                 }
                 if Task.isCancelled { return }
+                guidanceStops = current.stops.map(\.point)
                 guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
                 syncHomeOverlays()
             } catch let error as WaylineError {
@@ -804,9 +807,11 @@ final class MapViewModel {
         speak("Rerouting")
         guidanceTask = Task {
             do {
+                let steps = current.trip.steps
+                let leg = steps.indices.contains(current.progress.stepIndex) ? steps[current.progress.stepIndex].leg : 0
+                let remaining = Array(guidanceStops.dropFirst(leg))
                 let routes = try await api.navigationRoutes(
-                    from: fix.point,
-                    to: current.destination.point,
+                    stops: [fix.point] + remaining + [current.destination.point],
                     mode: current.mode,
                     heading: fix.bearing
                 )

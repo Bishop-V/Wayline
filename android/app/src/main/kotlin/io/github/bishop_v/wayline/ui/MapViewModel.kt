@@ -81,6 +81,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val osmApi = app.osmApi
     private var editingStop: Int? = null
 
+    /** The stops on the way for the trip being guided, so a reroute still goes through the ones not reached yet. */
+    private var guidanceStops: List<LonLat> = emptyList()
+
     var homeState by mutableStateOf(HomeNavigationState())
         private set
     var nearbyPlaces by mutableStateOf<List<Place>>(emptyList())
@@ -806,6 +809,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         current.mode,
                         options = current.options,
                     ).first()
+                guidanceStops = current.stops.map { it.point }
                 guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -851,9 +855,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         speak("Rerouting")
         guidanceJob = viewModelScope.launch {
             try {
+                val leg = current.trip.steps.getOrNull(current.progress.stepIndex)?.leg ?: 0
                 val routes = api.navigationRoutes(
-                    from = fix.point,
-                    to = current.destination.point,
+                    stops = listOf(fix.point) + guidanceStops.drop(leg) + current.destination.point,
                     mode = current.mode,
                     heading = fix.bearing,
                 )
