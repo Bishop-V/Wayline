@@ -462,6 +462,12 @@ public final class WaylineApi: @unchecked Sendable {
         return resolve(base, listed ?? "maps/\(fallbackArchive)").absoluteString
     }
 
+    /// Relative paths inside offline-assets.json if present (e.g., fonts and sprites), else empty.
+    public func offlineAssetPaths() async -> [String] {
+        let assets: OfflineAssets? = try? await get("offline-assets.json", [], unavailable: "Offline assets unavailable.")
+        return assets?.files ?? []
+    }
+
     /// Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none.
     public func placePhotos(_ place: Place) async -> [PlacePhoto] {
         guard let id = serverPlaceId(place) else { return [] }
