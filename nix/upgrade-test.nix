@@ -177,8 +177,9 @@ in
     assert "installed by Nix" in said, said
 
     # Back to the last release's system. It won't open the accounts database this version moved
-    # on, until the copy from before the switch is back, as the migration guide says.
-    machine.succeed("/run/booted-system/bin/switch-to-configuration test")
+    # on, until the copy from before the switch is back, as the migration guide says. So the
+    # switch itself reports that wayline didn't start.
+    machine.execute("/run/booted-system/bin/switch-to-configuration test")
     machine.fail("grep -q 'modules.transit' /etc/wayline/wayline.toml")
     machine.wait_until_succeeds("journalctl -u wayline | grep -q 'made by a newer wayline'")
     machine.succeed("systemctl stop wayline")
