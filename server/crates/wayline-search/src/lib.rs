@@ -28,7 +28,8 @@ use wayline_kit::{Module, Readiness, Release, Shared, UpstreamSettings, Validate
 use wayline_model::Source;
 
 pub use index::{
-    Entry, Hit, INDEX_SCHEMA_VERSION, IndexWriter, Query, Record, SearchIndex, normalise,
+    ESTIMATED_ID, Entry, Hit, INDEX_SCHEMA_VERSION, IndexWriter, Query, Record, SearchIndex,
+    normalise,
 };
 pub use photon::PUBLIC_PHOTON;
 

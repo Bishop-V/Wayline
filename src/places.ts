@@ -20,6 +20,8 @@ export type Place = {
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
   aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
   practicalDetails?: PracticalDetails;
+  /** A house number the map data lacks, worked out from the houses beside it, so its spot is a good guess. */
+  estimated?: true;
 };
 export type PlacePhoto = { url: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
 type PlacePhotoEntry = Omit<PlacePhoto, 'url'> & { file?: string; url?: string };
@@ -66,7 +68,8 @@ export type BrowseQuery = {
 
 const localPlaceId = /^(pois|places):\d+$/;
 
-export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
+export const kindLabel = (place: Pick<Place, 'kind' | 'estimated'>) => place.estimated ? 'Approximate location'
+  : place.kind === 'cafe' ? 'Café'
   : place.kind === 'atm' ? 'ATM'
   : place.kind === 'aboriginal_lands' ? 'Indigenous lands'
   : place.kind === 'historic' ? 'Historical landmark'

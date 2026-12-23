@@ -50,7 +50,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Search | `GET /search` | Text search (`q`) with optional focus point, `bbox`, category, filters (open now, cuisine, price) and `cursor` |
 | | `GET /search/suggest` | Search as you type: places, addresses, categories. Kept small and fast |
 | | `GET /search/categories` | Category list with icons and filter options, so every client shows the same chips |
-| | `GET /reverse` | What's at a point: nearest address, the place under the pin, its admin areas |
+| | `GET /reverse` | What's at a point: nearest address, the place under the pin, its admin areas. `estimated` marks a house number worked out from its neighbours, here and in search |
 | Places ([module](../../server/crates/wayline-places/README.md)) | `GET /places/{id}` | Full place details: names, kind, address, hours with "open now", contacts, subtitle, accessibility, "good to know", last checked date, related places |
 | | `GET /places/{id}/photos` | Photos with credits and licences |
 | | `GET /places/{id}/reviews` | Review summary and list from open review sources |
