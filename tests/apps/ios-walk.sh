@@ -19,50 +19,34 @@ xcrun simctl privacy "$device" grant location io.github.bishop-v.wayline || true
 xcrun simctl location "$device" set "$lat,$lon"
 
 mkdir -p screenshots
-echo "Memory: $(( $(sysctl -n hw.memsize) / 1048576 )) MB, cores: $(sysctl -n hw.ncpu)"
 # The app's own log, to show why the walk stops if it does.
 xcrun simctl spawn "$device" log stream --level info --style compact --predicate 'process == "Wayline" OR (eventMessage CONTAINS[c] "wayline" AND (eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "kill" OR eventMessage CONTAINS[c] "exit" OR eventMessage CONTAINS[c] "watchdog"))' > /tmp/wayline-app.log 2>&1 &
 logger=$!
-# The app's memory every few seconds.
-( set +e
-  for _ in $(seq 1 900); do pgrep -f 'Wayline.app/Wayline' >/dev/null && break; sleep 1; done
-  for _ in $(seq 1 60); do
-    pid=$(pgrep -n -f 'Wayline.app/Wayline')
-    echo "$(date +%T) app ${pid:-none} rss_kb=$([ -n "$pid" ] && ps -o rss= -p "$pid")" >> /tmp/wayline-mem.log
-    sleep 3
-  done ) &
-sampler=$!
+build=(-project ios/Wayline.xcodeproj -scheme Wayline -destination "id=$device" -only-testing:WaylineUITests
+  -derivedDataPath ios/build -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO WAYLINE_SERVER=http://localhost:8787/)
 status=0
 set -o pipefail
-TEST_RUNNER_SCREENSHOT_DIR="$PWD/screenshots" xcodebuild test \
-  -project ios/Wayline.xcodeproj \
-  -scheme Wayline \
-  -destination "id=$device" \
-  -only-testing:WaylineUITests \
-  -derivedDataPath ios/build \
-  -resultBundlePath ios/build/screenshots.xcresult \
-  -skipPackagePluginValidation \
-  CODE_SIGNING_ALLOWED=NO \
-  WAYLINE_SERVER=http://localhost:8787/ || status=$?
+xcodebuild build-for-testing "${build[@]}" || status=$?
+# One walk per appearance, set on the simulator itself so the app follows it as it would on a phone.
+for theme in light dark; do
+  [ $status -eq 0 ] || break
+  xcrun simctl ui "$device" appearance "$theme"
+  rm -rf "ios/build/screenshots-$theme.xcresult"
+  TEST_RUNNER_SCREENSHOT_DIR="$PWD/screenshots" TEST_RUNNER_SCREENSHOT_THEME="$theme" xcodebuild test-without-building "${build[@]}" \
+    -resultBundlePath "ios/build/screenshots-$theme.xcresult" || status=$?
+done
+xcrun simctl ui "$device" appearance light
+kill $logger 2>/dev/null || true
 ls -l screenshots
 if [ $status -ne 0 ]; then
   echo "The app's log (last lines):"
-  kill $logger $sampler 2>/dev/null || true
-  wc -l /tmp/wayline-app.log
   tail -40 /tmp/wayline-app.log | cut -c1-300
-  echo 'Why it ended:'
-  grep -v ' Wayline\[' /tmp/wayline-app.log | cut -c1-400 | tail -30
-  echo 'Memory over time:'; cat /tmp/wayline-mem.log
   echo 'Crash reports:'
   sleep 20
-  ls -lt ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
-  rm -rf /tmp/diag
-  xcrun xcresulttool export diagnostics --path ios/build/screenshots.xcresult --output-path /tmp/diag >/dev/null 2>&1 || true
-  { find ~/Library/Logs/DiagnosticReports -name '*Wayline*' -mmin -40; find /tmp/diag -name '*.ips' -o -name '*.crash'; } 2>/dev/null | while read -r f; do
+  find ~/Library/Logs/DiagnosticReports -name '*Wayline*' -mmin -40 2>/dev/null | while read -r f; do
     echo "$f"
     python3 tests/apps/crash-summary.py "$f" || head -c 6000 "$f"
   done
-  find /tmp/diag -type f 2>/dev/null | head -30
 fi
 echo 'Requests the stand-in server answered:'
 cat stub-server.log 2>/dev/null || true

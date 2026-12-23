@@ -41,34 +41,33 @@ final class ScreenshotTour: XCTestCase {
             }
             return false
         }
-        for theme in ["light", "dark"] {
-            XCUIDevice.shared.appearance = theme == "dark" ? .dark : .light
-            let app = XCUIApplication()
-            app.launch()
+        // The walk script sets the simulator's appearance and runs the walk once for each.
+        let theme = ProcessInfo.processInfo.environment["SCREENSHOT_THEME"] ?? "light"
+        let app = XCUIApplication()
+        app.launch()
 
-            waitFor(app.textFields.firstMatch, in: app)
-            sleep(8) // the map's tiles and labels
-            screenshot("ios-\(theme)-1-map")
+        waitFor(app.textFields.firstMatch, in: app)
+        sleep(8) // the map's tiles and labels
+        screenshot("ios-\(theme)-1-map")
 
-            app.buttons["Coffee"].tap()
-            let result = button(app, startingWith: "Northside Coffee")
-            waitFor(result, in: app)
-            screenshot("ios-\(theme)-2-search")
+        app.buttons["Coffee"].tap()
+        let result = button(app, startingWith: "Northside Coffee")
+        waitFor(result, in: app)
+        screenshot("ios-\(theme)-2-search")
 
-            result.tap()
-            let directions = app.buttons["Directions"]
-            waitFor(directions, in: app)
-            sleep(3)
-            screenshot("ios-\(theme)-3-place")
+        result.tap()
+        let directions = app.buttons["Directions"]
+        waitFor(directions, in: app)
+        sleep(3)
+        screenshot("ios-\(theme)-3-place")
 
-            directions.tap()
-            sleep(2)
-            app.swipeDown() // any touch lets the location question above be answered
-            waitFor(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "15 min")).firstMatch, in: app, timeout: 45)
-            sleep(3)
-            screenshot("ios-\(theme)-4-directions")
-            app.terminate()
-        }
-        XCUIDevice.shared.appearance = .light
+        directions.tap()
+        sleep(2)
+        // Any touch lets the location question above be answered; the status bar leaves the map where it is.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).tap()
+        waitFor(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "15 min")).firstMatch, in: app, timeout: 45)
+        sleep(3)
+        screenshot("ios-\(theme)-4-directions")
+        app.terminate()
     }
 }
