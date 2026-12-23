@@ -10,6 +10,7 @@ import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
 import io.github.bishop_v.wayline.core.Departure
 import io.github.bishop_v.wayline.core.GuidanceSession
+import io.github.bishop_v.wayline.core.GuidanceSound
 import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.HomeBackAction
 import io.github.bishop_v.wayline.core.HomeNavigationState
@@ -912,8 +913,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         syncHomeOverlays()
     }
 
-    fun toggleGuidanceMute() {
-        guidance = guidanceSession.toggleMute()
+    /** Goes from all directions to alerts only, then muted, and says which. */
+    fun nextGuidanceSound() {
+        guidance = guidanceSession.nextSound()
+        guidance?.let { message = it.sound.label }
     }
 
     fun toggleGuidanceOverview() {
@@ -933,7 +936,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun rerouteGuidance(fix: LocationFix, current: GuidanceState) {
         guidanceJob?.cancel()
-        speak("Rerouting")
+        speak("Rerouting", news = true)
         guidanceJob = viewModelScope.launch {
             try {
                 val leg = current.trip.steps.getOrNull(current.progress.stepIndex)?.leg ?: 0
@@ -952,8 +955,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun speak(text: String) {
-        if (guidance?.muted == true) return
+    /** Reads a direction out, or news that still matters when directions are off. */
+    private fun speak(text: String, news: Boolean = false) {
+        val sound = guidance?.sound ?: GuidanceSound.ALL
+        if (sound == GuidanceSound.MUTED || sound == GuidanceSound.ALERTS && !news) return
         spokenSeq += 1
         spokenPrompt = spokenSeq to text
     }

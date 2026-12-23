@@ -146,8 +146,8 @@ struct WaylineScreen: View {
             location?.setNavigationMode(active, mode: vm.guidance?.mode)
             if !active { announcer.stop() }
         }
-        .onChange(of: vm.guidance?.muted) { _, muted in
-            if muted == true { announcer.stop() }
+        .onChange(of: vm.guidance?.sound) { _, sound in
+            if let sound, sound != .all { announcer.stop() }
         }
         .onChange(of: vm.spokenPrompt?.seq) { _, _ in
             guard let prompt = vm.spokenPrompt else { return }
@@ -274,12 +274,19 @@ struct WaylineScreen: View {
                 .padding(.vertical, 8)
             }
 
+            if let drive = guidance?.drive {
+                SpeedPanel(drive: drive)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
+
             Group {
                 if let guidance {
                     GuidanceBottomBar(
                         guidance: guidance,
                         zone: vm.region.zoneAt(Date()),
-                        onToggleMute: { vm.toggleGuidanceMute() },
+                        onNextSound: { vm.nextGuidanceSound() },
                         onToggleOverview: { vm.toggleGuidanceOverview() },
                         onEnd: { vm.stopGuidance() }
                     )

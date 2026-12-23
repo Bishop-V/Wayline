@@ -40,12 +40,22 @@ data class OsrmVoiceInstruction(
     val ssmlAnnouncement: String? = null,
 )
 
+/** One part of a banner. Those of type `lane` are the road's lanes before the turn, from left to right. */
+@Serializable
+data class OsrmBannerComponent(
+    val type: String = "",
+    val directions: List<String> = emptyList(),
+    val active: Boolean = false,
+    @SerialName("active_direction") val activeDirection: String? = null,
+)
+
 @Serializable
 data class OsrmBannerText(
     val text: String,
     val type: String? = null,
     val modifier: String? = null,
     val degrees: Double? = null,
+    val components: List<OsrmBannerComponent> = emptyList(),
 )
 
 @Serializable
@@ -67,7 +77,23 @@ data class OsrmStep(
     val duration: Double = 0.0,
     val voiceInstructions: List<OsrmVoiceInstruction> = emptyList(),
     val bannerInstructions: List<OsrmBannerInstruction> = emptyList(),
+    /** How this country writes speeds (`km/h` or `mph`) and shapes its signs (`vienna`, round, or `mutcd`, square). */
+    val speedLimitUnit: String? = null,
+    val speedLimitSign: String? = null,
 )
+
+/** The posted limit on one stretch of a leg. `none` is a road without a limit, `unknown` one nobody has tagged. */
+@Serializable
+data class OsrmMaxSpeed(
+    val speed: Double? = null,
+    val unit: String? = null,
+    val none: Boolean = false,
+    val unknown: Boolean = false,
+)
+
+/** What a leg says about each segment between its points. */
+@Serializable
+data class OsrmAnnotation(val maxspeed: List<OsrmMaxSpeed> = emptyList())
 
 @Serializable
 data class OsrmLeg(
@@ -75,6 +101,7 @@ data class OsrmLeg(
     val distance: Double = 0.0,
     val duration: Double = 0.0,
     val summary: String? = null,
+    val annotation: OsrmAnnotation? = null,
 )
 
 @Serializable
@@ -100,6 +127,8 @@ data class NavStep(
     /** Distance along the whole trip where this step starts, in metres. */
     val start: Double,
     val length: Double,
+    /** The posted limit on each segment between the step's points, when the route has them. */
+    val limits: List<OsrmMaxSpeed> = emptyList(),
 )
 
 data class NavTrip(
@@ -178,11 +207,13 @@ data class GuidanceState(
     val destination: Place,
     val trip: NavTrip,
     val progress: NavProgress,
-    val muted: Boolean = false,
+    val sound: GuidanceSound = GuidanceSound.ALL,
     val overview: Boolean = false,
     val rerouting: Boolean = false,
     val offRouteStrikes: Int = 0,
     val lastAnnouncement: String? = null,
+    /** Lanes, the speed limit and the speed. Only while driving. */
+    val drive: DriveStatus? = null,
 ) {
     val arrived: Boolean get() = progress.arrived
 
@@ -250,6 +281,7 @@ object NavigationCore {
         val points = ArrayList<LonLat>()
         var start = 0.0
         route.legs.forEachIndexed { legIndex, leg ->
+            val legSteps = ArrayList<NavStep>(leg.steps.size)
             for (step in leg.steps) {
                 val stepPoints = if (step.geometry.isNotEmpty()) {
                     runCatching { Polyline.decode(step.geometry, precision = 6) }.getOrNull().orEmpty().toMutableList()
@@ -263,12 +295,13 @@ object NavigationCore {
                     offsets.add(offsets[index - 1] + distance(stepPoints[index - 1], stepPoints[index]))
                 }
                 val length = offsets.last()
-                steps.add(NavStep(step, legIndex, stepPoints, offsets, start, length))
+                legSteps.add(NavStep(step, legIndex, stepPoints, offsets, start, length))
                 for (point in stepPoints) {
                     if (points.lastOrNull() != point) points.add(point)
                 }
                 start += length
             }
+            steps.addAll(DriveGuidance.withLimits(legSteps, leg.annotation?.maxspeed))
         }
         return NavTrip(steps, start, route.duration, points)
     }
@@ -470,6 +503,7 @@ class WaylineNavigationEngine : NavigationEngine {
     private var previousAlong: Double = 0.0
     private var offRouteStrikes: Int = 0
     private val voiceQueue = VoiceQueue()
+    private val laneVoice = LaneVoice()
 
     override fun start(route: OsrmRoute, mode: TravelMode) {
         this.mode = mode
@@ -477,6 +511,7 @@ class WaylineNavigationEngine : NavigationEngine {
         previousAlong = 0.0
         offRouteStrikes = 0
         voiceQueue.clear()
+        laneVoice.clear()
     }
 
     override fun replaceRoute(route: OsrmRoute) {
@@ -484,6 +519,7 @@ class WaylineNavigationEngine : NavigationEngine {
         previousAlong = 0.0
         offRouteStrikes = 0
         voiceQueue.clear()
+        laneVoice.clear()
     }
 
     override fun update(fix: LocationFix): GuidanceUpdate? {
@@ -503,7 +539,9 @@ class WaylineNavigationEngine : NavigationEngine {
         }
         offRouteStrikes = check.strikes
         val voice = if (!check.offRoute) {
-            voiceQueue.due(trip, progress.stepIndex, progress.distanceToManeuver)?.announcement
+            voiceQueue.due(trip, progress.stepIndex, progress.distanceToManeuver)?.let {
+                if (mode == TravelMode.CAR) laneVoice.words(trip, progress.stepIndex, it) else it.announcement
+            }
         } else {
             null
         }
@@ -520,17 +558,18 @@ class WaylineNavigationEngine : NavigationEngine {
         previousAlong = 0.0
         offRouteStrikes = 0
         voiceQueue.clear()
+        laneVoice.clear()
     }
 }
 
-/** Coordinates an active guidance session: mute, overview, rerouting state, and spoken output. */
+/** Coordinates an active guidance session: sound, overview, rerouting state, and spoken output. */
 class GuidanceSession(
     private val engine: NavigationEngine = WaylineNavigationEngine(),
 ) {
     var state: GuidanceState? = null
         private set
 
-    fun start(route: OsrmRoute, destination: Place, mode: TravelMode, muted: Boolean = false): GuidanceState {
+    fun start(route: OsrmRoute, destination: Place, mode: TravelMode, sound: GuidanceSound = GuidanceSound.ALL): GuidanceState {
         engine.start(route, mode)
         val trip = engine.currentTrip ?: NavigationCore.createTrip(route)
         val initialPosition = trip.points.firstOrNull()?.let { NavigationCore.locate(trip, it, 0.0) }
@@ -541,11 +580,12 @@ class GuidanceSession(
             destination = destination,
             trip = trip,
             progress = progress,
-            muted = muted,
+            sound = sound,
             overview = false,
             rerouting = false,
             offRouteStrikes = 0,
             lastAnnouncement = null,
+            drive = if (mode == TravelMode.CAR) DriveGuidance.status(trip, progress, null) else null,
         )
         state = next
         return next
@@ -555,13 +595,19 @@ class GuidanceSession(
     fun onLocation(fix: LocationFix): Pair<GuidanceState, String?>? {
         val current = state ?: return null
         val update = engine.update(fix) ?: return null
-        val spoken = if (current.muted) null else update.spokenAnnouncement
+        val spoken = if (current.sound == GuidanceSound.ALL) update.spokenAnnouncement else null
         val shouldReroute = update.shouldReroute && !current.rerouting
         val next = current.copy(
             progress = update.progress,
             rerouting = current.rerouting || shouldReroute,
             offRouteStrikes = update.offRouteStrikes,
             lastAnnouncement = update.spokenAnnouncement ?: current.lastAnnouncement,
+            drive = if (current.mode == TravelMode.CAR && !update.progress.arrived) {
+                val near = NavigationCore.offRouteThresholdFor(current.mode) + min(fix.accuracy, 60.0)
+                DriveGuidance.status(current.trip, update.progress, fix.speed, onRoute = update.progress.offRoute <= near)
+            } else {
+                null
+            },
         )
         state = next
         return next to spoken
@@ -591,9 +637,10 @@ class GuidanceSession(
         return next
     }
 
-    fun toggleMute(): GuidanceState? {
+    /** Goes from all directions to alerts only, then muted, then back. */
+    fun nextSound(): GuidanceState? {
         val current = state ?: return null
-        val next = current.copy(muted = !current.muted)
+        val next = current.copy(sound = current.sound.next)
         state = next
         return next
     }

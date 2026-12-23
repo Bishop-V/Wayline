@@ -2,6 +2,8 @@ import {
   arrivalApproachMetres, bestWalkTarget, fetchArrivalGuidance, hasArrivalData,
 } from './arrival';
 import type { ArrivalGuidance } from './arrival';
+import { driveStatus, laneAdvice, laneDrawing, LaneVoice } from './drive-guidance';
+import type { DriveStatus, Lane } from './drive-guidance';
 import type { MapView } from './map-renderer';
 import type { Journey } from './motis';
 import {
@@ -34,8 +36,40 @@ const noChoices: Journey[] = [];
 let active: { stop(): void } | undefined;
 const screenNotice = 'Keep the screen on. Guidance pauses when your phone locks.';
 
-function readMuted() {
-  try { return localStorage.getItem('wayline-voice-muted') === '1'; } catch { return false; }
+/** What is read out: everything, only news such as a new route, or nothing. */
+type Sound = 'all' | 'alerts' | 'muted';
+const soundKey = 'wayline-voice-muted';
+const storedSound: Record<Sound, string> = { all: '0', alerts: 'alerts', muted: '1' };
+const sounds: Record<Sound, { icon: string; label: string; next: Sound }> = {
+  all: { icon: 'volume-2', label: 'All directions', next: 'alerts' },
+  alerts: { icon: 'volume-1', label: 'Alerts only', next: 'muted' },
+  muted: { icon: 'volume-x', label: 'Muted', next: 'all' },
+};
+
+function readSound(): Sound {
+  try {
+    const stored = localStorage.getItem(soundKey);
+    return stored === '1' ? 'muted' : stored === 'alerts' ? 'alerts' : 'all';
+  } catch { return 'all'; }
+}
+
+const svgNamespace = 'http://www.w3.org/2000/svg';
+const pathData = (points: [number, number][]) => points.map(([x, y], index) => (index ? 'L' : 'M') + x + ' ' + y).join('');
+
+/** One lane with its arrows. The arrow to follow stands out from the lane's others. */
+function laneIcon(lane: Lane) {
+  const { arrows, shift } = laneDrawing(lane);
+  const svg = document.createElementNS(svgNamespace, 'svg');
+  svg.setAttribute('viewBox', -shift + ' 0 24 24');
+  svg.append(...arrows.map(({ line, head, dim }) => {
+    const path = document.createElementNS(svgNamespace, 'path');
+    path.setAttribute('d', pathData(line) + pathData(head));
+    if (dim) path.classList.add('dim');
+    return path;
+  }));
+  const box = element('span', lane.usable ? 'nav-lane usable' : 'nav-lane');
+  box.append(svg);
+  return box;
 }
 
 function maneuverIcon({ type, modifier }: NavInstruction) {
@@ -93,7 +127,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   let currentPoint: LonLat = trip.points[0];
   let currentHeading: number | undefined;
   let follow = true;
-  let muted = readMuted();
+  let heard = readSound();
+  let laneVoice = new LaneVoice();
   let rerouting: AbortController | undefined;
   let lastReroute = 0;
   let lastFix = Date.now();
@@ -116,13 +151,26 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   const bannerDistance = element('strong', 'nav-distance');
   const bannerInstruction = element('span', 'nav-instruction');
   bannerText.append(bannerDistance, bannerInstruction);
-  banner.append(bannerIcon, bannerText);
+  const laneStrip = element('div', 'nav-lanes');
+  laneStrip.setAttribute('role', 'img');
+  laneStrip.hidden = true;
+  banner.append(bannerIcon, bannerText, laneStrip);
   const then = element('div', 'nav-then');
   then.hidden = true;
   const notice = element('p', 'nav-notice');
   notice.hidden = true;
   const spokenText = element('p', 'sr-only');
   spokenText.setAttribute('aria-live', 'polite');
+  const speedPanel = element('div', 'nav-speed');
+  speedPanel.hidden = true;
+  const limitSign = element('span', 'nav-limit');
+  limitSign.setAttribute('role', 'img');
+  const speedNow = element('span', 'nav-speed-now');
+  const speedValue = element('strong');
+  const speedUnits = element('span');
+  const speedOver = element('span', 'sr-only', 'over the limit');
+  speedNow.append(speedValue, speedUnits, speedOver);
+  speedPanel.append(limitSign, speedNow);
   const alongDrawer = element('section', 'nav-along');
   alongDrawer.setAttribute('aria-label', 'Search along route');
   alongDrawer.hidden = true;
@@ -140,7 +188,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   const arrival = element('strong', 'nav-arrival');
   const remaining = element('span', 'nav-remaining');
   summary.append(arrival, remaining);
-  const sound = iconAction(muted ? 'volume-x' : 'volume-2', muted ? 'Unmute voice' : 'Mute voice', () => setMuted(!muted), 'nav-button');
+  const sound = iconAction(sounds[heard].icon, 'Sound: ' + sounds[heard].label, () => setSound(sounds[heard].next), 'nav-button');
   const searchButton = iconAction('search', 'Search along route', () => toggleRouteSearch(), 'nav-button');
   searchButton.setAttribute('aria-expanded', 'false');
   const recentre = iconAction('locate-fixed', 'Re-centre', () => { follow = true; recentre.hidden = true; }, 'nav-button');
@@ -149,7 +197,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   exit.type = 'button';
   exit.addEventListener('click', () => stop());
   footer.append(sound, searchButton, summary, recentre, exit);
-  overlay.append(banner, then, notice, spokenText, alongDrawer, arrivalCard, footer);
+  overlay.append(banner, then, notice, spokenText, speedPanel, alongDrawer, arrivalCard, footer);
   document.body.append(overlay);
   document.documentElement.classList.add('navigating');
   exit.focus({ preventScroll: true });
@@ -207,17 +255,19 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   mapElement?.addEventListener('pointerdown', stopFollowing);
   mapElement?.addEventListener('wheel', stopFollowing, { passive: true });
 
-  function setMuted(value: boolean) {
-    muted = value;
-    try { localStorage.setItem('wayline-voice-muted', value ? '1' : '0'); } catch { /* private browsing */ }
-    sound.replaceChildren(icon(value ? 'volume-x' : 'volume-2'));
-    setControlLabel(sound, value ? 'Unmute voice' : 'Mute voice');
-    if (value) window.speechSynthesis?.cancel();
+  function setSound(value: Sound) {
+    heard = value;
+    try { localStorage.setItem(soundKey, storedSound[value]); } catch { /* private browsing */ }
+    sound.replaceChildren(icon(sounds[value].icon));
+    setControlLabel(sound, 'Sound: ' + sounds[value].label);
+    showNotice(sounds[value].label, 2);
+    if (value !== 'all') window.speechSynthesis?.cancel();
   }
 
-  function speak(text: string) {
+  /** Reads a direction out, or news that still matters when directions are off. */
+  function speak(text: string, news = false) {
     spokenText.textContent = text;
-    if (muted || !('speechSynthesis' in window)) return;
+    if (!(heard === 'all' || heard === 'alerts' && news) || !('speechSynthesis' in window)) return;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = document.documentElement.lang || 'en';
     speechSynthesis.speak(utterance);
@@ -338,8 +388,38 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     maybeFetchArrival(remainingMetres);
   }
 
+  let drawnLanes = '';
+  function renderLanes(lanes: Lane[]) {
+    const drawn = JSON.stringify(lanes);
+    if (drawn === drawnLanes) return;
+    drawnLanes = drawn;
+    laneStrip.hidden = !lanes.length;
+    laneStrip.replaceChildren(...lanes.map(laneIcon));
+    laneStrip.setAttribute('aria-label', laneAdvice(lanes) ?? (lanes.every(({ usable }) => usable) ? 'Any lane'
+      : 'Lanes to use, from the left: ' + lanes.flatMap(({ usable }, index) => usable ? [index + 1] : []).join(', ')));
+  }
+
+  /** Lanes, the speed limit and the speed. Nothing to show clears them. */
+  function renderDrive(status?: DriveStatus) {
+    const { limit, speed, unit = 'km/h', over = false } = status ?? {};
+    renderLanes(status?.lanes ?? []);
+    limitSign.hidden = !limit;
+    if (limit) {
+      limitSign.classList.toggle('square', limit.square);
+      limitSign.replaceChildren(...limit.square ? [element('small', '', 'LIMIT')] : [], element('strong', '', String(limit.value)));
+      limitSign.setAttribute('aria-label', 'Speed limit ' + limit.value + ' ' + limit.unit);
+    }
+    speedNow.hidden = speed == null;
+    speedValue.textContent = String(speed ?? '');
+    speedUnits.textContent = unit;
+    speedNow.classList.toggle('over', over);
+    speedOver.hidden = !over;
+    speedPanel.hidden = !limit && speed == null;
+  }
+
   function arrive() {
     finished = true;
+    renderDrive();
     lastRemaining = 0;
     stopWatching();
     bannerIcon.replaceChildren(icon('flag'));
@@ -367,11 +447,13 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       route = next;
       trip = createTrip(route);
       voice = new VoiceQueue();
+      laneVoice = new LaneVoice();
       along = 0;
       legOffset = 0;
       strikes = 0;
       drawRoute();
       showNotice('');
+      speak('New route.', true);
       update(fix);
     } catch (error) {
       if (!finished) showNotice(error instanceof Error && !rerouting.signal.aborted ? error.message : '');
@@ -405,6 +487,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       route = next;
       trip = createTrip(route);
       voice = new VoiceQueue();
+      laneVoice = new LaneVoice();
       along = 0;
       legOffset = 0;
       strikes = 0;
@@ -412,7 +495,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       const progress = progressAt(trip, locate(trip, currentPoint));
       render(progress.instruction, progress.distanceToManeuver, progress.remainingDistance, progress.remainingDuration);
       showNotice('Stop added: ' + place.name, 4);
-      speak('Stop added: ' + place.name + '.');
+      speak('Stop added: ' + place.name + '.', true);
     } catch (error) {
       if (!finished && !controller.signal.aborted) {
         showNotice(error instanceof Error ? error.message : 'Could not add this stop.', 5);
@@ -433,6 +516,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     currentPoint = onRoute ? position.snapped : fix.point;
     currentHeading = (fix.speed ?? 0) > 1 && Number.isFinite(fix.heading) ? fix.heading : position.bearing;
     host.map()?.setNavigation({ point: currentPoint, bearing: heading, follow });
+    if (mode === 'CAR' && !onRoute) renderDrive(driveStatus(trip, progressAt(trip, position), fix.speed, false));
     if (check.offRoute) {
       void reroute(fix);
       return;
@@ -448,7 +532,8 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     }
     render(progress.instruction, progress.distanceToManeuver, progress.remainingDistance, progress.remainingDuration);
     const announcement = voice.due(trip, progress.stepIndex, progress.distanceToManeuver);
-    if (announcement) speak(announcement.announcement);
+    if (mode === 'CAR') renderDrive(driveStatus(trip, progress, fix.speed));
+    if (announcement) speak(mode === 'CAR' ? laneVoice.words(trip, progress.stepIndex, announcement) : announcement.announcement);
     if (progress.arrived) arrive();
   }
 
@@ -485,7 +570,9 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   const first = progressAt(trip, locate(trip, trip.points[0]));
   render(first.instruction, first.distanceToManeuver, first.remainingDistance, first.remainingDuration);
   // Speak inside the tap that started guidance; iOS only allows speech that a gesture began.
-  speak(voice.due(trip, first.stepIndex, first.distanceToManeuver)?.announcement ?? 'Starting route.');
+  const opening = voice.due(trip, first.stepIndex, first.distanceToManeuver)?.announcement;
+  if (opening && heard === 'all') speak(opening);
+  else speak('Starting route.', true);
 
   const speed = simulationSpeed();
   if (speed) {
@@ -519,7 +606,9 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 });
   }
   gpsCheck = window.setInterval(() => {
-    if (!finished && !speed && Date.now() - lastFix > 12_000 && !notice.textContent) showNotice('Waiting for your location…');
+    if (finished || speed || Date.now() - lastFix <= 12_000) return;
+    renderDrive();
+    if (!notice.textContent) showNotice('Waiting for your location…');
   }, 4000);
 }
 

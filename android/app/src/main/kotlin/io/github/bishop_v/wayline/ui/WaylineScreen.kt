@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bishop_v.wayline.core.Format
+import io.github.bishop_v.wayline.core.GuidanceSound
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.navigation.NavigationService
 import java.time.Instant
@@ -124,8 +125,8 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
         announcer.speak(prompt.second)
         vm.clearSpokenPrompt()
     }
-    LaunchedEffect(guidance?.muted) {
-        if (guidance?.muted == true) announcer.stop()
+    LaunchedEffect(guidance?.sound) {
+        if (guidance != null && guidance.sound != GuidanceSound.ALL) announcer.stop()
     }
 
     LaunchedEffect(Unit) { vm.loadNearbyPlaces(vm.region.center) }
@@ -321,12 +322,13 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         }
                     }
                 }
+                guidance?.drive?.let { SpeedPanel(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
                 val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 when {
                     guidance != null -> GuidanceBottomBar(
                         guidance = guidance,
                         zone = vm.region.zoneAt(Instant.now()),
-                        onToggleMute = vm::toggleGuidanceMute,
+                        onNextSound = vm::nextGuidanceSound,
                         onToggleOverview = vm::toggleGuidanceOverview,
                         onEnd = vm::stopGuidance,
                         modifier = Modifier
