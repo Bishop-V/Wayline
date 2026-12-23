@@ -1,0 +1,22 @@
+name: Added files
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  added-files:
+    name: No large files or build output
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node scripts/check-added-files.mjs "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
