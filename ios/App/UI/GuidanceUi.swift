@@ -134,14 +134,39 @@ struct GuidanceBottomBar: View {
 
 /// Platform AVSpeechSynthesizer wrapper used only during active guidance.
 @MainActor
-final class VoiceAnnouncer {
+final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
 
     func speak(_ text: String) {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        // Heard with the phone locked or on silent, over music that turns down for as long as it takes.
+        let audio = AVAudioSession.sharedInstance()
+        try? audio.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        try? audio.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier) ?? AVSpeechSynthesisVoice(language: "en-US")
+        // The directions are in English, so another language's voice would misread them.
+        let own = Locale.preferredLanguages.first { $0.hasPrefix("en") }
+        utterance.voice = own.flatMap { AVSpeechSynthesisVoice(language: $0) } ?? AVSpeechSynthesisVoice(language: "en-US")
         synthesizer.speak(utterance)
+    }
+
+    /// Lets music back up once nothing more is being said.
+    private func finished() {
+        guard !synthesizer.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finished() }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finished() }
     }
 
     func stop() {

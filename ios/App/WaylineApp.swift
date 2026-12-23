@@ -7,6 +7,7 @@ final class WaylineServices {
     let region: Region
     let api: WaylineApi
     let osmApi: OsmApi
+    let offlineManager: OfflineManager
     let serverBase: String
 
     init() {
@@ -25,6 +26,7 @@ final class WaylineServices {
         serverBase = server
         api = WaylineApi(serverBase: server, session: session, userAgent: userAgent)
         osmApi = OsmApi(session: session, userAgent: userAgent)
+        offlineManager = OfflineManager(serverBaseURL: server, session: session, userAgent: userAgent)
     }
 }
 

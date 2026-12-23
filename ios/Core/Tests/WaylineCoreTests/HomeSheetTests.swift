@@ -59,13 +59,16 @@ final class HomeSheetTests: XCTestCase {
             searchOpen: true,
             hasPlace: true,
             hasDirections: true,
-            accountOpen: true
+            accountOpen: true,
+            offlineAreasOpen: true
         )
         XCTAssertFalse(stacked.showsTabSheet)
         XCTAssertFalse(stacked.showsBottomBar)
         XCTAssertTrue(stacked.canGoBack)
 
-        let r1 = stacked.back()
+        let r0 = stacked.back()
+        XCTAssertEqual(HomeBackAction.closeOfflineAreas, r0.action)
+        let r1 = r0.state.back()
         XCTAssertEqual(HomeBackAction.closeAccount, r1.action)
         let r2 = r1.state.back()
         XCTAssertEqual(HomeBackAction.closeSearch, r2.action)
