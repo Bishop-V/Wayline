@@ -123,4 +123,4 @@ The server applies its own database changes when it starts, so updating needs no
 
 ## Wayline's own server
 
-Wayline's live host runs NixOS, so it updates through the NixOS path above: its flake pins a release tag, and updating is changing the tag and rebuilding. The steps for that host are in [Moving a server](../migration.md#the-wayline-server-from-releases).
+Wayline's live host runs NixOS, so it updates through the NixOS path above: its flake pins a release tag, and updating is changing the tag and rebuilding. The steps for that host are in [Moving a server](../migrations-old.md#the-wayline-server-from-releases).
