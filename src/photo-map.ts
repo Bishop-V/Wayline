@@ -5,6 +5,7 @@ import { mapPalette } from './map-style';
 import type { Theme } from './map-style';
 import type { Point } from './places';
 import { basemapArchive } from './region';
+import { visitorLanguage } from './language';
 
 const previews = new Map<Theme, Static>();
 const previewSize = 112;
@@ -20,7 +21,7 @@ export async function drawPhotoMap(canvas: HTMLCanvasElement, [lon, lat]: Point,
       maxDataZoom: region.maxZoom,
       backgroundColor: palette.background,
       paintRules: paintRules(palette),
-      labelRules: labelRules(palette, 'en'),
+      labelRules: labelRules(palette, visitorLanguage()),
     });
     previews.set(theme, renderer);
   }

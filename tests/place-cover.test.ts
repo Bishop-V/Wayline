@@ -92,10 +92,19 @@ test('a Wikipedia excerpt is credited with its licence', () => {
   assert.match(full.querySelector('.detail-description-credit')!.textContent!, /^Excerpt from Wikipedia · CC BY-SA 4\.0$/);
 });
 
+test('a Wikipedia excerpt in another language is shown too', () => {
+  const { renderPlaceDescription } = cover.createPlaceCover({ openPhotos: () => {} });
+  const { full } = page();
+  renderPlaceDescription(win.document.createElement('div') as unknown as HTMLElement, full, place(), { text: 'Un café.', project: 'Wikipedia', url: 'https://fr.wikipedia.org/wiki/Harbour_Light' }, () => {});
+  assert.equal(full.querySelector('.detail-description-text')!.textContent, 'Un café.');
+});
+
 test('an excerpt from an unexpected address is left out', () => {
   const { renderPlaceDescription } = cover.createPlaceCover({ openPhotos: () => {} });
   const { preview, full } = page();
-  renderPlaceDescription(preview, full, place(), { text: 'Spam', project: 'Wikipedia', url: 'https://example.com/wiki/Harbour' }, () => {});
+  for (const url of ['https://example.com/wiki/Harbour', 'https://fr.wikipedia.org.example.com/wiki/Harbour', 'https://evil.wikipedia.org/wiki/Harbour']) {
+    renderPlaceDescription(preview, full, place(), { text: 'Spam', project: 'Wikipedia', url }, () => {});
+  }
   assert.equal(preview.hidden, true);
   assert.equal(full.childElementCount, 0);
 });

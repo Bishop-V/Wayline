@@ -130,3 +130,43 @@ test('a place that knows its OSM area asks the server for that area, and a missi
   assert.equal(await withServer({}, () => admin.serverAreaFor(place('country'), 'http://localhost/')), undefined);
   assert.equal(await withServer({}, () => admin.serverAreaFor(place('cafe'), 'http://localhost/')), undefined);
 });
+
+test('area boundaries are named in the visitor’s language, then English', () => {
+  const lookup = admin.boundaryLookup(place('country'))!;
+  assert.match(lookup.url.searchParams.get('accept-language')!, /^([a-z]{2,3},)?en$/);
+});
+
+test('a live description comes from Wikipedia in the visitor’s language, then English, then Wikidata', async () => {
+  const original = globalThis.fetch;
+  const asked: string[] = [];
+  const pages: Record<string, string> = { 'https://fr.wikipedia.org/api/rest_v1/page/summary/Tour_Eiffel': 'Une tour.' };
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('wikidata.org')) {
+      return Response.json({ entities: { Q243: {
+        sitelinks: { frwiki: { title: 'Tour Eiffel' }, enwiki: { title: 'Eiffel Tower' } },
+        descriptions: { en: { value: 'tower in Paris' } },
+      } } });
+    }
+    return pages[url] ? Response.json({ extract: pages[url] }) : new Response('', { status: 404 });
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(await admin.liveOverview('Q243', 'fr'),
+      { project: 'Wikipedia', url: 'https://fr.wikipedia.org/wiki/Tour_Eiffel', text: 'Une tour.' });
+    const query = new URL(asked[0]).searchParams;
+    assert.equal(query.get('languages'), 'fr|en');
+    assert.equal(query.get('sitefilter'), 'frwiki|enwiki');
+    delete pages['https://fr.wikipedia.org/api/rest_v1/page/summary/Tour_Eiffel'];
+    pages['https://en.wikipedia.org/api/rest_v1/page/summary/Eiffel_Tower'] = 'A tower.';
+    assert.equal((await admin.liveOverview('Q243', 'fr'))?.url, 'https://en.wikipedia.org/wiki/Eiffel_Tower');
+    delete pages['https://en.wikipedia.org/api/rest_v1/page/summary/Eiffel_Tower'];
+    assert.deepEqual(await admin.liveOverview('Q243', 'fr'),
+      { project: 'Wikidata', url: 'https://www.wikidata.org/wiki/Q243', text: 'Tower in Paris.' });
+    asked.length = 0;
+    await admin.liveOverview('Q243', 'en');
+    assert.equal(new URL(asked[0]).searchParams.get('sitefilter'), 'enwiki');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
