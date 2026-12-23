@@ -410,6 +410,10 @@ public final class WaylineApi: @unchecked Sendable {
                 "language": language,
             ],
         ]
+        if mode == .car {
+            // Guidance shows the speed limit along the way.
+            valhallaPayload["filters"] = ["action": "include", "attributes": ["shape_attributes.speed_limit"]] as [String: Any]
+        }
         if !costingOptions.isEmpty { valhallaPayload["costing_options"] = [costing: costingOptions] }
         if alternatives && stops.count == 2 { valhallaPayload["alternates"] = 2 }
         let valhallaBody = try JSONSerialization.data(withJSONObject: valhallaPayload)
