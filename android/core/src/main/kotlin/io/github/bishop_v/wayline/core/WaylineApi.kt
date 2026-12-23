@@ -1,6 +1,8 @@
 package io.github.bishop_v.wayline.core
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -106,13 +108,20 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use {
-            when {
-                it.code == 400 -> throw WaylineException("The server couldn't use these places.")
-                it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
-                !it.isSuccessful -> throw WaylineException(unavailable)
-                it.header("Content-Type")?.contains("json") != true -> throw WaylineException(unavailable)
-                else -> it.body?.string() ?: throw WaylineException(unavailable)
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                when {
+                    it.code == 400 -> throw WaylineException("The server couldn't use these places.")
+                    it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
+                    !it.isSuccessful -> throw WaylineException(unavailable)
+                    it.header("Content-Type")?.contains("json") != true -> throw WaylineException(unavailable)
+                    else -> try {
+                        it.body?.string()
+                    } catch (error: IOException) {
+                        throw WaylineException(unavailable, error)
+                    } ?: throw WaylineException(unavailable)
+                }
             }
         }
     }
@@ -354,7 +363,17 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use { it.code to (it.body?.string() ?: "") }
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                val text = try {
+                    it.body?.string() ?: ""
+                } catch (error: IOException) {
+                    throw WaylineException(unavailable, error)
+                }
+                it.code to text
+            }
+        }
     }
 
     /**

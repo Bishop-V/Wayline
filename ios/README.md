@@ -33,6 +33,17 @@ The app uses the public demo server by default. To point it at your own server, 
 
 Without a Mac, open a pull request: the **iOS app** workflow runs the tests and builds the app on GitHub when `ios/` or a file it shares changes.
 
+## Screenshots
+
+The **App screenshots** workflow walks through the map, a search, a place and its directions on an iPhone simulator, in light and dark, and keeps the pictures as the workflow run's `ios-screenshots` download. The answers come from a stand-in server, `tests/apps/stub-server.mjs`, with made-up places around the region's centre and a blank map, so the pictures show the app's own screens. To run the walk yourself:
+
+```sh
+node tests/apps/stub-server.mjs &
+tests/apps/ios-walk.sh   # on a Mac with Xcode and XcodeGen
+```
+
+The pictures land in `screenshots/`.
+
 ## Layout
 
 - `Core/`: a Swift package without UI for the server API, trip models, place details, opening hours, map style, PMTiles/MVT offline extraction, and region rules. Its files and tests have the same names and cases as `android/core`.
@@ -44,4 +55,4 @@ The app has no proprietary SDKs, analytics or tracking. Location comes from Core
 
 ## Not yet
 
-Layers, photos and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.
+Layers and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.

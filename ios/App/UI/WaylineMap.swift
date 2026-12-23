@@ -185,7 +185,8 @@ struct WaylineMap: UIViewRepresentable {
                 view.styleURL = url
             }
             if map.locationGranted && !view.showsUserLocation { view.showsUserLocation = true }
-            view.compassViewMargins = CGPoint(x: map.insets.side, y: map.insets.top)
+            let margins = CGPoint(x: map.insets.side, y: map.insets.top)
+            if view.compassViewMargins != margins { view.compassViewMargins = margins }
             guard let style else { return }
             updatePin(style)
             updateSaved(style)
@@ -391,8 +392,7 @@ struct WaylineMap: UIViewRepresentable {
                 }
                 lastGuidanceCamera = (active.progress.snapped, active.progress.bearing, active.overview, active.trip, map.insets)
                 if active.overview, let bounds = active.trip.bounds {
-                    let camera = view.cameraThatFitsCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets)
-                    view.setCamera(camera, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                    view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true, completionHandler: nil)
                 } else {
                     let coordinate = CLLocationCoordinate2D(latitude: active.progress.snapped.lat, longitude: active.progress.snapped.lon)
                     let camera = MLNMapCamera(
@@ -410,8 +410,8 @@ struct WaylineMap: UIViewRepresentable {
             if let bounds = map.journeys.indices.contains(map.selectedJourney) ? map.journeys[map.selectedJourney].bounds : nil {
                 if let framed = framedRoute, framed.journeys == map.journeys, framed.selected == map.selectedJourney, framed.insets == map.insets { return }
                 framedRoute = (map.journeys, map.selectedJourney, map.insets)
-                let camera = view.cameraThatFitsCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets)
-                view.setCamera(camera, withDuration: 0.6, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true) { [weak view] in
+                    }
                 return
             }
             framedRoute = nil
@@ -574,7 +574,6 @@ private func firstLabelLayer(_ style: MLNStyle) -> MLNStyleLayer? {
 }
 
 private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
-    hideStopNames(style)
     style.setImage(selectedPinImage(), forName: pinImage)
     style.setImage(trafficSignalImageFor(dark: dark), forName: trafficSignalImage)
     style.setImage(parkingHatchImageFor(dark: dark), forName: parkingHatchImage)
@@ -590,7 +589,7 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
 
     func line(_ id: String, selected: Bool) -> MLNLineStyleLayer {
         let layer = MLNLineStyleLayer(identifier: id, source: routes)
-        layer.predicate = NSPredicate(mglJSONObject: ["==", ["get", "selected"], selected])
+        layer.predicate = NSPredicate(format: "selected == %@", NSNumber(value: selected))
         layer.lineCap = NSExpression(forConstantValue: "round")
         layer.lineJoin = NSExpression(forConstantValue: "round")
         return layer
@@ -604,7 +603,7 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     casing.lineWidth = NSExpression(forConstantValue: 9)
     casing.lineOpacity = NSExpression(forConstantValue: 0.92)
     let route = line("wayline-route", selected: true)
-    route.lineColor = NSExpression(mglJSONObject: ["to-color", ["get", "color"]])
+    route.lineColor = NSExpression(format: "CAST(color, 'UIColor')")
     route.lineWidth = NSExpression(forConstantValue: 5)
 
     // Routes draw under the labels, so street names stay readable.
@@ -639,11 +638,6 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
 
 /// Bus stops show as icons alone, as on the web map where their names are off unless turned on in the Layers menu.
 /// The app has no such menu yet, so here they simply stay off.
-private func hideStopNames(_ style: MLNStyle) {
-    guard let layer = style.layer(withIdentifier: "pois") as? MLNSymbolStyleLayer, let name = layer.text else { return }
-    layer.text = NSExpression(mglJSONObject: ["case", ["==", ["get", "kind"], "bus_stop"], "", name.mgl_jsonExpressionObject])
-}
-
 private func image(width: CGFloat, height: CGFloat, draw: (CGContext) -> Void) -> UIImage {
     UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { context in draw(context.cgContext) }
 }

@@ -14,6 +14,13 @@ This file is the single source of truth for Wayline's codebase and contributor r
 - **Public references only:** commit messages, pull request titles and descriptions, branch names, code comments and docs may refer only to public GitHub issues and pull requests (`#123`). Never include ids or links from private trackers, chats or notes, because other contributors can't open them.
 - **Keep the README short.** [README.md](README.md) is the front page for people: what Wayline is, how to run it locally, and links to the docs. Put feature detail, setup and server steps in `docs/`, and rules for contributors and coding agents here.
 
+## Branches, commits and merging
+
+- **One branch, one change.** Branch from `main`, name the branch after the change (`fix-search-order`), and open the pull request against `main`. The [Branch name check](.github/workflows/branch-name.yml) fails on a private tracker's issue number.
+- **Don't stack.** Never merge one working branch into another. When a change needs work from an open pull request, wait for that one to merge, then branch from `main`.
+- **Squash merges only.** Every pull request becomes one commit on `main`, and its branch is deleted when it merges. Don't push to a merged branch; start a new one.
+- **Say when a tool wrote it.** A commit made by a coding agent has a bot as its author or a `Co-authored-by` line naming the tool.
+
 ## Google Maps behaviour is reference material
 
 Wayline follows Google Maps for where things are and how they behave, in its own look. Google doesn't publish its source or most of its rules, so we keep our own record in [docs/google-maps/](docs/google-maps/README.md).
