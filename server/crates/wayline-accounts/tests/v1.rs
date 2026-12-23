@@ -913,3 +913,217 @@ async fn a_picture_shows_with_reviews_only_under_the_current_review_key() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+async fn send_bearer(
+    router: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> Response {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
+    let body = match body {
+        Some(value) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(value.to_string())
+        }
+        None => Body::empty(),
+    };
+    let mut req = builder.body(body).expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 11,
+        )))));
+    router.clone().oneshot(req).await.expect("response")
+}
+
+#[tokio::test]
+async fn a_device_signs_in_with_its_own_token_and_can_be_signed_out() {
+    let (router, osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "phone-owner", "password": "long enough password" })),
+    )
+    .await;
+    let browser = cookie_pair(&resp).expect("browser cookie");
+
+    // A bad device name is refused before the password is checked.
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "phone-owner", "password": "long enough password", "device_name": " " })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Signing in with a device name gives a token, once, and no cookie.
+    let (status, _, set_cookie, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "phone-owner", "password": "long enough password", "device_name": "  Pixel 7 Pro " })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_cookie, None);
+    assert_eq!(body["account"]["username"], "phone-owner");
+    let token = body["device_token"]
+        .as_str()
+        .expect("a device token")
+        .to_owned();
+    assert_eq!(token.len(), 43);
+
+    // The token works as a bearer token, and never sets a cookie.
+    let (status, _, set_cookie, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &token, None).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_cookie, None);
+    assert_eq!(body["account"]["username"], "phone-owner");
+    assert!(body.get("device_token").is_none());
+
+    // A browser's cookie value isn't accepted as a token, and a bad token is signed out.
+    let cookie_value = browser
+        .split_once('=')
+        .map(|(_, value)| value.to_owned())
+        .expect("value");
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &cookie_value, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", "not-a-token", None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+
+    // The browser lists the device by name, and it isn't the current one there.
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/devices",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let devices = body["devices"].as_array().expect("devices");
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0]["name"], "Pixel 7 Pro");
+    assert_eq!(devices[0]["current"], false);
+    let id = devices[0]["id"].as_str().expect("id").to_owned();
+    assert_eq!(id.len(), 16);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account/devices", &token, None).await).await;
+    assert_eq!(body["devices"][0]["current"], true);
+
+    // Signing in with OpenStreetMap from an app gives a token too.
+    osm.allow("code-d", "tok-d", 7, "Phone Mapper");
+    let (status, _, set_cookie, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/osm",
+            None,
+            Some(json!({
+                "server": "https://api.openstreetmap.org", "code": "code-d", "verifier": "v",
+                "redirect_uri": "https://maps.example.org/osm-login.html", "device_name": "Tablet"
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_cookie, None);
+    assert_eq!(body["token"], "tok-d");
+    assert!(body["device_token"].as_str().is_some());
+
+    // The browser signs the device out, and its token stops working at once.
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account/devices/0123456789abcdef",
+        Some(&browser),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = send(
+        &router,
+        Method::DELETE,
+        &format!("/account/devices/{id}"),
+        Some(&browser),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &token, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+    let resp = send(&router, Method::GET, "/account/devices", None, None).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // A device can sign itself out, and a password change signs out every other device.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "phone-owner", "password": "long enough password", "device_name": "Phone" })),
+        )
+        .await,
+    )
+    .await;
+    let phone = body["device_token"].as_str().expect("token").to_owned();
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/password",
+        Some(&browser),
+        Some(json!({ "current": "long enough password", "password": "another long password" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &phone, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "phone-owner", "password": "another long password", "device_name": "Phone" })),
+        )
+        .await,
+    )
+    .await;
+    let phone = body["device_token"].as_str().expect("token").to_owned();
+    let resp = send_bearer(
+        &router,
+        Method::DELETE,
+        "/account/sessions/current",
+        &phone,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &phone, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+
+    let _ = std::fs::remove_dir_all(dir);
+}

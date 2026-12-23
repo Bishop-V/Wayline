@@ -83,9 +83,13 @@ async fn write_store(
         .journal_mode(SqliteJournalMode::Off)
         .synchronous(SqliteSynchronous::Off);
     let mut connection = SqliteConnection::connect_with(&options).await?;
-    // The tables are defined beside their reader, so the server and the build agree.
-    for statement in wayline_places::STORE_SCHEMA {
-        sqlx::query(*statement).execute(&mut connection).await?;
+    // The tables are defined beside their reader, so the server and the build agree. Their
+    // indexes are made once the rows are in, which is quicker than keeping them up row by row.
+    let (indexes, tables): (Vec<&str>, Vec<&str>) = wayline_places::STORE_SCHEMA
+        .iter()
+        .partition(|statement| statement.starts_with("CREATE INDEX"));
+    for statement in tables {
+        sqlx::query(statement).execute(&mut connection).await?;
     }
 
     let mut transaction = connection.begin().await?;
@@ -127,6 +131,7 @@ async fn write_store(
     // come with the build program, made from OpenStreetMap by timezone-boundary-builder.
     let zones = tzf_rs::DefaultFinder::new();
     let mut count = 0_u64;
+    let mut batch: Vec<PlaceRow> = Vec::with_capacity(BATCH);
     for line in BufReader::new(File::open(source)?).lines() {
         let line = line?;
         if line.is_empty() {
@@ -134,42 +139,23 @@ async fn write_store(
         }
         let place: Place = serde_json::from_str(&line)
             .with_context(|| format!("{PLACES_FILE}, line {}", count + 1))?;
-        sqlx::query(
-            "INSERT INTO places (id, name, kind, lon, lat, area_m2, address, street,
-                house_number, religion, is_shop, campus, check_date, last_edited, wikidata,
-                time_zone, aliases, tags, areas)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&place.id)
-        .bind(&place.name)
-        .bind(&place.kind)
-        .bind(place.point[0])
-        .bind(place.point[1])
-        .bind(place.area_m2)
-        .bind(&place.address)
-        .bind(&place.street)
-        .bind(&place.house_number)
-        .bind(&place.religion)
-        .bind(place.is_shop)
-        .bind(place.campus)
-        .bind(&place.check_date)
-        .bind(&place.last_edited)
-        .bind(&place.wikidata)
-        .bind(time_zone(&zones, place.point))
-        .bind(serde_json::to_string(&place.aliases)?)
-        .bind(serde_json::to_string(&place.tags)?)
-        .bind(serde_json::to_string(
-            &areas
-                .containing(place.point)
-                .map(|area| area.id.as_str())
-                .collect::<Vec<_>>(),
-        )?)
-        .execute(&mut *transaction)
-        .await?;
+        batch.push(PlaceRow {
+            time_zone: time_zone(&zones, place.point),
+            aliases: serde_json::to_string(&place.aliases)?,
+            tags: serde_json::to_string(&place.tags)?,
+            areas: area_ids(areas, place.point)?,
+            place,
+        });
         count += 1;
+        if batch.len() == BATCH {
+            insert_places(&mut transaction, &batch).await?;
+            batch.clear();
+        }
     }
+    insert_places(&mut transaction, &batch).await?;
 
     let mut address_count = 0_u64;
+    let mut batch: Vec<(Address, String)> = Vec::with_capacity(BATCH);
     for line in BufReader::new(File::open(addresses)?).lines() {
         let line = line?;
         if line.is_empty() {
@@ -177,31 +163,19 @@ async fn write_store(
         }
         let address: Address = serde_json::from_str(&line)
             .with_context(|| format!("{ADDRESSES_FILE}, line {}", address_count + 1))?;
-        sqlx::query(
-            "INSERT INTO addresses (id, house_number, street, place, unit, postcode, city, lon,
-                lat, areas)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&address.id)
-        .bind(&address.house_number)
-        .bind(&address.street)
-        .bind(&address.place)
-        .bind(&address.unit)
-        .bind(&address.postcode)
-        .bind(&address.city)
-        .bind(address.point[0])
-        .bind(address.point[1])
-        .bind(serde_json::to_string(
-            &areas
-                .containing(address.point)
-                .map(|area| area.id.as_str())
-                .collect::<Vec<_>>(),
-        )?)
-        .execute(&mut *transaction)
-        .await?;
+        let in_areas = area_ids(areas, address.point)?;
+        batch.push((address, in_areas));
         address_count += 1;
+        if batch.len() == BATCH {
+            insert_addresses(&mut transaction, &batch).await?;
+            batch.clear();
+        }
     }
+    insert_addresses(&mut transaction, &batch).await?;
     transaction.commit().await?;
+    for statement in indexes {
+        sqlx::query(statement).execute(&mut connection).await?;
+    }
     sqlx::query(wayline_places::STORE_FILL_RTREE)
         .execute(&mut connection)
         .await?;
@@ -220,6 +194,96 @@ async fn write_store(
         areas = areas.all().len(),
         "place store written"
     );
+    Ok(())
+}
+
+/// Rows written in one statement: few enough to stay under SQLite's limit on bound values (19
+/// for each place), many enough that the cost of each statement no longer counts.
+const BATCH: usize = 500;
+
+/// A place as its row is written, with the values worked out for it.
+struct PlaceRow {
+    place: Place,
+    time_zone: Option<String>,
+    aliases: String,
+    tags: String,
+    areas: String,
+}
+
+/// The ids of the areas around a point, as the JSON list the store keeps.
+fn area_ids(areas: &Areas, point: [f64; 2]) -> anyhow::Result<String> {
+    Ok(serde_json::to_string(
+        &areas
+            .containing(point)
+            .map(|area| area.id.as_str())
+            .collect::<Vec<_>>(),
+    )?)
+}
+
+async fn insert_places(
+    transaction: &mut sqlx::SqliteConnection,
+    rows: &[PlaceRow],
+) -> anyhow::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "INSERT INTO places (id, name, kind, lon, lat, area_m2, address, street, house_number,
+            religion, is_shop, campus, check_date, last_edited, wikidata, time_zone, aliases,
+            tags, areas) ",
+    );
+    query.push_values(rows, |mut values, row| {
+        let place = &row.place;
+        values
+            .push_bind(&place.id)
+            .push_bind(&place.name)
+            .push_bind(&place.kind)
+            .push_bind(place.point[0])
+            .push_bind(place.point[1])
+            .push_bind(place.area_m2)
+            .push_bind(&place.address)
+            .push_bind(&place.street)
+            .push_bind(&place.house_number)
+            .push_bind(&place.religion)
+            .push_bind(place.is_shop)
+            .push_bind(place.campus)
+            .push_bind(&place.check_date)
+            .push_bind(&place.last_edited)
+            .push_bind(&place.wikidata)
+            .push_bind(&row.time_zone)
+            .push_bind(&row.aliases)
+            .push_bind(&row.tags)
+            .push_bind(&row.areas);
+    });
+    query.build().execute(&mut *transaction).await?;
+    Ok(())
+}
+
+async fn insert_addresses(
+    transaction: &mut sqlx::SqliteConnection,
+    rows: &[(Address, String)],
+) -> anyhow::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "INSERT INTO addresses (id, house_number, street, place, unit, postcode, city, lon, lat,
+            areas) ",
+    );
+    query.push_values(rows, |mut values, (address, areas)| {
+        values
+            .push_bind(&address.id)
+            .push_bind(&address.house_number)
+            .push_bind(&address.street)
+            .push_bind(&address.place)
+            .push_bind(&address.unit)
+            .push_bind(&address.postcode)
+            .push_bind(&address.city)
+            .push_bind(address.point[0])
+            .push_bind(address.point[1])
+            .push_bind(areas);
+    });
+    query.build().execute(&mut *transaction).await?;
     Ok(())
 }
 
