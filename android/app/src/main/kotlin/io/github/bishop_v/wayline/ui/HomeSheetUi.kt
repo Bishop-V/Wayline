@@ -1,6 +1,7 @@
 package io.github.bishop_v.wayline.ui
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -50,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -113,19 +115,16 @@ fun DraggableHomeSheet(
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
 
     val targetHeight = (availableHeight * detent.fraction.toFloat()).coerceAtLeast(96.dp)
+    val minHeightPx = with(density) { 96.dp.toPx() }
+    val maxHeightPx = (availablePx * SheetDetent.FULL.fraction.toFloat()).coerceAtLeast(minHeightPx)
+    val draggedHeight = with(density) { (targetHeight.toPx() - dragOffsetPx).coerceIn(minHeightPx, maxHeightPx).toDp() }
+    // Follows the finger too, so that letting go animates on from there and not from where the drag began.
     val animatedHeight by animateDpAsState(
-        targetValue = targetHeight,
-        animationSpec = tween(durationMillis = if (dragging) 0 else 220),
+        targetValue = if (dragging) draggedHeight else targetHeight,
+        animationSpec = if (dragging) snap() else tween(durationMillis = 220),
         label = "homeSheetHeight",
     )
-    val minHeightPx = with(density) { 96.dp.toPx() }
-    val maxHeightPx = availablePx * SheetDetent.FULL.fraction.toFloat()
-    val currentHeight = if (dragging) {
-        val px = (with(density) { targetHeight.toPx() } - dragOffsetPx).coerceIn(minHeightPx, maxHeightPx)
-        with(density) { px.toDp() }
-    } else {
-        animatedHeight
-    }
+    val currentHeight = if (dragging) draggedHeight else animatedHeight
 
     val handleLabel = when (detent) {
         SheetDetent.SMALL -> "Expand sheet"
@@ -156,7 +155,8 @@ fun DraggableHomeSheet(
                             onVerticalDrag = { change, dragAmount ->
                                 change.consume()
                                 dragOffsetPx += dragAmount
-                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                // The handle moves with the finger, so the position on it stays the same however fast that goes.
+                                velocityTracker.addPosition(change.uptimeMillis, Offset(0f, dragOffsetPx))
                             },
                             onDragEnd = {
                                 val velocityPxPerSec = velocityTracker.calculateVelocity().y
@@ -225,7 +225,7 @@ private fun ExploreSheetContent(
             CategoryChips(activeCategoryId = activeCategoryId, onSelect = onSelectCategory)
             Spacer(Modifier.height(10.dp))
             Text(
-                "Notable places nearby",
+                "Places nearby",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),

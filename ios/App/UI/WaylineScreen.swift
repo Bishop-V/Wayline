@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WaylineCore
 
 private extension View {
@@ -164,6 +165,7 @@ struct WaylineScreen: View {
             }
         }
         .onAppear {
+            vm.onSpeak = { [announcer] in announcer.speak($0) }
             startLocation()
             vm.loadNearbyPlaces(near: vm.region.center)
         }
@@ -171,13 +173,11 @@ struct WaylineScreen: View {
             location?.setNavigationMode(active, mode: vm.guidance?.mode)
             if !active { announcer.stop() }
         }
+        .onChange(of: vm.guidance.map { !$0.arrived } ?? false) { _, moving in
+            UIApplication.shared.isIdleTimerDisabled = moving
+        }
         .onChange(of: vm.guidance?.muted) { _, muted in
             if muted == true { announcer.stop() }
-        }
-        .onChange(of: vm.spokenPrompt?.seq) { _, _ in
-            guard let prompt = vm.spokenPrompt else { return }
-            announcer.speak(prompt.text)
-            vm.clearSpokenPrompt()
         }
         .onChange(of: vm.message) { _, message in
             guard let message else { return }
