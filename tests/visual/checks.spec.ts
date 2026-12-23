@@ -61,14 +61,19 @@ test('reviews show a picture, stars and the date, with their source behind an in
   const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
   await expect(person.locator('path')).toBeVisible();
   await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
-  const panel = (await detail.boundingBox())!;
+  const panelElement = await detail.elementHandle();
   for (const review of await reviews.all()) {
-    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
-      .map((part) => review.locator(part).first().boundingBox()));
-    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
-    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
-    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
-    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+    // All read at the same moment, since the panel may still be sliding in.
+    const [panel, picture, name, info] = await review.evaluate((node, panelNode) => [
+      panelNode!, ...['.detail-review-picture', 'strong', '.credit-button'].map((part) => node.querySelector(part)!),
+    ].map((element) => {
+      const { x, width, height } = element.getBoundingClientRect();
+      return { x, width, height };
+    }), panelElement);
+    expect(picture.width, 'the picture is a circle').toBeCloseTo(picture.height, 0);
+    expect(picture.x + picture.width, 'the name sits beside the picture').toBeLessThan(name.x);
+    expect(name.x + name.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info.x + 1);
+    expect(info.x + info.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
   }
   const source = first.getByRole('link', { name: 'Original on Mangrove' });
   await expect(source).toBeHidden();
