@@ -314,6 +314,12 @@ export const innerAreaZoom = 14;
 /** An inner area's name, standing alone on its ground, is drawn at this fraction of a place name's size. */
 export const innerAreaLabelScale = 0.85;
 
+/** Below this zoom only landmarks, parks, stations and the like have pins. */
+export const earlyKindsZoom = 14;
+/** The kinds that can have a pin below `earlyKindsZoom`, going by kind and Wikidata link alone. */
+export const earlyKinds: readonly string[] = [...styles]
+  .filter(([, style]) => Math.min(style.zoom, style.landmarkZoom ?? style.zoom) < earlyKindsZoom).map(([kind]) => kind).sort();
+
 export function poiMinZoom(place: Place) {
   const zoom = sizeMinZoom(place);
   return innerAreaKinds.has(place.kind) ? Math.max(zoom, innerAreaZoom) : zoom;
