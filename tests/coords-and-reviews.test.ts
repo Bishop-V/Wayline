@@ -137,7 +137,7 @@ test('placeReviews reads a place\'s reviews from this site\'s Wayline server', a
     attribution: [],
   };
   const found = await reviews.placeReviews(cafe, { fetch: answering(200, answer, seen) });
-  assert.match(seen[0], /\/api\/wayline\/v1\/places\/osm%3Anode%3A42\/reviews$/);
+  assert.match(seen.at(-1)!, /\/api\/wayline\/v1\/places\/osm%3Anode%3A42\/reviews$/);
   assert.deepEqual(found, [
     { signature: 'new', license: 'CC-BY-4.0', rating: 80, opinion: 'Good coffee', nickname: 'Sam', issued: Date.parse('2026-12-01T10:00:00Z') / 1000, kid: 'pem-sam' },
     { signature: 'unrated', license: 'CC-BY-SA-4.0', opinion: 'Quiet in the mornings' },
