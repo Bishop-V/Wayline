@@ -21,8 +21,8 @@ type Options = {
   changed(): void;
   /** Called after a change made here, not one that came from another device. */
   edited?(): void;
-  /** Whether the lists are kept in step with the signed-in account. */
-  synced?(): boolean;
+  /** How the lists are kept in step with the signed-in account; off when they aren't. */
+  syncMode?(): 'server' | 'private' | 'locked' | 'off';
 };
 
 export type SavedListsView = ReturnType<typeof savedListsView>;
@@ -275,7 +275,14 @@ export function savedListsView(options: Options) {
     const title = element('h2', 'saved-list-title', list.name);
     title.tabIndex = -1;
     heading.append(listBadge(list), title);
-    const meta = element('p', 'muted', privateCount(list) + (options.synced?.() ? ' · on your signed-in devices' : ' · only on this device'));
+    const sync = options.syncMode?.() ?? 'off';
+    const meta = element('p', 'muted', privateCount(list) + {
+      server: ' · synced to your account', private: ' · synced privately', locked: ' · not syncing on this device', off: ' · only on this device',
+    }[sync]);
+    const syncNote = {
+      server: 'Whoever runs this Wayline server could read your synced lists. Private sync, in your account settings, stops that.',
+      locked: 'Private sync is on for your account. Unlock it in your account settings to sync your lists on this device.',
+    }[sync as 'server' | 'locked'];
     const tools = element('div', 'saved-list-tools');
     tools.append(
       action('Edit', 'pencil', () => { editing = true; render(); options.panel.querySelector<HTMLElement>('input')?.focus(); }),
@@ -292,7 +299,9 @@ export function savedListsView(options: Options) {
     }
     page.append(back, heading);
     if (list.description) page.append(element('p', 'saved-list-description', list.description));
-    page.append(meta, tools);
+    page.append(meta);
+    if (syncNote) page.append(element('p', 'muted saved-sync-note', syncNote));
+    page.append(tools);
     if (!list.entries.length) {
       page.append(element('p', 'muted', 'Use Save on a place to add it here.'));
       return page;

@@ -2004,3 +2004,4 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   .save-picker-row { min-height: 3rem; }
   .saved-list-tools > button:not(.icon-button) { min-height: 2.75rem; }
 }
+.saved-sync-note { font-size: 0.8125rem; }

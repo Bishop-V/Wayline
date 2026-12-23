@@ -20,7 +20,7 @@ pub use accounts::{
     OsmSignInResponse, PictureSource, RegisterAccountRequest, ReviewJwk, ReviewKey, ReviewKeys,
     ReviewerPicture, ReviewerPictures, ReviewerPicturesRequest, SetCredentialsRequest,
     SetPictureRequest, SignInRequest, SyncChange, SyncChangeInput, SyncChanges, SyncChangesRequest,
-    SyncKey, SyncKeyHolder,
+    SyncKey, SyncKeyHolder, SyncKeyReturn, SyncPasskey, SyncPrivacy,
 };
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use live::{

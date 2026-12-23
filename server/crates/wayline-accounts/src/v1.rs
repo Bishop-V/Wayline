@@ -83,6 +83,16 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         .route("/account/devices/{id}", delete(delete_device::<S, O>))
         .route("/account/sync-key", get(crate::sync::get_sync_key::<S, O>))
         .route(
+            "/account/sync-privacy",
+            get(crate::sync::get_privacy::<S, O>)
+                .put(crate::sync::put_privacy::<S, O>)
+                .delete(crate::sync::delete_privacy::<S, O>),
+        )
+        .route(
+            "/account/sync-privacy/passkeys",
+            post(crate::sync::post_passkey::<S, O>),
+        )
+        .route(
             "/sync/changes",
             get(crate::sync::get_changes::<S, O>).post(crate::sync::post_changes::<S, O>),
         )

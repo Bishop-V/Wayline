@@ -296,6 +296,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/account/sync-privacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read whether private sync is on
+         * @description While private sync is on, only the person's devices hold the sync key, and each passkey listed
+         *     keeps a copy of it that only that passkey can open.
+         */
+        get: operations["get_privacy"];
+        /**
+         * Turn private sync on
+         * @description The server forgets its sync key and removes every synced item, as they were encrypted with a key it
+         *     held. The device that turns it on chose a new key, keeps it encrypted with the passkey given here,
+         *     and sends its lists again under that key. The server can't open the passkey's copy.
+         */
+        put: operations["put_privacy"];
+        post?: never;
+        /**
+         * Turn private sync off
+         * @description The device hands the sync key back, so the server holds it again and forgets the passkeys. From then
+         *     on whoever runs the server could read the synced lists.
+         */
+        delete: operations["delete_privacy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/account/sync-privacy/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a passkey to private sync
+         * @description Lets another passkey, such as one in a different passkey manager, unlock private sync. The device
+         *     already holds the key and sends it encrypted for the new passkey.
+         */
+        post: operations["post_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/air-quality": {
         parameters: {
             query?: never;
@@ -2225,6 +2278,28 @@ export interface components {
          * @enum {string}
          */
         SyncKeyHolder: "server";
+        /** @description Turns private sync off: the device hands the sync key back to the server. */
+        SyncKeyReturn: {
+            /** @description The sync key the account's devices use now, base64url without padding. */
+            key: string;
+        };
+        /** @description A passkey that unlocks private sync: the sync key, encrypted with a secret only that passkey can give. */
+        SyncPasskey: {
+            /** @description The passkey's credential id, base64url without padding. */
+            credential_id: string;
+            /**
+             * @description The sync key, encrypted on the device with the passkey's PRF output, base64url without padding.
+             *     The server can't open it.
+             */
+            wrapped: string;
+        };
+        /** @description Whether private sync is on, and the passkeys that unlock it. */
+        SyncPrivacy: {
+            /** @description The passkeys that unlock the key; empty when private sync is off. */
+            passkeys: components["schemas"]["SyncPasskey"][];
+            /** @description True when only the person's devices hold the sync key. */
+            private: boolean;
+        };
         /** @description One transit line serving a stop. */
         TransitLine: {
             /** @description Agency name, when provided by the feed. */
@@ -3556,6 +3631,206 @@ export interface operations {
             };
             /** @description Sign-in needed */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Private sync is on, so the server holds no key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_privacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether private sync is on, with its passkeys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPrivacy"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    put_privacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPasskey"];
+            };
+        };
+        responses: {
+            /** @description Private sync is on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPrivacy"];
+                };
+            };
+            /** @description The passkey could not be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_privacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncKeyReturn"];
+            };
+        };
+        responses: {
+            /** @description Private sync is off */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPrivacy"];
+                };
+            };
+            /** @description The key could not be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    post_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPasskey"];
+            };
+        };
+        responses: {
+            /** @description The passkey can unlock private sync */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPrivacy"];
+                };
+            };
+            /** @description The passkey could not be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused (must be JSON from this site) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Private sync is off */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

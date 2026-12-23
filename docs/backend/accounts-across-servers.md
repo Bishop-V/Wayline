@@ -140,6 +140,8 @@ For the home server to keep a private copy, the accounts module needs per-accoun
 
 The home server holding the key, with private sync as a switch, keeps the first sign-in as seamless as possible while leaving a fully private path. Because the format doesn't change, moving between options later is re-encrypting with a new key, not a migration.
 
+As built, private sync keeps a random key rather than using the passkey's secret as the key itself: each passkey's PRF secret encrypts a copy of the key, which the home server stores but can't open. That lets a second passkey, such as one in another passkey manager, unlock the same lists, and lets turning private sync off hand the same key back without sending the lists again ([accounts](../accounts.md)).
+
 ## Reviews
 
 **Decided:** one Mangrove reviewer per account, the same on every device. Reviews stay on [Mangrove](https://mangrove.reviews/), public and signed, as they are today; the account only decides which key signs them.
