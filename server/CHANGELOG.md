@@ -8,7 +8,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
-- `POST /api/wayline/v1/places/{id}/refresh` reads one place again from OpenStreetMap, so an edit made in Wayline shows on the place page straight away instead of after the next `wayline data sync`. The server keeps what it read in memory, for 14 days or until a data build has a later edit. A visitor can refresh 20 places a minute. `osm_api` in `[modules.places]` names another OpenStreetMap server.
+- `POST /api/wayline/v1/places/{id}/refresh` reads one place again from OpenStreetMap, so an edit made in Wayline shows on the place page straight away instead of after the next `wayline data sync`. The server keeps what it read in memory, for 14 days or until a data build has a later edit. A visitor can refresh 20 places a minute. `osm_api` in `[modules.places]` names another OpenStreetMap server ([#326](https://github.com/Bishop-V/Wayline/pull/326)).
+- The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It keeps the Node gateway's rules for Transitous (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
 
 ### Fixed
 

@@ -110,7 +110,7 @@ Status says whether the crate or module exists in the repository; it does not me
 | --- | --- | --- | --- | --- |
 | 0. Types | `wayline-model` | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives | Present |
 | 1. Shared | `wayline-core`, `wayline-kit` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types | `wayline-core`: planned; `wayline-kit`: present |
-| 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters | Search, places, routing, accounts and context: present; transit, live and packs: planned |
+| 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters | Search, places, routing, transit, accounts and context: present; live and packs: planned |
 | 3. Builders and bindings | `wayline-build`, `wayline-ffi` | any lower layer | `build`: the data build's stages, the release folder and `data sync`, and the `wayline-build` program. `ffi`: bindings for the apps | Build: present; FFI: planned |
 | 4. The program | `wayline-server` | any lower layer | The `wayline` command: `serve`, `data sync`, `init`, `check`, `doctor`. Wiring only. No feature logic | Present |
 
@@ -153,7 +153,7 @@ pub trait Module: Send + Sync + 'static {
 | `search` | `/search`, `/search/suggest`, `/search/categories`, `/reverse` | `Geocoder` fallbacks (Photon) | Nothing | Present |
 | `places` | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A small cache file | Present |
 | `routing` | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing | Present |
-| `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | A daily counter for Transitous | Planned |
+| `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | Nothing (in-memory daily/hourly counters) | Present |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) | Planned |
 | `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing | Planned |
 | `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: `/api/account/*` and the v1 `/account` endpoints; device tokens and `/sync/*` are planned |

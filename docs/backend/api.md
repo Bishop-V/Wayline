@@ -62,6 +62,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Transit | `POST /trips` | Transit plans with **Leave now**, **Depart at** and **Arrive by**, saying which source answered |
 | | `GET /transit/stops/{id}` | A stop or station with its lines grouped by kind of service |
 | | `GET /transit/stops/{id}/departures` | Departure board, with realtime and platforms where available |
+| | `GET /transit/departures` | One board for a station with several stops, or for the stops around a position |
 | | `GET /transit/trips/{id}` | One trip's stops and times |
 | | `GET /transit/alerts` | Service alerts for a map view, line or stop |
 | Live | `GET /live/vehicles` | Vehicle positions in a map view (snapshot) |

@@ -9,6 +9,7 @@ import { serverArea, serverSearch, thisSite } from './server-api';
 import type { AreaDetails } from './server-api';
 import { apiHeaders, wikidataApi } from './wikimedia-auth';
 import { lookupTimeLimit, timeLimit } from './time-limit';
+import { acceptLanguage, visitorLanguage } from './language';
 
 
 const nominatim = 'https://nominatim.openstreetmap.org/';
@@ -37,7 +38,7 @@ export function boundaryLookup(place: Pick<Place, 'kind' | 'point' | 'osm'>): { 
     const url = new URL('lookup', nominatim);
     url.search = new URLSearchParams({
       format: 'geojson', osm_ids: (area[1] === 'way' ? 'W' : 'R') + area[2],
-      polygon_geojson: '1', polygon_threshold: String(lookup.simplify), extratags: '1', 'accept-language': 'en',
+      polygon_geojson: '1', polygon_threshold: String(lookup.simplify), extratags: '1', 'accept-language': acceptLanguage(),
     }).toString();
     return { url };
   }
@@ -45,7 +46,7 @@ export function boundaryLookup(place: Pick<Place, 'kind' | 'point' | 'osm'>): { 
   const url = new URL('reverse', nominatim);
   url.search = new URLSearchParams({
     format: 'geojson', lat: String(place.point[1]), lon: String(place.point[0]), zoom: String(lookup.zoom),
-    polygon_geojson: '1', polygon_threshold: String(lookup.simplify), extratags: '1', 'accept-language': 'en',
+    polygon_geojson: '1', polygon_threshold: String(lookup.simplify), extratags: '1', 'accept-language': acceptLanguage(),
   }).toString();
   return { url, types: lookup.types };
 }
@@ -164,27 +165,32 @@ export function remoteArea(place: Place) {
 
 const wikiOptions = { credentials: 'omit', referrerPolicy: 'no-referrer', headers: apiHeaders() } as const;
 
-/** A short live description for a place linked to Wikidata, from English Wikipedia or else Wikidata itself. */
-export async function liveOverview(wikidata?: string): Promise<PlaceOverview | undefined> {
+/**
+ * A short live description for a place linked to Wikidata, from Wikipedia in the visitor's language, English
+ * Wikipedia, or else Wikidata itself.
+ */
+export async function liveOverview(wikidata?: string, language = visitorLanguage()): Promise<PlaceOverview | undefined> {
   if (!wikidata || !/^Q\d+$/.test(wikidata)) return;
+  const languages = [...new Set([language, 'en'])];
   const url = new URL(wikidataApi);
   url.search = new URLSearchParams({
-    action: 'wbgetentities', ids: wikidata, props: 'descriptions|sitelinks', languages: 'en', sitefilter: 'enwiki',
-    format: 'json', origin: '*',
+    action: 'wbgetentities', ids: wikidata, props: 'descriptions|sitelinks', languages: languages.join('|'),
+    sitefilter: languages.map((code) => code + 'wiki').join('|'), format: 'json', origin: '*',
   }).toString();
   const response = await fetch(url, { ...wikiOptions, signal: timeLimit(lookupTimeLimit) });
   if (!response.ok) return;
   const entity = (await response.json() as {
-    entities?: Record<string, { descriptions?: { en?: { value?: string } }; sitelinks?: { enwiki?: { title?: string } } }>;
+    entities?: Record<string, { descriptions?: Record<string, { value?: string }>; sitelinks?: Record<string, { title?: string }> }>;
   }).entities?.[wikidata];
-  const title = entity?.sitelinks?.enwiki?.title;
-  if (title) {
+  for (const code of languages) {
+    const title = entity?.sitelinks?.[code + 'wiki']?.title;
+    if (!title) continue;
     const page = encodeURIComponent(title.replaceAll(' ', '_'));
-    const summary = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${page}`, { ...wikiOptions, signal: timeLimit(lookupTimeLimit) })
+    const summary = await fetch(`https://${code}.wikipedia.org/api/rest_v1/page/summary/${page}`, { ...wikiOptions, signal: timeLimit(lookupTimeLimit) })
       .then((reply) => reply.ok ? reply.json() as Promise<{ extract?: string }> : undefined).catch(() => undefined);
-    if (summary?.extract?.trim()) return { project: 'Wikipedia', url: `https://en.wikipedia.org/wiki/${page}`, text: summary.extract.trim() };
+    if (summary?.extract?.trim()) return { project: 'Wikipedia', url: `https://${code}.wikipedia.org/wiki/${page}`, text: summary.extract.trim() };
   }
-  const description = entity?.descriptions?.en?.value?.trim();
+  const description = languages.map((code) => entity?.descriptions?.[code]?.value?.trim()).find(Boolean);
   if (description) {
     const text = description[0].toUpperCase() + description.slice(1) + '.';
     return { project: 'Wikidata', url: `https://www.wikidata.org/wiki/${wikidata}`, text };
