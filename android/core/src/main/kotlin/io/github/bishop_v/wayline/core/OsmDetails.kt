@@ -1,6 +1,8 @@
 package io.github.bishop_v.wayline.core
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -149,11 +151,12 @@ class OsmApi(
                 .header("User-Agent", userAgent)
                 .header("Accept", "application/json")
                 .build()
-            client.newCall(request).awaitResponse().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
-                json.decodeFromString<T>(body)
-            }
+            val response = client.newCall(request).awaitResponse()
+            // The body can still be arriving, so read it off the main thread.
+            val body = withContext(Dispatchers.IO) {
+                response.use { if (it.isSuccessful) it.body?.string() else null }
+            } ?: return null
+            json.decodeFromString<T>(body)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
