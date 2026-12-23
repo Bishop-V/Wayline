@@ -74,7 +74,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Accounts | `GET/POST/PATCH/DELETE /account`, `POST /account/sessions`, `DELETE /account/sessions/current`, `POST /account/password` | Create account, sign in, sign out, account settings |
 | | `POST /account/osm`, `DELETE /account/osm` | Finish OpenStreetMap sign-in, link or unlink |
 | | `POST /account/devices`, `GET /account/devices`, `DELETE /account/devices/{id}` | Tokens for native apps, one per device |
-| Sync | `GET /sync/changes?since=`, `POST /sync/changes` | Saved places and lists (and Recents only if the person turns sync on) as a change log |
+| Sync | `GET /sync/changes?since=`, `POST /sync/changes` | Saved places and lists (and Recents only if the person turns sync on) as a change log of items encrypted on the device. Built for saved places and lists, with `GET /account/sync-key` for the key ([accounts](../accounts.md)) |
 | Sign-in helpers | `POST /oauth/wikimedia/token` | Finish the Wikimedia sign-in for photo uploads |
 | Operations | `GET /healthz`, `GET /readyz` | Liveness and readiness, outside the versioned path |
 

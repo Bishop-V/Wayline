@@ -73,6 +73,7 @@ public enum SheetDetent: Double, CaseIterable, Equatable, Hashable, Sendable {
 }
 
 public enum HomeBackAction: Equatable, Sendable {
+    case closeOfflineAreas
     case closeAccount
     case endGuidance
     case closeSearch
@@ -105,6 +106,7 @@ public struct HomeNavigationState: Equatable, Sendable {
     public var hasGuidance: Bool
     public var hasSearchResults: Bool
     public var accountOpen: Bool
+    public var offlineAreasOpen: Bool
 
     public init(
         tab: HomeTab = .explore,
@@ -114,7 +116,8 @@ public struct HomeNavigationState: Equatable, Sendable {
         hasDirections: Bool = false,
         hasGuidance: Bool = false,
         hasSearchResults: Bool = false,
-        accountOpen: Bool = false
+        accountOpen: Bool = false,
+        offlineAreasOpen: Bool = false
     ) {
         self.tab = tab
         self.detent = detent
@@ -124,12 +127,13 @@ public struct HomeNavigationState: Equatable, Sendable {
         self.hasGuidance = hasGuidance
         self.hasSearchResults = hasSearchResults
         self.accountOpen = accountOpen
+        self.offlineAreasOpen = offlineAreasOpen
     }
 
     public var showsTabSheet: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults }
     public var showsBottomBar: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance && !hasSearchResults }
     public var canGoBack: Bool {
-        accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != .small || tab != .explore
+        offlineAreasOpen || accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || hasSearchResults || detent != .small || tab != .explore
     }
 
     public func selectTab(_ next: HomeTab) -> HomeNavigationState {
@@ -148,6 +152,10 @@ public struct HomeNavigationState: Equatable, Sendable {
 
     public func back() -> HomeBackResult {
         var copy = self
+        if offlineAreasOpen {
+            copy.offlineAreasOpen = false
+            return HomeBackResult(state: copy, action: .closeOfflineAreas)
+        }
         if accountOpen {
             copy.accountOpen = false
             return HomeBackResult(state: copy, action: .closeAccount)

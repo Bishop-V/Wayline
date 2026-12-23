@@ -55,6 +55,7 @@ import { localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } fro
 import { resultRow } from './place-results';
 import { savedListsView } from './saved-lists-ui';
 import { shownSavedPlaces } from './saved-lists';
+import type { createListSync } from './list-sync';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import { worldSearch } from './world-search';
 import {
@@ -284,9 +285,13 @@ let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let routeAlongPins: Place[] = [];
 let mapView: MapView | undefined;
+/** Whether the lists are in step with the signed-in account's home server. */
+let listsSynced = false;
 const savedLists = savedListsView({
   read: () => ({ stored: readLocal<unknown>('saved-lists', null), legacy: readLocal<unknown>('saved', []) }),
   store: (state) => storeLocal('saved-lists', state),
+  edited: () => listSync?.edited(),
+  synced: () => listsSynced,
   panel: byId('saved-lists'),
   status: savedStatus,
   open: (place) => selectPlace(place),
@@ -299,6 +304,34 @@ const savedLists = savedListsView({
     }
   },
 });
+// Signed in, the lists follow the account to its other devices, encrypted here before they're sent (list-sync.ts).
+// The code loads only once someone signs in.
+let listSync: ReturnType<typeof createListSync> | undefined;
+let listSyncAccount: number | undefined;
+function syncListsFor(account: number | undefined) {
+  listSyncAccount = account;
+  if (listSync || account === undefined) {
+    listSync?.signedIn(account);
+    return;
+  }
+  void import('./list-sync').then(({ createListSync }) => {
+    listSync ??= createListSync({
+      api: new URL('api/wayline/v1/', new URL(import.meta.env.BASE_URL, document.baseURI)),
+      current: () => savedLists.state,
+      replace: (next) => savedLists.replace(next),
+      read: (key) => readLocal<unknown>(key, null),
+      store: (key, value) => { storeLocal(key, value); },
+      syncing(on) {
+        if (on === listsSynced) return;
+        listsSynced = on;
+        savedLists.refresh();
+      },
+    });
+    listSync.signedIn(listSyncAccount);
+  });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void listSync?.sync(); });
+window.setInterval(() => { if (!document.hidden) void listSync?.sync(); }, 5 * 60_000);
 // Places on lists shown on the map keep their list's pin at every zoom.
 function pushSavedPins() {
   mapView?.setSavedPins(shownSavedPlaces(savedLists.state));
@@ -2697,6 +2730,7 @@ const openAccount = setupAccount(accountDialog, accountButton);
 onAccountChange((account) => {
   if (account?.id !== reviewAccount?.id) forgetReviewKeys();
   reviewAccount = account;
+  syncListsFor(account?.id ?? undefined);
   const writeReview = account ? reviewAfterSignIn : undefined;
   if (!writeReview) return;
   reviewAfterSignIn = undefined;

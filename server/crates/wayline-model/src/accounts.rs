@@ -366,3 +366,69 @@ impl fmt::Debug for OsmSignInResponse {
             .finish_non_exhaustive()
     }
 }
+
+/// Who holds the key that a person's synced saved places and lists are encrypted with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncKeyHolder {
+    /// The home server keeps the key and hands it to the person's signed-in devices, so a new
+    /// device gets the lists back after sign-in. The server's operator could read them.
+    Server,
+}
+
+/// The key a signed-in device encrypts and decrypts synced saved places and lists with.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncKey {
+    /// 32 random bytes, base64url without padding: an AES-256-GCM key.
+    pub key: String,
+    /// Who holds the key.
+    pub holder: SyncKeyHolder,
+}
+
+impl fmt::Debug for SyncKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncKey")
+            .field("holder", &self.holder)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One change a device sends: an item, encrypted on the device, or its removal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChangeInput {
+    /// The item's id, chosen by the device: 1 to 64 letters, digits, `-` or `_`. Devices derive it
+    /// from the key, so the server can't tell which list or place it is.
+    pub item: String,
+    /// The item, encrypted on the device, as base64url without padding; `null` removes it.
+    #[serde(default)]
+    pub data: Option<String>,
+}
+
+/// Changes a device sends, applied in order. The newest change to an item wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChangesRequest {
+    /// The changes, at most 500.
+    pub changes: Vec<SyncChangeInput>,
+}
+
+/// One item as the server last received it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChange {
+    /// The item's id.
+    pub item: String,
+    /// Where this change sits in the account's change log.
+    pub seq: i64,
+    /// The item, encrypted on the device, or `null` when it was removed.
+    pub data: Option<String>,
+}
+
+/// The account's items changed since a point in its change log, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChanges {
+    /// The changes after `since`, each item once, at its newest.
+    pub changes: Vec<SyncChange>,
+    /// The newest point in the change log that this answer covers; pass it as `since` next time.
+    pub latest: i64,
+    /// Whether more changes follow; ask again with `since` set to `latest`.
+    pub more: bool,
+}
