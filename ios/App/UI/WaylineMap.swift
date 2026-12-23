@@ -130,7 +130,8 @@ struct WaylineMap: UIViewRepresentable {
                 view.styleURL = url
             }
             if map.locationGranted && !view.showsUserLocation { view.showsUserLocation = true }
-            view.compassViewMargins = CGPoint(x: map.insets.side, y: map.insets.top)
+            let margins = CGPoint(x: map.insets.side, y: map.insets.top)
+            if view.compassViewMargins != margins { view.compassViewMargins = margins }
             guard let style else { return }
             updatePin(style)
             updateRoutes(style)
@@ -444,7 +445,7 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
 
     func line(_ id: String, selected: Bool) -> MLNLineStyleLayer {
         let layer = MLNLineStyleLayer(identifier: id, source: routes)
-        layer.predicate = NSPredicate(mglJSONObject: ["==", ["get", "selected"], selected])
+        layer.predicate = NSPredicate(format: "selected == %@", NSNumber(value: selected))
         layer.lineCap = NSExpression(forConstantValue: "round")
         layer.lineJoin = NSExpression(forConstantValue: "round")
         return layer
@@ -458,7 +459,7 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     casing.lineWidth = NSExpression(forConstantValue: 9)
     casing.lineOpacity = NSExpression(forConstantValue: 0.92)
     let route = line("wayline-route", selected: true)
-    route.lineColor = NSExpression(mglJSONObject: ["to-color", ["get", "color"]])
+    route.lineColor = NSExpression(format: "CAST(color, 'UIColor')")
     route.lineWidth = NSExpression(forConstantValue: 5)
 
     // Routes draw under the labels, so street names stay readable.
@@ -479,7 +480,11 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
 /// The app has no such menu yet, so here they simply stay off.
 private func hideStopNames(_ style: MLNStyle) {
     guard let layer = style.layer(withIdentifier: "pois") as? MLNSymbolStyleLayer, let name = layer.text else { return }
-    layer.text = NSExpression(mglJSONObject: ["case", ["==", ["get", "kind"], "bus_stop"], "", name.mgl_jsonExpressionObject])
+    layer.text = NSExpression(
+        forConditional: NSPredicate(format: "kind == 'bus_stop'"),
+        trueExpression: NSExpression(forConstantValue: ""),
+        falseExpression: name
+    )
 }
 
 private func image(width: CGFloat, height: CGFloat, draw: (CGContext) -> Void) -> UIImage {

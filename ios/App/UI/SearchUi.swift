@@ -28,7 +28,7 @@ struct SearchBar: View {
                     .padding(.trailing, 12)
                     .accessibilityHidden(true)
             }
-            TextField(placeholder, text: Binding(get: { query }, set: onQueryChange))
+            TextField(placeholder, text: Binding(get: { query }, set: { if $0 != query { onQueryChange($0) } }))
                 .focused($focused)
                 .submitLabel(.search)
                 .onSubmit(onSubmit)
