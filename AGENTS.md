@@ -10,7 +10,7 @@ This file is the single source of truth for Wayline's codebase and contributor r
   - Match behaviour and placement, never copy Google's text, icons, fonts, colours, or images. Icons come from Lucide or are drawn in the same style.
   - Never copy facts from Google Maps into OpenStreetMap. Screenshots are only for style and behaviour reference.
 - **Map labels must never overlap.**
-- **Server migration notes:** every change that requires more than a pull and a build on a live server must add its steps to [docs/migration.md](docs/migration.md).
+- **Server migration notes:** every change that requires more than a pull and a build on a live server must add its steps to [docs/migration.md](docs/migration.md), and a dated line under **Unreleased**, **Upgrade steps** in [server/CHANGELOG.md](server/CHANGELOG.md), in the same pull request. Servers on the `unstable` branch get the change before a release does ([how to write it](docs/backend/releases.md#the-changelog)).
 - **Public references only:** commit messages, pull request titles and descriptions, branch names, code comments and docs may refer only to public GitHub issues and pull requests (`#123`). Never include ids or links from private trackers, chats or notes, because other contributors can't open them.
 - **Keep the README short.** [README.md](README.md) is the front page for people: what Wayline is, how to run it locally, and links to the docs. Put feature detail, setup and server steps in `docs/`, and rules for contributors and coding agents here.
 

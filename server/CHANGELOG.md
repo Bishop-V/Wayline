@@ -2,9 +2,17 @@
 
 What changed in the Wayline server program, `wayline`, for people who run a server. Newest first. Versions follow [semantic versioning](https://semver.org), and [releases and updates](../docs/backend/releases.md) says what the numbers mean and how a release is made.
 
-A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**.
+A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**. Its **Upgrade steps** there start with their date, for servers that follow the `unstable` branch.
 
 ## Unreleased
+
+### Added
+
+- Two branches to follow on NixOS without changing the flake for each version: `stable`, the newest release, and `unstable`, the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the change. The container image has a `stable` tag too, the same as `latest`.
+
+### Fixed
+
+- A fix released for an older version no longer becomes the `latest` container image and GitHub release.
 
 ## 0.5.0 - 2026-12-23
 

@@ -23,7 +23,7 @@ Wrong data on the map, such as a missing shop or the wrong opening hours, belong
    - iOS (`ios/`, on a Mac with Xcode and XcodeGen): `swift test --package-path ios/Core`, then build the app as [ios/README.md](ios/README.md) says.
 
    On a pull request, GitHub runs the same checks, but only for the parts it changes: a change to the web app alone doesn't wait for the server, its container image, Nix or the Android app.
-4. Open a pull request against `main`. Say what changed, why, and how you tested it, and link the GitHub issue it fixes (for example, `Fixes #123`). Add a screenshot for anything visible.
+4. Open a pull request against `main` (`stable` and `unstable` move by themselves). Say what changed, why, and how you tested it, and link the GitHub issue it fixes (for example, `Fixes #123`). Add a screenshot for anything visible.
 
 For a large change, open an issue first so we can agree on the approach before you spend time on it.
 
