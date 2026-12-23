@@ -31,9 +31,12 @@ test('a place page shows its photo at the top', async ({ page }) => {
   const image = detail.locator('.detail-photo img').first();
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
-  const title = detail.getByRole('heading', { name: 'Harbour Light Cafe' });
-  const [photoBox, titleBox] = await Promise.all([image.boundingBox(), title.boundingBox()]);
-  expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
+  const title = await detail.getByRole('heading', { name: 'Harbour Light Cafe' }).elementHandle();
+  // Both read at the same moment, as on a phone the sheet may still be sliding up.
+  const [photoBottom, titleTop] = await image.evaluate(
+    (photo, heading) => [photo.getBoundingClientRect().bottom, heading!.getBoundingClientRect().top], title,
+  );
+  expect(photoBottom, 'the photo sits above the name').toBeLessThanOrEqual(titleTop + 1);
 });
 
 test('Add photo leads to the upload page on Commons when the site has no Wikimedia app', async ({ page }, testInfo) => {
