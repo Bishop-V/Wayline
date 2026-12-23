@@ -38,4 +38,4 @@ The app has no Google Play Services or other proprietary libraries. Location com
 
 ## Not yet
 
-Saved lists, layers, photos and editing. Android and iOS are built in step; see [Native apps](../docs/native-apps.md) for current feature parity.
+Layers, photos and editing. Android and iOS are built in step; see [Native apps](../docs/native-apps.md) for current feature parity.

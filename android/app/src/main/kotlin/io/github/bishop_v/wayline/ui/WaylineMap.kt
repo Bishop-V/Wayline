@@ -305,8 +305,12 @@ fun WaylineMap(
             .map { place ->
                 Feature.fromGeometry(place.point.toGeoPoint()).apply {
                     addStringProperty("id", place.id)
+                    addStringProperty("placeId", place.id)
                     addStringProperty("name", place.name)
                     addStringProperty("kind", place.kind)
+                    place.osmId?.let { addStringProperty("osm", it) }
+                    place.address?.let { addStringProperty("address", it) }
+                    place.area?.let { addStringProperty("area", it) }
                 }
             }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -421,7 +425,7 @@ private fun effectiveBounds(base: Bounds, extras: List<Bounds>): Bounds {
 }
 
 private fun Feature.toPlace(): Place? {
-    // A saved place keeps its own id and details, so it opens as it was saved.
+    // A saved place or a search result keeps its own id and details, so it opens as it was found.
     if (hasProperty("placeId")) {
         val point = geometry() as? Point ?: return null
         return Place(

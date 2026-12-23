@@ -102,6 +102,47 @@ final class MapViewModel {
     var reviewsError: String? { mediaPlaceId == selected?.id ? reviewsErrorState : nil }
     @ObservationIgnored private var mediaTask: Task<Void, Never>?
 
+    @ObservationIgnored private let savedListStore = SavedListStore()
+    /// The person's saved lists, kept on this device only.
+    private(set) var savedLists = SavedListRules.read(nil)
+    /// The list open in the You tab, whose places the map shows.
+    private(set) var openListId: String?
+    var openList: SavedList? { openListId.flatMap { SavedListRules.listById(savedLists, $0) } }
+    /// Whether the Save picker is open for the selected place.
+    var savePickerOpen = false
+
+    private func changeLists(_ next: SavedLists) {
+        savedLists = next
+        savedListStore.save(next)
+    }
+
+    func openSavePicker() { savePickerOpen = selected != nil }
+
+    func toggleSaved(listId: String) {
+        guard let place = selected else { return }
+        changeLists(SavedListRules.togglePlace(savedLists, listId, place))
+    }
+
+    /// Makes a new list, and saves the selected place on it when the Save picker is open.
+    func newList(name: String) {
+        guard let made = SavedListRules.createList(savedLists, name: name) else { return }
+        let (next, list) = made
+        if savePickerOpen, let place = selected {
+            changeLists(SavedListRules.togglePlace(next, list.id, place))
+        } else {
+            changeLists(next)
+        }
+    }
+
+    func openSavedList(_ id: String?) { openListId = id }
+    func setListShown(_ id: String, shown: Bool) { changeLists(SavedListRules.setShown(savedLists, id, shown)) }
+    func deleteSavedList(_ id: String) {
+        changeLists(SavedListRules.deleteList(savedLists, id))
+        if openListId == id, SavedListRules.listById(savedLists, id) == nil { openListId = nil }
+    }
+    func removeSavedPlace(listId: String, place: Place) { changeLists(SavedListRules.removePlace(savedLists, listId, place)) }
+    func savedListNames(_ place: Place) -> [String] { SavedListRules.listsWith(savedLists, place).map(\.name) }
+
     @ObservationIgnored private let recentSearchStore = RecentSearchStore()
     private(set) var recentSearches: [RecentSearch] = []
     private(set) var searchResultPlaces: [Place] = []
@@ -155,6 +196,7 @@ final class MapViewModel {
         let center = services.region.center
         cameraCenter = { center }
         recentSearches = recentSearchStore.load()
+        savedLists = savedListStore.load()
         offlineAreas = services.offlineManager.listAreas()
         allowMobileData = services.offlineManager.allowMobileData
         isOnline = services.offlineManager.isOnline()

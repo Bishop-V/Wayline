@@ -6,6 +6,8 @@ import WaylineCore
 private let routeSource = "wayline-route"
 private let resultsSource = "wayline-results"
 private let resultsLayer = "wayline-results"
+private let savedSource = "wayline-saved"
+private let savedLayer = "wayline-saved"
 private let pinSource = "wayline-pin"
 private let pinImage = "wayline-pin"
 private let pinLayer = "wayline-pin"
@@ -84,6 +86,8 @@ struct WaylineMap: UIViewRepresentable {
     let styleURL: URL?
     let selected: Place?
     var searchResults: [Place] = []
+    /// Places on lists shown on the map, in their list's colour.
+    var savedPins: [SavedPin] = []
     let journeys: [Journey]
     let selectedJourney: Int
     var guidance: GuidanceState? = nil
@@ -151,6 +155,7 @@ struct WaylineMap: UIViewRepresentable {
         private var framedRoute: (journeys: [Journey], selected: Int, insets: MapInsets)?
         private var drawnRoute: (journeys: [Journey], selected: Int)?
         private var drawnResults: (places: [Place], selectedId: String?)?
+        private var drawnSaved: (pins: [SavedPin], selectedId: String?)?
         private var drawnGuidanceTrip: NavTrip?
         private var lastGuidanceCamera: (snapped: LonLat, bearing: Double, overview: Bool, trip: NavTrip, insets: MapInsets)?
 
@@ -183,6 +188,7 @@ struct WaylineMap: UIViewRepresentable {
             view.compassViewMargins = CGPoint(x: map.insets.side, y: map.insets.top)
             guard let style else { return }
             updatePin(style)
+            updateSaved(style)
             updateResults(style)
             updateRoutes(style)
             frame(view)
@@ -197,6 +203,7 @@ struct WaylineMap: UIViewRepresentable {
                 self.style = style
                 drawnRoute = nil
                 drawnResults = nil
+                drawnSaved = nil
                 drawnGuidanceTrip = nil
                 update(mapView)
             }
@@ -251,7 +258,7 @@ struct WaylineMap: UIViewRepresentable {
                 map?.onRouteTap(index)
                 return
             }
-            let hitLayers = tappableLabels.union([resultsLayer])
+            let hitLayers = tappableLabels.union([resultsLayer, savedLayer])
             let hit = view.visibleFeatures(in: rect, styleLayerIdentifiers: hitLayers).lazy.compactMap(placeFrom).first
             if let hit { map?.onLabelTap(hit) }
         }
@@ -307,6 +314,26 @@ struct WaylineMap: UIViewRepresentable {
             }
         }
 
+        private func updateSaved(_ style: MLNStyle) {
+            guard let map, let source = style.source(withIdentifier: savedSource) as? MLNShapeSource else { return }
+            let selectedId = map.selected?.id
+            if let drawn = drawnSaved, drawn.pins == map.savedPins, drawn.selectedId == selectedId { return }
+            drawnSaved = (map.savedPins, selectedId)
+            let features: [MLNPointFeature] = map.savedPins
+                .filter { $0.place.id != selectedId }
+                .map { pin in
+                    let feature = MLNPointFeature()
+                    feature.coordinate = CLLocationCoordinate2D(latitude: pin.place.point.lat, longitude: pin.place.point.lon)
+                    var attributes: [String: Any] = ["placeId": pin.place.id, "name": pin.place.name, "kind": pin.place.kind, "color": pin.color]
+                    if let osm = pin.place.osmId { attributes["osm"] = osm }
+                    if let address = pin.place.address { attributes["address"] = address }
+                    if let area = pin.place.area { attributes["area"] = area }
+                    feature.attributes = attributes
+                    return feature
+                }
+            source.shape = MLNShapeCollectionFeature(shapes: features)
+        }
+
         private func updateResults(_ style: MLNStyle) {
             guard let map, let source = style.source(withIdentifier: resultsSource) as? MLNShapeSource else { return }
             let selectedId = map.selected?.id
@@ -318,7 +345,11 @@ struct WaylineMap: UIViewRepresentable {
                     let feature = MLNPointFeature()
                     feature.coordinate = CLLocationCoordinate2D(latitude: place.point.lat, longitude: place.point.lon)
                     feature.identifier = place.id
-                    feature.attributes = ["name": place.name, "kind": place.kind]
+                    var attributes: [String: Any] = ["placeId": place.id, "name": place.name, "kind": place.kind]
+                    if let osm = place.osmId { attributes["osm"] = osm }
+                    if let address = place.address { attributes["address"] = address }
+                    if let area = place.area { attributes["area"] = area }
+                    feature.attributes = attributes
                     return feature
                 }
             source.shape = MLNShapeCollectionFeature(shapes: features)
@@ -442,6 +473,14 @@ private func effectiveBounds(base: Bounds, extras: [Bounds]) -> Bounds {
 
 private func placeFrom(_ feature: MLNFeature) -> Place? {
     let attributes = feature.attributes
+    // A saved place or a search result keeps its own id and details, so it opens as it was found.
+    if let id = attributes["placeId"] as? String, let name = attributes["name"] as? String {
+        return Place(
+            id: id, name: name, point: LonLat(feature.coordinate.longitude, feature.coordinate.latitude),
+            kind: attributes["kind"] as? String ?? "place", area: attributes["area"] as? String,
+            address: attributes["address"] as? String, osmId: attributes["osm"] as? String
+        )
+    }
     guard let name = (attributes["name:en"] as? String) ?? (attributes["name"] as? String) else { return nil }
     let coordinate = feature.coordinate
     let id = feature.identifier.map { "\($0)" } ?? "\(name):\(coordinate.longitude):\(coordinate.latitude)"
@@ -542,8 +581,10 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     style.setImage(restroomImageFor(dark: dark), forName: restroomImage)
     let routes = MLNShapeSource(identifier: routeSource, shape: nil, options: nil)
     let results = MLNShapeSource(identifier: resultsSource, shape: nil, options: nil)
+    let saved = MLNShapeSource(identifier: savedSource, shape: nil, options: nil)
     let pins = MLNShapeSource(identifier: pinSource, shape: nil, options: nil)
     style.addSource(routes)
+    style.addSource(saved)
     style.addSource(results)
     style.addSource(pins)
 
@@ -571,6 +612,15 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     for layer in [other, casing, route] {
         if let below { style.insertLayer(layer, below: below) } else { style.addLayer(layer) }
     }
+    // Saved places show in their list's colour from the zoom where other place pins start, as on the web map, and
+    // below search results.
+    let savedPins = MLNCircleStyleLayer(identifier: savedLayer, source: saved)
+    savedPins.circleRadius = NSExpression(forConstantValue: 7)
+    savedPins.circleColor = NSExpression(mglJSONObject: ["to-color", ["get", "color"]])
+    savedPins.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+    savedPins.circleStrokeWidth = NSExpression(forConstantValue: 2)
+    savedPins.minimumZoomLevel = Float(SavedListRules.pinMinZoom)
+    style.addLayer(savedPins)
     // Search result pins draw above routes and below the selected place pin.
     let resultPins = MLNCircleStyleLayer(identifier: resultsLayer, source: results)
     resultPins.circleRadius = NSExpression(forConstantValue: 7)

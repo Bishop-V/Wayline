@@ -35,6 +35,9 @@ struct PlaceSheet: View {
     var canStart = false
     let onDirections: () -> Void
     var onStart: () -> Void = {}
+    /// The lists this place is on, to show Saved instead of Save.
+    var savedIn: [String] = []
+    var onSave: () -> Void = {}
     let onClose: () -> Void
 
     @Environment(\.openURL) private var openURL
@@ -111,7 +114,7 @@ struct PlaceSheet: View {
         }
     }
 
-    /// Directions, Start, Call and Share, each shown only when it works.
+    /// Directions, Start, Save, Call and Share; Start and Call only when they work.
     private var actionBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -123,6 +126,11 @@ struct PlaceSheet: View {
                     Button(action: onStart) { Label("Start", systemImage: "location.north.fill") }
                         .buttonStyle(.bordered)
                 }
+                Button(action: onSave) {
+                    Label(savedIn.isEmpty ? "Save" : "Saved", systemImage: savedIn.isEmpty ? "bookmark" : "bookmark.fill")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(savedIn.isEmpty ? "Save to a list" : "Saved in " + savedIn.joined(separator: ", "))
                 if let phone = place.phone, let url = phoneURL(phone) {
                     Button { openURL(url) } label: { Label("Call", systemImage: "phone") }
                         .buttonStyle(.bordered)
