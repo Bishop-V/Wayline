@@ -180,10 +180,56 @@ impl fmt::Debug for Account {
 }
 
 /// The current signed-in account, or `null` when signed out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct AccountState {
     /// The signed-in account, or `null`.
     pub account: Option<Account>,
+    /// After a sign-in that gave a `device_name`: the device's token, shown only this once. Send
+    /// it as `Authorization: Bearer` on later requests. The server keeps only its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
+}
+
+impl AccountState {
+    /// The account, with no device token.
+    #[must_use]
+    pub fn of(account: Option<Account>) -> Self {
+        Self {
+            account,
+            device_token: None,
+        }
+    }
+}
+
+impl fmt::Debug for AccountState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountState")
+            .field("account", &self.account)
+            .field("has_device_token", &self.device_token.is_some())
+            .finish()
+    }
+}
+
+/// A phone or other device signed in to the account with its own token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AccountDevice {
+    /// The device's id, for signing it out.
+    pub id: String,
+    /// The name the device gave when it signed in.
+    pub name: String,
+    /// When it signed in (RFC 3339, UTC).
+    pub signed_in_at: String,
+    /// When its token stops working unless it is used before then (RFC 3339, UTC).
+    pub expires_at: String,
+    /// Whether this request came from that device.
+    pub current: bool,
+}
+
+/// The devices signed in to the account with their own tokens, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AccountDevices {
+    /// Every device signed in with a token.
+    pub devices: Vec<AccountDevice>,
 }
 
 /// Request body for creating a username-and-password account.
@@ -209,6 +255,10 @@ pub struct SignInRequest {
     pub username: String,
     /// The account password.
     pub password: String,
+    /// For an app: the device's name (1 to 64 characters), to sign in with a device token
+    /// instead of a cookie. The answer carries the token once, as `device_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
 }
 
 impl fmt::Debug for SignInRequest {
@@ -278,6 +328,10 @@ pub struct OsmSignInRequest {
     /// When true and already signed in, link the OpenStreetMap account to the current account.
     #[serde(default)]
     pub link: bool,
+    /// For an app: the device's name (1 to 64 characters), to sign in with a device token
+    /// instead of a cookie. The answer carries the token once, as `device_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
 }
 
 impl fmt::Debug for OsmSignInRequest {
@@ -300,6 +354,9 @@ pub struct OsmSignInResponse {
     /// Why linking was refused, when the sign-in succeeded but linking did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_error: Option<String>,
+    /// After a sign-in that gave a `device_name`: the device's token, shown only this once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
 }
 
 impl fmt::Debug for OsmSignInResponse {
