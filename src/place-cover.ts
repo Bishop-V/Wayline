@@ -59,8 +59,9 @@ export function createPlaceCover(host: PlaceCoverHost) {
     if (!description) {
       if (!overview) return;
       const url = websiteUrl(overview.url);
-      const hosts = { Wikidata: 'www.wikidata.org', Wikipedia: 'en.wikipedia.org', Wikivoyage: 'en.wikivoyage.org' };
-      if (url?.protocol !== 'https:' || url.hostname !== hosts[overview.project] || !url.pathname.startsWith('/wiki/')) return;
+      // Wikipedia and Wikivoyage in any language, such as fr.wikipedia.org; Wikidata has one address.
+      const hosts = { Wikidata: /^www\.wikidata\.org$/, Wikipedia: /^[a-z]{2,3}\.wikipedia\.org$/, Wikivoyage: /^[a-z]{2,3}\.wikivoyage\.org$/ };
+      if (url?.protocol !== 'https:' || !hosts[overview.project]?.test(url.hostname) || !url.pathname.startsWith('/wiki/')) return;
       const structuredData = overview.project === 'Wikidata';
       const license = structuredData
         ? externalLink('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
