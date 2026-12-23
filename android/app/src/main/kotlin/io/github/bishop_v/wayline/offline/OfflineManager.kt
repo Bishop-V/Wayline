@@ -181,8 +181,7 @@ class OfflineManager(
         try {
             val extract = orMessage {
                 pmClient.downloadExtract(archiveUrl = archiveUrl, bounds = bounds, outFile = outArchive, maxZoom = MAX_ZOOM) { done, total ->
-                    // Walking out of Wi-Fi mustn't finish the download over mobile data.
-                    if (isOnline() && !canDownloadNow()) throw WaylineException("The download stopped because Wi-Fi was lost.")
+                    stopWithoutWifi()
                     onProgress(done, total)
                 }
             }
@@ -307,7 +306,15 @@ class OfflineManager(
     /** Downloads the fonts and icons that aren't here yet. An area without them would lose its icons or part of its names. */
     private suspend fun ensureSharedAssets(paths: List<String>) = coroutineScope {
         val missing = paths.filter { !File(assetsRootDir, it).exists() }
-        for (batch in missing.chunked(6)) batch.map { path -> async { downloadAsset(path) } }.awaitAll()
+        for (batch in missing.chunked(6)) {
+            stopWithoutWifi()
+            batch.map { path -> async { downloadAsset(path) } }.awaitAll()
+        }
+    }
+
+    /** Walking out of Wi-Fi mustn't finish the download over mobile data. */
+    private fun stopWithoutWifi() {
+        if (isOnline() && !canDownloadNow()) throw WaylineException("The download stopped because Wi-Fi was lost.")
     }
 
     private suspend fun downloadAsset(path: String) {
