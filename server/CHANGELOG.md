@@ -9,9 +9,11 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Upgrade steps
 
 - **Switch the `transit` module on if your site offers transit.** The web app now asks this server for transit trips and departure boards, where it used to ask MOTIS, and the Node Transitous gateway is gone. [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the steps.
+- **Move the live feeds into `[modules.live]` if your site shows live vehicles or service alerts.** The Node poller (`npm run transit:vehicles`) and its `/api/vehicles` and `/api/transit-alerts` routes are gone, and the web app asks this server. [Live vehicles and alerts in the Rust server](../docs/migration.md#live-vehicles-and-alerts-in-the-rust-server) has the steps.
 
 ### Added
 
+- The `live` module reads GTFS-Realtime vehicle positions and service alerts from any number of agencies. `GET /api/wayline/v1/live/vehicles?bbox=` answers the vehicles in a map view, `GET /api/wayline/v1/live` sends them over a WebSocket as they are reported, along with any departure boards the app follows, and `GET /api/wayline/v1/transit/alerts` lists the alerts in force. Departure boards carry the alerts about them in `alerts`. Vehicle feeds are read only while someone is watching, and positions older than `stale_after_secs` are never shown as live. It is off until `[modules.live]` is switched on.
 - The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It follows Transitous's usage policy (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
 
 ## 0.4.0 - 2026-12-23

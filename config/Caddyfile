@@ -12,20 +12,6 @@ http://127.0.0.1:8088 {
 	header Referrer-Policy no-referrer
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 
-	handle /api/vehicles {
-		root * .data/realtime
-		rewrite * /vehicles.geojson
-		header Cache-Control "no-store"
-		file_server
-	}
-
-	handle /api/transit-alerts {
-		root * .data/realtime
-		rewrite * /alerts.json
-		header Cache-Control "no-store"
-		file_server
-	}
-
 	# The Wayline server (wayline serve). The app asks it first for weather, air quality and the
 	# Wikimedia sign-in, and falls back to the older routes below while it isn't running.
 	@wayline path /api/wayline/* /.well-known/wayline-server

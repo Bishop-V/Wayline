@@ -22,6 +22,9 @@ export type TripStop = components['schemas']['TripStop'];
 export type Departure = components['schemas']['Departure'];
 export type DepartureBoard = components['schemas']['DeparturesResponse'];
 export type ServiceKind = components['schemas']['TransitMode'];
+export type LiveVehiclesInView = components['schemas']['VehiclesInView'];
+export type LiveRequest = components['schemas']['LiveRequest'];
+export type LiveMessage = components['schemas']['LiveMessage'];
 export type RouteRequestBody = components['schemas']['RouteRequest'];
 export type NavigationRoutes = components['schemas']['NavigationRoutes'];
 export type IsochroneRequestBody = components['schemas']['IsochroneRequest'];
@@ -231,6 +234,17 @@ export const serverTrips = (server: string | URL, body: TripRequestBody, options
 export const serverDepartures = (server: string | URL,
   query: { stop?: readonly string[]; lat?: string; lon?: string; kind?: ServiceKind; window?: string }, options?: Options) =>
   getJson(server, '/api/wayline/v1/transit/departures', { ...options, query });
+
+/** The live vehicles in a view (west,south,east,north) right now, from `/live/vehicles`. */
+export const serverVehicles = (server: string | URL, query: { bbox: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/live/vehicles', { ...options, query });
+
+/** The address of a server's live connection, `/live`. */
+export function liveAddress(server: string | URL) {
+  const url = buildUrl(server, '/api/wayline/v1/live', {});
+  url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+  return url;
+}
 
 /** Which reviewers are accounts on this server showing a picture with their reviews, from `/reviewers/pictures`. */
 export const serverReviewerPictures = (server: string | URL, kids: string[], options?: Options) =>

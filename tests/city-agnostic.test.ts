@@ -279,7 +279,6 @@ test('a station page in any city groups its lines by kind, with tabs and platfor
   const [bus24, bus7] = [departure('bus', '24', 4), departure('bus', '7', 9)];
   const ferry = departure('ferry', 'River bus', 12);
   routes.push([boardPath, boardOf([bus24, rail, bus7, ferry], [['rail', [rail]], ['bus', [bus7, bus24]], ['ferry', [ferry]]])]);
-  routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
   const station = { id: 'interchange', name: 'Riverside Interchange', point: london, kind: 'station', stopIds: ['uk_interchange'] };
   const time = (start: string, _end?: string, className = '') => {
     const element = document.createElement('time');
@@ -321,7 +320,6 @@ test('a station page in any city groups its lines by kind, with tabs and platfor
 
 test('a station with one kind of service gets no tabs', async () => {
   routes.push([boardPath, boardOf([departure('bus', '3', 2, { real_time: true })])]);
-  routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
   const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
   const board = departureBoard.stationDepartures({ id: 'stop', name: 'Main St', point: seattle, kind: 'bus_stop' }, time, () => () => {});
   document.body.append(board.summary, board.panel);
@@ -334,7 +332,6 @@ test('a busy stop still shows a rarer kind of service, with its own tab and depa
   const buses = Array.from({ length: 40 }, (_, index) => departure('bus', String(index % 2 ? 9 : 14), index * 2 + 1));
   const train = departure('rail', 'X', 95);
   routes.push([boardPath, boardOf([...buses, train], [['rail', [train]], ['bus', buses.slice(0, 2)]])]);
-  routes.push([/GET .*\/api\/transit-alerts/, () => Response.json({ fetchedAt: Date.now(), alerts: [] })]);
   const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
   const board = departureBoard.stationDepartures(
     { id: 'square', name: 'Harbour Square', point: vancouver, kind: 'bus_station', stopIds: ['ca_square'] }, time, () => () => {});

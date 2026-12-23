@@ -201,7 +201,7 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 
 - **Valhalla:** rebuild with `VALHALLA_REBUILD=True` every week or two for fresh OpenStreetMap edits. Expect Valhalla to stop serving while it rebuilds, so routes fall back to MOTIS and the Start button is hidden until it finishes.
 - **Place catalog:** run `npm run data:prepare -- --pois` after refreshing the extract, then `npm run build`.
-- **Live vehicles:** `npm run transit:vehicles` is unchanged.
+- **Live vehicles:** `npm run transit:vehicles` is unchanged. Later versions read live feeds in the Rust server; see [Live vehicles and alerts in the Rust server](#live-vehicles-and-alerts-in-the-rust-server).
 
 ## Rolling back
 
@@ -248,6 +248,37 @@ curl -s http://127.0.0.1:8100/api/wayline/v1/trips -H 'content-type: application
 ```
 
 It should answer with `"answered_by":"local"` and a list of trips. Other settings are in [transit](transit.md#trip-planning).
+
+## Live vehicles and alerts in the Rust server
+
+Live vehicles and service alerts come from the Wayline server's `live` module, and the Node poller (`npm run transit:vehicles`) is gone, with the files it wrote and the `/api/vehicles` and `/api/transit-alerts` routes. The feeds' addresses moved from `transit` in `config/region.json` to the server's settings.
+
+1. Add the agency's feeds to `wayline.toml`. For Calgary, the region this repository comes with:
+
+   ```toml
+   [modules.live]
+   enabled = true
+
+   [modules.live.feeds.calgary]
+   name = "City of Calgary"
+   website = "https://data.calgary.ca/d/am7c-qe3u"
+   vehicles = "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream"
+   alerts = "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
+   versioned_route_ids = true
+   ```
+
+   On NixOS, add `"live"` to `services.wayline.roles` and put the feeds in `services.wayline.settings.modules.live.feeds.calgary`. The section's name has to be the timetable's name in MOTIS. Every setting is in [transit](transit.md#live-vehicles-and-service-alerts).
+2. Restart `wayline`.
+3. Stop the poller's service and remove the `/api/vehicles` and `/api/transit-alerts` blocks from Caddy. `.data/realtime` can be deleted. Caddy passes WebSockets on without any setting; another proxy in front may need them allowed for `/api/wayline/v1/live`.
+
+**Check** (use a box around your area: west, south, east, north):
+
+```sh
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/live/vehicles?bbox=-114.4,50.8,-113.8,51.3' | head -c 600
+curl -s http://127.0.0.1:8100/api/wayline/v1/transit/alerts | head -c 300
+```
+
+The feed should say `"stale":false` with vehicles after it while service is running. If it stays stale, `journalctl -u wayline | grep wayline::live` says why.
 
 ## Adding accounts
 
@@ -813,7 +844,7 @@ Before you start:
    ```
 
    If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running.
-4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla`, the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`), `/api/vehicles` and `/api/transit-alerts`. Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
+4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla` and the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`). Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
 
    ```caddy
    {
@@ -836,8 +867,6 @@ Before you start:
    		uri strip_prefix /wayline
    		reverse_proxy 127.0.0.1:8097
    	}
-
-   	# /wayline/api/vehicles and /wayline/api/transit-alerts as in config/Caddyfile, with `root` set to the old site's .data/realtime
 
    	handle {
    		reverse_proxy 127.0.0.1:8100 {

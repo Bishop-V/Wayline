@@ -12,7 +12,8 @@ const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
 // The Wayline server (`wayline serve`), for the parts of the site it already answers.
 const wayline = process.env.WAYLINE_SERVER || 'http://127.0.0.1:8100';
 const api = {
-  '/api/wayline/': { target: wayline, changeOrigin: true },
+  // `ws` for the live connection, /api/wayline/v1/live.
+  '/api/wayline/': { target: wayline, changeOrigin: true, ws: true },
   '/.well-known/wayline-server': { target: wayline, changeOrigin: true },
   '^/api/valhalla/(route|status|isochrone)$': {
     target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),
@@ -32,22 +33,6 @@ const api = {
     },
   },
 };
-
-function transitSnapshots(server) {
-  server.middlewares.use(async (request, response, next) => {
-    const vehicles = request.url === '/api/vehicles';
-    if ((!vehicles && request.url !== '/api/transit-alerts') || request.method !== 'GET') { next(); return; }
-    response.setHeader('Cache-Control', 'no-store');
-    try {
-      const data = await readFile(vehicles ? '.data/realtime/vehicles.geojson' : '.data/realtime/alerts.json');
-      response.setHeader('Content-Type', vehicles ? 'application/geo+json' : 'application/json');
-      response.end(data);
-    } catch {
-      response.statusCode = 404;
-      response.end();
-    }
-  });
-}
 
 /** Serves /api/account/* from the same process as the dev or preview server, with its own SQLite file. */
 function accountRoutes(env, dev) {
@@ -135,7 +120,6 @@ export default defineConfig(async ({ command, mode }) => {
           }
         },
       },
-      { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
       { name: 'wayline-weather', configureServer: weatherForecast, configurePreviewServer: weatherForecast },
       { name: 'wayline-geocoder', configureServer: geocoderRoute, configurePreviewServer: geocoderRoute },
       { name: 'wayline-accounts', configureServer: accountRoutes(env, true), configurePreviewServer: accountRoutes(env, false) },
