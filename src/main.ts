@@ -62,18 +62,20 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
+import { creditButton } from './credit-button';
 import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
 import {
-  noteReviewChange, originalReviewUrl, placeRatings, placeReviews, reviewLicenses, reviewPlaceUrl, reviewSummary, sortReviews,
+  noteReviewChange, placeRatings, placeReviews, reviewPlaceUrl, reviewSummary, sortReviews,
   withRecentChanges,
 } from './reviews';
 import type { Review } from './reviews';
+import { ratingStars, reviewItem } from './review-item';
 import {
-  maximumOpinion, newReview, placeSubject, reviewDeletion, reviewEdit, reviewerPage, signPayload, submitReview,
+  maximumOpinion, newReview, placeSubject, reviewDeletion, reviewEdit, signPayload, submitReview,
 } from './mangrove';
 import type { ReviewDraft } from './mangrove';
 import { forgetReviewKeys, ownReviewers, signingKey } from './review-key';
@@ -87,7 +89,7 @@ import { createRouteStops, maxDestinations } from './route-stops';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
-import { areaForecast, weatherCell } from './weather';
+import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 declare global {
   interface Window {
@@ -159,6 +161,9 @@ const searchDropdown = byId('search-dropdown');
 const liveSearch = byId('live-search');
 const liveSearchMatches = byId('live-search-matches');
 const liveSearchCredit = byId('live-search-credit');
+const areaWeatherCredit = creditButton(byId('area-weather-credit'), weatherCreditLabel);
+areaWeatherCredit.hidden = true;
+byId('area-weather-icon').parentElement?.append(areaWeatherCredit);
 const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
@@ -618,17 +623,16 @@ function refreshAreaWeather() {
   weatherRequest = request;
   const temperature = byId('area-weather-temperature');
   const condition = byId('area-weather-condition');
-  const credit = byId('area-weather-credit');
   temperature.textContent = '';
   condition.textContent = 'Loading weather…';
-  credit.hidden = true;
+  areaWeatherCredit.hidden = true;
   byId('area-weather-icon').replaceChildren(icon('cloud'));
   void areaForecast(cell).then((forecast) => {
     if (weatherRequest !== request) return;
     request.until = Date.now() + 15 * 60_000;
     temperature.textContent = forecast.temperature + '°C';
     condition.textContent = forecast.label;
-    credit.hidden = false;
+    areaWeatherCredit.hidden = false;
     byId('area-weather-icon').replaceChildren(icon(forecast.icon));
   }).catch(() => {
     if (weatherRequest === request) condition.textContent = 'Weather unavailable';
@@ -1603,16 +1607,8 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     const average = element('strong', 'detail-review-average', new Intl.NumberFormat(undefined, {
       minimumFractionDigits: 1, maximumFractionDigits: 1,
     }).format(summary.average));
-    const stars = element('div', 'detail-review-stars');
-    stars.setAttribute('aria-hidden', 'true');
-    const filled = Math.round(summary.average);
-    for (let value = 1; value <= 5; value++) {
-      const star = icon('star');
-      if (value <= filled) star.classList.add('is-filled');
-      stars.append(star);
-    }
     const totalLabel = `(${summary.count.toLocaleString()} ${summary.count === 1 ? 'review' : 'reviews'})`;
-    score.append(average, stars, element('span', 'detail-review-count', totalLabel));
+    score.append(average, ratingStars(summary.average), element('span', 'detail-review-count', totalLabel));
     const bars = element('ol', 'detail-review-bars');
     bars.setAttribute('aria-label', 'Rating breakdown');
     for (const bucket of summary.buckets) {
@@ -1639,39 +1635,9 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
   const renderItems = (order: ReviewSort) => {
     currentOrder = order;
     list.replaceChildren(...sortReviews(reviews, order).map((review) => {
-      const item = element('li');
-      const name = review.nickname || 'Mangrove reviewer';
-      const author = element('strong');
-      // Names link to the reviewer's page on Mangrove, which lists everything the same key signed.
       const version = review.kid ? pictures.get(review.kid) : undefined;
-      if (review.kid && version !== undefined) {
-        const picture = element('img', 'detail-review-picture');
-        picture.src = reviewerPictureAddress(thisSite(), review.kid, version);
-        picture.alt = '';
-        picture.width = 24;
-        picture.height = 24;
-        picture.loading = 'lazy';
-        author.append(picture);
-      }
-      author.append(review.kid ? externalLink(name, reviewerPage(review.kid)) : name);
-      const byline = element('div', 'detail-review-byline');
-      byline.append(author);
-      if (review.rating !== undefined) {
-        const rating = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(review.rating / 20);
-        byline.append(element('span', '', rating + ' / 5'));
-      }
-      item.append(byline);
-      if (review.opinion) item.append(element('p', 'detail-review-opinion', review.opinion));
-      const credit = element('div', 'detail-review-credit');
-      if (review.issued) {
-        const date = new Date(review.issued * 1000);
-        const stamp = element('time', '', date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }));
-        stamp.dateTime = date.toISOString();
-        credit.append(stamp, ' · ');
-      }
-      const license = reviewLicenses[review.license];
-      credit.append(externalLink('Original on Mangrove', originalReviewUrl(review.signature)), ' · ', externalLink(license.name, license.url));
-      item.append(credit);
+      const item = reviewItem(review, review.kid && version !== undefined
+        ? reviewerPictureAddress(thisSite(), review.kid, version) : undefined);
       const key = review.kid ? own.get(review.kid) : undefined;
       if (account && key) {
         const mine = element('div', 'detail-review-own');
