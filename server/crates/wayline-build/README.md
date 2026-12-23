@@ -103,6 +103,7 @@ areas = ["osm:relation:62422"]
 ```
 
 - **Map.** `pmtiles extract` cuts the area's outline out of the `basemap` stage's archive, up to `max_zoom`.
+- **Fonts and icons.** What the `map-assets` stage downloaded, as one archive that all the packs share.
 - **Places.** The rows of `places.sqlite` whose point is inside the outline, in the same tables, with a text index added. [What a pack holds](../wayline-packs/README.md#what-a-pack-holds) describes the file.
 - **Names from contents.** Each file is named after its SHA-256, and the same data always makes the same file, so an area that didn't change keeps its files and its version.
 

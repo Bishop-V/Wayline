@@ -1629,7 +1629,7 @@ export interface components {
          * @description What a part of a pack holds. More kinds may be added.
          * @enum {string}
          */
-        PackPartKind: "map" | "places";
+        PackPartKind: "map" | "map-assets" | "places";
         /** @description One pack in the list. */
         PackSummary: {
             /** @description West, south, east and north edges in degrees. */

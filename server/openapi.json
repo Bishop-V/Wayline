@@ -4575,6 +4575,7 @@
         "description": "What a part of a pack holds. More kinds may be added.",
         "enum": [
           "map",
+          "map-assets",
           "places"
         ]
       },

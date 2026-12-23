@@ -77,6 +77,9 @@ pub struct PackPart {
 pub enum PackPartKind {
     /// The map's tiles, a PMTiles archive.
     Map,
+    /// The fonts and icons the map's labels are drawn with, a compressed tar archive. Every pack
+    /// of a server names the same file.
+    MapAssets,
     /// Places, areas and addresses to search and open, a SQLite database.
     Places,
 }

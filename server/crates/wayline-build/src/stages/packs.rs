@@ -24,7 +24,7 @@ use wayline_model::{Coverage, CoverageType, PackManifest, PackPart, PackPartKind
 use wayline_packs::{CATALOG_FILE, Catalog, FILES_FOLDER, PACK_FORMAT, PACKS_FOLDER};
 
 use super::{
-    BASEMAP_FOLDER, PLACE_STORE_FILE,
+    BASEMAP_FOLDER, FONTS_FOLDER, PLACE_STORE_FILE, SPRITES_FOLDER,
     admin_areas::AREAS_FILE,
     area_set::Areas,
     basemap::{cut_archive, write_region},
@@ -38,7 +38,8 @@ use crate::{
     tiles::{read_pmtiles_header, read_pmtiles_metadata, simplify},
 };
 
-/// The settings the packs were cut with, in the work folder.
+/// The settings the packs were cut with, and the size of each font and icon file, in the work
+/// folder.
 const REQUEST_FILE: &str = "packs.json";
 /// How far, in degrees, an area may reach past the pack and still keep its outline.
 const EDGE: f64 = 0.01;
@@ -96,7 +97,16 @@ impl Stage for Packs {
 
     fn prepare(&self, context: &Context) -> anyhow::Result<()> {
         let path = context.work_file(REQUEST_FILE);
-        let text = serde_json::to_vec_pretty(&self.plan)?;
+        // The fonts and icons are hundreds of small files that change only together, so their
+        // names and sizes stand in for them here.
+        let assets: BTreeMap<String, u64> = asset_files(context)?
+            .into_iter()
+            .map(|(name, path)| Ok((name, fs::metadata(path)?.len())))
+            .collect::<anyhow::Result<_>>()?;
+        let text = serde_json::to_vec_pretty(&serde_json::json!({
+            "plan": self.plan,
+            "assets": assets,
+        }))?;
         // Written only when it changes, so its hash is read again only then.
         if fs::read(&path).ok().as_deref() != Some(text.as_slice()) {
             fs::create_dir_all(&context.work)?;
@@ -132,7 +142,14 @@ impl Stage for Packs {
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let areas = Areas::read(&context.work_file(AREAS_FILE))?;
+        let assets = asset_files(context)?;
+        if assets.is_empty() {
+            tracing::warn!(
+                "the map's fonts aren't in the data folder, so the packs' maps have no labels; let the map-assets stage run"
+            );
+        }
         let sources = Sources {
+            assets,
             store: context.work_file(PLACE_STORE_FILE),
             basemap: self.basemap(context),
             places_date: extract_date(&context.extract)?,
@@ -181,6 +198,8 @@ impl Stage for Packs {
 
 /// What every pack is cut from.
 struct Sources {
+    /// The fonts and icons, by their name inside the archive.
+    assets: BTreeMap<String, PathBuf>,
     store: PathBuf,
     basemap: PathBuf,
     places_date: Option<String>,
@@ -289,10 +308,11 @@ fn make_pack(
     files: &Path,
 ) -> anyhow::Result<PackManifest> {
     let outline = Outline::of(plan, areas)?;
-    let parts = vec![
-        map_part(plan, &outline, sources, files)?,
-        places_part(&outline, sources, files)?,
-    ];
+    let mut parts = vec![map_part(plan, &outline, sources, files)?];
+    if !sources.assets.is_empty() {
+        parts.push(assets_part(sources, files)?);
+    }
+    parts.push(places_part(&outline, sources, files)?);
     let mut names = String::new();
     for part in &parts {
         names.push_str(&part.sha256);
@@ -380,6 +400,54 @@ fn map_part(
     }
     let mut made = name_by_contents(PackPartKind::Map, &part, files, "pmtiles")?;
     made.data_date.clone_from(&sources.map_date);
+    Ok(made)
+}
+
+/// The map's fonts and icons, by the name each has in a pack: `fonts/<stack>/<range>.pbf` and
+/// `sprites/<name>`, as the web app's map files are laid out.
+fn asset_files(context: &Context) -> anyhow::Result<BTreeMap<String, PathBuf>> {
+    fn add(folder: &Path, name: &str, files: &mut BTreeMap<String, PathBuf>) -> anyhow::Result<()> {
+        if !folder.is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let inside = format!("{name}/{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                add(&entry.path(), &inside, files)?;
+            } else {
+                files.insert(inside, entry.path());
+            }
+        }
+        Ok(())
+    }
+    let mut files = BTreeMap::new();
+    add(&context.work_file(FONTS_FOLDER), "fonts", &mut files)?;
+    add(&context.work_file(SPRITES_FOLDER), "sprites", &mut files)?;
+    Ok(files)
+}
+
+/// Every pack has the same fonts and icons, so they are the same file, downloaded once.
+fn assets_part(sources: &Sources, files: &Path) -> anyhow::Result<PackPart> {
+    let packed = files.join("assets.part.gz");
+    let _cleanup = RemoveFileOnDrop::new(packed.clone());
+    let encoder =
+        flate2::write::GzEncoder::new(fs::File::create(&packed)?, flate2::Compression::best());
+    let mut archive = tar::Builder::new(encoder);
+    let mut unpacked = 0;
+    for (name, path) in &sources.assets {
+        let contents = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        unpacked += contents.len() as u64;
+        // No times or owners, so the same files always make the same archive.
+        let mut header = tar::Header::new_ustar();
+        header.set_size(contents.len() as u64);
+        header.set_mode(0o644);
+        header.set_mtime(0);
+        archive.append_data(&mut header, name, contents.as_slice())?;
+    }
+    archive.into_inner()?.finish()?.sync_all()?;
+    let mut made = name_by_contents(PackPartKind::MapAssets, &packed, files, "tar.gz")?;
+    made.unpacked_bytes = Some(unpacked);
     Ok(made)
 }
 

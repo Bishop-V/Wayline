@@ -258,6 +258,14 @@ fn packs_hold_their_own_area_and_keep_files_that_did_not_change() {
         },
     )
     .expect("a basemap");
+    for (name, contents) in [
+        ("site/maps/fonts/Noto Sans Regular/0-255.pbf", "letters"),
+        ("site/maps/sprites/light.png", "icons"),
+    ] {
+        let path = context.work_file(name);
+        fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
+        fs::write(path, contents).expect("a font or icon");
+    }
     let packs = Packs::new(plan(&[
         ("nairobi", "Nairobi", area("osm:way:1001")),
         ("bern", "Bern", area("osm:way:2001")),
@@ -277,7 +285,29 @@ fn packs_hold_their_own_area_and_keep_files_that_did_not_change() {
     let names: Vec<_> = first.packs.iter().map(|pack| &pack.pack.name).collect();
     assert_eq!(names, ["Bern", "Nairobi"]);
     let bern = &first.packs[0];
-    assert_eq!(bern.pack.offers, [PackPartKind::Map, PackPartKind::Places]);
+    assert_eq!(
+        bern.pack.offers,
+        [
+            PackPartKind::Map,
+            PackPartKind::MapAssets,
+            PackPartKind::Places
+        ]
+    );
+    let assets = &bern.parts[1];
+    assert_eq!(assets, &first.packs[1].parts[1], "one file for every pack");
+    let file = fs::File::open(context.work_file("packs/files").join(&assets.file)).expect("it");
+    let names: Vec<String> = tar::Archive::new(flate2::read::GzDecoder::new(file))
+        .entries()
+        .expect("an archive")
+        .map(|entry| {
+            let entry = entry.expect("a file");
+            entry.path().expect("a name").display().to_string()
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["fonts/Noto Sans Regular/0-255.pbf", "sprites/light.png"]
+    );
     assert_eq!(bern.coverage.coordinates[0][0].len(), 5, "a closed square");
     assert_eq!(bern.parts[0].data_date.as_deref(), Some("2026-12-01"));
     assert_eq!(
@@ -339,8 +369,8 @@ fn packs_hold_their_own_area_and_keep_files_that_did_not_change() {
     let second = catalog(&context.work);
     assert_eq!(second.packs[1].parts, first.packs[1].parts);
     assert_eq!(second.packs[1].pack.version, first.packs[1].pack.version);
-    assert_eq!(second.packs[0].parts[0], first.packs[0].parts[0]);
-    assert_ne!(second.packs[0].parts[1].file, first.packs[0].parts[1].file);
+    assert_eq!(second.packs[0].parts[..2], first.packs[0].parts[..2]);
+    assert_ne!(second.packs[0].parts[2].file, first.packs[0].parts[2].file);
     assert_ne!(second.packs[0].pack.version, first.packs[0].pack.version);
 
     // Only the files the packs name are kept, with nothing left over from making them.

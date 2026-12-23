@@ -16,6 +16,7 @@ A file is named after its contents. When a pack changes, the parts that came out
 | Part | File | Contents |
 | --- | --- | --- |
 | `map` | `<sha256>.pmtiles` | The basemap's tiles for the area, as a [PMTiles](https://docs.protomaps.com/pmtiles/) archive |
+| `map-assets` | `<sha256>.tar.gz` | The fonts and icons the map is drawn with (`fonts/<stack>/<range>.pbf`, `sprites/<name>`). Every pack of a server names the same file, so it is downloaded once |
 | `places` | `<sha256>.sqlite.gz` | A gzipped SQLite database of the area's places, administrative areas and addresses |
 
 The database has the same tables as the server's place store ([`wayline-places`](../wayline-places/README.md), `STORE_SCHEMA`), with only the area's rows, and two more for searching:
