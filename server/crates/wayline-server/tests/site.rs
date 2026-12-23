@@ -13,7 +13,7 @@ use axum::{
 };
 use common::{get_path, send, server};
 use wayline_kit::WebSettings;
-use wayline_server::with_site;
+use wayline_server::{ClientIds, with_site};
 
 /// A small built web app: pages, a hashed script, a map archive and a font.
 fn built_app(name: &str) -> PathBuf {
@@ -56,7 +56,7 @@ async fn site(name: &str, base_path: &str) -> Router {
         base_path: base_path.to_owned(),
         ..WebSettings::default()
     };
-    with_site(api, &web, None).expect("a built app")
+    with_site(api, &web, None, &ClientIds::default()).expect("a built app")
 }
 
 async fn body(response: Response) -> Vec<u8> {
@@ -249,7 +249,7 @@ async fn files_from_the_current_data_release_come_first() {
         base_path: "/".to_owned(),
         ..WebSettings::default()
     };
-    let router = with_site(api, &web, Some(&data)).expect("a built app");
+    let router = with_site(api, &web, Some(&data), &ClientIds::default()).expect("a built app");
     let roads = get_path(&router, "/maps/main-roads.pmtiles").await;
     assert_eq!(body(roads).await, b"from the data release");
     // Anything the release doesn't have comes from the web app.
@@ -277,7 +277,7 @@ async fn fallback_folders_fill_in_what_the_app_and_the_release_lack() {
         base_path: "/".to_owned(),
         fallback: vec![old.display().to_string()],
     };
-    let router = with_site(api, &web, None).expect("a built app");
+    let router = with_site(api, &web, None, &ClientIds::default()).expect("a built app");
     let places = get_path(&router, "/maps/places.json").await;
     assert_eq!(places.status(), StatusCode::OK);
     assert_eq!(body(places).await, b"[]");
@@ -303,7 +303,7 @@ async fn a_missing_fallback_folder_is_refused_at_start() {
         base_path: "/".to_owned(),
         fallback: vec!["/nowhere/wayline-old-maps".to_owned()],
     };
-    let error = with_site(api, &web, None)
+    let error = with_site(api, &web, None, &ClientIds::default())
         .map(|_| ())
         .expect_err("no such folder");
     assert!(error.to_string().contains("web.fallback"), "{error}");
@@ -320,8 +320,54 @@ async fn a_folder_without_the_app_is_refused_at_start() {
         base_path: "/".to_owned(),
         ..WebSettings::default()
     };
-    let error = with_site(api, &web, None)
+    let error = with_site(api, &web, None, &ClientIds::default())
         .map(|_| ())
         .expect_err("no index.html");
     assert!(error.to_string().contains("index.html"), "{error}");
+}
+
+#[tokio::test]
+async fn pages_carry_the_sites_client_ids_for_a_browser_only() {
+    let (api, _) = server("[modules.probe]\n").await;
+    let root = built_app("client-ids");
+    let built = "<!doctype html><head><title>Wayline</title></head><body></body>";
+    for page in ["index.html", "osm-login.html"] {
+        fs::write(root.join(page), built).expect("a page");
+    }
+    let web = WebSettings {
+        root: root.display().to_string(),
+        ..WebSettings::default()
+    };
+    let ids = ClientIds {
+        osm: "map-app".to_owned(),
+        wikimedia: String::new(),
+    };
+    let router = with_site(api, &web, None, &ids).expect("a built app");
+    let ask = |path: &str, accept: &str, known: &str| {
+        Request::get(path)
+            .header(header::ACCEPT, accept)
+            .header(header::IF_NONE_MATCH, known)
+            .body(Body::empty())
+            .expect("a request")
+    };
+    let browser = "text/html,application/xhtml+xml,*/*;q=0.8";
+    let tag = "<meta name=\"wayline-osm-client-id\" content=\"map-app\"></head>";
+    for path in ["/", "/index.html", "/osm-login.html", "/place/somewhere"] {
+        let page = send(&router, ask(path, browser, "")).await;
+        assert_eq!(page.status(), StatusCode::OK, "{path}");
+        assert_eq!(header_of(&page, header::CACHE_CONTROL), "no-cache");
+        assert!(header_of(&page, header::VARY).contains("accept,"), "{path}");
+        let etag = header_of(&page, header::ETAG).to_owned();
+        let html = String::from_utf8(body(page).await).expect("text");
+        assert!(html.contains(tag), "{path}: {html}");
+        assert!(!html.contains("wikimedia"), "{path}");
+        let again = send(&router, ask(path, browser, &etag)).await;
+        assert_eq!(again.status(), StatusCode::NOT_MODIFIED, "{path}");
+        // The offline download checks each file against the hash it was built with.
+        let file = send(&router, ask(path, "*/*", "")).await;
+        assert_eq!(body(file).await, built.as_bytes(), "{path}");
+    }
+    let other = send(&router, ask("/embed.html", browser, "")).await;
+    let html = String::from_utf8(body(other).await).expect("text");
+    assert!(!html.contains("client-id"));
 }

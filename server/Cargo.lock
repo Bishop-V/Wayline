@@ -3602,7 +3602,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-accounts"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3628,7 +3628,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-build"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3658,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-context"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-kit"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3690,7 +3690,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-live"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3710,7 +3710,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-model"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3737,7 +3737,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-places"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3759,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-routing"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3774,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-search"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3791,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-server"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3824,7 +3824,7 @@ dependencies = [
 
 [[package]]
 name = "wayline-transit"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4082,7 +4082,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "semver",
  "serde",

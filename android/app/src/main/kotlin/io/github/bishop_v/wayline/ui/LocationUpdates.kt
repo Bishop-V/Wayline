@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import io.github.bishop_v.wayline.core.LocationFix
 import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.NavigationCore
 
 /**
  * Follows the device's position with Android's own location service, without Google Play Services,
@@ -37,8 +38,14 @@ fun LocationUpdates(
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 val current = best
-                // Keep a coarse network fix from replacing a recent, more precise GPS one.
-                if (current == null || location.accuracy <= current.accuracy || location.time - current.time > 20_000) {
+                if (current == null || NavigationCore.replacesFix(
+                        sameSource = location.provider == current.provider,
+                        accuracy = location.accuracy.toDouble(),
+                        currentAccuracy = current.accuracy.toDouble(),
+                        gapMs = location.time - current.time,
+                        navigating = navigationMode,
+                    )
+                ) {
                     best = location
                     val point = LonLat(location.longitude, location.latitude)
                     latest.value(point)

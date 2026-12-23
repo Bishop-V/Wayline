@@ -68,12 +68,15 @@ class HomeSheetTest {
             hasPlace = true,
             hasDirections = true,
             accountOpen = true,
+            offlineAreasOpen = true,
         )
         assertFalse(stacked.showsTabSheet)
         assertFalse(stacked.showsBottomBar)
         assertTrue(stacked.canGoBack)
 
-        val r1 = stacked.back()
+        val r0 = stacked.back()
+        assertEquals(HomeBackAction.CLOSE_OFFLINE_AREAS, r0.action)
+        val r1 = r0.state.back()
         assertEquals(HomeBackAction.CLOSE_ACCOUNT, r1.action)
         val r2 = r1.state.back()
         assertEquals(HomeBackAction.CLOSE_SEARCH, r2.action)

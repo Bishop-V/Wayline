@@ -95,8 +95,9 @@ struct DraggableHomeSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(handleLabel)
-            .gesture(
-                DragGesture(minimumDistance: 6)
+            // Before the button's own tap. Measured on the screen, since the handle moves along with the finger.
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .global)
                     .updating($dragTranslation) { value, state, _ in
                         state = value.translation.height
                     }
@@ -141,7 +142,7 @@ struct DraggableHomeSheet: View {
             if detent != .small {
                 CategoryChips(activeCategoryId: activeCategoryId, onSelect: onSelectCategory)
                     .padding(.top, 6)
-                Text("Notable places nearby")
+                Text("Places nearby")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(WaylineColors.onSurfaceVariant)
                     .padding(.horizontal, 20)
@@ -234,6 +235,8 @@ struct DraggableHomeSheet: View {
 struct AccountInfoSheet: View {
     let serverUrl: String
     let regionName: String
+    let offlineAreaCount: Int
+    let onOpenOfflineAreas: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -247,6 +250,29 @@ struct AccountInfoSheet: View {
                 Section("Region") {
                     Text(regionName)
                         .font(.body)
+                }
+                Section {
+                    Button(action: onOpenOfflineAreas) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Offline areas")
+                                    .foregroundStyle(WaylineColors.onSurface)
+                                Text(
+                                    offlineAreaCount == 0
+                                        ? "Download an area to browse and search offline"
+                                        : offlineAreaCount == 1
+                                            ? "1 area downloaded"
+                                            : "\(offlineAreaCount) areas downloaded"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(WaylineColors.onSurfaceVariant)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(WaylineColors.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             .navigationTitle("Account and settings")

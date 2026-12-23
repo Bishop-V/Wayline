@@ -100,6 +100,26 @@ pub struct StoredDevice {
     pub expires_at: i64,
 }
 
+/// One synced item, encrypted on the device, as the server last received it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredSyncItem {
+    /// The device's id for the item.
+    pub item: String,
+    /// Where its newest change sits in the account's change log.
+    pub seq: i64,
+    /// The encrypted item, base64url, or `None` once removed.
+    pub data: Option<String>,
+}
+
+/// What came of storing synced changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncStored {
+    /// Stored; the newest point in the account's change log.
+    Latest(i64),
+    /// Refused, because the account would hold more than the limit of items.
+    Full,
+}
+
 /// What came of linking an OpenStreetMap account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkOutcome {
@@ -305,6 +325,30 @@ pub trait AccountStore: Send + Sync + 'static {
     /// The account's devices, newest first.
     fn devices(&self, id: AccountId)
     -> impl Future<Output = StoreResult<Vec<StoredDevice>>> + Send;
+    /// The account's sync key, made from `fresh` if it has none yet.
+    fn sync_key(
+        &self,
+        id: AccountId,
+        fresh: &str,
+        now: i64,
+    ) -> impl Future<Output = StoreResult<String>> + Send;
+    /// The account's items whose newest change came after `since`, oldest first, at most `limit`,
+    /// and the newest point in its change log.
+    fn sync_changes(
+        &self,
+        id: AccountId,
+        since: i64,
+        limit: i64,
+    ) -> impl Future<Output = StoreResult<(Vec<StoredSyncItem>, i64)>> + Send;
+    /// Stores changes in order, each at the next point in the account's change log, unless the
+    /// account would then hold more than `max_items` items.
+    fn put_sync_changes(
+        &self,
+        id: AccountId,
+        changes: &[(String, Option<String>)],
+        max_items: i64,
+        now: i64,
+    ) -> impl Future<Output = StoreResult<SyncStored>> + Send;
     /// Ends the account's device whose token hash starts with `prefix`. False when it has none.
     fn end_device(
         &self,
@@ -399,10 +443,35 @@ const MIGRATIONS: &[Migration] = &[
         statements: &["ALTER TABLE sessions ADD COLUMN device TEXT"],
         record: "PRAGMA user_version = 5",
     },
+    Migration {
+        version: 6,
+        // Synced saved places and lists. The device encrypts each item before it leaves it, and
+        // names it with an id it derives from the key, so the server holds only ciphertext. The
+        // key is kept here so a new device gets the lists back after sign-in. A removed item
+        // stays as a row with no data, so other devices learn it was removed. All of it goes with
+        // the account.
+        statements: &[
+            "CREATE TABLE IF NOT EXISTS sync_keys (
+        account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    )",
+            "CREATE TABLE IF NOT EXISTS sync_items (
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        item TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        data TEXT,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, item)
+    )",
+            "CREATE INDEX IF NOT EXISTS sync_items_by_seq ON sync_items(account_id, seq)",
+        ],
+        record: "PRAGMA user_version = 6",
+    },
 ];
 
 /// The schema version this program writes: the last step's.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 /// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
 /// from the start, so two servers starting at once take turns. Refuses a file made by a newer
@@ -1023,6 +1092,109 @@ impl AccountStore for SqliteStore {
                 })
             })
             .collect::<Result<_, sqlx::Error>>()?)
+    }
+
+    async fn sync_key(&self, id: AccountId, fresh: &str, now: i64) -> StoreResult<String> {
+        // Two devices asking at once both get the first key stored.
+        sqlx::query(
+            "INSERT OR IGNORE INTO sync_keys (account_id, key, created_at) VALUES (?, ?, ?)",
+        )
+        .bind(id)
+        .bind(fresh)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(
+            sqlx::query_scalar("SELECT key FROM sync_keys WHERE account_id = ?")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
+    async fn sync_changes(
+        &self,
+        id: AccountId,
+        since: i64,
+        limit: i64,
+    ) -> StoreResult<(Vec<StoredSyncItem>, i64)> {
+        let rows = sqlx::query(
+            "SELECT item, seq, data FROM sync_items WHERE account_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+        )
+        .bind(id)
+        .bind(since)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        let items = rows
+            .iter()
+            .map(|row| {
+                Ok(StoredSyncItem {
+                    item: row.try_get("item")?,
+                    seq: row.try_get("seq")?,
+                    data: row.try_get("data")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        let latest: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) FROM sync_items WHERE account_id = ?")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok((items, latest))
+    }
+
+    async fn put_sync_changes(
+        &self,
+        id: AccountId,
+        changes: &[(String, Option<String>)],
+        max_items: i64,
+        now: i64,
+    ) -> StoreResult<SyncStored> {
+        // One transaction that holds the write lock from the start, so two devices sending at
+        // once get points in the change log one after the other.
+        let mut connection = self.pool.acquire().await?;
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *connection)
+            .await?;
+        let result = async {
+            let mut seq: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(seq), 0) FROM sync_items WHERE account_id = ?",
+            )
+            .bind(id)
+            .fetch_one(&mut *connection)
+            .await?;
+            for (item, data) in changes {
+                seq += 1;
+                sqlx::query(
+                    "INSERT INTO sync_items (account_id, item, seq, data, updated_at) VALUES (?, ?, ?, ?, ?)
+                     ON CONFLICT (account_id, item) DO UPDATE SET seq = excluded.seq, data = excluded.data,
+                     updated_at = excluded.updated_at",
+                )
+                .bind(id)
+                .bind(item)
+                .bind(seq)
+                .bind(data)
+                .bind(now)
+                .execute(&mut *connection)
+                .await?;
+            }
+            let held: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sync_items WHERE account_id = ? AND data IS NOT NULL",
+            )
+            .bind(id)
+            .fetch_one(&mut *connection)
+            .await?;
+            Ok::<_, sqlx::Error>(if held > max_items { SyncStored::Full } else { SyncStored::Latest(seq) })
+        }
+        .await;
+        let end = if matches!(result, Ok(SyncStored::Latest(_))) {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        };
+        sqlx::query(end).execute(&mut *connection).await?;
+        Ok(result?)
     }
 
     async fn end_device(&self, id: AccountId, prefix: &str) -> StoreResult<bool> {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WaylineCore
 
 private struct HeightKey: PreferenceKey {
@@ -50,6 +51,7 @@ struct WaylineScreen: View {
                     locationGranted: locationGranted,
                     myLocation: vm.myLocation,
                     insets: MapInsets(top: topHeight + 24, bottom: sheetHeight + 24, side: 24),
+                    offlineBounds: vm.offlineAreas.map(\.bounds),
                     onReady: { map in
                         controller = map
                         vm.cameraCenter = { [weak map] in map?.center ?? vm.region.center }
@@ -120,14 +122,44 @@ struct WaylineScreen: View {
                     .transition(.opacity)
                 }
             }
+            .fullScreenCover(isPresented: Binding(
+                get: { vm.offlineScreenOpen },
+                set: { open in if !open { vm.closeOfflineAreas() } }
+            )) {
+                OfflineAreasScreen(
+                    areas: vm.offlineAreas,
+                    suggestedName: vm.offlineSuggestedName,
+                    isOnline: vm.isOnline,
+                    onUnmeteredWifi: vm.isOnUnmeteredWifi(),
+                    allowMobileData: vm.allowMobileData,
+                    estimate: vm.offlineEstimate,
+                    estimating: vm.offlineEstimating,
+                    downloading: vm.offlineDownloading,
+                    downloadProgress: vm.offlineProgress,
+                    error: vm.offlineError,
+                    onBack: { vm.closeOfflineAreas() },
+                    onToggleMobileData: { vm.updateAllowMobileData($0) },
+                    onDownload: { vm.startOfflineDownload(areaName: $0) },
+                    onCancelDownload: { vm.cancelOfflineDownload() },
+                    onOpenArea: { area in
+                        vm.openOfflineAreaOnMap(area) { bounds in controller?.jumpTo(bounds) }
+                    },
+                    onRenameArea: { vm.renameOfflineArea(id: $0, newName: $1) },
+                    onDeleteArea: { vm.deleteOfflineArea(id: $0) }
+                )
+            }
         }
         .sheet(isPresented: Binding(
             get: { vm.homeState.accountOpen },
             set: { open in if !open { vm.closeAccount() } }
         )) {
-            AccountInfoSheet(serverUrl: vm.serverBase, regionName: vm.region.name) {
-                vm.handleBack()
-            }
+            AccountInfoSheet(
+                serverUrl: vm.serverBase,
+                regionName: vm.region.name,
+                offlineAreaCount: vm.offlineAreas.count,
+                onOpenOfflineAreas: { vm.openOfflineAreas(visibleBounds: controller?.visibleBounds) },
+                onClose: { vm.handleBack() }
+            )
         }
         .sheet(isPresented: $tripOptionsShown) {
             if let directions = vm.directions {
@@ -139,6 +171,7 @@ struct WaylineScreen: View {
             }
         }
         .onAppear {
+            vm.onSpeak = { [announcer] in announcer.speak($0) }
             startLocation()
             vm.loadNearbyPlaces(near: vm.region.center)
         }
@@ -146,13 +179,11 @@ struct WaylineScreen: View {
             location?.setNavigationMode(active, mode: vm.guidance?.mode)
             if !active { announcer.stop() }
         }
+        .onChange(of: vm.guidance.map { !$0.arrived } ?? false) { _, moving in
+            UIApplication.shared.isIdleTimerDisabled = moving
+        }
         .onChange(of: vm.guidance?.muted) { _, muted in
             if muted == true { announcer.stop() }
-        }
-        .onChange(of: vm.spokenPrompt?.seq) { _, _ in
-            guard let prompt = vm.spokenPrompt else { return }
-            announcer.speak(prompt.text)
-            vm.clearSpokenPrompt()
         }
         .onChange(of: vm.message) { _, message in
             guard let message else { return }
