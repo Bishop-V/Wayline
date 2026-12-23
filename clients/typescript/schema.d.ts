@@ -500,7 +500,8 @@ export interface paths {
         /**
          * What is at a point
          * @description The nearest address within 60 metres, the nearest place within 40 metres, and the areas
-         *     they are in, from this server's own data. `covered` is false when this server has no
+         *     they are in, from this server's own data. An address that OpenStreetMap has is preferred to
+         *     one worked out from its neighbours (`estimated`), unless it is more than twice as far. `covered` is false when this server has no
          *     search data, so an empty answer says nothing about the point.
          */
         get: operations["reverse"];
@@ -1755,6 +1756,11 @@ export interface components {
         SearchResult: {
             /** @description The areas it's in, smallest first, for a second line such as `Berlin, Germany`. */
             areas: string[];
+            /**
+             * @description True for a house number OpenStreetMap doesn't have, worked out from the houses beside
+             *     it: the house should be about here. Missing otherwise.
+             */
+            estimated?: boolean;
             /** @description Where it was found. */
             found_in: components["schemas"]["FoundIn"];
             /** @description The result's id, such as `osm:node:123`. */

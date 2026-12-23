@@ -15,13 +15,14 @@ function shortDistance(metres: number) {
 
 /** Formats a disambiguating secondary line for search and route autocomplete rows in any city. */
 export function suggestionSubtitle(
-  place: Pick<Place, 'name' | 'kind' | 'point' | 'address' | 'houseNumber' | 'street' | 'area'>,
+  place: Pick<Place, 'name' | 'kind' | 'point' | 'address' | 'houseNumber' | 'street' | 'area' | 'estimated'>,
   origin?: Point,
   extra?: { address?: string; area?: string; disambiguate?: boolean },
 ) {
   const street = (extra?.address || place.address || [place.houseNumber, place.street].filter(Boolean).join(' ')).trim();
   const rawArea = (extra?.area || place.area || '').trim();
   const area = rawArea && normalize(rawArea) !== normalize(place.name) ? rawArea : '';
+  if (place.estimated) return [kindLabel(place), area].filter(Boolean).join(' · ');
   const location = street && area && !normalize(street).includes(normalize(area))
     ? `${street}, ${area}`
     : street || area;
