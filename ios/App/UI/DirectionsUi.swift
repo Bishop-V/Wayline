@@ -89,6 +89,7 @@ struct RouteList: View {
     let directions: Directions
     let region: Region
     let onSelect: (Int) -> Void
+    let onStartGuidance: () -> Void
     let onRetry: () -> Void
     let onUseMyLocation: (() -> Void)?
 
@@ -119,9 +120,26 @@ struct RouteList: View {
                     }
                 }
             }
-            .frame(maxHeight: 340)
+            .frame(maxHeight: 300)
             .fixedSize(horizontal: false, vertical: true)
-            Spacer().frame(height: 8)
+            if directions.mode != .transit && !directions.journeys.isEmpty && !directions.loading {
+                HStack {
+                    Spacer()
+                    Button(action: onStartGuidance) {
+                        Label("Start", systemImage: "location.north.fill")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background(WaylineColors.primary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+            } else {
+                Spacer().frame(height: 8)
+            }
         }
     }
 }

@@ -1,0 +1,244 @@
+package io.github.bishop_v.wayline.ui
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Straight
+import androidx.compose.material.icons.filled.TurnLeft
+import androidx.compose.material.icons.filled.TurnRight
+import androidx.compose.material.icons.filled.TurnSharpLeft
+import androidx.compose.material.icons.filled.TurnSharpRight
+import androidx.compose.material.icons.filled.TurnSlightLeft
+import androidx.compose.material.icons.filled.TurnSlightRight
+import androidx.compose.material.icons.filled.UTurnLeft
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.bishop_v.wayline.core.Format
+import io.github.bishop_v.wayline.core.GuidanceState
+import io.github.bishop_v.wayline.core.NavInstruction
+import io.github.bishop_v.wayline.core.NavigationCore
+import java.time.ZoneId
+import java.util.Locale
+
+private fun maneuverIcon(instruction: NavInstruction): ImageVector {
+    if (instruction.type == "arrive") return Icons.Filled.Flag
+    return when (instruction.modifier) {
+        "left" -> Icons.Filled.TurnLeft
+        "right" -> Icons.Filled.TurnRight
+        "slight left" -> Icons.Filled.TurnSlightLeft
+        "slight right" -> Icons.Filled.TurnSlightRight
+        "sharp left" -> Icons.Filled.TurnSharpLeft
+        "sharp right" -> Icons.Filled.TurnSharpRight
+        "uturn" -> Icons.Filled.UTurnLeft
+        else -> Icons.Filled.Straight
+    }
+}
+
+/** Top banner shown during active turn-by-turn guidance with maneuver icon, distance, and instruction. */
+@Composable
+fun GuidanceTopBanner(
+    guidance: GuidanceState,
+    modifier: Modifier = Modifier,
+) {
+    val instruction = guidance.progress.instruction
+    val distanceText = if (guidance.arrived) "Arrived" else NavigationCore.formatSpokenDistance(guidance.progress.distanceToManeuver)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = 6.dp,
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = maneuverIcon(instruction),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = distanceText,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = instruction.text,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!instruction.then.isNullOrBlank() && !guidance.arrived) {
+                        Text(
+                            text = "Then ${instruction.then}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (guidance.rerouting) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
+                )
+            }
+        }
+    }
+}
+
+/** Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, mute, overview, and End. */
+@Composable
+fun GuidanceBottomBar(
+    guidance: GuidanceState,
+    zone: ZoneId,
+    onToggleMute: () -> Unit,
+    onToggleOverview: () -> Unit,
+    onEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val eta = guidance.etaText(System.currentTimeMillis(), zone)
+    val duration = Format.duration(guidance.progress.remainingDuration)
+    val distance = Format.distance(guidance.progress.remainingDistance)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 8.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (guidance.rerouting) {
+                Text(
+                    text = "Rerouting…",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (guidance.arrived) "You have arrived" else duration,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (guidance.arrived) guidance.destination.name else "$distance · $eta arrival",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onToggleMute) {
+                    Icon(
+                        imageVector = if (guidance.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = if (guidance.muted) "Unmute voice guidance" else "Mute voice guidance",
+                        tint = if (guidance.muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(onClick = onToggleOverview) {
+                    Icon(
+                        imageVector = if (guidance.overview) Icons.Filled.MyLocation else Icons.Filled.AltRoute,
+                        contentDescription = if (guidance.overview) "Follow route" else "Route overview",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Button(
+                    onClick = onEnd,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text("End")
+                }
+            }
+        }
+    }
+}
+
+/** Platform TextToSpeech wrapper used only during active guidance. */
+class VoiceAnnouncer(context: Context) {
+    private var ready = false
+    private var tts: TextToSpeech? = TextToSpeech(context.applicationContext) { status ->
+        if (status == TextToSpeech.SUCCESS) {
+            ready = true
+            tts?.language = Locale.getDefault()
+        }
+    }
+
+    fun speak(text: String) {
+        if (!ready) return
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wayline_nav_${System.currentTimeMillis()}")
+    }
+
+    fun stop() {
+        tts?.stop()
+    }
+
+    fun shutdown() {
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        ready = false
+    }
+}

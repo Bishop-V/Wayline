@@ -74,6 +74,7 @@ public enum SheetDetent: Double, CaseIterable, Equatable, Hashable, Sendable {
 
 public enum HomeBackAction: Equatable, Sendable {
     case closeAccount
+    case endGuidance
     case closeSearch
     case closeDirections
     case dismissPlace
@@ -100,6 +101,7 @@ public struct HomeNavigationState: Equatable, Sendable {
     public var searchOpen: Bool
     public var hasPlace: Bool
     public var hasDirections: Bool
+    public var hasGuidance: Bool
     public var accountOpen: Bool
 
     public init(
@@ -108,6 +110,7 @@ public struct HomeNavigationState: Equatable, Sendable {
         searchOpen: Bool = false,
         hasPlace: Bool = false,
         hasDirections: Bool = false,
+        hasGuidance: Bool = false,
         accountOpen: Bool = false
     ) {
         self.tab = tab
@@ -115,13 +118,14 @@ public struct HomeNavigationState: Equatable, Sendable {
         self.searchOpen = searchOpen
         self.hasPlace = hasPlace
         self.hasDirections = hasDirections
+        self.hasGuidance = hasGuidance
         self.accountOpen = accountOpen
     }
 
-    public var showsTabSheet: Bool { !searchOpen && !hasPlace && !hasDirections }
-    public var showsBottomBar: Bool { !searchOpen && !hasPlace && !hasDirections }
+    public var showsTabSheet: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance }
+    public var showsBottomBar: Bool { !searchOpen && !hasPlace && !hasDirections && !hasGuidance }
     public var canGoBack: Bool {
-        accountOpen || searchOpen || hasDirections || hasPlace || detent != .small || tab != .explore
+        accountOpen || hasGuidance || searchOpen || hasDirections || hasPlace || detent != .small || tab != .explore
     }
 
     public func selectTab(_ next: HomeTab) -> HomeNavigationState {
@@ -143,6 +147,10 @@ public struct HomeNavigationState: Equatable, Sendable {
         if accountOpen {
             copy.accountOpen = false
             return HomeBackResult(state: copy, action: .closeAccount)
+        }
+        if hasGuidance {
+            copy.hasGuidance = false
+            return HomeBackResult(state: copy, action: .endGuidance)
         }
         if searchOpen {
             copy.searchOpen = false

@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,7 +51,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.bishop_v.wayline.core.Format
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.navigation.NavigationService
+import java.time.Instant
 import java.util.Locale
 
 @Composable
@@ -68,6 +72,13 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     var sheetHeight by remember { mutableIntStateOf(0) }
     var followAfterGrant by remember { mutableStateOf(false) }
 
+    val guidance = vm.guidance
+    val guidanceActive = guidance != null
+    val announcer = remember(context) { VoiceAnnouncer(context) }
+    DisposableEffect(announcer) {
+        onDispose { announcer.shutdown() }
+    }
+
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         locationGranted = result.values.any { it }
         if (!locationGranted) followAfterGrant = false
@@ -77,7 +88,39 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
         permissions.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
-    LocationUpdates(locationGranted) { point -> vm.onLocation(point) }
+    LocationUpdates(
+        granted = locationGranted,
+        navigationMode = guidanceActive,
+        onFix = { fix -> if (vm.guidance != null) vm.onGuidanceLocation(fix) },
+    ) { point -> vm.onLocation(point) }
+
+    LaunchedEffect(guidanceActive) {
+        if (guidanceActive) {
+            NavigationService.start(context, "Starting route", "Wayline turn-by-turn guidance active")
+        } else {
+            announcer.stop()
+            NavigationService.stop(context)
+        }
+    }
+    LaunchedEffect(guidance?.progress?.instruction?.text, guidance?.progress?.remainingDuration, guidance?.progress?.remainingDistance) {
+        val active = guidance ?: return@LaunchedEffect
+        val title = active.progress.instruction.text
+        val subtitle = if (active.arrived) {
+            "Arrived at ${active.destination.name}"
+        } else {
+            "${Format.duration(active.progress.remainingDuration)} · ${Format.distance(active.progress.remainingDistance)}"
+        }
+        NavigationService.update(context, title, subtitle)
+    }
+    LaunchedEffect(vm.spokenPrompt) {
+        val prompt = vm.spokenPrompt ?: return@LaunchedEffect
+        announcer.speak(prompt.second)
+        vm.clearSpokenPrompt()
+    }
+    LaunchedEffect(guidance?.muted) {
+        if (guidance?.muted == true) announcer.stop()
+    }
+
     LaunchedEffect(Unit) { vm.loadNearbyPlaces(vm.region.center) }
     LaunchedEffect(locationGranted, controller, vm.myLocation != null) {
         if (followAfterGrant && locationGranted && vm.myLocation != null) {
@@ -108,9 +151,10 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
         WaylineMap(
             region = vm.region,
             styleJson = vm.style(dark),
-            selected = directions?.destination ?: selected,
+            selected = guidance?.destination ?: directions?.destination ?: selected,
             journeys = directions?.journeys.orEmpty(),
             selectedJourney = directions?.selected ?: 0,
+            guidance = guidance,
             locationGranted = locationGranted,
             myLocation = vm.myLocation,
             insets = MapInsets(top = topHeight + side, bottom = sheetHeight + side, side = side),
@@ -118,9 +162,9 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                 controller = map
                 vm.cameraCenter = { map.center }
             },
-            onLongPress = { point -> if (directions == null) { focus.clearFocus(); vm.dropPin(point) } },
-            onLabelTap = { place -> if (directions == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
-            onCameraIdle = { center -> vm.loadNearbyPlaces(center) },
+            onLongPress = { point -> if (directions == null && guidance == null) { focus.clearFocus(); vm.dropPin(point) } },
+            onLabelTap = { place -> if (directions == null && guidance == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
+            onCameraIdle = { center -> if (guidance == null) vm.loadNearbyPlaces(center) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -142,11 +186,16 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             }
         }
 
-        // Top: the search bar, or the trip planner.
+        // Top: the guidance banner, the trip planner, or the search bar.
         Box(
             Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { topHeight = it.height },
         ) {
-            if (directions != null && !vm.searchOpen) {
+            if (guidance != null) {
+                GuidanceTopBanner(
+                    guidance = guidance,
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+                )
+            } else if (directions != null && !vm.searchOpen) {
                 DirectionsPanel(
                     directions = directions,
                     onBack = { vm.handleBack() },
@@ -194,49 +243,61 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             }
         }
 
-        // Bottom: the place, the routes, or the persistent tab sheet and bottom bar.
+        // Bottom: active guidance, the place, the routes, or the persistent tab sheet and bottom bar.
         if (!vm.searchOpen) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text(
-                        "© OpenStreetMap",
-                        style = MaterialTheme.typography.labelSmall,
-                        textDecoration = TextDecoration.Underline,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.BottomStart)
-                            .padding(bottom = 4.dp)
-                            .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
-                    )
-                    Column(
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        SmallFloatingActionButton(
-                            onClick = {
-                                if (locationGranted) controller?.followLocation() else requestLocation(follow = true)
-                            },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.primary,
+                if (guidance == null) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(
+                            "© OpenStreetMap",
+                            style = MaterialTheme.typography.labelSmall,
+                            textDecoration = TextDecoration.Underline,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.BottomStart)
+                                .padding(bottom = 4.dp)
+                                .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
+                        )
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                if (vm.myLocation != null) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
-                                contentDescription = "Show my location",
-                            )
-                        }
-                        if (directions == null && selected == null) {
-                            FloatingActionButton(
-                                onClick = { focus.clearFocus(); vm.openDirectionsSearch() },
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            SmallFloatingActionButton(
+                                onClick = {
+                                    if (locationGranted) controller?.followLocation() else requestLocation(follow = true)
+                                },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.primary,
                             ) {
-                                Icon(Icons.Filled.Directions, contentDescription = "Directions")
+                                Icon(
+                                    if (vm.myLocation != null) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
+                                    contentDescription = "Show my location",
+                                )
+                            }
+                            if (directions == null && selected == null) {
+                                FloatingActionButton(
+                                    onClick = { focus.clearFocus(); vm.openDirectionsSearch() },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ) {
+                                    Icon(Icons.Filled.Directions, contentDescription = "Directions")
+                                }
                             }
                         }
                     }
                 }
                 val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 when {
+                    guidance != null -> GuidanceBottomBar(
+                        guidance = guidance,
+                        zone = vm.region.zoneAt(Instant.now()),
+                        onToggleMute = vm::toggleGuidanceMute,
+                        onToggleOverview = vm::toggleGuidanceOverview,
+                        onEnd = vm::stopGuidance,
+                        modifier = Modifier
+                            .onSizeChanged { sheetHeight = it.height }
+                            .windowInsetsPadding(WindowInsets.navigationBars),
+                    )
                     directions != null -> Surface(
                         shape = sheetShape, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth().onSizeChanged { sheetHeight = it.height },
@@ -245,6 +306,10 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             directions = directions,
                             region = vm.region,
                             onSelect = vm::selectJourney,
+                            onStartGuidance = {
+                                if (!locationGranted) requestLocation(follow = false)
+                                vm.startGuidance()
+                            },
                             onRetry = vm::retryDirections,
                             onUseMyLocation = if (!locationGranted) ({ requestLocation(follow = false) }) else null,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),

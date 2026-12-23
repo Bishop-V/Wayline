@@ -27,11 +27,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.bishop_v.wayline.core.Bounds
+import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.Region
 import io.github.bishop_v.wayline.core.SelectedPinMotion
+import io.github.bishop_v.wayline.core.TravelMode
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -99,6 +102,7 @@ fun WaylineMap(
     selected: Place?,
     journeys: List<Journey>,
     selectedJourney: Int,
+    guidance: GuidanceState? = null,
     locationGranted: Boolean,
     myLocation: LonLat?,
     insets: MapInsets,
@@ -232,9 +236,14 @@ fun WaylineMap(
         layer.setProperties(PropertyFactory.iconSize(1f), PropertyFactory.iconOpacity(1f))
     }
 
-    LaunchedEffect(style, journeys, selectedJourney) {
+    LaunchedEffect(style, journeys, selectedJourney, guidance?.trip) {
         val source = style?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE) ?: return@LaunchedEffect
-        source.setGeoJson(routeFeatures(journeys, selectedJourney))
+        val activeGuidance = guidance
+        if (activeGuidance != null) {
+            source.setGeoJson(guidanceRouteFeature(activeGuidance))
+        } else {
+            source.setGeoJson(routeFeatures(journeys, selectedJourney))
+        }
     }
 
     LaunchedEffect(map, insets) {
@@ -245,7 +254,7 @@ fun WaylineMap(
     LaunchedEffect(map, myLocation != null) {
         val loaded = map ?: return@LaunchedEffect
         val point = myLocation ?: return@LaunchedEffect
-        if (centeredOnLocation || userMoved || selected != null || journeys.isNotEmpty() || !region.onMap(point)) return@LaunchedEffect
+        if (centeredOnLocation || userMoved || selected != null || journeys.isNotEmpty() || guidance != null || !region.onMap(point)) return@LaunchedEffect
         centeredOnLocation = true
         moveToLocation(loaded, maxOf(mapView.width, mapView.height).toDouble(), point)
     }
@@ -254,15 +263,16 @@ fun WaylineMap(
     LaunchedEffect(map, selected?.id) {
         val loaded = map ?: return@LaunchedEffect
         val place = selected ?: return@LaunchedEffect
-        if (journeys.isNotEmpty()) return@LaunchedEffect
+        if (journeys.isNotEmpty() || guidance != null) return@LaunchedEffect
         val visible = loaded.projection.visibleRegion.latLngBounds
         val zoom = loaded.cameraPosition.zoom
         if (visible.contains(place.point.toLatLng()) && zoom >= 13) return@LaunchedEffect
         loaded.easeCamera(CameraUpdateFactory.newLatLngZoom(place.point.toLatLng(), maxOf(zoom, 15.0)), 600)
     }
 
-    // Frame the chosen route above the sheet.
-    LaunchedEffect(map, journeys, selectedJourney, insets) {
+    // Frame the chosen route above the sheet when planning.
+    LaunchedEffect(map, journeys, selectedJourney, insets, guidance == null) {
+        if (guidance != null) return@LaunchedEffect
         val loaded = map ?: return@LaunchedEffect
         val bounds = journeys.getOrNull(selectedJourney)?.bounds ?: return@LaunchedEffect
         val padding = with(insets) { intArrayOf(side, top, side, bottom) }
@@ -270,6 +280,28 @@ fun WaylineMap(
             CameraUpdateFactory.newLatLngBounds(bounds.toLatLngBounds(), padding[0], padding[1], padding[2], padding[3]),
             600,
         )
+    }
+
+    // During active guidance: follow the direction of travel with tilt, or zoom out to show the whole route in overview mode.
+    LaunchedEffect(map, guidance?.progress?.snapped, guidance?.progress?.bearing, guidance?.overview, guidance?.trip, insets) {
+        val loaded = map ?: return@LaunchedEffect
+        val active = guidance ?: return@LaunchedEffect
+        if (active.overview) {
+            val bounds = active.trip.bounds ?: return@LaunchedEffect
+            val padding = with(insets) { intArrayOf(side, top, side, bottom) }
+            loaded.easeCamera(
+                CameraUpdateFactory.newLatLngBounds(bounds.toLatLngBounds(), padding[0], padding[1], padding[2], padding[3]),
+                500,
+            )
+        } else {
+            val camera = CameraPosition.Builder()
+                .target(active.progress.snapped.toLatLng())
+                .zoom(17.0)
+                .bearing(active.progress.bearing)
+                .tilt(45.0)
+                .build()
+            loaded.easeCamera(CameraUpdateFactory.newCameraPosition(camera), 500)
+        }
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
@@ -325,6 +357,22 @@ private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollec
         }
     }
     return FeatureCollection.fromFeatures(features)
+}
+
+private fun guidanceRouteFeature(guidance: GuidanceState): FeatureCollection {
+    val line = guidance.trip.points
+    if (line.size < 2) return FeatureCollection.fromFeatures(emptyList())
+    val modeKey = when (guidance.mode) {
+        TravelMode.WALK -> "WALK"
+        TravelMode.BIKE -> "BIKE"
+        TravelMode.CAR -> "CAR"
+        TravelMode.TRANSIT -> "TRANSIT"
+    }
+    val feature = Feature.fromGeometry(LineString.fromLngLats(line.map { it.toGeoPoint() })).apply {
+        addBooleanProperty("selected", true)
+        addStringProperty("color", colorHex(routeColor(modeKey, null)))
+    }
+    return FeatureCollection.fromFeature(feature)
 }
 
 /** The selected pin as last drawn, so a new selection knows what to shrink away first. */
