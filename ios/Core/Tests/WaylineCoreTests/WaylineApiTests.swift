@@ -93,7 +93,7 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertTrue(trip.fromTransitous)
         XCTAssertEqual("City Transit", trip.legs[1].agencyName)
         XCTAssertEqual("#0055aa", trip.legs[1].routeColor)
-        XCTAssertEqual(LonLat(-120.95, 40.7), trip.legs[1].from.point)
+        XCTAssertEqual(LonLat(-120.95, 40.7), LonLat(trip.legs[1].from.lon, trip.legs[1].from.lat))
         XCTAssertEqual(2, try Polyline.decode(trip.legs[1].legGeometry).count)
     }
 

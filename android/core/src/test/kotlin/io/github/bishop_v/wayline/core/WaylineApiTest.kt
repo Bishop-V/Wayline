@@ -103,7 +103,7 @@ class WaylineApiTest {
         assertTrue(trip.fromTransitous)
         assertEquals("City Transit", trip.legs[1].agencyName)
         assertEquals("#0055aa", trip.legs[1].routeColor)
-        assertEquals(LonLat(-120.95, 40.7), trip.legs[1].from.point)
+        assertEquals(LonLat(-120.95, 40.7), LonLat(trip.legs[1].from.lon, trip.legs[1].from.lat))
         assertEquals(2, Polyline.decode(trip.legs[1].legGeometry).size)
     }
 
