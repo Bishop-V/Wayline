@@ -4,6 +4,7 @@ import region from '../config/region.json';
 import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, loadAreas } from './areas';
 import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
+import { onPlaceRefreshed } from './place-refresh';
 import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
@@ -910,6 +911,16 @@ function addMissingPlace(near?: Point) {
   void import('./place-editor').then(({ startAddPlace }) => startAddPlace(placeEditorHooks(), near));
 }
 
+// An edit just saved from the open place's page shows on it straight away.
+onPlaceRefreshed((feature) => {
+  const place = selected;
+  if (!place || osmFeature(place) !== feature) return;
+  // Only what says which place it is, so details that the edit took away don't stay.
+  const { id, name, point, kind, osm, source } = place;
+  void placeDetails({ id, name, point, kind, osm, source }).then((record) => {
+    if (selected === place) void selectPlace(record, false, selectedArea, false);
+  }).catch(() => {});
+});
 onMovePlace((place, feature) => {
   void import('./place-editor').then(({ startMovePlace }) => startMovePlace(placeEditorHooks(),
     { feature, name: place.name, point: place.point }));

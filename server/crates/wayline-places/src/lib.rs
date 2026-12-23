@@ -6,9 +6,11 @@
 mod config;
 mod hours;
 mod photos;
+mod refresh;
 mod reviews;
 mod routes;
 mod store;
+pub mod tags;
 
 use std::{
     path::PathBuf,
@@ -30,6 +32,7 @@ pub struct Places {
     store: RwLock<Arc<PlaceStore>>,
     photos: photos::Photos,
     reviews: reviews::Reviews,
+    refreshes: refresh::Refreshes,
 }
 
 impl std::fmt::Debug for Places {
@@ -58,11 +61,17 @@ impl Module for Places {
             config.mangrove_url,
             config.cache_entries,
         );
+        let refreshes = refresh::Refreshes::new(
+            shared.upstream("openstreetmap", &config.http)?,
+            &config.osm_api,
+            config.cache_entries,
+        );
         Ok(Self {
             source: shared.source().clone(),
             store: RwLock::new(Arc::new(store)),
             photos,
             reviews,
+            refreshes,
         })
     }
 
@@ -95,5 +104,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 impl Places {
     pub(crate) fn store(&self) -> Arc<PlaceStore> {
         Arc::clone(&self.store.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// A place as the store has it, with what was read again from OpenStreetMap since.
+    pub(crate) async fn place(&self, id: &str) -> anyhow::Result<Option<StoredPlace>> {
+        let place = self.store().place(id).await?;
+        Ok(place.and_then(|place| self.refreshes.current(place)))
     }
 }

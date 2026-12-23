@@ -1696,6 +1696,69 @@
         }
       }
     },
+    "/api/wayline/v1/places/{id}/refresh": {
+      "post": {
+        "tags": [
+          "places"
+        ],
+        "summary": "Refresh a place after an edit",
+        "description": "Reads one place again from OpenStreetMap and answers with it as it is now, so an edit shows\nstraight away. From then on `/places` and `/places/{id}` give the new details too, until a\ndata build with a later edit replaces them or the server restarts. Search keeps the older\nname and address until the next data build. Call it once a change is saved: a visitor can\nrefresh 20 places a minute. A place that was deleted, or that lost its name, is not found.",
+        "operationId": "refresh",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The place's id, such as `osm:node:123`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place as OpenStreetMap has it now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server's data has no place with that id, or it is no longer on OpenStreetMap",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many refreshes; `Retry-After` says how many seconds to wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "OpenStreetMap couldn't be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/places/{id}/reviews": {
       "get": {
         "tags": [

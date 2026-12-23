@@ -13,13 +13,14 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 | `GET /places/{id}?at=` | The same page, with `open` worked out for another moment, given as a time with an offset (`2026-12-17T12:00:00Z`). Public holidays aren't counted yet |
 | `GET /places/{id}/photos` | Up to 24 freely licensed photos of the place from Wikimedia Commons, its main image first: each with `url` (about 960 pixels wide, on Wikimedia's image host), `page` on Commons, `author`, `license`, `license_url` and `taken`. They're found through the place's Wikidata item (its main image, its Commons category and files that depict it) and its `wikimedia_commons` tag. A photo is kept only under CC0, CC BY, CC BY-SA or a public-domain mark, and only with an author when its licence asks for credit. A place with no such link gets an empty list. Wikimedia being down is an `upstream-unavailable` problem |
 | `GET /places/{id}/reviews` | The place's reviews from [Mangrove](https://mangrove.reviews/), newest first: each with `signature`, `rating` (0 to 100), `opinion`, `nickname`, `issued`, `license` and `url` on Mangrove. `summary` gives the `average` in stars, the `count` of ratings and the count for each number of `stars`. Mangrove reviews points on the map, so the reviews kept are those that name the place's OpenStreetMap object, or that have its name within 50 metres. Only CC BY 4.0, CC BY-SA 4.0 and CC BY-SA 3.0 reviews are kept, and generated ones are left out. `write_url` opens Mangrove's page to write one. Mangrove being down is an `upstream-unavailable` problem |
+| `POST /places/{id}/refresh` | Reads the place again from OpenStreetMap and answers with the page as it is now, so an edit shows straight away. From then on `/places` and `/places/{id}` give the new details too, until a data build has a later edit or the server restarts; search keeps the older name and address until that build. Areas, time zone and the middle of a building or park stay as they were built. A visitor can refresh 20 places a minute, and one place is read at most once every 3 seconds. A place that was deleted or lost its name is `not-found`, and OpenStreetMap being down is an `upstream-unavailable` problem |
 | `GET /areas/{id}?outline=` | One country, region, city or neighbourhood (`osm:relation:62422`): `name`, `other_names`, `level` (OpenStreetMap's `admin_level`, 2 for a country), `lat` and `lon`, `wikidata`, `parents` (smallest first) and its `outline` as a GeoJSON `MultiPolygon`. `outline=false` leaves the outline out, since a country's can be large |
 
-Not built yet: writing reviews from the server (apps sign and send them to Mangrove themselves), `POST /places/{id}/refresh`, a subtitle and related places.
+Not built yet: writing reviews from the server (apps sign and send them to Mangrove themselves), a subtitle and related places.
 
 ## Privacy
 
-Photo and review lookups ask Wikimedia and Mangrove about a place, never about a visitor: they carry Wayline's `User-Agent` and nothing else of the request, and a list is shared by everyone who opens that place.
+Photo, review and refresh lookups ask Wikimedia, Mangrove and OpenStreetMap about a place, never about a visitor: they carry Wayline's `User-Agent` and nothing else of the request, and a list is shared by everyone who opens that place.
 
 ## Where things are
 
@@ -28,13 +29,15 @@ Photo and review lookups ask Wikimedia and Mangrove about a place, never about a
 - `store.rs`: the place store's tables, its version and the reader
 - `hours.rs`: whether a place is open at a moment, in its own time zone
 - `photos.rs`: finding a place's photos on Wikimedia Commons, and the list kept for each place
+- `tags.rs`: what a place's OpenStreetMap tags say about it, shared with the data build
+- `refresh.rs`: reading a place again from OpenStreetMap after an edit, and what is kept of it
 - `reviews.rs`: finding a place's reviews on Mangrove, and summing up their ratings
 - `routes.rs`: handlers and their OpenAPI descriptions
 - `tests/api.rs`: the endpoint tests, over a small store written by the test
 
 ## Depends on
 
-`wayline-kit` (its shared HTTP client and cache for the Wikimedia and Mangrove calls) and `wayline-model`, `sqlx` for the store, `url` for query strings, and `opening-hours`, `chrono` and `chrono-tz` to read opening hours. `wayline-build` depends on this crate for the store's tables.
+`wayline-kit` (its shared HTTP client, cache and rate limit for the Wikimedia, Mangrove and OpenStreetMap calls) and `wayline-model`, `sqlx` for the store, `url` for query strings, and `opening-hours`, `chrono` and `chrono-tz` to read opening hours. `wayline-build` depends on this crate for the store's tables and the tag rules.
 
 ## Settings
 
@@ -46,8 +49,9 @@ Off unless `wayline.toml` has a `[modules.places]` section. See [`server/config/
 | `wikidata_url` | `https://www.wikidata.org/w/api.php` | Wikidata's Action API, or a mirror of it |
 | `commons_url` | `https://commons.wikimedia.org/w/api.php` | Wikimedia Commons' Action API, or a mirror of it |
 | `mangrove_url` | `https://api.mangrove.reviews/reviews` | Mangrove's reviews address, or a mirror of it |
-| `cache_entries` | 10000 | The most places whose photo lists, and separately review lists, are kept. A photo list is kept for six hours, an empty one for an hour, and one where a lookup failed for five minutes. A review list is kept for 15 minutes |
-| `http` | the usual limits | The `[modules.places.http]` limits, which apply to Wikidata, Commons and Mangrove separately |
+| `osm_api` | `https://api.openstreetmap.org` | OpenStreetMap's API, asked for one place at a time after someone edits it |
+| `cache_entries` | 10000 | The most places whose photo lists, and separately review lists and refreshed places, are kept. A photo list is kept for six hours, an empty one for an hour, and one where a lookup failed for five minutes. A review list is kept for 15 minutes, and a refreshed place for 14 days or until a data build has a later edit |
+| `http` | the usual limits | The `[modules.places.http]` limits, which apply to Wikidata, Commons, Mangrove and OpenStreetMap separately |
 
 ## Tests
 
