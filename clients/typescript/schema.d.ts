@@ -2189,6 +2189,8 @@ export interface components {
             shape: string;
             /** @description Start time in RFC 3339 format with offset. */
             start_time: string;
+            /** @description What to do along a leg on foot, when the planner says. */
+            steps?: components["schemas"]["TripStep"][];
             /** @description Where the leg ends. */
             to: components["schemas"]["TripStop"];
             /** @description Trip ID from the feed, when available. */
@@ -2224,6 +2226,24 @@ export interface components {
             timing?: components["schemas"]["TransitTiming"];
             /** @description Destination position as `[longitude, latitude]`. */
             to: number[];
+        };
+        /** @description One instruction on a leg on foot: which way to go and onto what. */
+        TripStep: {
+            /**
+             * @description `depart`, `continue`, `left`, `right`, `slightly-left`, `slightly-right`, `hard-left`,
+             *     `hard-right`, `uturn-left`, `uturn-right`, `circle-clockwise`, `circle-counterclockwise`,
+             *     `stairs` or `elevator`. Treat any other as `continue`.
+             */
+            direction: string;
+            /**
+             * Format: double
+             * @description How far the step goes, in metres.
+             */
+            distance_m: number;
+            /** @description Where it starts, as `[longitude, latitude]`. */
+            location?: number[] | null;
+            /** @description The street or path, when it has a name. */
+            street_name?: string | null;
         };
         /** @description A stop or endpoint within a trip leg. */
         TripStop: {

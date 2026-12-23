@@ -82,6 +82,20 @@
             "arrival": "2026-12-11T00:00:00-06:00",
             "tz": "America/Chicago"
           },
+          "steps": [
+            {
+              "relativeDirection": "DEPART",
+              "distance": 200,
+              "streetName": "",
+              "polyline": { "points": "_p~iF~ps|U_ulLnnqC", "precision": 6, "length": 2 }
+            },
+            {
+              "relativeDirection": "SLIGHTLY_LEFT",
+              "distance": 250,
+              "streetName": "West Jackson Boulevard",
+              "polyline": { "points": "", "precision": 6, "length": 0 }
+            }
+          ],
           "legGeometry": {
             "points": "",
             "precision": 6

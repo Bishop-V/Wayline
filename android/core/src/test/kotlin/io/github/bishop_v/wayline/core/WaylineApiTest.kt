@@ -82,10 +82,12 @@ class WaylineApiTest {
               "duration_s":900,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:15:00Z","transfers":0,
               "start_time_zone":"Europe/London","end_time_zone":"Europe/Paris","legs":[
                 {"mode":"WALK","duration_s":300,"distance_m":400,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:05:00Z",
-                 "from":{"name":"A","location":[-120.2,38.5]},"to":{"name":"B","location":[-120.95,40.7]},"shape":""},
+                 "from":{"name":"A","location":[-120.2,38.5]},"to":{"name":"B","location":[-120.95,40.7]},"shape":"",
+                 "steps":[{"direction":"slightly-left","street_name":"Main St","distance_m":400,"location":[-120.2,38.5]}]},
                 {"mode":"BUS","duration_s":600,"start_time":"2026-12-10T20:05:00Z","end_time":"2026-12-10T20:15:00Z","line_name":"201",
                  "headsign":"Harbour","agency_name":"City Transit","colors":{"background":"#0055aa","text":"#ffffff"},
-                 "from":{"name":"B","location":[-120.95,40.7]},"to":{"name":"C","location":[-120.2,38.5]},"shape":"_izlhA~rlgdF_{geC~ywl@"}
+                 "from":{"name":"B","location":[-120.95,40.7],"track":"4","time_zone":"Europe/London"},"to":{"name":"C","location":[-120.2,38.5]},
+                 "intermediate_stops":[{"name":"B2","location":[-120.5,39]}],"shape":"_izlhA~rlgdF_{geC~ywl@"}
               ]}]}""",
         )
         val trip = api.plan(LonLat(-120.2, 38.5), LonLat(-120.95, 40.7), TravelMode.TRANSIT, Instant.parse("2026-12-10T19:55:00Z")).single()
@@ -103,8 +105,21 @@ class WaylineApiTest {
         assertTrue(trip.fromTransitous)
         assertEquals("City Transit", trip.legs[1].agencyName)
         assertEquals("#0055aa", trip.legs[1].routeColor)
-        assertEquals(LonLat(-120.95, 40.7), LonLat(trip.legs[1].from.lon, trip.legs[1].from.lat))
-        assertEquals(2, Polyline.decode(trip.legs[1].legGeometry).size)
+        assertEquals(TripStop("B", 40.7, -120.95, track = "4", timeZone = "Europe/London"), trip.legs[1].from)
+        assertEquals(2, trip.legs[1].stopCount)
+        assertEquals(listOf(TripStep("Bear left onto Main St", 400.0, LonLat(-120.2, 38.5))), trip.legs[0].steps)
+        assertEquals(2, trip.legs[1].line.size)
+
+        json("""{"answered_by":"local","trips":[]}""")
+        val arrive = TripTiming.ArriveBy(Instant.parse("2026-12-10T21:00:00Z"))
+        val none = api.plan(LonLat(-120.2, 38.5), LonLat(-120.95, 40.7), TravelMode.TRANSIT, arrive, TripOptions(wheelchair = true))
+        assertEquals(emptyList(), none)
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"from":[-120.2,38.5],"to":[-120.95,40.7],"timing":{"kind":"arrive","time":"2026-12-10T21:00:00Z"},"preference":"accessible"}""",
+            ),
+            Json.parseToJsonElement(server.takeRequest().body.readUtf8()),
+        )
     }
 
     @Test

@@ -98,9 +98,29 @@ pub struct MotisLeg {
     pub cancelled: bool,
     /// Intermediate stops along the leg.
     pub intermediate_stops: Option<Vec<MotisPlace>>,
+    /// Instructions along a leg on foot.
+    pub steps: Option<Vec<MotisStep>>,
     /// Encoded polyline geometry.
     #[serde(default)]
     pub leg_geometry: MotisEncodedLine,
+}
+
+/// One instruction on a leg on foot.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotisStep {
+    /// Which way, such as `SLIGHTLY_LEFT`.
+    #[serde(default)]
+    pub relative_direction: String,
+    /// The street, empty when it has no name.
+    #[serde(default)]
+    pub street_name: String,
+    /// Metres until the next step.
+    #[serde(default)]
+    pub distance: f64,
+    /// The step's own line.
+    #[serde(default)]
+    pub polyline: MotisEncodedLine,
 }
 
 /// An encoded polyline from MOTIS.

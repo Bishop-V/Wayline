@@ -25,16 +25,24 @@ public enum Format {
         return formatter.string(from: date)
     }
 
-    /// A trip's start and end, each on its own clock. Both zones are named when the clocks differ: "9:31 AM GMT – 12:57 PM GMT+1".
-    public static func tripTimes(start: Date, startZone: TimeZone, end: Date, endZone: TimeZone, locale: Locale = .current) -> String {
-        let differ = startZone.secondsFromGMT(for: end) != endZone.secondsFromGMT(for: end)
+    /// Whether two zones show different times at a moment.
+    public static func clocksDiffer(_ first: TimeZone, _ second: TimeZone, at date: Date) -> Bool {
+        first.secondsFromGMT(for: date) != second.secondsFromGMT(for: date)
+    }
+
+    /// A time on a zone's clock, with the zone named when asked: "12:57 PM GMT+1".
+    public static func clock(_ date: Date, zone: TimeZone, named: Bool, locale: Locale = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.dateFormat = differ ? "h:mm a z" : "h:mm a"
-        formatter.timeZone = startZone
-        let from = formatter.string(from: start)
-        formatter.timeZone = endZone
-        return from + " – " + formatter.string(from: end)
+        formatter.dateFormat = named ? "h:mm a z" : "h:mm a"
+        formatter.timeZone = zone
+        return formatter.string(from: date)
+    }
+
+    /// A trip's start and end, each on its own clock. Both zones are named when the clocks differ: "9:31 AM GMT – 12:57 PM GMT+1".
+    public static func tripTimes(start: Date, startZone: TimeZone, end: Date, endZone: TimeZone, locale: Locale = .current) -> String {
+        let named = clocksDiffer(startZone, endZone, at: end)
+        return clock(start, zone: startZone, named: named, locale: locale) + " – " + clock(end, zone: endZone, named: named, locale: locale)
     }
 }
 
