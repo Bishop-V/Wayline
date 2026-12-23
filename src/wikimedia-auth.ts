@@ -22,6 +22,11 @@ export function uploadsEnabled() {
   return Boolean(clientId) && 'crypto' in window && 'subtle' in crypto;
 }
 
+/** Whether this site has no Wikimedia app, so people add photos on Commons' own upload page. */
+export function uploadsOnCommons() {
+  return !clientId;
+}
+
 function redirectUri() {
   const configured = String(import.meta.env.VITE_WIKIMEDIA_REDIRECT_URI ?? settings.redirectUri ?? '').trim();
   const url = new URL(configured || base.href);

@@ -5,8 +5,11 @@ export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset, serverData } from './region';
 import { openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
+import { serverHolds } from './server-area';
 import { serverPlace, serverPlacesIn, thisSite } from './server-api';
 import type { PlaceSummary } from './server-api';
+import { serverPins } from './server-pins';
+import type { OrderedPlace, PinIndex } from './server-pins';
 
 export type Point = [number, number];
 export type PlaceBounds = [Point, Point];
@@ -18,6 +21,8 @@ export type Place = {
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
   aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
   practicalDetails?: PracticalDetails;
+  /** A house number the map data lacks, worked out from the houses beside it, so its spot is a good guess. */
+  estimated?: true;
 };
 export type PlacePhoto = { url: string; source: string; author: string; license: string; licenseUrl?: string; taken?: string };
 type PlacePhotoEntry = Omit<PlacePhoto, 'url'> & { file?: string; url?: string };
@@ -64,7 +69,8 @@ export type BrowseQuery = {
 
 const localPlaceId = /^(pois|places):\d+$/;
 
-export const kindLabel = (place: Pick<Place, 'kind'>) => place.kind === 'cafe' ? 'Café'
+export const kindLabel = (place: Pick<Place, 'kind' | 'estimated'>) => place.estimated ? 'Approximate location'
+  : place.kind === 'cafe' ? 'Café'
   : place.kind === 'atm' ? 'ATM'
   : place.kind === 'aboriginal_lands' ? 'Indigenous lands'
   : place.kind === 'historic' ? 'Historical landmark'
@@ -162,9 +168,9 @@ export function serverPlaceId(place: { id: string; osm?: string }) {
  * own time zone. Nothing when the place isn't from OpenStreetMap, the server doesn't have it or
  * can't be reached in 8 seconds, so a site without the places module just shows the hours.
  */
-export async function serverOpenState(place: { id: string; osm?: string }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<ServerOpenState | undefined> {
+export async function serverOpenState(place: { id: string; osm?: string; point?: Point }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<ServerOpenState | undefined> {
   const id = serverPlaceId(place);
-  if (!id) return;
+  if (!id || !await serverHolds(place.point, options.fetch)) return;
   const timeout = AbortSignal.timeout(8000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
@@ -211,8 +217,8 @@ export async function placeDetails(place: Place, includeDetails = true) {
   // Only tagged POI records enrich the caller's metadata. The lookup also
   // contains tile-derived records so their original share links resolve.
   if (!match && osm && includeDetails) {
-    // Outside the prepared catalog, ask this site's server, then OpenStreetMap itself.
-    const known = await serverDetails(osm);
+    // Outside the prepared catalog, ask this site's server where it holds the area, then OpenStreetMap itself.
+    const known = await serverHolds(place.point) ? await serverDetails(osm) : undefined;
     if (known) return { ...place, ...known, id: place.id };
     const { liveOsmDetails } = await import('./osm-details');
     return { ...place, osm, ...await liveOsmDetails(osm), id: place.id };
@@ -326,9 +332,7 @@ export async function findPlaceByReference(reference: string) {
   return known?.name && known.kind && known.point ? { ...known, id: 'osm:' + reference, name: known.name, kind: known.kind, point: known.point } : undefined;
 }
 
-type OrderedPlace = { place: Place; order: number };
-
-export async function poiPlaceIndex() {
+export async function poiPlaceIndex(): Promise<PinIndex> {
   const { places, index, poiOrder } = await loadCatalog();
   if (index && poiOrder) {
     return {
@@ -344,7 +348,7 @@ export async function poiPlaceIndex() {
     };
   }
   const imported = places.length ? places.filter((place) => !place.id.startsWith('places:')) : await loadBasePlaces();
-  if (!imported.length) return serverPoiIndex();
+  if (!imported.length) return serverPins(summaryPlace);
   const cells = new Map<string, OrderedPlace[]>();
   for (const [order, place] of imported.entries()) {
     const [lon, lat] = place.point;
@@ -353,46 +357,7 @@ export async function poiPlaceIndex() {
     if (bucket) bucket.push({ place, order });
     else cells.set(key, [{ place, order }]);
   }
-  return { hasPlaces: imported.length > 0, cell: (key: string) => cells.get(key) ?? [], subscribe: undefined };
-}
-
-/** How many grid cells of the server's places the map keeps. */
-const serverCellCache = 400;
-
-/**
- * The map's pins from this site's server, for a site with no place list of its own: each grid cell is asked for
- * the first time the map needs it, answers empty until the server replies, and `subscribe` hears when one arrives.
- */
-function serverPoiIndex() {
-  const cells = new Map<string, OrderedPlace[]>();
-  const asking = new Set<string>();
-  const listeners = new Set<() => void>();
-  let found = false;
-  let order = 0;
-  return {
-    get hasPlaces() { return found; },
-    subscribe(listener: () => void) { listeners.add(listener); },
-    cell(key: string): OrderedPlace[] {
-      const known = cells.get(key);
-      if (known) return known;
-      if (asking.has(key)) return [];
-      const [x, y] = key.split(':').map(Number);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return [];
-      asking.add(key);
-      const bbox = [x / 20, y / 20, (x + 1) / 20, (y + 1) / 20].map((value) => value.toFixed(5)).join(',');
-      void serverPlacesIn(thisSite(), { bbox, limit: '500' }, { signal: AbortSignal.timeout(8000) }).then((answer) => {
-        const list = answer.places.flatMap((summary) => {
-          const place = summaryPlace(summary);
-          return place ? [{ place, order: order++ }] : [];
-        });
-        if (cells.size >= serverCellCache) cells.delete(cells.keys().next().value!);
-        cells.set(key, list);
-        found ||= list.length > 0;
-        for (const listener of listeners) listener();
-      }, () => {}).finally(() => asking.delete(key));
-      return [];
-    },
-  };
+  return { hasPlaces: imported.length > 0, cell: (key: string) => cells.get(key) ?? [] };
 }
 
 export function proximityTo([lon, lat]: Point) {

@@ -19,4 +19,17 @@ final class FormatTests: XCTestCase {
     func testClockTimes() {
         XCTAssertEqual("5:07 PM", Format.clock("2026-12-10T23:07:00Z", zone: TimeZone(identifier: "Etc/GMT+6")!, locale: Locale(identifier: "en_US")))
     }
+
+    func testNamesTheZonesOfATripBetweenClocks() throws {
+        let start = try XCTUnwrap(parseInstant("2026-12-10T09:31:00Z"))
+        let end = try XCTUnwrap(parseInstant("2026-12-10T11:57:00Z"))
+        let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let paris = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let locale = Locale(identifier: "en_US")
+        let across = Format.tripTimes(start: start, startZone: london, end: end, endZone: paris, locale: locale)
+        XCTAssertNotNil(across.range(of: #"^9:31\sAM GMT – 12:57\sPM (CET|GMT\+1)$"#, options: .regularExpression), across)
+        // Two zones on the same clock read as one.
+        XCTAssertEqual("10:31 AM – 12:57 PM", Format.tripTimes(start: start, startZone: paris, end: end, endZone: berlin, locale: locale))
+    }
 }

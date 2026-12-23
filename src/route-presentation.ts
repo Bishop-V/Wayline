@@ -1,9 +1,9 @@
 import { formatDistanceValue } from './distance-units';
 import { hasRouteElevation, routeDistance, walkingDuration } from './motis';
 import type { Journey, Mode, Step } from './motis';
+import type { RenderTime, TimeZones } from './trip-clock';
 import { action, element, externalLink, icon, iconAction, websiteUrl } from './ui';
 
-type RenderTime = (start: string, end?: string, className?: string) => HTMLTimeElement;
 
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)) + ' min';
 export const formatDistance = (metres: number) => formatDistanceValue(metres);
@@ -39,10 +39,13 @@ function routeLegSequence(journey: Journey) {
   return line;
 }
 
+/** The zones a trip starts and ends in, so a trip that crosses zones shows both clocks. */
+const tripZones = ({ legs }: Journey): TimeZones => [legs[0]?.from.timeZone, legs.at(-1)?.to.timeZone];
+
 function routeSummary(journey: Journey, currentMode: Mode, scheduled: boolean, routeTime: RenderTime) {
   const summary = element('span', 'journey-summary');
   if (currentMode === 'TRANSIT') {
-    summary.append(routeTime(journey.startTime, journey.endTime));
+    summary.append(routeTime(journey.startTime, journey.endTime, '', tripZones(journey)));
     summary.append(routeLegSequence(journey));
   } else {
     summary.append(element('strong', '', routeName(journey, currentMode)));
@@ -76,7 +79,7 @@ export function createJourneyCard(journey: Journey, { currentMode, scheduled, nu
     const firstRide = journey.legs.find((leg) => leg.mode !== 'WALK');
     if (firstRide) {
       const departure = element('p', 'muted');
-      departure.append(routeTime(firstRide.startTime), ' from ' + firstRide.from.name);
+      departure.append(routeTime(firstRide.startTime, undefined, '', [firstRide.from.timeZone]), ' from ' + firstRide.from.name);
       preview.append(departure);
     }
     const walk = walkingDuration(journey);
@@ -133,13 +136,14 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
   }
   overview.append(action('Download GPX', 'download', download, 'journey-export'));
   const list = element('ol', 'route-legs');
-  const addPoint = (label: string, datetime: string, kind = '') => {
+  const addPoint = (label: string, datetime: string, kind = '', zone?: string) => {
     const point = element('li', 'route-timeline-point ' + kind);
-    if (datetime) point.append(routeTime(datetime));
+    if (datetime) point.append(routeTime(datetime, undefined, '', [zone]));
     point.append(element('strong', '', label));
     list.append(point);
   };
-  addPoint(origin, journey.startTime, 'route-timeline-start');
+  const [startZone, endZone] = tripZones(journey);
+  addPoint(origin, journey.startTime, 'route-timeline-start', startZone ?? undefined);
   journey.legs.forEach((leg, index) => {
     const item = element('li', 'route-leg');
     const transit = leg.mode !== 'WALK' && currentMode === 'TRANSIT';
@@ -171,7 +175,7 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
         for (const stop of leg.intermediateStops) {
           const row = element('li');
           const when = stop.departure ?? stop.arrival;
-          if (when) row.append(routeTime(when));
+          if (when) row.append(routeTime(when, undefined, '', [stop.timeZone]));
           row.append(element('span', '', stop.name));
           stops.append(row);
         }
@@ -193,11 +197,11 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
     const next = journey.legs[index + 1];
     if (stop) addPoint(stop.name, leg.endTime);
     else if (currentMode === 'TRANSIT' && next) {
-      addPoint(leg.to.name, leg.endTime);
-      if (next.from.name !== leg.to.name) addPoint(next.from.name, next.startTime);
+      addPoint(leg.to.name, leg.endTime, '', leg.to.timeZone);
+      if (next.from.name !== leg.to.name) addPoint(next.from.name, next.startTime, '', next.from.timeZone);
     }
   });
-  addPoint(destination, journey.endTime, 'route-timeline-end');
+  addPoint(destination, journey.endTime, 'route-timeline-end', endZone ?? undefined);
   container.replaceChildren(title, overview, list);
   if (currentMode === 'TRANSIT') container.append(transitCredit([journey]) ?? element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
 }

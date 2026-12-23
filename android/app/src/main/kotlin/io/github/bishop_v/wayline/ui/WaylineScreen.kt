@@ -167,6 +167,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             locationGranted = locationGranted,
             myLocation = vm.myLocation,
             insets = MapInsets(top = topHeight + side, bottom = sheetHeight + side, side = side),
+            offlineBounds = vm.offlineAreas.map { it.bounds },
             onReady = { map ->
                 controller = map
                 vm.cameraCenter = { map.center }
@@ -362,12 +363,17 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 departures = vm.departures,
                                 departuresLoading = vm.departuresLoading,
                                 departuresError = vm.departuresError,
+                                photos = vm.photos,
+                                reviews = vm.reviews,
+                                reviewsError = vm.reviewsError,
                                 hourZone = vm.hourZoneFor(selected.point),
                                 use24Hour = DateFormat.is24HourFormat(context),
+                                canStart = locationGranted && vm.canStartGuidance(selected),
                                 onDirections = {
                                     if (!locationGranted) requestLocation(follow = false)
                                     vm.startDirections(selected)
                                 },
+                                onStart = { vm.startGuidance(selected) },
                                 onShare = { share(context, selected) },
                                 onClose = { vm.handleBack() },
                             )
@@ -454,9 +460,38 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                 AccountInfoSheet(
                     serverUrl = vm.serverBase,
                     regionName = vm.region.name,
+                    offlineAreaCount = vm.offlineAreas.size,
+                    onOpenOfflineAreas = {
+                        focus.clearFocus()
+                        vm.openOfflineAreas(controller?.visibleBounds)
+                    },
                     onClose = { vm.closeAccount() },
                 )
             }
+        }
+
+        if (vm.offlineScreenOpen) {
+            OfflineAreasScreen(
+                areas = vm.offlineAreas,
+                suggestedName = vm.offlineSuggestedName,
+                isOnline = vm.isOnline,
+                onUnmeteredWifi = vm.isOnUnmeteredWifi(),
+                allowMobileData = vm.allowMobileData,
+                estimate = vm.offlineEstimate,
+                estimating = vm.offlineEstimating,
+                downloading = vm.offlineDownloading,
+                downloadProgress = vm.offlineProgress,
+                error = vm.offlineError,
+                onBack = vm::closeOfflineAreas,
+                onToggleMobileData = vm::updateAllowMobileData,
+                onDownload = vm::startOfflineDownload,
+                onCancelDownload = vm::cancelOfflineDownload,
+                onOpenArea = { area ->
+                    vm.openOfflineAreaOnMap(area) { bounds -> controller?.jumpTo(bounds) }
+                },
+                onRenameArea = vm::renameOfflineArea,
+                onDeleteArea = vm::deleteOfflineArea,
+            )
         }
 
         SnackbarHost(

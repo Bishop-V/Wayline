@@ -1,36 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { cafe, openCafe, openTown } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
-
-const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'));
-// Harbour Light Cafe, in the middle of the made-up town.
-const cafe = { lat: 0.0006, lon: 0.001 };
-
-/** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
-async function openTown(page: Page) {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
-    json: {
-      source: { server: 'demo.wayline.test', name: 'Wayline demo' },
-      id: 'osm:node:2',
-      photos: [{
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Wayline_demo_cafe.jpg/960px-Wayline_demo_cafe.jpg',
-        page: 'https://commons.wikimedia.org/wiki/File:Wayline_demo_cafe.jpg',
-        author: 'Wayline demo',
-        license: 'CC0',
-      }],
-      attribution: [],
-    },
-  }));
-  await page.route(/^https:\/\/(upload|thumb)\.wikimedia\.org\//, (route) => route.fulfill({ body: photo, contentType: 'image/png' }));
-  await page.route((url) => url.hostname !== '127.0.0.1' && !/wikimedia\.org$/.test(url.hostname), (route) => route.abort());
-  await page.goto(`./#map=17/${cafe.lat}/${cafe.lon}`);
-  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
-  await page.evaluate(() => window.__waylineReady?.());
-}
 
 /** Asserts that the whole of the element is on screen. */
 async function onScreen(page: Page, locator: Locator) {
@@ -46,16 +18,6 @@ async function onScreen(page: Page, locator: Locator) {
   expect(box.y + box.height, 'bottom edge on screen').toBeLessThanOrEqual(viewport.height + 1);
 }
 
-/** Searches for the café and opens its place page. */
-async function openCafe(page: Page) {
-  await page.locator('#search-input').fill('Harbour Light');
-  const suggestion = page.locator('#live-search-matches li', { hasText: 'Harbour Light Cafe' }).first();
-  await suggestion.click();
-  const detail = page.locator('#place-detail');
-  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
-  return detail;
-}
-
 test('search suggestions open on screen', async ({ page }) => {
   await openTown(page);
   await page.locator('#search-input').fill('Harb');
@@ -69,9 +31,29 @@ test('a place page shows its photo at the top', async ({ page }) => {
   const image = detail.locator('.detail-photo img').first();
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
-  const title = detail.getByRole('heading', { name: 'Harbour Light Cafe' });
-  const [photoBox, titleBox] = await Promise.all([image.boundingBox(), title.boundingBox()]);
-  expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
+  const title = await detail.getByRole('heading', { name: 'Harbour Light Cafe' }).elementHandle();
+  // Both read at the same moment, as on a phone the sheet may still be sliding up.
+  const [photoBottom, titleTop] = await image.evaluate(
+    (photo, heading) => [photo.getBoundingClientRect().bottom, heading!.getBoundingClientRect().top], title,
+  );
+  expect(photoBottom, 'the photo sits above the name').toBeLessThanOrEqual(titleTop + 1);
+});
+
+test('Add photo leads to the upload page on Commons when the site has no Wikimedia app', async ({ page }, testInfo) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  const add = detail.getByRole('button', { name: 'Add photo' });
+  await add.scrollIntoViewIfNeeded();
+  await add.click();
+  const dialog = page.getByRole('dialog', { name: 'Add a photo of Harbour Light Cafe' });
+  await expect(dialog).toContainText('uploaded on Wikimedia Commons');
+  const link = dialog.getByRole('link', { name: 'Continue to Commons' });
+  await expect(link).toHaveAttribute('href', /^https:\/\/commons\.wikimedia\.org\/wiki\/Special:UploadWizard\?caption=Harbour\+Light\+Cafe&/);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await page.screenshot({ path: testInfo.outputPath('add-photo.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(add).toBeFocused();
 });
 
 test('reviews show a picture, stars and the date, with their source behind an info button', async ({ page }, testInfo) => {
@@ -99,14 +81,19 @@ test('reviews show a picture, stars and the date, with their source behind an in
   const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
   await expect(person.locator('path')).toBeVisible();
   await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
-  const panel = (await detail.boundingBox())!;
+  const panelElement = await detail.elementHandle();
   for (const review of await reviews.all()) {
-    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
-      .map((part) => review.locator(part).first().boundingBox()));
-    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
-    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
-    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
-    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+    // All read at the same moment, since the panel may still be sliding in.
+    const [panel, picture, name, info] = await review.evaluate((node, panelNode) => [
+      panelNode!, ...['.detail-review-picture', 'strong', '.credit-button'].map((part) => node.querySelector(part)!),
+    ].map((element) => {
+      const { x, width, height } = element.getBoundingClientRect();
+      return { x, width, height };
+    }), panelElement);
+    expect(picture.width, 'the picture is a circle').toBeCloseTo(picture.height, 0);
+    expect(picture.x + picture.width, 'the name sits beside the picture').toBeLessThan(name.x);
+    expect(name.x + name.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info.x + 1);
+    expect(info.x + info.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
   }
   const source = first.getByRole('link', { name: 'Original on Mangrove' });
   await expect(source).toBeHidden();
@@ -176,6 +163,42 @@ test('right-click opens the menu for the spot that was clicked', async ({ page, 
   expect(Math.abs(right.lat - middle.lat)).toBeLessThan(0.0002);
 });
 
+test('travel time follows a spot clicked on the map, and its box keeps clear of the pin’s card', async ({ page }, testInfo) => {
+  const asked: number[][] = [];
+  await page.route('**/api/wayline/v1/isochrones', (route) => {
+    const { center: [lon, lat] } = route.request().postDataJSON() as { center: [number, number] };
+    asked.push([lon, lat]);
+    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => [lon + x * 0.0008, lat + y * 0.0008]);
+    return route.fulfill({ json: {
+      type: 'FeatureCollection', attribution: [],
+      features: [{ type: 'Feature', properties: { contour: 30 }, geometry: { type: 'Polygon', coordinates: [ring] } }],
+    } });
+  });
+  await openTown(page);
+  await page.locator('#map-type-toggle').focus();
+  await page.locator('#map-layer-quick').getByText('More').dispatchEvent('click');
+  await page.locator('#map-details-panel').getByText('Travel time').click();
+  const box = page.locator('#travel-time-bar');
+  await expect(box).toContainText('Choose a place on the map');
+  const map = await page.locator('#map').boundingBox();
+  expect(map).not.toBeNull();
+  if (!map) return;
+  // Up and to the right of the café in the middle, where the town has nothing.
+  await page.mouse.click(map.x + map.width * 0.8, map.y + map.height * 0.3);
+  const card = page.locator('#dropped-pin');
+  await expect(box).toContainText('Showing walking time around the dropped pin');
+  expect(asked).toHaveLength(1);
+  expect(asked[0][0]).toBeGreaterThan(cafe.lon);
+  expect(asked[0][1]).toBeGreaterThan(cafe.lat);
+  await onScreen(page, card);
+  await onScreen(page, box);
+  const [cardBox, barBox] = await Promise.all([card.boundingBox(), box.boundingBox()]);
+  expect(cardBox && barBox && cardBox.y + cardBox.height <= barBox.y, 'the card sits above the box').toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('travel-time-dropped-pin.png') });
+  await page.getByRole('button', { name: 'Close dropped pin' }).click();
+  await expect(box).toContainText('Choose a place on the map');
+});
+
 test('“Save to a list” fits on screen, and Escape closes only it', async ({ page }) => {
   await openTown(page);
   const detail = await openCafe(page);
@@ -185,6 +208,23 @@ test('“Save to a list” fits on screen, and Escape closes only it', async ({ 
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+});
+
+test('the lists in the Saved panel have their icon beside the name, not lower or touching it', async ({ page }, testInfo) => {
+  await openTown(page);
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-view-link="saved"]')?.click());
+  const rows = page.locator('.saved-list-row');
+  await expect(rows.first()).toBeVisible();
+  for (const row of await rows.all()) {
+    // Both read at the same moment, as on a phone the panel may still be sliding up.
+    const [badge, label] = await row.evaluate((node) => ['.saved-list-badge', '.result-label'].map((part) => {
+      const { x, y, width, height } = node.querySelector(part)!.getBoundingClientRect();
+      return { x, y, width, height };
+    }));
+    expect(Math.abs(badge.y + badge.height / 2 - (label.y + label.height / 2)), 'centred on the text').toBeLessThan(1.5);
+    expect(label.x - (badge.x + badge.width), 'a clear gap before the text').toBeGreaterThanOrEqual(6);
+  }
+  await page.screenshot({ path: testInfo.outputPath('saved-lists.png') });
 });
 
 test('the account menu opens on screen', async ({ page }) => {
@@ -213,6 +253,37 @@ test('the copy message shows in full', async ({ page }) => {
   await page.locator('#share-link-copy').click();
   const toast = page.locator('#clipboard-toast[data-visible]');
   await onScreen(page, toast);
+});
+
+test('a transit trip to another time zone shows each end on its own clock', async ({ page }, testInfo) => {
+  await openTown(page);
+  const stops = ['0.000600,0.001000||Harbour Light Cafe', '0.021000,0.021000||Old Town'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'transit']]).toString());
+  const trip = page.locator('.journey-card').first();
+  await onScreen(page, trip.locator('.journey'));
+  await expect(trip.locator('.journey-summary time')).toHaveText(/^9:26\sa\.m\.\s(GMT|UTC) – 1:02\sp\.m\.\s(CET|GMT\+1)$/);
+  await trip.getByRole('button', { name: 'Details' }).click();
+  const legs = page.locator('#route-details .route-legs');
+  await expect(legs.getByText('Harbour Quay')).toBeVisible();
+  await expect(legs.locator('.route-timeline-end time')).toHaveText(/^1:02\sp\.m\.\s(CET|GMT\+1)$/);
+  await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
+});
+
+test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  // A pointer opens the quick row first; a touch opens the whole panel.
+  if (isMobile) await page.locator('#map-type-toggle').click();
+  else {
+    await page.locator('#map-type-toggle').hover();
+    await page.locator('#map-layer-quick [data-layer=more]').click();
+  }
+  const panel = page.locator('#map-details-panel');
+  if (await panel.locator('#map-transit-options').isHidden()) await panel.locator('[data-layer=transit]').click();
+  await panel.locator('#toggle-live').click();
+  const legend = page.locator('#live-legend');
+  await expect(legend).toContainText('1 live vehicle');
+  await expect(legend.getByRole('link', { name: 'Demo Rail' })).toHaveAttribute('href', 'https://transit.example.org/data');
+  await page.screenshot({ path: testInfo.outputPath('live-vehicles.png') });
 });
 
 test('on a phone a place opens as a sheet over the map, and its handle drags it to full height and back', async ({ page, isMobile }, testInfo) => {

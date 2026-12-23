@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { expect, test, type Page } from '@playwright/test';
+import type { AxeResults } from 'axe-core';
+import { openCafe, openTown } from './town';
+
+// Runs axe, an automatic accessibility checker, on the main screens in light and dark: missing names, wrong roles,
+// low contrast and the like. It can't judge everything, so a pass here doesn't replace trying a screen reader.
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+const openView = (page: Page, view: string) =>
+  page.evaluate((name) => document.querySelector<HTMLElement>(`[data-view-link="${name}"]`)?.click(), view);
+
+const screens: Record<string, (page: Page) => Promise<unknown>> = {
+  'start screen': async (page) => {
+    await page.locator('#search-input').click();
+    await expect(page.locator('#area-weather')).toBeVisible();
+  },
+  'search results': async (page) => {
+    await page.locator('#search-input').fill('Harbour');
+    await page.locator('#search-input').press('Enter');
+    await expect(page.locator('#results-panel').getByText('Harbour Market').first()).toBeVisible();
+  },
+  'place page': openCafe,
+  directions: async (page) => {
+    await openView(page, 'route');
+    await expect(page.locator('#route-from')).toBeVisible();
+  },
+  layers: async (page) => {
+    await page.locator('#map-type-toggle').focus();
+    await page.locator('#map-layer-quick').getByText('More').dispatchEvent('click');
+    await expect(page.locator('#map-details-panel')).toBeVisible();
+  },
+  'saved lists': async (page) => {
+    await openView(page, 'saved');
+    await expect(page.locator('#view-saved')).toBeVisible();
+  },
+  account: async (page) => {
+    await page.locator('#account-button').click();
+    await expect(page.locator('#account')).toBeVisible();
+  },
+};
+
+for (const [name, open] of Object.entries(screens)) {
+  test(`the ${name} has no accessibility problems axe can find`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.route(/\/api\/wayline\/v1\/weather(\?|$)/, (route) => route.fulfill({
+      json: { temperature_c: 3, symbol: 'cloudy', attribution: [] },
+    }));
+    await openTown(page);
+    await open(page);
+    await page.evaluate(axe);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((next) => { document.documentElement.dataset.theme = next; }, theme);
+      await page.waitForTimeout(400);
+      const found = await page.evaluate(async (only) => {
+        const { violations } = await (window as unknown as { axe: { run(options: object): Promise<AxeResults> } }).axe
+          .run({ runOnly: only, elementRef: true });
+        // The WebGL map's pins are drawn on its canvas, which takes the clicks. The buttons over them are for the
+        // keyboard and screen readers alone and let every click through, so a pointer target's size isn't theirs.
+        const keyboardOnly = (element?: HTMLElement) => !!element?.matches('.map-pin-key') && getComputedStyle(element).pointerEvents === 'none';
+        return violations.flatMap(({ id, impact, nodes }) => nodes
+          .filter(({ element }) => !(id === 'target-size' && keyboardOnly(element)))
+          .map(({ target, any, all, none }) =>
+            `${impact} ${id}: ${target.join(' ')} (${[...any, ...all, ...none].map(({ message }) => message).join('; ')})`));
+      }, rules);
+      expect.soft(found, `${name}, ${theme}`).toEqual([]);
+    }
+  });
+}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import { createExpression, featureFilter, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
 // The app skips MapLibre's own style validation at runtime, so check the generated style here.
 let server: ViteDevServer;
@@ -174,6 +174,16 @@ test('streets stand out from the land, with a darker edge, as on Google Maps', (
   assert.ok(contrast(palette.water, palette.background) >= 1.4);
 });
 
+test('benches get an icon only when they have a name', () => {
+  const pois = mapStyle('light').layers.find(({ id }) => id === 'pois') as { filter: unknown };
+  const { filter } = featureFilter(pois.filter as never, 'layers.pois.filter');
+  const shows = (properties: Record<string, unknown>) =>
+    filter({ zoom: 18 } as never, { type: 1, properties: { min_zoom: 15, ...properties } } as never);
+  assert.equal(shows({ kind: 'bench' }), false);
+  assert.equal(shows({ kind: 'bench', name: 'Memorial Bench' }), true);
+  assert.equal(shows({ kind: 'drinking_water' }), true);
+});
+
 test('buildings first show at the zoom Google Maps shows them, and main roads stay wider than local streets', () => {
   const style = mapStyle('light');
   const buildings = style.layers.find(({ id }) => id === 'buildings');
@@ -269,4 +279,17 @@ test('lane lines, turn arrows and crosswalks draw on the road surface, under bri
   assert.equal(offset(2)(18, 'major'), 0);
   assert.equal(offset(1)(18, 'major'), -widthAt(roadWidth.major, 18) / 4);
   assert.ok(Math.abs(offset(3)(19, 'highway') - widthAt(roadWidth.highway, 19) / 4) < 0.01);
+});
+
+test('a map in another language is valid, draws its names and shortens only English street words', () => {
+  const style = mapStyle('light', { language: 'fr' });
+  assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);
+  const roads = style.layers.find((layer) => layer.id === 'roads_labels_minor') as { layout: { 'text-field': unknown } };
+  const parsed = createExpression(roads.layout['text-field'], { type: 'formatted', 'property-type': 'data-driven', expression: { parameters: ['zoom', 'feature'] } } as never);
+  assert.equal(parsed.result, 'success', JSON.stringify(parsed.value));
+  if (parsed.result !== 'success') return;
+  const label = (properties: Record<string, string>) => String(parsed.value.evaluate({ zoom: 16 }, { type: 'LineString', properties } as never)).trim();
+  assert.equal(label({ name: 'Rue Saint-Denis', 'name:fr': 'Rue Saint-Denis', 'name:en': 'Saint Denis Street' }), 'Rue Saint-Denis');
+  assert.equal(label({ name: '53 Street NW', 'name:en': '53 Street NW' }), '53 St NW');
+  assert.equal(label({ name: 'Place Street', 'name:fr': 'Rue de la Place Street' }), 'Rue de la Place Street');
 });

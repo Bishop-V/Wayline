@@ -21,7 +21,7 @@ use wayline_model::{
     SearchCategory, SearchResult, SearchResults,
 };
 
-use crate::{Hit, Query, Record, Search, SearchIndex, categories, photon};
+use crate::{ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, categories, photon};
 
 /// The longest query accepted, in characters, as for the old geocoder path.
 const LONGEST_QUERY: usize = 200;
@@ -126,6 +126,7 @@ fn from_index(hit: Hit) -> SearchResult {
         Record::Address => ResultType::Address,
     };
     SearchResult {
+        estimated: hit.id.starts_with(ESTIMATED_ID),
         id: hit.id,
         result_type,
         name: hit.name,
@@ -374,10 +375,27 @@ pub(crate) struct ReverseQuery {
     lon: Option<String>,
 }
 
+/// The address to give for a point: one that OpenStreetMap has, unless a worked-out one is less
+/// than half as far.
+fn nearest_address(index: &SearchIndex, point: [f64; 2]) -> anyhow::Result<Option<(Hit, f64)>> {
+    let apparent = |(hit, distance): &(Hit, f64)| {
+        if hit.id.starts_with(ESTIMATED_ID) {
+            distance * 2.0
+        } else {
+            *distance
+        }
+    };
+    Ok(index
+        .nearest(point, ADDRESS_WITHIN_M, &[Record::Address], 5)?
+        .into_iter()
+        .min_by(|a, b| apparent(a).total_cmp(&apparent(b))))
+}
+
 /// What is at a point
 ///
 /// The nearest address within 60 metres, the nearest place within 40 metres, and the areas
-/// they are in, from this server's own data. `covered` is false when this server has no
+/// they are in, from this server's own data. An address that OpenStreetMap has is preferred to
+/// one worked out from its neighbours (`estimated`), unless it is more than twice as far. `covered` is false when this server has no
 /// search data, so an empty answer says nothing about the point.
 #[utoipa::path(
     get,
@@ -404,7 +422,7 @@ pub(crate) async fn reverse(
         let point = [lon, lat];
         let (addresses, places) = on_index(index, move |index| {
             Ok((
-                index.nearest(point, ADDRESS_WITHIN_M, &[Record::Address], 1)?,
+                nearest_address(index, point)?,
                 index.nearest(point, PLACE_WITHIN_M, &[Record::Place], 1)?,
             ))
         })
@@ -413,7 +431,7 @@ pub(crate) async fn reverse(
             result: from_index(hit),
             distance_m: (distance_m * 10.0).round() / 10.0,
         };
-        address = addresses.into_iter().next().map(nearby);
+        address = addresses.map(nearby);
         place = places.into_iter().next().map(nearby);
     }
     let areas = address

@@ -16,6 +16,7 @@ import {
 import type { Answers, PlaceType, PlaceTypes, TypeQuestion } from './place-types';
 import { labelled, questionControl, select } from './type-questions';
 import { osmButtonLogo } from './osm-logo';
+import { refreshPlace } from './place-refresh';
 import { element, externalLink, icon, iconAction } from './ui';
 import { countryAt, phoneBox } from './phone';
 import type { PhoneResult } from './phone';
@@ -678,7 +679,11 @@ export function openMoveDialog(hooks: EditorHooks, place: PlaceToMove, point: Po
         movePlace(loaded!, point, comment.value.trim(), true).then((result) => {
           finished = true;
           const where = testServer ? 'It’s moved on the OpenStreetMap test server.' : 'OpenStreetMap has the new spot now, and Wayline shows it after its next map update.';
-          render(element('p', '', `Thanks for fixing ${place.name}. ${where}`));
+          const thanks = element('p', '', `Thanks for fixing ${place.name}. ${where}`);
+          render(thanks);
+          void refreshPlace(place.feature, { show: true }).then((shown) => {
+            if (shown) thanks.textContent = `Thanks for fixing ${place.name}. OpenStreetMap and its page here have the new spot, and the map follows with its next update.`;
+          });
           setStatus('', ['View your change', result.url]);
         }, (error: unknown) => {
           save.disabled = false;

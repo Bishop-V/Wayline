@@ -19,6 +19,8 @@ data class TripStop(
     val lon: Double,
     /** The platform or track, where the timetable gives one. */
     val track: String? = null,
+    /** The time zone a transit stop's times are read in, when the planner knows it. */
+    val timeZone: String? = null,
 ) {
     val point get() = LonLat(lon, lat)
 
@@ -109,7 +111,7 @@ data class Leg(
     }
 }
 
-/** One way to make a trip, as MOTIS or the street router plans it. */
+/** One way to make a trip: a street route from MOTIS or the street router, or a transit trip from the server (see Transit.kt). */
 @Serializable
 data class Journey(
     val duration: Double,
@@ -117,6 +119,11 @@ data class Journey(
     val endTime: String,
     val legs: List<Leg>,
     val transfers: Int = 0,
+    /** The time zones where a transit trip starts and ends, when the planner knows them. */
+    val startTimeZone: String? = null,
+    val endTimeZone: String? = null,
+    /** Whether Transitous planned the trip, which asks apps to credit it. */
+    val fromTransitous: Boolean = false,
     /** The street route this journey came from, so guidance follows exactly the route that was picked. */
     @Transient val navigationRoute: OsrmRoute? = null,
 ) {
@@ -130,7 +137,7 @@ data class Journey(
 }
 
 @Serializable
-internal data class PlanResponse(val direct: List<Journey> = emptyList(), val itineraries: List<Journey> = emptyList())
+internal data class PlanResponse(val direct: List<Journey> = emptyList())
 
 /** When the trip should happen. */
 sealed interface TripTiming {

@@ -10,6 +10,7 @@ import region from '../config/region.json' with { type: 'json' };
 let server: ViteDevServer;
 let world: typeof import('../src/world-search.ts');
 let search: typeof import('../src/place-search.ts');
+let results: typeof import('../src/place-results.ts');
 const realFetch = globalThis.fetch;
 before(async () => {
   const win = new Window({ url: 'http://127.0.0.1:5173/' });
@@ -21,6 +22,7 @@ before(async () => {
   server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true } });
   world = await server.ssrLoadModule('/src/world-search.ts') as typeof world;
   search = await server.ssrLoadModule('/src/place-search.ts') as typeof search;
+  results = await server.ssrLoadModule('/src/place-results.ts') as typeof results;
 });
 after(async () => {
   globalThis.fetch = realFetch;
@@ -81,6 +83,16 @@ test('a campus’s car parks come after its other places, unless the search asks
   assert.equal((await ids('Riverton College parking'))[0], 'lot');
 });
 
+test('a search for a station finds it first, also by what the city calls its trains', async () => {
+  const localTrain = (region.transit as { lightRail?: { network: string } } | undefined)?.lightRail?.network ?? 'LRT';
+  const aliases = ['Riverton Station', 'Riverton Tram', 'Riverton LRT', 'Riverton ' + localTrain];
+  const station = place('station', 'Riverton', near(inRegion, 0.03), { kind: 'station', aliases });
+  const college = place('college', 'Riverton', near(inRegion, 0.01), { kind: 'college', aliases });
+  const first = async (query: string) => (await search.searchPlaces(query, inRegion, [college, station], 5))[0].id;
+  assert.equal(await first('Riverton'), 'college');
+  for (const name of aliases) assert.equal(await first(name), 'station', name);
+});
+
 test('the region’s own places rank first when searching from inside it', async () => {
   const local = place('motis:1', 'Main Street', near(inRegion, 0.01), { kind: 'street', source: 'motis' });
   const elsewhere = place('osm:way/2', 'Main Street', farAway, { kind: 'street', source: 'world', area: 'Riverton' });
@@ -124,6 +136,11 @@ test('a Wayline server result becomes a place with its OpenStreetMap feature, ki
   const address = world.serverResultPlace(serverResult({ id: 'osm:node:9', name: '12 Mill Lane', type: 'address', lat, lon, areas: ['Riverton'] }) as never);
   assert.equal(address?.kind, 'address');
   assert.equal(address?.address, '12 Mill Lane');
+  // A house number worked out from its neighbours says so, in the list and on its page.
+  const estimated = world.serverResultPlace(serverResult({ id: 'estimated:14:1,2', name: '14 Mill Lane', type: 'address', lat, lon, areas: ['Riverton'], estimated: true }) as never);
+  assert.equal(estimated?.osm, undefined);
+  assert.equal(results.suggestionSubtitle(estimated!), 'Approximate location · Riverton');
+  assert.equal(results.suggestionSubtitle(address!), '12 Mill Lane, Riverton');
   assert.equal(world.serverResultPlace(serverResult({ id: 'osm:area:x', name: 'Somewhere', lat, lon }) as never)?.osm, undefined);
   assert.equal(world.serverResultPlace(serverResult({ id: 'osm:node:1', name: ' ', lat, lon }) as never), undefined);
 });

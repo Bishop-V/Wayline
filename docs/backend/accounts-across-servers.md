@@ -12,7 +12,7 @@ How a person's account works when there are many Wayline servers: who they are, 
 - [Signing in to other servers](#signing-in-to-other-servers)
 - [Saved places and lists](#saved-places-and-lists)
 - [Reviews](#reviews)
-- [The fediverse, later](#the-fediverse-later)
+- [The fediverse](#the-fediverse)
 - [How it fits what's built](#how-it-fits-whats-built)
 - [Build order](#build-order)
 - [Options weighed](#options-weighed)
@@ -21,7 +21,7 @@ How a person's account works when there are many Wayline servers: who they are, 
 ## In short
 
 - **A person is a Wayline address**, like `sam@maps.example.org`: a name and the domain of their home server, the same shape as an email, Matrix or Mastodon address. **Decided.**
-- **Only home servers hold accounts.** People sign in there with a password, OpenStreetMap or, later, a fediverse account. **Decided.**
+- **Only home servers hold accounts.** People sign in there with a password or OpenStreetMap. **Decided.** Signing in with a fediverse account is a possible idea, not a planned step.
 - **Other servers never hold accounts.** A server that needs a sign-in checks a short-lived signed pass from the person's home server. Public servers need nothing. **Decided** in outline; the pass format is **Proposed**.
 - **Saved places belong to the person's list, not to the servers the places came from.** The list lives on the device, with a private synced copy on the home server. Other servers never see it. With the default key, the home server's operator could read it; private sync closes that. **Decided.**
 - **Private from other servers and the public by default.** Saved places, lists and history are never public and never reach other servers unless the person shares them. With the default key, the home server's operator can read them; private sync keeps them from the operator too. **Decided.**
@@ -68,7 +68,7 @@ Ways to sign in at a home server:
 | --- | --- |
 | Username and password | Built, as today |
 | OpenStreetMap | Built in the Node service; the Rust module finishes it once the server has its shared outbound connection |
-| A fediverse account (Mastodon and others) | Later, with the [fediverse module](#the-fediverse-later) |
+| A fediverse account (Mastodon and others) | Not planned; a possible idea (see [the fediverse](#the-fediverse)) |
 
 A home server keeps every rule [Accounts](../accounts.md) already describes: no email addresses, passwords as scrypt hashes, sessions stored only as hashes, the same sign-in limits, and no OpenStreetMap tokens kept on the server. Native apps get device tokens, as [the API](api.md#authentication) already plans.
 
@@ -125,7 +125,7 @@ Opening a saved place asks its source server for fresh details. If that server c
 
 The web app already keeps lists on the device, in browser storage under `wayline:saved-lists` ([saved-lists.ts](../../src/saved-lists.ts)), so sync only has to carry what is there. Each list has an `id`, a `name`, a `description`, an `icon` (one of Wayline's drawn icons or one emoji), a `color`, whether it is `shown` on the map, and its `entries` in the person's own order. Each entry holds the place as it was saved (id, name, position, kind and any OpenStreetMap reference), `savedAt`, and an optional `note`. The four starter lists carry a `starter` name so a new device can match them up rather than make a second Favourites.
 
-For the home server to keep a private copy, the accounts module needs per-account storage for these lists and their order, carried as encrypted changes through `/sync/changes`, with the list's order and the entries' order surviving a merge between two devices. Until then the lists stay in the one browser, and the Saved panel says so.
+For the home server to keep a private copy, the accounts module needs per-account storage for these lists and their order, carried as encrypted changes through `/sync/changes`, with the list's order and the entries' order surviving a merge between two devices. Built: signed in on a server with accounts, the web app sends each list and each saved place as its own encrypted item, carrying its position, so two devices that edited different places both keep their edits and the order survives. A change a device made since its last sync wins over the server's; otherwise the newest change wins. A list removed on one device takes its places with it. Signed out, or on a server without accounts, the lists stay in the one browser, and the Saved panel says which.
 
 ### Who holds the key
 
@@ -188,11 +188,11 @@ In the web app today, every reviewer's name links to their page on Mangrove. Whe
 
 A key is a secret, so Wayline only takes one from a file the person picks or from their own OpenStreetMap preferences after they agree, never from a form field or a link.
 
-## The fediverse, later
+## The fediverse
 
 **Decided:** optional, and later. An `activitypub` module could be switched on at a home server. The account's address then doubles as a fediverse identity (WebFinger is already there), so public things the person chooses to share, such as a review or a public list, could be posted to their followers. Saved places and lists stay private and are never posted unless the person shares them.
 
-Signing in to a Wayline home server with an existing fediverse account works like OpenStreetMap sign-in: the home server finishes an OAuth sign-in with the person's fediverse server and links it to a Wayline account.
+**Not planned:** signing in to a Wayline home server with an existing fediverse account is a possible idea, not part of the roadmap. If it were ever built, it would work like OpenStreetMap sign-in: the home server would finish an OAuth sign-in with the person's fediverse server and link it to a Wayline account.
 
 ## How it fits what's built
 
@@ -212,7 +212,7 @@ Signing in to a Wayline home server with an existing fediverse account works lik
 | 4 | Encrypted sync on the home server, with the key held by the home server and private passkey sync as a setting | Phase 6 |
 | 5 | Passes for other servers: issuing on home servers, checking in `wayline-kit`, and the sign-in step for private overlays | With the first server that needs a sign-in |
 | 6 | The review key in the synced data, the reviewer name setting, linking an existing Mangrove reviewer, and key export | With step 4 |
-| 7 | Fediverse sign-in and the `activitypub` module | Later |
+| 7 | The `activitypub` module (fediverse sign-in is not planned) | Later |
 
 ## Options weighed
 

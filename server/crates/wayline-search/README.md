@@ -12,7 +12,7 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 | `GET /search?category=&q=` | Places of a category's kinds, nearest and most important first; `q` narrows them by name. A `q` that is an everyday word for a kind of place ("coffee", "gas stations near me") searches the same way, so a place named just "Park" or "The Pub" isn't found by that word, as in the web app. These read the index alone, since the fallback only finds names |
 | `GET /search/categories` | The category chips in the order the apps show them: `id`, `title`, `icon` (a Lucide icon name) and `kinds` |
 | `GET /search/suggest?q=&lat=&lon=&limit=` | The same while typing: the last word may be cut short once it has two letters. 5 by default, at most 10. Reads the index alone, since a shared geocoder allowing one call a second can't keep up with key presses |
-| `GET /reverse?lat=&lon=` | The nearest address within 60 m and the nearest place within 40 m, with the areas they're in. Reads the index alone, so a visitor's exact position never leaves the server. `covered` is false when there is no index |
+| `GET /reverse?lat=&lon=` | The nearest address within 60 m and the nearest place within 40 m, with the areas they're in. An address worked out from its neighbours (`estimated`) is given only when it is less than half as far as a mapped one. Reads the index alone, so a visitor's exact position never leaves the server. `covered` is false when there is no index |
 
 Results have an `id` (`osm:node:1`), a `type` (`place`, `area` or `address`), a `name`, a `kind` for places (an OpenStreetMap value such as `cafe`), `lat` and `lon`, and `areas` (smallest first). Answers from the index may be cached for 5 minutes, answers from the fallback for an hour, or a minute when it found nothing. Only a name search the index can't answer leaves the server, as its words and a position rounded to a tenth of a degree. Bad parameters are `invalid-request` problems; a fallback that is busy or down, when the index had nothing, is `upstream-unavailable` with `Retry-After`.
 
@@ -32,7 +32,7 @@ Off unless `wayline.toml` has a `[modules.search]` section. Every key has a defa
 
 ## The Photon fallback
 
-`GET /api/geocode` is a port of the web app's `scripts/geocoder.mjs`, rule for rule, so the Node middleware can stop with no change in the browser. It's a compatibility route: it answers in the old shape, not as a problem, and isn't in the OpenAPI description.
+`GET /api/geocode` is a port of the web app's old Node geocoder middleware, rule for rule, so it stopped with no change in the browser. It's a compatibility route: it answers in the old shape, not as a problem, and isn't in the OpenAPI description.
 
 - **The search.** `q` with its spaces tidied, at most 200 characters, `lang=en`, and `limit` from 1 to 10 (8 when not given). A missing or empty `q` is a bare 400.
 - **The position.** `lat` and `lon` are passed on only together, rounded to a tenth of a degree (about 11 km), with `zoom` rounded and held to 0 to 18.
@@ -61,7 +61,7 @@ A query's `kinds` keeps only entries of those kinds. With kinds and no words, ev
 
 `SearchIndex::nearest` finds the entries of given kinds within a distance of a point, nearest first, for `/reverse`.
 
-The score is tantivy's text score multiplied by `1 + importance`, and, when the query gives a position, by a closeness factor that runs from 1.5 at that position through 1.0 at 10 km to 0.5 far away. Importance comes from the build: areas by their level, towns and cities above other places, big parks and campuses by their size, and anything with a Wikidata item a little higher.
+The score is tantivy's text score multiplied by `1 + importance`, and, when the query gives a position, by a closeness factor that runs from 1.5 at that position through 1.0 at 10 km to 0.5 far away. When what was typed is the whole of a place's name, or of another name it has, give or take one wrong letter in a word, the text score is evened out between such places, so importance and distance decide: otherwise the many names of a well-known place would count against it. A name spelt exactly as typed is never evened out with one that is a letter off. Importance comes from the build: areas by their level, towns and cities above other places, big parks and campuses by their size, and anything with a Wikidata item a little higher.
 
 Words are split on letters and digits only, so a name written without spaces, as Chinese and Japanese names are, is one word: it's found by the whole name or its start, not by a word inside it. Splitting those scripts into words is a later step, in `wayline-core`, so the apps' offline search splits them the same way.
 
@@ -78,5 +78,7 @@ Words are split on letters and digits only, so a name written without spaces, as
 tantivy (no zstd, so no C code), axum, tokio, serde, utoipa, tracing and anyhow, `wayline-model` for the API types and `wayline-kit` for the shared outbound client.
 
 ## Tests
+
+`cargo test -p wayline-build --test search_quality` asks for real places in Osaka, Lisbon, Nairobi and Bogotá, with and without accents, in Japanese and English, misspelt and half typed, and checks what comes first. Add a search that went wrong to `wayline-build/tests/fixtures/cities.json`. `cargo xtask compare search` asks the web app's own ranking the same.
 
 `cargo test -p wayline-search` builds small indexes in the system's temporary folder: names with accents and in other scripts, areas, kinds, addresses, typing, typos, ranking by distance and importance, and refusing an index with another schema version. `tests/photon.rs` runs `/api/geocode` against a fake geocoder on this machine: the tidied query, nothing of the visitor's passed on, the cache, failures, spacing and the waiting limit. `tests/api.rs` runs the v1 endpoints over a small index with a fake geocoder: the fallback asked only when the index has nothing, kinds of place by word and by category, the category chips, suggestions, `/reverse`, no index, and bad parameters. No test reaches the network.

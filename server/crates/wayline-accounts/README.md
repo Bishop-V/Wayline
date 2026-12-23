@@ -2,7 +2,7 @@
 
 Wayline accounts: a username and password, an OpenStreetMap sign-in, or both on one account, with web sessions kept in an HttpOnly cookie. Layer 2: depends on `wayline-kit` only. What people see is in [accounts](../../../docs/accounts.md).
 
-The module moves the Node accounts service ([scripts/accounts.mjs](../../../scripts/accounts.mjs)) as it is. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. It finishes OpenStreetMap sign-ins through the shared outbound HTTP client when `osm_client_id` is set. Both the v1 account endpoints and the legacy `/api/account/*` routes are served; device tokens and `/sync` wait for phase 6.
+The module moved the Node accounts service (once `scripts/accounts.mjs`, now removed) as it was. It uses the same SQLite file, password hashes, cookie, limits and words, so an existing file works unchanged and the web app can't tell the two apart. It finishes OpenStreetMap sign-ins through the shared outbound HTTP client when `osm_client_id` is set. Both the v1 account endpoints and the legacy `/api/account/*` routes are served; device tokens and `/sync` wait for phase 6.
 
 ## Endpoints
 

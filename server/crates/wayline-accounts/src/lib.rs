@@ -13,6 +13,7 @@ mod picture;
 mod review_key;
 mod service;
 mod store;
+mod sync;
 mod time;
 mod v1;
 mod web;
@@ -111,9 +112,16 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::retire_review_key,
             v1::reviewer_pictures,
             v1::reviewer_picture,
+            v1::get_devices,
+            v1::delete_device,
+            sync::get_sync_key,
+            sync::get_changes,
+            sync::post_changes,
         ),
         components(schemas(
             wayline_model::Account,
+            wayline_model::AccountDevice,
+            wayline_model::AccountDevices,
             wayline_model::AccountOsm,
             wayline_model::AccountPicture,
             wayline_model::PictureSource,
@@ -133,6 +141,12 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::SetCredentialsRequest,
             wayline_model::SetPictureRequest,
             wayline_model::SignInRequest,
+            wayline_model::SyncChange,
+            wayline_model::SyncChangeInput,
+            wayline_model::SyncChanges,
+            wayline_model::SyncChangesRequest,
+            wayline_model::SyncKey,
+            wayline_model::SyncKeyHolder,
         )),
         tags((name = "accounts", description = "Wayline accounts, sessions and OpenStreetMap linking")),
     )]

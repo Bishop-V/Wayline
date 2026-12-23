@@ -24,14 +24,17 @@ public struct TripStop: Equatable, Sendable, Decodable {
     public var lon: Double
     /// The platform or track, where the timetable gives one.
     public var track: String?
+    /// The time zone a transit stop's times are read in, when the planner knows it.
+    public var timeZone: String?
 
     public var point: LonLat { LonLat(lon, lat) }
 
-    public init(name: String, point: LonLat, track: String? = nil) {
+    public init(name: String, point: LonLat, track: String? = nil, timeZone: String? = nil) {
         self.name = name
         lat = point.lat
         lon = point.lon
         self.track = track
+        self.timeZone = timeZone
     }
 
     private enum CodingKeys: String, CodingKey { case name, lat, lon, track }
@@ -128,6 +131,25 @@ public struct Leg: Equatable, Sendable, Decodable {
         stopCount = 0
     }
 
+    /// A leg of a transit trip, on foot or on board.
+    init(
+        mode: String, duration: Double, distance: Double?, startTime: String, endTime: String,
+        from: TripStop, to: TripStop, lineName: String?, headsign: String?, agencyName: String?, routeColor: String?,
+        shape: EncodedLine, steps: [TripStep], stopCount: Int
+    ) {
+        self.init(
+            mode: mode, duration: duration, distance: distance, startTime: startTime, endTime: endTime,
+            from: from, to: to, points: [], steps: steps
+        )
+        points = nil
+        routeShortName = lineName
+        self.headsign = headsign
+        self.agencyName = agencyName
+        self.routeColor = routeColor
+        legGeometry = shape
+        self.stopCount = stopCount
+    }
+
     private enum CodingKeys: String, CodingKey {
         case mode, duration, distance, startTime, endTime, from, to, routeShortName, routeLongName, headsign,
              agencyName, routeColor, legGeometry, steps, intermediateStops
@@ -169,22 +191,33 @@ public struct Leg: Equatable, Sendable, Decodable {
     }
 }
 
-/// One way to make a trip, as MOTIS plans it.
+/// One way to make a trip: a street route from MOTIS, or a transit trip from the server (see Transit.swift).
 public struct Journey: Equatable, Sendable, Decodable {
     public var duration: Double
     public var startTime: String
     public var endTime: String
     public var legs: [Leg]
     public var transfers: Int
+    /// The time zones where a transit trip starts and ends, when the planner knows them.
+    public var startTimeZone: String?
+    public var endTimeZone: String?
+    /// Whether Transitous planned the trip, which asks apps to credit it.
+    public var fromTransitous = false
     /// The street route this journey came from, so guidance follows exactly the route that was picked.
     public var navigationRoute: OsrmRoute?
 
-    public init(duration: Double, startTime: String, endTime: String, legs: [Leg], transfers: Int = 0, navigationRoute: OsrmRoute? = nil) {
+    public init(
+        duration: Double, startTime: String, endTime: String, legs: [Leg], transfers: Int = 0, navigationRoute: OsrmRoute? = nil,
+        startTimeZone: String? = nil, endTimeZone: String? = nil, fromTransitous: Bool = false
+    ) {
         self.duration = duration
         self.startTime = startTime
         self.endTime = endTime
         self.legs = legs
         self.transfers = transfers
+        self.startTimeZone = startTimeZone
+        self.endTimeZone = endTimeZone
+        self.fromTransitous = fromTransitous
         self.navigationRoute = navigationRoute
     }
 
@@ -213,14 +246,12 @@ public struct Journey: Equatable, Sendable, Decodable {
 
 struct PlanResponse: Decodable {
     var direct: [Journey]
-    var itineraries: [Journey]
 
-    private enum CodingKeys: String, CodingKey { case direct, itineraries }
+    private enum CodingKeys: String, CodingKey { case direct }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         direct = try values.decodeIfPresent([Journey].self, forKey: .direct) ?? []
-        itineraries = try values.decodeIfPresent([Journey].self, forKey: .itineraries) ?? []
     }
 }
 

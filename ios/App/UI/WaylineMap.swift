@@ -39,6 +39,26 @@ final class MapController {
         view?.zoomLevel ?? 13
     }
 
+    var visibleBounds: Bounds? {
+        guard let view else { return nil }
+        let box = view.visibleCoordinateBounds
+        return Bounds(
+            west: box.sw.longitude,
+            south: box.sw.latitude,
+            east: box.ne.longitude,
+            north: box.ne.latitude
+        )
+    }
+
+    func jumpTo(_ bounds: Bounds) {
+        guard let view else { return }
+        let camera = view.cameraThatFitsCoordinateBounds(
+            coordinateBounds(bounds),
+            edgePadding: UIEdgeInsets(top: 48, left: 48, bottom: 48, right: 48)
+        )
+        view.setCamera(camera, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+    }
+
     func followLocation() {
         guard let view, view.showsUserLocation else { return }
         // From far away, go straight there first, so following doesn't rush across the map.
@@ -70,6 +90,7 @@ struct WaylineMap: UIViewRepresentable {
     let locationGranted: Bool
     let myLocation: LonLat?
     let insets: MapInsets
+    var offlineBounds: [Bounds] = []
     let onReady: (MapController) -> Void
     let onLongPress: (LonLat) -> Void
     let onLabelTap: (Place) -> Void
@@ -84,6 +105,7 @@ struct WaylineMap: UIViewRepresentable {
         let view = MLNMapView(frame: .zero)
         let coordinator = context.coordinator
         coordinator.map = self
+        coordinator.setAllowedBounds(effectiveBounds(base: region.mapBounds, extras: offlineBounds))
         view.delegate = coordinator
         view.logoView.isHidden = true
         view.attributionButton.isHidden = true
@@ -113,6 +135,8 @@ struct WaylineMap: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, MLNMapViewDelegate {
         nonisolated let region: Region
+        nonisolated private let boundsLock = NSLock()
+        nonisolated(unsafe) private var _allowedBounds: Bounds
         var map: WaylineMap?
         private var loadedStyleURL: URL?
         private var style: MLNStyle?
@@ -132,10 +156,24 @@ struct WaylineMap: UIViewRepresentable {
 
         init(region: Region) {
             self.region = region
+            self._allowedBounds = region.mapBounds
+        }
+
+        nonisolated func setAllowedBounds(_ bounds: Bounds) {
+            boundsLock.lock()
+            _allowedBounds = bounds
+            boundsLock.unlock()
+        }
+
+        nonisolated private func currentAllowedBounds() -> Bounds {
+            boundsLock.lock()
+            defer { boundsLock.unlock() }
+            return _allowedBounds
         }
 
         func update(_ view: MLNMapView) {
             guard let map else { return }
+            setAllowedBounds(effectiveBounds(base: region.mapBounds, extras: map.offlineBounds))
             if let url = map.styleURL, url != loadedStyleURL {
                 loadedStyleURL = url
                 style = nil
@@ -179,10 +217,10 @@ struct WaylineMap: UIViewRepresentable {
             }
         }
 
-        /// Keeps the map's centre over the region, as the web and Android maps do.
+        /// Keeps the map's centre over the region or downloaded offline areas, as the web and Android maps do.
         nonisolated func mapView(_ mapView: MLNMapView, shouldChangeFrom oldCamera: MLNMapCamera, to newCamera: MLNMapCamera) -> Bool {
             let center = newCamera.centerCoordinate
-            return region.mapBounds.contains(LonLat(center.longitude, center.latitude))
+            return currentAllowedBounds().contains(LonLat(center.longitude, center.latitude))
         }
 
         nonisolated func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) {
@@ -381,6 +419,26 @@ private func coordinateBounds(_ bounds: Bounds) -> MLNCoordinateBounds {
     return MLNCoordinateBoundsMake(
         CLLocationCoordinate2D(latitude: bounds.south - pad, longitude: bounds.west - pad),
         CLLocationCoordinate2D(latitude: bounds.north + pad, longitude: bounds.east + pad)
+    )
+}
+
+private func effectiveBounds(base: Bounds, extras: [Bounds]) -> Bounds {
+    guard !extras.isEmpty else { return base }
+    var west = base.west
+    var south = base.south
+    var east = base.east
+    var north = base.north
+    for box in extras {
+        west = min(west, box.west)
+        south = min(south, box.south)
+        east = max(east, box.east)
+        north = max(north, box.north)
+    }
+    return Bounds(
+        west: max(-180.0, west),
+        south: max(-85.0, south),
+        east: min(180.0, east),
+        north: min(85.0, north)
     )
 }
 

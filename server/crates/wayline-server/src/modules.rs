@@ -217,6 +217,18 @@ pub async fn build_modules(
     modules
         .add::<wayline_places::Places>(settings, shared)
         .await?;
+    // Departure boards carry the live module's alerts, and live connections can follow boards.
+    let live = modules.add::<wayline_live::Live>(settings, shared).await?;
+    let transit_shared = match &live {
+        Some(live) => &shared.clone().with_alerts(Arc::clone(live) as _),
+        None => shared,
+    };
+    let transit = modules
+        .add::<wayline_transit::Transit>(settings, transit_shared)
+        .await?;
+    if let (Some(live), Some(transit)) = (live, transit) {
+        live.connect_boards(transit);
+    }
     // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)

@@ -22,12 +22,12 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 | Air quality grid | Browser calls the provider in [map-layers.ts](../../src/map-layers.ts) | `GET /air-quality` for a view, cached and with rounded positions | 1 |
 | Weather | Caddy proxies MET Norway at `/api/weather` | `GET /weather`, cached by rounded location | 1 |
 | Wikimedia sign-in | Caddy proxies the token exchange | `POST /oauth/wikimedia/token` | 1 |
-| Accounts, OpenStreetMap link | Node service [accounts.mjs](../../scripts/accounts.mjs), SQLite, `/api/account/*` | `accounts` module on the same SQLite file and cookies; `/api/account/*` kept as an alias until the web app moves | 1 |
-| Worldwide name search | Node middleware [geocoder.mjs](../../scripts/geocoder.mjs) passing to Photon at `/api/geocode` | `search` module's Photon adapter, with the same cache, spacing and rounding. Serves `/api/geocode` as an alias first, then feeds `/search` | 1, then 4 |
+| Accounts, OpenStreetMap link | Node accounts service (now removed), SQLite, `/api/account/*` | `accounts` module on the same SQLite file and cookies; `/api/account/*` kept as an alias until the web app moves | 1 |
+| Worldwide name search | Node middleware (now removed) passing to Photon at `/api/geocode` | `search` module's Photon adapter, with the same cache, spacing and rounding. Serves `/api/geocode` as an alias first, then feeds `/search` | 1, then 4 |
 | Street routes, navigation, travel time areas | Browser calls Valhalla at `/api/valhalla/*` ([valhalla.ts](../../src/valhalla.ts)) | `POST /routes`, `/routes/navigation`, `/isochrones` | 2 |
-| Transit plans | Browser calls MOTIS, or the Transitous gateway ([transit-gateway.mjs](../../scripts/transit-gateway.mjs)), at `/api/v6/plan` | `POST /trips` with the Transitous rules in Rust | 3 |
-| Departure boards, station pages | MOTIS `/api/v6/stoptimes`, grouped in the browser ([departure-board.ts](../../src/departure-board.ts)) | `/transit/stops/{id}` and `/departures`, grouped on the server | 3 |
-| Live vehicles, alerts | Node poller [live-vehicles.mjs](../../scripts/live-vehicles.mjs) writes files Caddy serves | `live` module: snapshot endpoints and WebSocket | 3 |
+| Transit plans | Moved on the web ([transit.ts](../../src/transit.ts)) and in the phone apps | `POST /trips` with the Transitous rules in Rust | 3 |
+| Departure boards, station pages | Moved on the web ([departure-board.ts](../../src/departure-board.ts)) and in the phone apps | `/transit/departures` and `/transit/stops/{id}`, grouped on the server | 3 |
+| Live vehicles, alerts | Web app: moved ([live-connection.ts](../../src/live-connection.ts)). Phone apps get alerts with their boards but don't show them yet | `live` module: snapshot endpoints and WebSocket | 3 |
 | Region place search, categories, cuisine and open-now filters | Browser downloads the place catalog and ranks in TypeScript ([places.ts](../../src/places.ts), [place-search.ts](../../src/place-search.ts)) | `/search`, `/search/suggest`, `/search/categories` online; `wayline-core` in WebAssembly offline | 4, then 5 |
 | Address search and reverse lookup | MOTIS geocoder `/api/v1/geocode`, `/api/v1/reverse-geocode` | `/search` and `/reverse` from Wayline's index | 4 |
 | Place details | Catalog files plus live calls to OpenStreetMap ([osm-details.ts](../../src/osm-details.ts)) | `GET /places/{id}` | 4 |
@@ -73,7 +73,7 @@ Done when the server runs on the live host, `/api/wayline/v1/meta` answers throu
 ### Phase 1: Small services (M)
 
 1. `context` module: weather, air quality and the Wikimedia token exchange, with compatibility routes for `/api/weather` and the token path.
-2. `search` module's Photon adapter, porting [geocoder.mjs](../../scripts/geocoder.mjs) rule for rule (one request a second to the public server, cache, rounded positions, no visitor headers), serving `/api/geocode` as a compatibility route.
+2. `search` module's Photon adapter, porting the Node geocoder middleware rule for rule (one request a second to the public server, cache, rounded positions, no visitor headers), serving `/api/geocode` as a compatibility route.
 3. `accounts` module on the existing SQLite file: same password hashes, cookies, limits and JSON-only rule, with `/api/account/*` as a compatibility route. The Node accounts service stops.
 4. Web app moves to the v1 paths for these, and the compatibility routes are removed.
 

@@ -82,6 +82,21 @@ class MapController internal constructor(private val map: MapLibreMap, private v
     val zoom: Double
         get() = map.cameraPosition.zoom
 
+    val visibleBounds: Bounds
+        get() {
+            val box = map.projection.visibleRegion.latLngBounds
+            return Bounds(
+                west = box.longitudeWest,
+                south = box.latitudeSouth,
+                east = box.longitudeEast,
+                north = box.latitudeNorth,
+            )
+        }
+
+    fun jumpTo(bounds: Bounds) {
+        map.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds.toLatLngBounds(), 48), 500)
+    }
+
     fun followLocation() {
         runCatching {
             val component = map.locationComponent
@@ -112,6 +127,7 @@ fun WaylineMap(
     locationGranted: Boolean,
     myLocation: LonLat?,
     insets: MapInsets,
+    offlineBounds: List<Bounds> = emptyList(),
     onReady: (MapController) -> Unit,
     onLongPress: (LonLat) -> Unit,
     onLabelTap: (Place) -> Unit,
@@ -155,7 +171,7 @@ fun WaylineMap(
 
     LaunchedEffect(mapView) {
         mapView.getMapAsync { loaded ->
-            val bounds = region.mapBounds
+            val bounds = effectiveBounds(region.mapBounds, offlineBounds)
             loaded.setLatLngBoundsForCameraTarget(bounds.toLatLngBounds())
             loaded.setMinZoomPreference(region.config.minZoom)
             // Open where the person is, or where they left the map, as Google Maps does, not on a default view
@@ -195,6 +211,12 @@ fun WaylineMap(
             map = loaded
             ready(MapController(loaded, mapView))
         }
+    }
+
+    LaunchedEffect(map, offlineBounds) {
+        val loaded = map ?: return@LaunchedEffect
+        val bounds = effectiveBounds(region.mapBounds, offlineBounds)
+        loaded.setLatLngBoundsForCameraTarget(bounds.toLatLngBounds())
     }
 
     LaunchedEffect(map, styleJson) {
@@ -353,6 +375,26 @@ private fun Bounds.toLatLngBounds(): LatLngBounds =
     } else {
         LatLngBounds.from(north, east, south, west)
     }
+
+private fun effectiveBounds(base: Bounds, extras: List<Bounds>): Bounds {
+    if (extras.isEmpty()) return base
+    var west = base.west
+    var south = base.south
+    var east = base.east
+    var north = base.north
+    for (box in extras) {
+        west = minOf(west, box.west)
+        south = minOf(south, box.south)
+        east = maxOf(east, box.east)
+        north = maxOf(north, box.north)
+    }
+    return Bounds(
+        west = west.coerceAtLeast(-180.0),
+        south = south.coerceAtLeast(-85.0),
+        east = east.coerceAtMost(180.0),
+        north = north.coerceAtMost(85.0),
+    )
+}
 
 private fun Feature.toPlace(): Place? {
     val name = (if (hasProperty("name:en")) getStringProperty("name:en") else null)

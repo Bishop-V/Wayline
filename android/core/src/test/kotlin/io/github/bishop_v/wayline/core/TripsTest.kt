@@ -59,3 +59,32 @@ class TripsTest {
         assertEquals("Continue", stepInstruction(null, ""))
     }
 }
+
+class PlaceMediaTest {
+    private fun place(id: String, osmId: String? = null) = Place(id = id, name = "Cafe", point = LonLat(1.0, 2.0), kind = "cafe", osmId = osmId)
+
+    @Test
+    fun serverIdsComeFromTheOpenStreetMapObject() {
+        assertEquals("osm:node:7", serverPlaceId(place("osm:node:7")))
+        assertEquals("osm:way:45", serverPlaceId(place("map:x", "way/45")))
+        assertEquals(null, serverPlaceId(place("map:x")))
+        assertEquals(null, serverPlaceId(place("map:x", "area/1")))
+    }
+
+    @Test
+    fun departuresGroupByKindOfServiceInTheWebOrder() {
+        val bus = Departure("2026-12-14T18:05:00Z", mode = "BUS", headsign = "A")
+        val train = Departure("2026-12-14T18:05:00Z", mode = "REGIONAL_RAIL", headsign = "B")
+        val tram = Departure("2026-12-14T18:05:00Z", mode = "TRAM", headsign = "C")
+        val groups = departureGroups(listOf(bus, tram, train, bus.copy(headsign = "D")))
+        assertEquals(listOf(ServiceKind.RAIL, ServiceKind.LIGHT_RAIL, ServiceKind.BUS), groups.map { it.first })
+        assertEquals(listOf("A", "D"), groups.last().second.map { it.headsign })
+    }
+
+    @Test
+    fun reviewRatingsReadAsStars() {
+        assertEquals(5, PlaceReview("s", rating = 100, license = "CC-BY-4.0", url = "u").stars)
+        assertEquals(1, PlaceReview("s", rating = 0, license = "CC-BY-4.0", url = "u").stars)
+        assertEquals(4, PlaceReview("s", rating = 80, license = "CC-BY-4.0", url = "u").stars)
+    }
+}

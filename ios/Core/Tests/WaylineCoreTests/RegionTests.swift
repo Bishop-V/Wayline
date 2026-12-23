@@ -38,4 +38,13 @@ final class RegionTests: XCTestCase {
         XCTAssertEqual(fixed.id, region.zoneAt(from).identifier)
         XCTAssertEqual(region.config.timeZone, region.zoneAt(from.addingTimeInterval(-1)).identifier)
     }
+
+    func testUsesAStopsOwnTimeZone() throws {
+        let region = try loadRegion()
+        let now = try XCTUnwrap(parseInstant("2026-12-10T12:00:00Z"))
+        XCTAssertEqual("Asia/Tokyo", region.zoneAt(now, timeZone: "Asia/Tokyo").identifier)
+        for zone in [nil, region.config.timeZone, "Not/AZone"] {
+            XCTAssertEqual(region.zoneAt(now), region.zoneAt(now, timeZone: zone))
+        }
+    }
 }

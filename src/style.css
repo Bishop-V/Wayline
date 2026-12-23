@@ -790,7 +790,7 @@
   position: absolute;
   z-index: 3;
   left: calc((100% + var(--map-content-left)) / 2);
-  bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 0.3rem);
+  bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 0.3rem + var(--travel-time-room, 0px));
   transform: translateX(-50%);
   display: grid;
   gap: 0.35rem;
@@ -808,7 +808,7 @@
 .place-picker-zoom { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; padding: 0.3rem 0.75rem; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--ink); font-weight: 600; }
 .place-picker-zoom .lucide { width: 16px; height: 16px; }
 @media (max-width: 600px) {
-  .place-picker { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem); }
+  .place-picker { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem + var(--travel-time-room, 0px)); }
 }
 .place-editor-test { margin: 0.5rem 0 0; padding: 0.45rem 0.65rem; border-radius: 8px; background: color-mix(in srgb, #d9650b 16%, var(--panel)); font-size: 0.8125rem; }
 .place-editor-types { display: grid; gap: 0.25rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
@@ -1029,7 +1029,7 @@
   position: absolute;
   z-index: 1;
   left: calc((100% + var(--map-content-left)) / 2);
-  bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 0.3rem);
+  bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 0.3rem + var(--travel-time-room, 0px));
   transform: translateX(-50%);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -1057,7 +1057,7 @@
 .dropped-pin-actions .lucide, .dropped-pin-close .lucide { width: 16px; height: 16px; }
 .dropped-pin-close { margin-inline-start: -0.35rem; }
 @media (max-width: 600px) {
-  .dropped-pin { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem); }
+  .dropped-pin { bottom: calc(max(var(--map-controls-bottom), env(safe-area-inset-bottom)) + 5.75rem + var(--travel-time-room, 0px)); }
 }
 @media (max-width: 450px) {
   .dropped-pin {
@@ -1463,6 +1463,8 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
     }
     & .place-sheet-handle { display: block; }
     & .map-footer { bottom: var(--place-sheet-height); }
+    /* The sheet's edge is right below the small credits here, so a finger can also press just above them. */
+    & .map-footer :is(.attribution a, .map-scale-bar) { margin-top: -0.875rem; padding-top: 0.875rem; }
     /* At full height the sheet covers the map, so its buttons don't peek out above it. */
     &[data-place-sheet="full"]:not([data-place-sheet-dragging]) .map-shell { visibility: hidden; }
   }
@@ -1959,7 +1961,8 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
 .saved-list-row, .saved-place-row { display: flex; align-items: center; gap: 0.25rem; }
 :is(.saved-list-row, .saved-place-row) + :is(.saved-list-row, .saved-place-row) { border-top: 1px solid var(--border); }
 :is(.saved-list-row, .saved-place-row) > .result-row { flex: 1; min-width: 0; }
-.saved-list-row .result-icon { background: none; }
+/* As big as the list's round badge, so the badge stays centred and clear of the name. */
+.saved-list-row .result-icon { width: 28px; height: 28px; background: none; }
 .saved-place-controls { display: flex; flex: none; }
 .saved-place-controls .icon-button:disabled { cursor: default; opacity: 0.35; }
 .saved-shown-toggle[aria-pressed="false"] { color: var(--muted); }

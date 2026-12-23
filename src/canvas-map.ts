@@ -9,7 +9,8 @@ import type { Feature as TileFeature, Label, LabelRule, Labelers, PaintRule, Vie
 import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojson';
 import region from '../config/region.json';
 import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing, roadWidth, widthAt } from './map-detail';
-import { areaLabelHoverColor, campusKinds, mainRoadsMaxZoom, mainRoadsSource, mapPalette, overviewHighwayZoom } from './map-style';
+import { areaLabelHoverColor, campusKinds, mainRoadsMaxZoom, mainRoadsSource, mapLanguage, mapPalette, overviewHighwayZoom } from './map-style';
+import { featureName } from './language';
 import { adminAreaKinds, areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { Theme } from './map-style';
 import type { ArrivalGuidance } from './arrival';
@@ -21,6 +22,7 @@ import type { MapClick, MapPlaceHover, MapView, MeasureEdit, RouteChoiceBadge } 
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { asset, basemapArchive, coverageAt, mainRoadsArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
+import { sparseView } from './canvas-basemap';
 import { loadRailLines } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import { shortStreetName } from './street-names';
@@ -37,6 +39,8 @@ function lineColour(properties?: { colour?: unknown } | null) {
 }
 const bounds = L.latLngBounds([south, west], [north, east]);
 const latLng = ([lon, lat]: number[]): L.LatLngTuple => [lat, lon];
+/** Label names in the map's language, then English, then as mapped. */
+const labelNames = [`name:${mapLanguage}`, 'name:en', 'name'];
 const center = latLng(onlineBasemap?.center ?? region.center);
 const defaultZoom = onlineBasemap ? onlineBasemap.zoom + leafletZoomOffset : 13.4;
 const neighbourhoodSize = linear([[12, 10], [14, 14], [16, 16]]);
@@ -49,13 +53,17 @@ const majorRoadLabelSpacing = linear([
   [14 + leafletZoomOffset, roadLabelSpacing.major.detail],
 ]);
 
-/** Road names draw shortened the way Google Maps writes them ("53 St NW"), as on the MapLibre map. */
+/**
+ * Road names draw shortened the way Google Maps writes them ("53 St NW"), as on the MapLibre map. A name in the
+ * map's own language, when that isn't English, stays whole, as the street words are English.
+ */
 function withShortStreetLabel(symbolizer: LineLabelSymbolizer) {
   const { text } = symbolizer;
   const get = text.get.bind(text);
   text.get = (zoom, feature) => {
     const name = get(zoom, feature);
-    return name && shortStreetName(name);
+    const own = mapLanguage !== 'en' && typeof feature.props[`name:${mapLanguage}`] === 'string';
+    return name && !own ? shortStreetName(name) : name;
   };
   return symbolizer;
 }
@@ -71,13 +79,13 @@ function canvasLabels(
   // Zoomed out, protomaps-leaflet draws each city and town as a dot with its name beside it. Wayline centres the name
   // on the place with no dot, as on Google Maps and as the WebGL map does.
   const placeText = (fill: string) => new CenteredTextSymbolizer({
-    labelProps: ['name:en', 'name'], fill, stroke: palette.city_label_halo, width: 1, lineHeight: 1.5,
+    labelProps: labelNames, fill, stroke: palette.city_label_halo, width: 1, lineHeight: 1.5,
     font: (_zoom, feature) => `${Number(feature?.props.min_zoom ?? 99) <= 5 ? 600 : 400} 12px sans-serif`,
   });
   const withoutDots = (rules: LabelRule[], fill: string) => rules.map((rule) =>
     rule.dataLayer === 'places' && rule.symbolizer instanceof GroupSymbolizer ? { ...rule, symbolizer: placeText(fill) } : rule);
-  const highlightedRules = withoutDots(labelRules({ ...palette, city_label: hoverColor }, 'en'), hoverColor);
-  const ranked: { rule: LabelRule; priority: number; highlight?: LabelRule['symbolizer'] }[] = withoutDots(labelRules(palette, 'en'), palette.city_label)
+  const highlightedRules = withoutDots(labelRules({ ...palette, city_label: hoverColor }, mapLanguage), hoverColor);
+  const ranked: { rule: LabelRule; priority: number; highlight?: LabelRule['symbolizer'] }[] = withoutDots(labelRules(palette, mapLanguage), palette.city_label)
     .flatMap((rule, index) => rule.dataLayer === 'roads' ? [] : [{
       rule, priority: rule.dataLayer === 'places' ? labelPriority.locality : labelPriority.water,
       highlight: rule.dataLayer === 'places' ? highlightedRules[index].symbolizer : undefined,
@@ -97,7 +105,7 @@ function canvasLabels(
   const poiLabel = new GroupSymbolizer([
     new CircleSymbolizer({ radius: 3.5, fill: palette.city_label, stroke: palette.city_label_halo, width: 1.5 }),
     new OffsetTextSymbolizer({
-      labelProps: ['name:en', 'name'], font: '500 11px sans-serif', offsetX: 7,
+      labelProps: labelNames, font: '500 11px sans-serif', offsetX: 7,
       fill: palette.city_label, stroke: palette.city_label_halo, width: 2,
     }),
   ]);
@@ -111,7 +119,7 @@ function canvasLabels(
     },
     symbolizer: {
       place(layout, geom, feature) {
-        const name = feature.props['name:en'] || feature.props.name;
+        const name = featureName(feature.props, mapLanguage);
         const point = geom[0]?.[0];
         if (!point || typeof name !== 'string' || !name || catalogCovers(point, layout.zoom)) return;
         const labels = poiLabel.place(layout, geom, feature);
@@ -129,7 +137,7 @@ function canvasLabels(
       dataLayer: 'roads', minzoom: minzoom + leafletZoomOffset, filter,
       sort: (a, b) => Number(a.min_zoom ?? 0) - Number(b.min_zoom ?? 0),
       symbolizer: withShortStreetLabel(new LineLabelSymbolizer({
-        labelProps: ['name:en', 'name'], font: '400 12px sans-serif',
+        labelProps: labelNames, font: '400 12px sans-serif',
         fill: major ? palette.roads_label_major : palette.roads_label_minor,
         stroke: major ? palette.roads_label_major_halo : palette.roads_label_minor_halo,
         width: 2, repeatDistance: major ? majorRoadLabelSpacing : 325,
@@ -711,7 +719,10 @@ export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapP
     const geometry = leafletLayer({ ...tileOptions, paintRules: paint, backgroundColor: palette.background });
     const text = leafletLayer({ ...tileOptions, pane: 'basemap-labels', labelRules: labels });
     // Decoded vector geometry is independent of the paint and label palettes.
-    tileViews ??= geometry.views;
+    if (!tileViews) {
+      tileViews = geometry.views;
+      if (onlineBasemap?.wrap) geometry.views.set('', sparseView(archive, header.maxZoom));
+    }
     geometry.views = text.views = tileViews;
     if (!(geometry instanceof L.GridLayer) || !(text instanceof L.GridLayer)) throw new Error('The 2D tile layers did not initialize.');
     for (const layer of [geometry, text]) {

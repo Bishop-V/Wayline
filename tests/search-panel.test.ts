@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import type { BrowseQuery, Place, Point } from '../src/places.ts';
+
+let server: ViteDevServer;
+let win: Window;
+let module: typeof import('../src/search-panel.ts');
+
+before(async () => {
+  win = new Window({ url: 'https://wayline.test/' });
+  const globals = globalThis as Record<string, unknown>;
+  for (const key of ['window', 'document', 'localStorage', 'HTMLElement', 'HTMLButtonElement', 'Element', 'Node', 'Event', 'DOMParser']) {
+    globals[key] = (win as unknown as Record<string, unknown>)[key];
+  }
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname,
+    configFile: false,
+    appType: 'custom',
+    logLevel: 'error',
+    server: { middlewareMode: true },
+  });
+  module = await server.ssrLoadModule('/src/search-panel.ts') as typeof module;
+});
+
+after(async () => {
+  await server?.close();
+  await win?.happyDOM.close();
+});
+
+const place = (id: string, name: string, source: Place['source'] = 'osm', point: Point = [0, 0]): Place => ({
+  id,
+  name,
+  kind: 'Cafe',
+  point,
+  source,
+});
+
+function setup(options: {
+  onMap?: (point: Point) => boolean;
+  searchPlaces?: () => Promise<Place[]>;
+  geocodeAll?: () => Promise<Place[]>;
+} = {}) {
+  win.document.body.innerHTML = `<div id="search-dock">
+    <input id="search-input" value="">
+    <ul id="live-search-matches"></ul>
+    <p id="live-search-credit" hidden></p>
+    <select id="browse-price"><option value="">Any price</option><option value="1">$</option></select>
+    <select id="browse-cuisine"><option value="">Any cuisine</option></select>
+    <select id="browse-type"><option value="">All types</option></select>
+  </div>
+  <aside id="results-panel">
+    <section id="view-explore">
+      <div id="place-detail" hidden></div>
+      <h1 id="place-heading" hidden></h1>
+      <p id="explore-status"></p>
+      <ul id="place-list"></ul>
+      <button id="results-back-to-top" type="button" hidden></button>
+      <input id="refresh-search" type="checkbox">
+      <span id="search-result-count"></span>
+      <span id="browse-count" hidden></span>
+    </section>
+  </aside>`;
+
+  const resultsPanel = win.document.getElementById('results-panel') as unknown as HTMLElement;
+  const panel = win.document.getElementById('view-explore') as unknown as HTMLElement;
+  const searchInput = win.document.getElementById('search-input') as unknown as HTMLInputElement;
+  const liveSearchMatches = win.document.getElementById('live-search-matches') as unknown as HTMLElement;
+  const liveSearchCredit = win.document.getElementById('live-search-credit') as unknown as HTMLElement;
+  const browsePrice = win.document.getElementById('browse-price') as unknown as HTMLSelectElement;
+  const browseCuisine = win.document.getElementById('browse-cuisine') as unknown as HTMLSelectElement;
+  const browseType = win.document.getElementById('browse-type') as unknown as HTMLSelectElement;
+
+  let submittedSearch: string | undefined;
+  let activeBrowse: BrowseQuery | undefined;
+  let browseLocation: { point: Point; name?: string } | undefined;
+  let currentSearch: AbortController | undefined;
+  let selected: Place | undefined;
+  const calls: string[] = [];
+  const selectedPlaces: Place[] = [];
+  const remembered: string[] = [];
+
+  const searchPanel = module.createSearchPanel(panel, {
+    resultsPanel,
+    searchInput,
+    liveSearchMatches,
+    liveSearchCredit,
+    browsePrice,
+    browseCuisine,
+    browseType,
+    wideBrowsePane: () => false,
+    map: () => undefined,
+    hoverPreview: () => undefined,
+    isExploreView: () => true,
+    isPanelCollapsed: () => false,
+    hasFullResults: () => true,
+    draftingSearch: () => false,
+    submittedSearch: () => submittedSearch,
+    setSubmittedSearch: (query) => { submittedSearch = query; },
+    searchBeforePlace: () => undefined,
+    finishPlaceLoading: () => undefined,
+    clock24h: () => false,
+    activeBrowse: () => activeBrowse,
+    setActiveBrowse: (query) => { activeBrowse = query; },
+    browseLocation: () => browseLocation,
+    setBrowseLocation: (location) => { browseLocation = location; },
+    nearbySearchArea: () => undefined,
+    currentSearch: () => currentSearch,
+    setCurrentSearch: (controller) => { currentSearch = controller; },
+    biasPoint: () => [0, 0],
+    distanceOrigin: () => undefined,
+    onMap: options.onMap ?? (() => true),
+    coverageAt: () => true,
+    deviceLocation: async () => undefined,
+    cancelInitialLocationCentering: () => {},
+    beginSearchLoading: () => () => {},
+    selectedPlace: () => selected,
+    syncResultPins: () => { calls.push('syncResultPins'); },
+    syncResultsMode: () => { calls.push('syncResultsMode'); },
+    syncSearchPanelToggle: () => {},
+    syncSearchExtras: () => { calls.push('syncSearchExtras'); },
+    syncNearbySearchControl: () => {},
+    syncBrowseFilters: () => {},
+    updateBrowse: (query) => { activeBrowse = query; },
+    browseCuisineLabel: (cuisine) => cuisine,
+    selectSearchResult: (value) => { selectedPlaces.push(value); },
+    selectPlace: (value) => { selectedPlaces.push(value); },
+    openDirectMatch: () => { calls.push('openDirectMatch'); },
+    directionsTo: () => { calls.push('directionsTo'); },
+    rememberSearch: (query) => { remembered.push(query); },
+    areaAt: async () => undefined,
+    firstPhoneNumber: () => undefined,
+    placesWorldwide: async () => [],
+    geocodeEverywhere: () => ({
+      local: Promise.resolve([]),
+      all: options.geocodeAll ? options.geocodeAll() : Promise.resolve([]),
+    }),
+    searchPlaces: options.searchPlaces ?? (async () => []),
+    browseCandidates: async () => [],
+    loadBrowseTerms: async () => ({ categories: new Map(), kinds: new Map(), cuisines: new Map() } as never),
+    placeDetails: async (value) => value,
+    placeRating: async () => undefined,
+    placeRatings: async () => () => undefined,
+    worldSuggestions: async () => [],
+  });
+
+  return {
+    searchPanel,
+    searchInput,
+    liveSearchMatches,
+    liveSearchCredit,
+    calls,
+    selectedPlaces,
+    remembered,
+    setSubmittedSearch: (query: string | undefined) => { submittedSearch = query; },
+    setSelected: (value: Place | undefined) => { selected = value; },
+    text: (id: string) => win.document.getElementById(id)!.textContent,
+    hidden: (id: string) => (win.document.getElementById(id) as unknown as HTMLElement).hidden,
+  };
+}
+
+test('displayBrowse renders cards, counts, end-of-list marker and Photon credit', () => {
+  const { searchPanel, calls, text } = setup();
+  const a = place('1', 'Bean One', 'osm');
+  const b = place('2', 'Bean Two', 'world');
+
+  searchPanel.displayBrowse([a, b], true);
+  assert.equal(text('browse-count'), '2 places');
+  assert.equal(searchPanel.pins.length, 2);
+  assert.equal(searchPanel.ranked.length, 2);
+  assert.ok(calls.includes('syncResultPins'));
+  const end = win.document.querySelector('.results-end');
+  assert.ok(end);
+  assert.match(end.textContent!, /You've reached the end of the list\./);
+  assert.match(end.textContent!, /Photon/);
+});
+
+test('syncSelection marks the open selected browse card as aria-current', () => {
+  const { searchPanel, setSelected } = setup();
+  const a = place('1', 'Bean One');
+  const b = place('2', 'Bean Two');
+  searchPanel.displayBrowse([a, b], true);
+
+  setSelected(b);
+  (win.document.getElementById('place-detail') as unknown as HTMLElement).hidden = false;
+  searchPanel.syncSelection();
+
+  const buttons = win.document.querySelectorAll('.browse-place');
+  assert.equal(buttons[0].getAttribute('aria-current'), null);
+  assert.equal(buttons[1].getAttribute('aria-current'), 'true');
+});
+
+test('displayPlaces sets heading, clears ranked state and hides back-to-top', () => {
+  const { searchPanel, searchInput, text, hidden } = setup();
+  searchInput.value = 'park';
+  searchPanel.displayPlaces('Search results', [place('1', 'Central Park')]);
+
+  assert.equal(text('place-heading'), 'Search results');
+  assert.equal(hidden('place-heading'), false);
+  assert.equal(hidden('results-back-to-top'), true);
+  assert.equal(searchPanel.ranked.length, 0);
+  assert.equal(searchPanel.pins.length, 1);
+});
+
+test('displayLiveMatches toggles Photon credit and syncs search extras', () => {
+  const { searchPanel, liveSearchCredit, calls } = setup();
+  searchPanel.displayLiveMatches([place('1', 'Local')]);
+  assert.equal(liveSearchCredit.hidden, true);
+  searchPanel.displayLiveMatches([place('2', 'Distant', 'world')]);
+  assert.equal(liveSearchCredit.hidden, false);
+  assert.equal(calls.filter((entry) => entry === 'syncSearchExtras').length, 2);
+});
+
+test('run handles coordinate searches inside and outside the map', async () => {
+  const inside = setup({ onMap: () => true });
+  inside.searchInput.value = '38.7223, -9.1393';
+  await inside.searchPanel.run(true, false, false, true);
+  assert.equal(inside.selectedPlaces.length, 1);
+  assert.equal(inside.text('explore-status'), '');
+
+  const outside = setup({ onMap: () => false });
+  outside.searchInput.value = '38.7223, -9.1393';
+  await outside.searchPanel.run(true, false, false, true);
+  assert.equal(outside.selectedPlaces.length, 0);
+  assert.equal(outside.text('explore-status'), 'These coordinates are outside the map.');
+});
+
+test('run shows empty-state status when a submitted text search has no matches', async () => {
+  const { searchPanel, searchInput, setSubmittedSearch, text } = setup();
+  searchInput.value = 'no-such-place';
+  setSubmittedSearch('no-such-place');
+  await searchPanel.run(true);
+  assert.equal(text('place-heading'), 'Search results');
+  assert.equal(text('explore-status'), 'No matching places or addresses.');
+});

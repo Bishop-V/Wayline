@@ -3,6 +3,7 @@
 // playwright.checks.config.ts). Set WAYLINE_BIN to the `wayline` program and WAYLINE_WEB to the web app built with
 // WAYLINE_DATA=server WAYLINE_BASEMAP=world; the defaults suit a debug build and `npm run build` in this repository.
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -19,6 +20,48 @@ const folder = mkdtempSync(join(tmpdir(), 'wayline-demo-'));
 const { archive } = JSON.parse(readFileSync(join(root, 'config', 'basemaps', 'world.json'), 'utf8'));
 mkdirSync(join(folder, 'fallback', 'maps', 'basemap'), { recursive: true });
 copyFileSync(join(fixtures, 'blank.pmtiles'), join(folder, 'fallback', 'maps', 'basemap', archive));
+
+// Stands in for MOTIS: one night train from the town's own clock to one an hour ahead.
+const zones = { town: 'Etc/GMT', abroad: 'Europe/Paris' };
+const stop = (name, tz, lat, lon, extra = {}) => ({ name, lat, lon, ...(tz ? { tz } : {}), ...extra });
+const walk = (from, to, startTime, endTime) => ({
+  mode: 'WALK', from, to, startTime, endTime, duration: 300, distance: 350, legGeometry: { points: '????', precision: 7, length: 2 },
+});
+const [quay, terminus] = [
+  stop('Harbour Quay', zones.town, 0.001, 0.001, { stopId: 'demo_quay', stopCode: '12' }),
+  stop('Terminus', zones.abroad, 0.02, 0.02, { stopId: 'demo_terminus' }),
+];
+const trip = {
+  startTime: '2026-12-22T09:26:00Z', endTime: '2026-12-22T12:02:00Z', duration: 9360, transfers: 0,
+  legs: [
+    walk(stop('START', undefined, 0.0006, 0.001), quay, '2026-12-22T09:26:00Z', '2026-12-22T09:31:00Z'),
+    { mode: 'LONG_DISTANCE', from: quay, to: terminus, startTime: '2026-12-22T09:31:00Z', endTime: '2026-12-22T11:57:00Z', duration: 8760,
+      routeShortName: 'N1', headsign: 'Terminus', agencyName: 'Demo Rail', intermediateStops: [],
+      legGeometry: { points: '????', precision: 7, length: 2 } },
+    walk(terminus, stop('END', undefined, 0.021, 0.021), '2026-12-22T11:57:00Z', '2026-12-22T12:02:00Z'),
+  ],
+};
+const motis = createServer((request, response) => {
+  response.setHeader('Content-Type', 'application/json');
+  response.end(JSON.stringify(request.url.startsWith('/api/v6/plan') ? { itineraries: [trip], direct: [] } : { stopTimes: [] }));
+});
+await new Promise((ready) => { motis.listen(0, '127.0.0.1', ready); });
+
+// Stands in for a transit agency's live feeds: a tram that moves along the quay, and an alert about it. Protocol
+// buffers by hand: a field is its number and wire type, then a length and bytes, a varint or a 32-bit float.
+const varint = (value) => (value < 128 ? [value] : [(value % 128) + 128, ...varint(Math.floor(value / 128))]);
+const bytes = (field, body) => [field * 8 + 2, ...varint(body.length), ...body];
+const text = (field, value) => bytes(field, [...Buffer.from(value)]);
+const number = (field, value) => [field * 8, ...varint(value)];
+const float = (field, value) => [field * 8 + 5, ...new Uint8Array(new Float32Array([value]).buffer)];
+const feed = createServer((request, response) => {
+  const now = Math.floor(Date.now() / 1000);
+  const report = request.url === '/vehicles'
+    ? bytes(4, [...bytes(1, [...text(1, 'n1'), ...text(5, 'N1')]), ...bytes(2, [...float(1, 0.001), ...float(2, 0.001 + (now % 10) / 1e4)]), ...number(5, now)])
+    : bytes(5, [...bytes(5, text(5, 'quay')), ...bytes(10, bytes(1, text(1, 'Lift out of order')))]);
+  response.end(Buffer.from([...bytes(1, [...text(1, '2.0'), ...number(3, now)]), ...bytes(2, [...text(1, 'tram-1'), ...report])]));
+});
+await new Promise((ready) => { feed.listen(0, '127.0.0.1', ready); });
 
 const settings = join(folder, 'wayline.toml');
 writeFileSync(settings, `[server]
@@ -54,6 +97,19 @@ enabled = true
 database = ${JSON.stringify(join(folder, 'accounts.db'))}
 cookie_path = "/"
 secure_cookies = false
+
+[modules.transit]
+enabled = true
+motis_url = "http://127.0.0.1:${motis.address().port}"
+
+[modules.live]
+enabled = true
+
+[modules.live.feeds.demo]
+name = "Demo Rail"
+website = "https://transit.example.org/data"
+vehicles = "http://127.0.0.1:${feed.address().port}/vehicles"
+alerts = "http://127.0.0.1:${feed.address().port}/alerts"
 `);
 
 const sync = spawnSync(program, ['data', 'sync', '--config', settings, '--no-reload'], { stdio: 'inherit' });

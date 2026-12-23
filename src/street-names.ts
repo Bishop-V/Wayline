@@ -110,12 +110,21 @@ const labelName: Expr = ['coalesce', ['get', 'name:en'], ['get', 'pgf:name'], ['
  * Shortens the English name wherever a road label's text field draws it, leaving other scripts as they are.
  * The name is shortened once, in a `let` around the field, so the style stays small: every place the field
  * reads the English name takes the short form when the road has one.
+ *
+ * For a map in another `language`, the road's name in that language is never shortened, as the street words
+ * here are English; where the road has none, the label falls back to the same name an English map would draw,
+ * shortened the same way.
  */
-export function withShortStreetNames(field: unknown): unknown {
+export function withShortStreetNames(field: unknown, language = 'en'): unknown {
   const english = (node: unknown) => Array.isArray(node) && node[0] === 'get' && node[1] === 'name:en';
+  const own = JSON.stringify(['coalesce', ['get', `name:${language}`], ['get', 'pgf:name'], ['get', 'name']]);
   let used = false;
   const replace = (node: unknown): unknown => {
     if (!Array.isArray(node)) return node;
+    if (language !== 'en' && JSON.stringify(node) === own) {
+      used = true;
+      return ['coalesce', ['get', `name:${language}`], ['var', 'streetName']];
+    }
     if (english(node) || (node[0] === 'coalesce' && english(node[1]))) {
       used = true;
       if (JSON.stringify(node) === JSON.stringify(labelName)) return ['var', 'streetName'];

@@ -44,6 +44,7 @@ struct WaylineScreen: View {
                     locationGranted: locationGranted,
                     myLocation: vm.myLocation,
                     insets: MapInsets(top: topHeight + 24, bottom: sheetHeight + 24, side: 24),
+                    offlineBounds: vm.offlineAreas.map(\.bounds),
                     onReady: { map in
                         controller = map
                         vm.cameraCenter = { [weak map] in map?.center ?? vm.region.center }
@@ -114,14 +115,44 @@ struct WaylineScreen: View {
                     .transition(.opacity)
                 }
             }
+            .fullScreenCover(isPresented: Binding(
+                get: { vm.offlineScreenOpen },
+                set: { open in if !open { vm.closeOfflineAreas() } }
+            )) {
+                OfflineAreasScreen(
+                    areas: vm.offlineAreas,
+                    suggestedName: vm.offlineSuggestedName,
+                    isOnline: vm.isOnline,
+                    onUnmeteredWifi: vm.isOnUnmeteredWifi(),
+                    allowMobileData: vm.allowMobileData,
+                    estimate: vm.offlineEstimate,
+                    estimating: vm.offlineEstimating,
+                    downloading: vm.offlineDownloading,
+                    downloadProgress: vm.offlineProgress,
+                    error: vm.offlineError,
+                    onBack: { vm.closeOfflineAreas() },
+                    onToggleMobileData: { vm.updateAllowMobileData($0) },
+                    onDownload: { vm.startOfflineDownload(areaName: $0) },
+                    onCancelDownload: { vm.cancelOfflineDownload() },
+                    onOpenArea: { area in
+                        vm.openOfflineAreaOnMap(area) { bounds in controller?.jumpTo(bounds) }
+                    },
+                    onRenameArea: { vm.renameOfflineArea(id: $0, newName: $1) },
+                    onDeleteArea: { vm.deleteOfflineArea(id: $0) }
+                )
+            }
         }
         .sheet(isPresented: Binding(
             get: { vm.homeState.accountOpen },
             set: { open in if !open { vm.closeAccount() } }
         )) {
-            AccountInfoSheet(serverUrl: vm.serverBase, regionName: vm.region.name) {
-                vm.handleBack()
-            }
+            AccountInfoSheet(
+                serverUrl: vm.serverBase,
+                regionName: vm.region.name,
+                offlineAreaCount: vm.offlineAreas.count,
+                onOpenOfflineAreas: { vm.openOfflineAreas(visibleBounds: controller?.visibleBounds) },
+                onClose: { vm.handleBack() }
+            )
         }
         .sheet(isPresented: $tripOptionsShown) {
             if let directions = vm.directions {
@@ -300,12 +331,17 @@ struct WaylineScreen: View {
                         departures: vm.departures,
                         departuresLoading: vm.departuresLoading,
                         departuresError: vm.departuresError,
+                        photos: vm.photos,
+                        reviews: vm.reviews,
+                        reviewsError: vm.reviewsError,
                         hourZone: vm.hourZone(for: selected.point),
                         use24Hour: uses24HourClock(),
+                        canStart: locationGranted && vm.canStartGuidance(to: selected),
                         onDirections: {
                             if !locationGranted { requestLocation(follow: false) }
                             vm.startDirections(selected)
                         },
+                        onStart: { vm.startGuidance(to: selected) },
                         onClose: { vm.handleBack() }
                     )
                     .sheetBackground()

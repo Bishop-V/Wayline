@@ -19,44 +19,27 @@ People can also change their password (which signs out their other devices), sig
 
 ## How it works
 
-The accounts service is [scripts/accounts.mjs](../scripts/accounts.mjs). It answers `/api/account/*` and keeps everything in one SQLite file, `.data/accounts.db` by default, using Node's built-in `node:sqlite`, so it needs no extra packages.
+Accounts are the Wayline server's `accounts` module ([wayline-accounts](../server/crates/wayline-accounts/README.md)). It answers `/api/account/*` for the web app and `/api/wayline/v1/account` for other apps, and keeps everything in one SQLite file, `.data/accounts.db` by default.
 
 - **Passwords** are stored as scrypt hashes with a random salt.
 - **Sessions** are a random id in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie that lasts 60 days and moves forward while it's used. The server stores only a SHA-256 hash of the id. The cookie has no `Path`, so the browser sends it only to `…/api/account/`, under whatever prefix the site lives at.
+- **Phones and other apps** sign in with a device token instead of a cookie: they send a `device_name` with the sign-in (password or OpenStreetMap) to `/api/wayline/v1/account`, get a random token back once, and send it as `Authorization: Bearer` from then on. The server stores only a SHA-256 hash of it, with the device's name. It lasts a year and moves forward while it's used. `GET /api/wayline/v1/account/devices` lists the account's devices and `DELETE /api/wayline/v1/account/devices/{id}` signs one out at once; changing the password signs out every device but the one that changed it. A browser's cookie value isn't accepted as a token.
+- **Synced saved places and lists** are encrypted on the device before they're sent. Each list and each saved place is one item, encrypted with AES-256-GCM and named with an id the device derives from the key, so the server can't tell which list or place an item is. `GET /api/wayline/v1/account/sync-key` gives a signed-in device the account's key, made the first time any device asks. `POST /api/wayline/v1/sync/changes` stores changes, each at the next point in the account's change log, and the newest change to an item wins; `GET /api/wayline/v1/sync/changes?since=` returns the items changed after a point, a removed item with no data. An account holds at most 20,000 items. The server keeps the key, so its operator could read the lists, as the [accounts design](backend/accounts-across-servers.md#who-holds-the-key) decides for the default; private sync with a passkey, where only the person's devices hold the key, is the setting still to come. In the web app, signing in starts syncing the Saved panel's lists, which then say they're on the person's signed-in devices instead of only on this device; signing out stops it and leaves the lists in the browser.
 - **Requests from other sites** are refused: every change must be sent as JSON, which a form on another site can't do without a preflight that the service never answers.
 - **Sign-in attempts** are limited per visitor address (30 in 15 minutes) and per username (10 failures in 15 minutes). New accounts are limited to 20 an hour per address.
 - **OpenStreetMap sign-in** still starts in the browser with OAuth 2.0 and PKCE, using the client ID in `config/contributions.json`. `osm-login.html` hands the one-time code to the service, which finishes the sign-in with OpenStreetMap itself, reads the account's id and display name, and passes the OpenStreetMap token back to the browser for editing. The token isn't stored on the server. Because the server finishes the sign-in with Wayline's own client ID, a token issued to another app can't be used to sign in to Wayline.
-- **Without the service** (an older server, or `?osm=test`), the **Sign in** button stays hidden and OpenStreetMap sign-in finishes in the browser exactly as before.
+- **Without the accounts module** (a server with it switched off, or `?osm=test`), the **Sign in** button stays hidden and OpenStreetMap sign-in finishes in the browser exactly as before.
 
-What the database holds for each account: its number, username, password hash and creation time; its picture, if it has one (the server's small PNG copy, and whether it was uploaded or copied from OpenStreetMap); the id and display name of a linked OpenStreetMap account; its Mangrove review keys, if it has written a review; and hashed session ids with their expiry. No email addresses, OpenStreetMap tokens or passwords.
+What the database holds for each account: its number, username, password hash and creation time; its picture, if it has one (the server's small PNG copy, and whether it was uploaded or copied from OpenStreetMap); the id and display name of a linked OpenStreetMap account; its Mangrove review keys, if it has written a review; and hashed session ids with their expiry, plus the name of each device that signed in with a token, the sync key, and the encrypted synced items with their place in the change log. No email addresses, OpenStreetMap tokens or passwords.
 
 A review key is the signing key behind a person's reviews on [Mangrove](https://mangrove.reviews/), where Wayline's reviews live: Mangrove groups reviews by it, so one key per account means one reviewer on every device. The browser makes it with the account's first review and signs every review itself; the server keeps it so the account's other signed-in browsers get the same one, and never signs with it. Only one account on a server can hold a key. Whoever runs the server can read the stored keys, and with a key could post reviews in that person's name, so the review settings say so. Deleting the account deletes its keys.
 
 ## Running it
 
-`npm run dev` and `npm start` include the service, using `.data/accounts.db`. On a server that serves `dist` with Caddy, run it beside MOTIS:
+Switch on the server's `accounts` module in `wayline.toml`; [its README](../server/crates/wayline-accounts/README.md) lists the settings. `npm run dev` and `npm run preview` send `/api/account/*` to the Wayline server at `WAYLINE_SERVER` (`http://127.0.0.1:8100` by default), so run `wayline serve` beside them to sign in while developing.
 
-```sh
-npm run accounts
-```
+It opens an accounts file made by the older Node accounts service as it is, so existing passwords and sign-ins keep working. The limits are the same, counted by a keyed hash of the visitor's address that is kept only in memory.
 
-It listens on `127.0.0.1:8099` and needs **Node.js 22.13 or newer**. The [Caddyfile](../config/Caddyfile) forwards `/api/account/*` to it and keeps the visitor's address from a public web server in front (`trusted_proxies`), so the sign-in limits count each visitor separately.
+Copying the OpenStreetMap picture needs the server to reach `api.openstreetmap.org` (and, for the picture itself, openstreetmap.org's picture storage or Gravatar).
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `WAYLINE_ACCOUNTS_DB` | `.data/accounts.db` | Where the SQLite file lives. Back it up with the rest of `.data`. |
-| `WAYLINE_ACCOUNTS_PORT` | `8099` | The port on `127.0.0.1`. |
-| `WAYLINE_INSECURE_COOKIES` | unset | Set to `1` only for a site served over plain `http` on an address other than `localhost`. |
-| `VITE_OSM_CLIENT_ID`, `VITE_OSM_WEBSITE`, `VITE_OSM_API` | from `config/contributions.json` | The same OpenStreetMap settings the app is built with. |
-
-No new OpenStreetMap registration is needed: the service uses the app already registered for editing, with the same redirect address.
-
-Node prints a one-line `ExperimentalWarning` about SQLite when the service starts. It's expected.
-
-## In the Rust server
-
-The Rust server has an `accounts` module ([wayline-accounts](../server/crates/wayline-accounts/README.md)) that does the same work on the same file: it opens an existing `.data/accounts.db` as it is, existing passwords and sign-ins keep working, and it answers both the web app's `/api/account/*` paths and the versioned `/api/wayline/v1/account` endpoints. The limits are the same, counted by a keyed hash of the visitor's address that is kept only in memory.
-
-Review keys need the Rust server too: the Node service doesn't answer `/api/account/review-key`. Pictures need the Rust server: the Node service doesn't answer `/api/account/picture`, so there every account shows its letter and the settings show no picture choice. Copying the OpenStreetMap picture needs the server to reach `api.openstreetmap.org` (and, for the picture itself, openstreetmap.org's picture storage or Gravatar).
-
-With `osm_client_id` set to the same registered app as the web build, the Rust server finishes OpenStreetMap sign-ins through its shared outbound HTTP client and creates or links the Wayline account. If it is empty, the browser still signs in for editing, but no Wayline account is created. See the [server migration steps](migration.md#accounts-in-the-rust-server) before switching `/api/account/*` from Node.
+With `osm_client_id` set to the same registered app as the web build, the server finishes OpenStreetMap sign-ins through its shared outbound HTTP client and creates or links the Wayline account. If it is empty, the browser still signs in for editing, but no Wayline account is created.

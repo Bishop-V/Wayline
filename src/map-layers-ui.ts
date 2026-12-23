@@ -12,7 +12,7 @@ import {
 import type { AqiScale, LayerChoice, MapDetail, MapLayerState, MapType, TravelMinutes, TravelMode } from './map-layers';
 
 const storageKey = 'wayline:map-layers';
-type Transit = { lightRail?: { network?: string; label?: string; lines?: Record<string, string> }; credit?: string; vehiclePositions?: string };
+type Transit = { lightRail?: { network?: string; label?: string; lines?: Record<string, string> }; credit?: string };
 const transit = (region as { transit?: Transit }).transit;
 /** Softer shades for the colour names a region's rail lines use; any other CSS colour name works as it is. */
 const lineShades: Record<string, string> = { red: '#ba2f50', blue: '#255b9f', green: '#2e8b57', yellow: '#d4a017', orange: '#e07b24', purple: '#784c78' };
@@ -58,9 +58,6 @@ export function setupMapLayers(options: MapLayersOptions) {
   const airLegend = byId('air-quality-legend');
   const coarse = matchMedia('(pointer: coarse)');
   let airLegendScale: AqiScale | undefined;
-
-  // Live vehicles only exist where the server has a vehicle feed for its own region.
-  byId('toggle-live').hidden = !transit?.vehiclePositions;
 
   const detailTiles = new Map<MapDetail, HTMLButtonElement[]>();
   function detailTile(choice: LayerChoice, compact = false) {
@@ -211,7 +208,8 @@ export function setupMapLayers(options: MapLayersOptions) {
     // The button shows the other map type, which a click switches to.
     const next: MapType = state.type === 'satellite' ? 'default' : 'satellite';
     toggle.dataset.shows = next;
-    toggle.setAttribute('aria-label', coarse.matches ? 'Layers' : next === 'satellite' ? 'Show satellite map' : 'Show default map');
+    // Starts with the words on the button, so voice control finds it by them.
+    toggle.setAttribute('aria-label', coarse.matches ? 'Layers' : next === 'satellite' ? 'Layers: show satellite map' : 'Map: show default map');
     toggle.querySelector('.map-layers-name span')!.textContent = state.type === 'satellite' ? 'Map' : 'Layers';
     refreshPreview();
     labels.checked = state.labels;
@@ -252,6 +250,12 @@ export function setupMapLayers(options: MapLayersOptions) {
   const travelSwitch = byId<HTMLInputElement>('travel-time-switch');
   const minutes = byId<HTMLSelectElement>('travel-minutes');
   const modeButtons = [...travelBar.querySelectorAll<HTMLButtonElement>('[data-travel-mode]')];
+  // The dropped pin's card sits above the bar, however many lines the bar's status takes.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      byId('app').style.setProperty('--travel-time-room', travelBar.hidden ? '0px' : `${travelBar.offsetHeight + 8}px`);
+    }).observe(travelBar);
+  }
   function startTravelTime() {
     options.stopMeasuring();
     travel.active = true;

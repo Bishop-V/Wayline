@@ -360,6 +360,23 @@ pub(crate) fn review(settings: &Settings) -> Vec<Finding> {
             ),
         ));
     }
+    if let Some(context) = settings.modules.get("context")
+        && context.get("enabled").and_then(toml::Value::as_bool) != Some(false)
+    {
+        let own_app = context
+            .get("wikimedia_client_id")
+            .and_then(toml::Value::as_str)
+            .is_some_and(|id| !id.is_empty());
+        // Either way works, so neither is something to fix.
+        findings.push(Finding::new(
+            Level::Ok,
+            if own_app {
+                "people add photos in the web app, with this site's own Wikimedia app"
+            } else {
+                "people add photos on Wikimedia Commons' own upload page, as modules.context.wikimedia_client_id is empty; \"Register your apps\" in server/RUNNING.md says how to have them added in the web app"
+            },
+        ));
+    }
     if !settings.web.root.is_empty() {
         let root = Path::new(&settings.web.root);
         if !root.join("index.html").is_file() {
@@ -760,6 +777,28 @@ base_path = "/wayline/"
                 .iter()
                 .all(|finding| !finding.message.contains("accounts cookie_path"))
         );
+    }
+
+    #[test]
+    fn a_missing_wikimedia_app_is_only_mentioned() {
+        let about_photos = |text: &str| {
+            let mut findings = review(&settings(text));
+            findings.retain(|finding| finding.message.contains("add photos"));
+            findings
+        };
+        let without = about_photos("[modules.context]\nenabled = true\n");
+        assert_eq!(without.len(), 1);
+        assert_eq!(without[0].level, Level::Ok);
+        assert!(without[0].message.contains("Commons' own upload page"));
+        assert!(without[0].message.contains("Register your apps"));
+
+        let with = about_photos("[modules.context]\nwikimedia_client_id = \"abc\"\n");
+        assert_eq!(with.len(), 1);
+        assert_eq!(with[0].level, Level::Ok);
+        assert!(!with[0].message.contains("Commons' own upload page"));
+
+        assert_eq!(about_photos("[modules.context]\nenabled = false\n"), []);
+        assert_eq!(about_photos(""), []);
     }
 
     #[test]

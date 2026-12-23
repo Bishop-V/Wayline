@@ -8,6 +8,7 @@
 mod cache;
 mod coverage;
 pub mod http;
+mod links;
 mod metrics;
 mod module;
 mod private;
@@ -22,6 +23,7 @@ pub use http::{
     USER_AGENT, Upstream, UpstreamError, UpstreamOutcome, UpstreamRequest, UpstreamResponse,
     UpstreamSettings,
 };
+pub use links::{AlertSource, BoardFuture, BoardSource};
 pub use metrics::{Metrics, StatusClass};
 pub use module::{BackgroundTask, Module, Readiness, Release, Shared};
 pub use private::Private;

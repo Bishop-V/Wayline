@@ -111,8 +111,8 @@
         <button id="sidebar-menu-button" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
-        <button type="button" class="sidebar-recents" data-view-link="recents" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
-        <div class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
+        <button type="button" class="sidebar-recents" data-view-link="recents"><i data-lucide="history"></i> Recents</button>
+        <div class="sidebar-recent-list" role="group" aria-label="Recently viewed" hidden></div>
         <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="results-panel" class="results-panel side-panel" aria-label="Map panel">
@@ -277,7 +277,7 @@
         <button id="search-result-area" class="area-search search-result-area" type="button" hidden><i data-lucide="search"></i> Search this area</button>
         <div id="map-status" class="map-status" role="status" hidden></div>
         <div id="map-layers-control" class="map-layers-control">
-          <button type="button" id="map-type-toggle" class="map-layers" aria-label="Show satellite map" data-shows="satellite"><span class="map-layers-name"><i data-lucide="layers"></i> <span>Layers</span></span></button>
+          <button type="button" id="map-type-toggle" class="map-layers" aria-label="Layers: show satellite map" data-shows="satellite"><span class="map-layers-name"><i data-lucide="layers"></i> <span>Layers</span></span></button>
           <div id="map-layer-quick" class="map-layer-quick" role="group" aria-label="Map details"></div>
         </div>
         <section id="map-details-panel" class="map-details-panel" aria-labelledby="map-details-title" hidden>
@@ -287,7 +287,7 @@
           </header>
           <div id="map-details-grid" class="layer-tile-grid" role="group" aria-labelledby="map-details-title"></div>
           <div id="map-transit-options" class="map-transit-options" role="group" aria-label="Transit options" hidden>
-            <button type="button" id="toggle-live" aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live vehicles</button>
+            <button type="button" id="toggle-live" hidden aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live vehicles</button>
             <button type="button" id="toggle-stop-names" aria-label="Show bus stop names" aria-pressed="false"><i data-lucide="tag"></i> Stop names</button>
           </div>
           <div id="map-details-notes" class="map-details-notes" aria-live="polite"></div>
@@ -324,7 +324,7 @@
           <div id="train-legend" class="train-legend" role="group" hidden></div>
           <div id="air-quality-legend" class="train-legend air-quality-legend" role="group" aria-label="Air quality" hidden></div>
           <div id="live-legend" class="train-legend" role="status" hidden>
-            <span></span><a href="https://data.calgary.ca/d/am7c-qe3u" target="_blank" rel="noopener noreferrer">City of Calgary</a>
+            <span></span><span id="live-credit"></span>
           </div>
         </div>
         <footer class="map-footer" aria-label="Map scale and attribution">
@@ -468,8 +468,8 @@
         <button id="photo-viewer-menu" class="sidebar-menu-button" type="button" aria-label="Open menu" data-tooltip="Open menu" aria-haspopup="dialog" aria-controls="map-menu" aria-expanded="false"><i data-lucide="menu"></i></button>
         <button type="button" data-view-link="explore"><i data-lucide="compass"></i> Explore</button>
         <button type="button" data-view-link="saved" aria-label="Saved places"><i data-lucide="bookmark"></i> Saved</button>
-        <button type="button" class="sidebar-recents" data-view-link="recents" aria-label="Recently viewed places"><i data-lucide="history"></i> Recents</button>
-        <div class="sidebar-recent-list" role="list" aria-label="Recently viewed" hidden></div>
+        <button type="button" class="sidebar-recents" data-view-link="recents"><i data-lucide="history"></i> Recents</button>
+        <div class="sidebar-recent-list" role="group" aria-label="Recently viewed" hidden></div>
         <button type="button" data-about aria-label="About this map"><i data-lucide="info"></i> About</button>
       </nav>
       <aside id="photo-viewer-panel" class="photo-viewer-panel side-panel" aria-label="Place photos">

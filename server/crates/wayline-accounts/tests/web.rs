@@ -372,6 +372,24 @@ async fn legacy_cookies_are_limited_to_the_configured_path() {
 }
 
 #[tokio::test]
+async fn an_old_cookie_sent_first_does_not_hide_the_live_session() {
+    let site = Site::new().await;
+    let mut call = site.browser();
+    call.post(
+        "register",
+        json!({ "username": "Carmen", "password": PASSWORD }),
+    )
+    .await;
+    let live = call.cookie.clone();
+    // The old accounts service set its cookie on a narrower path, so browsers send that one first.
+    let stale = format!("wayline_session={}", "a".repeat(43));
+    call.cookie = format!("{stale}; {live}");
+    assert_eq!(call.get("me").await.body["account"]["username"], "Carmen");
+    call.cookie = format!("{stale}; wayline_session=not-a-token");
+    assert_eq!(call.get("me").await.body["account"], Value::Null);
+}
+
+#[tokio::test]
 async fn requests_from_other_sites_are_refused() {
     let site = Site::new().await;
     let mut call = site.browser();
