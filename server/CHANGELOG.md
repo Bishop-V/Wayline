@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `wayline data sync` works out house numbers that OpenStreetMap leaves out between the houses it has, along `addr:interpolation` lines and in short gaps on evenly numbered streets, so address search and `GET /api/wayline/v1/reverse` find them. They are marked `estimated`, and the web app calls them an approximate location. The `addresses`, `search-index` and `place-store` stages run again at the next `wayline data sync`; the first reads the extract up to two more times ([#334](https://github.com/Bishop-V/Wayline/pull/334)).
 - The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It keeps the Node gateway's rules for Transitous (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
 
 ### Fixed
