@@ -23,7 +23,7 @@ use wayline_kit::Metrics;
 pub use app::App;
 pub use middleware::RequestId;
 pub use modules::{Modules, build_modules};
-pub use site::with_site;
+pub use site::{ClientIds, with_site};
 
 /// Every API path starts with this.
 pub const API_BASE: &str = "/api/wayline/v1";
