@@ -19,8 +19,10 @@ class DeparturesTest {
         }
     }
 
+    private fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
     @Test
-    fun asksForAllOfAStationsStopsAtOnce() = withServer(MockResponse().setBody(BOARD)) { server, api ->
+    fun asksForAllOfAStationsStopsAtOnce() = withServer(json(BOARD)) { server, api ->
         val departures = api.departures(Place("stop", "Central", LonLat(2.35, 48.85), "station", stopIds = listOf("a_1", "a_2")))
         val request = server.takeRequest().requestUrl!!
         assertEquals("/api/wayline/v1/transit/departures", request.encodedPath)
@@ -40,7 +42,7 @@ class DeparturesTest {
     }
 
     @Test
-    fun showsWhenACancelledDepartureWasDue() = withServer(MockResponse().setBody(BOARD)) { _, api ->
+    fun showsWhenACancelledDepartureWasDue() = withServer(json(BOARD)) { _, api ->
         val bus = api.departures(Place("stop", "Central", LonLat(2.35, 48.85), "station", stopIds = listOf("a_1")))[1]
         assertTrue(bus.isCancelled)
         assertEquals("2026-12-14T18:10:00Z", bus.time)
@@ -48,7 +50,7 @@ class DeparturesTest {
     }
 
     @Test
-    fun asksAroundThePlaceWhenStopIdsAreMissing() = withServer(MockResponse().setBody("""{"departures": []}""")) { server, api ->
+    fun asksAroundThePlaceWhenStopIdsAreMissing() = withServer(json("""{"departures": []}""")) { server, api ->
         assertTrue(api.departures(Place("map:stop", "Central Stop", LonLat(2.35, 48.85), "bus_stop")).isEmpty())
         val request = server.takeRequest().requestUrl!!
         assertEquals("48.850000", request.queryParameter("lat"))
