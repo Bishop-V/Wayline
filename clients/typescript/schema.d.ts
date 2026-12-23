@@ -56,6 +56,47 @@ export interface paths {
         patch: operations["update_account"];
         trace?: never;
     };
+    "/api/wayline/v1/account/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the account's signed-in devices
+         * @description The phones and other devices signed in with their own tokens, newest first. Browsers signed in
+         *     with a cookie aren't listed.
+         */
+        get: operations["get_devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/account/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign a device out
+         * @description Ends one of the account's device tokens at once, from any of its signed-in browsers or devices.
+         */
+        delete: operations["delete_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/account/osm": {
         parameters: {
             query?: never;
@@ -895,6 +936,24 @@ export interface components {
             /** @description The username, or `null` for an OpenStreetMap-only account. */
             username?: string | null;
         };
+        /** @description A phone or other device signed in to the account with its own token. */
+        AccountDevice: {
+            /** @description Whether this request came from that device. */
+            current: boolean;
+            /** @description When its token stops working unless it is used before then (RFC 3339, UTC). */
+            expires_at: string;
+            /** @description The device's id, for signing it out. */
+            id: string;
+            /** @description The name the device gave when it signed in. */
+            name: string;
+            /** @description When it signed in (RFC 3339, UTC). */
+            signed_in_at: string;
+        };
+        /** @description The devices signed in to the account with their own tokens, newest first. */
+        AccountDevices: {
+            /** @description Every device signed in with a token. */
+            devices: components["schemas"]["AccountDevice"][];
+        };
         /** @description A linked OpenStreetMap account. */
         AccountOsm: {
             /**
@@ -914,6 +973,11 @@ export interface components {
         /** @description The current signed-in account, or `null` when signed out. */
         AccountState: {
             account?: components["schemas"]["Account"] | null;
+            /**
+             * @description After a sign-in that gave a `device_name`: the device's token, shown only this once. Send
+             *     it as `Authorization: Bearer` on later requests. The server keeps only its hash.
+             */
+            device_token?: string | null;
         };
         /** @description When an alert is in force. Either end may be open. */
         ActivePeriod: {
@@ -1372,6 +1436,11 @@ export interface components {
         OsmSignInRequest: {
             /** @description The one-time authorization code returned by OpenStreetMap. */
             code: string;
+            /**
+             * @description For an app: the device's name (1 to 64 characters), to sign in with a device token
+             *     instead of a cookie. The answer carries the token once, as `device_token`.
+             */
+            device_name?: string | null;
             /** @description When true and already signed in, link the OpenStreetMap account to the current account. */
             link?: boolean;
             /** @description The redirect URI registered for this site's sign-in page. */
@@ -1384,6 +1453,8 @@ export interface components {
         /** @description Response body after finishing an OpenStreetMap sign-in or link. */
         OsmSignInResponse: {
             account?: components["schemas"]["Account"] | null;
+            /** @description After a sign-in that gave a `device_name`: the device's token, shown only this once. */
+            device_token?: string | null;
             /** @description Why linking was refused, when the sign-in succeeded but linking did not. */
             link_error?: string | null;
             /** @description The OpenStreetMap access token, returned to the browser for editing and never stored. */
@@ -1983,6 +2054,11 @@ export interface components {
         };
         /** @description Request body for signing in with a username and password. */
         SignInRequest: {
+            /**
+             * @description For an app: the device's name (1 to 64 characters), to sign in with a device token
+             *     instead of a cookie. The answer carries the token once, as `device_token`.
+             */
+            device_name?: string | null;
             /** @description The account password. */
             password: string;
             /** @description The account username. */
@@ -2607,6 +2683,83 @@ export interface operations {
             };
             /** @description Request body too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDevices"];
+                };
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device's id, from the list of devices */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device is signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in needed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Cross-site request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The account has no such device */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

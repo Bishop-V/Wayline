@@ -25,7 +25,7 @@ use crate::{
     review_key::{self, KeyError},
     store::{
         AccountId, AccountStore, LinkOutcome, OsmLink, Picture, StoreError, StoredAccount,
-        StoredReviewKey, StoredSession,
+        StoredDevice, StoredReviewKey, StoredSession,
     },
     time::{iso, now_ms},
 };
@@ -64,6 +64,10 @@ fn review_keys_body(keys: &[StoredReviewKey]) -> Value {
 }
 /// How long a session lasts without use.
 pub(crate) const SESSION_DAYS: i64 = 60;
+/// How long a device's token lasts without being used. Each use moves it on, a day at a time.
+pub(crate) const DEVICE_DAYS: i64 = 365;
+/// How many characters of a device token's hash name the device in the account's list.
+pub(crate) const DEVICE_ID_LENGTH: usize = 16;
 const SWEEP_MS: i64 = 60 * 60_000;
 
 /// An account as the web app sees it.
@@ -192,15 +196,17 @@ fn error_kind(error: &anyhow::Error) -> &'static str {
     }
 }
 
-/// A signed-in browser.
+/// A signed-in browser, or a device signed in with its own token.
 #[derive(Debug, Clone)]
 pub(crate) struct Session {
-    /// The SHA-256 of the cookie, as stored.
+    /// The SHA-256 of the cookie or token, as stored.
     pub(crate) hash: String,
     /// The cookie itself, to send again when the session is extended.
     pub(crate) token: String,
     pub(crate) account_id: AccountId,
     pub(crate) expires_at: i64,
+    /// A device's token, sent as `Authorization: Bearer`, rather than a browser's cookie.
+    pub(crate) device: bool,
 }
 
 /// What a request does to the browser's session cookie.
@@ -434,12 +440,65 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
             token: token.to_owned(),
             account_id: stored.account_id,
             expires_at: stored.expires_at,
+            device: stored.device,
         }))
     }
 
-    /// Slides a session in use forward, a day at a time.
+    /// The live device session for an `Authorization: Bearer` token, if any. A browser's cookie
+    /// value doesn't count, so a cookie can't be replayed as a token.
+    pub(crate) async fn device_session(&self, token: &str) -> Result<Option<Session>, Refusal> {
+        Ok(self
+            .session(Some(token))
+            .await?
+            .filter(|session| session.device))
+    }
+
+    /// Turns the session a sign-in just started into a token for a named device, which is sent
+    /// back in the answer instead of a cookie. The name is trimmed and must be 1 to 64 printable
+    /// characters. Returns the token.
+    pub(crate) async fn make_device(
+        &self,
+        started: &CookieChange,
+        name: &str,
+    ) -> Result<String, Refusal> {
+        let CookieChange::Set(token) = started else {
+            return Err(Refusal::new(500, "Something went wrong. Try again."));
+        };
+        let name = name.trim();
+        self.store
+            .make_device(&session_hash(token), name, now_ms() + DEVICE_DAYS * DAY_MS)
+            .await?;
+        Ok(token.clone())
+    }
+
+    /// The signed-in account's devices.
+    pub(crate) async fn devices(&self, session: &Session) -> Result<Vec<StoredDevice>, Refusal> {
+        Ok(self.store.devices(session.account_id).await?)
+    }
+
+    /// Ends one of the signed-in account's devices by its id. False when it has no such device.
+    pub(crate) async fn end_device(&self, session: &Session, id: &str) -> Result<bool, Refusal> {
+        let well_formed = id.len() == DEVICE_ID_LENGTH
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        if !well_formed {
+            return Ok(false);
+        }
+        Ok(self.store.end_device(session.account_id, id).await?)
+    }
+
+    /// Slides a session in use forward, a day at a time. A device's token moves on without a cookie.
     pub(crate) async fn extend(&self, session: &Session) -> Result<CookieChange, Refusal> {
         let now = now_ms();
+        if session.device {
+            if session.expires_at - now < (DEVICE_DAYS - 1) * DAY_MS {
+                self.store
+                    .extend_session(&session.hash, now + DEVICE_DAYS * DAY_MS)
+                    .await?;
+            }
+            return Ok(CookieChange::Keep);
+        }
         if session.expires_at - now < (SESSION_DAYS - 1) * DAY_MS {
             self.store
                 .extend_session(&session.hash, now + SESSION_DAYS * DAY_MS)
@@ -462,6 +521,7 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
                 StoredSession {
                     account_id,
                     expires_at: now + SESSION_DAYS * DAY_MS,
+                    device: false,
                 },
                 now,
             )

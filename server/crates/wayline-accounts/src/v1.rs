@@ -16,7 +16,7 @@ use std::{
 use axum::{
     Extension, Router,
     body::{Body, to_bytes},
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -25,16 +25,17 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use wayline_kit::{ApiProblem, Visitor};
 use wayline_model::{
-    Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
-    DeleteAccountRequest, OsmSignInRequest, OsmSignInResponse, PictureSource, Problem, ProblemKind,
-    RegisterAccountRequest, ReviewKeys, ReviewerPicture, ReviewerPictures, ReviewerPicturesRequest,
-    SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    Account, AccountDevice, AccountDevices, AccountOsm, AccountPicture, AccountState,
+    AddReviewKeyRequest, ChangePasswordRequest, DeleteAccountRequest, OsmSignInRequest,
+    OsmSignInResponse, PictureSource, Problem, ProblemKind, RegisterAccountRequest, ReviewKeys,
+    ReviewerPicture, ReviewerPictures, ReviewerPicturesRequest, SetCredentialsRequest,
+    SetPictureRequest, SignInRequest,
 };
 
 use crate::{
     attempts::visitor_key,
     osm::OsmServer,
-    service::{CookieChange, Refusal, SESSION_DAYS, Service},
+    service::{CookieChange, DEVICE_ID_LENGTH, Refusal, SESSION_DAYS, Service, Session},
     store::AccountStore,
 };
 
@@ -78,6 +79,8 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
             "/account/osm",
             post(osm_sign_in::<S, O>).delete(unlink_osm::<S, O>),
         )
+        .route("/account/devices", get(get_devices::<S, O>))
+        .route("/account/devices/{id}", delete(delete_device::<S, O>))
         .with_state(service)
 }
 
@@ -96,6 +99,39 @@ fn read_cookies(headers: &HeaderMap) -> Vec<String> {
         })
         .take(4)
         .collect()
+}
+
+/// The request's session: a device's token sent as `Authorization: Bearer`, or else the browser's
+/// session cookie. A request with a token that doesn't work is signed out; it doesn't fall back to
+/// a cookie.
+async fn session_for<S: AccountStore, O: OsmServer>(
+    service: &Service<S, O>,
+    headers: &HeaderMap,
+) -> Result<Option<Session>, Refusal> {
+    if let Some(value) = headers.get(header::AUTHORIZATION) {
+        let token = value
+            .to_str()
+            .ok()
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::trim)
+            .unwrap_or_default();
+        return service.device_session(token).await;
+    }
+    service.session_from(&read_cookies(headers)).await
+}
+
+/// A device name from a sign-in request: trimmed, 1 to 64 characters, none of them control
+/// characters.
+fn device_name(name: Option<&str>) -> Result<Option<String>, ApiProblem> {
+    let Some(name) = name else { return Ok(None) };
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err(ApiProblem(
+            Problem::of(ProblemKind::InvalidRequest)
+                .with_detail("Give the device a name of 1 to 64 characters."),
+        ));
+    }
+    Ok(Some(name.to_owned()))
 }
 
 fn cookie_header(change: &CookieChange, secure: bool, cookie_path: &str) -> Option<HeaderValue> {
@@ -275,7 +311,7 @@ fn map_account_state(body: &Value) -> Result<AccountState, ApiProblem> {
     } else {
         Some(map_account(field).ok_or_else(|| ApiProblem(Problem::of(ProblemKind::Internal)))?)
     };
-    Ok(AccountState { account })
+    Ok(AccountState::of(account))
 }
 
 fn map_osm_response(body: &Value) -> Result<OsmSignInResponse, ApiProblem> {
@@ -303,6 +339,7 @@ fn map_osm_response(body: &Value) -> Result<OsmSignInResponse, ApiProblem> {
         user,
         account,
         link_error,
+        device_token: None,
     })
 }
 
@@ -327,8 +364,7 @@ pub(crate) async fn get_account<S: AccountStore, O: OsmServer>(
     headers: HeaderMap,
 ) -> Result<Response, ApiProblem> {
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let extended = match session.as_ref() {
@@ -376,8 +412,7 @@ pub(crate) async fn create_account<S: AccountStore, O: OsmServer>(
     let visitor = visitor_of(visitor);
     let req: RegisterAccountRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -425,8 +460,7 @@ pub(crate) async fn update_account<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     let req: SetCredentialsRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -480,8 +514,7 @@ pub(crate) async fn delete_account<S: AccountStore, O: OsmServer>(
     let visitor = visitor_of(visitor);
     let req: DeleteAccountRequest = read_optional_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([("password", Value::String(req.password.unwrap_or_default()))]);
@@ -526,9 +559,9 @@ pub(crate) async fn create_session<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     let visitor = visitor_of(visitor);
     let req: SignInRequest = read_json(&headers, body).await?;
+    let device = device_name(req.device_name.as_deref())?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -539,7 +572,16 @@ pub(crate) async fn create_session<S: AccountStore, O: OsmServer>(
         .sign_in(session.as_ref(), visitor, &fields)
         .await
         .map_err(problem_from_refusal)?;
-    let state = map_account_state(&answer.body)?;
+    let mut state = map_account_state(&answer.body)?;
+    if let Some(name) = device {
+        state.device_token = Some(
+            service
+                .make_device(&answer.cookie, &name)
+                .await
+                .map_err(problem_from_refusal)?,
+        );
+        return send_json(StatusCode::OK, &state, None);
+    }
     send_json(
         StatusCode::OK,
         &state,
@@ -569,8 +611,7 @@ pub(crate) async fn delete_current_session<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     reject_cross_site(&headers)?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -615,8 +656,7 @@ pub(crate) async fn change_password<S: AccountStore, O: OsmServer>(
     let visitor = visitor_of(visitor);
     let req: ChangePasswordRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -662,9 +702,9 @@ pub(crate) async fn osm_sign_in<S: AccountStore, O: OsmServer>(
     body: Body,
 ) -> Result<Response, ApiProblem> {
     let req: OsmSignInRequest = read_json(&headers, body).await?;
+    let device = device_name(req.device_name.as_deref())?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -678,7 +718,18 @@ pub(crate) async fn osm_sign_in<S: AccountStore, O: OsmServer>(
         .osm(session.as_ref(), &fields)
         .await
         .map_err(problem_from_refusal)?;
-    let response = map_osm_response(&answer.body)?;
+    let mut response = map_osm_response(&answer.body)?;
+    // A sign-in that started a session gives the device its token instead of a cookie. Linking
+    // to an account that is already signed in starts none.
+    if let (Some(name), CookieChange::Set(_)) = (device, &answer.cookie) {
+        response.device_token = Some(
+            service
+                .make_device(&answer.cookie, &name)
+                .await
+                .map_err(problem_from_refusal)?,
+        );
+        return send_json(StatusCode::OK, &response, None);
+    }
     send_json(
         StatusCode::OK,
         &response,
@@ -710,8 +761,7 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     reject_cross_site(&headers)?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -756,8 +806,7 @@ pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     let req: SetPictureRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let picture = match req.picture {
@@ -800,8 +849,7 @@ pub(crate) async fn get_picture_image<S: AccountStore, O: OsmServer>(
     State(service): State<Arc<Service<S, O>>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiProblem> {
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     match service
@@ -851,8 +899,7 @@ pub(crate) async fn upload_picture<S: AccountStore, O: OsmServer>(
             )
         })?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -906,8 +953,7 @@ pub(crate) async fn get_review_keys<S: AccountStore, O: OsmServer>(
     State(service): State<Arc<Service<S, O>>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiProblem> {
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -944,8 +990,7 @@ pub(crate) async fn add_review_key<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     let req: AddReviewKeyRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let key = serde_json::to_value(&req.key)
@@ -983,8 +1028,7 @@ pub(crate) async fn use_review_key<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     let req: AddReviewKeyRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let key = serde_json::to_value(&req.key)
@@ -1016,8 +1060,7 @@ pub(crate) async fn retire_review_key<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     reject_cross_site(&headers)?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session_from(&read_cookies(&headers))
+    let session = session_for(&service, &headers)
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -1105,4 +1148,83 @@ pub(crate) async fn reviewer_picture<S: AccountStore, O: OsmServer>(
         )),
         None => Err(ApiProblem(Problem::of(ProblemKind::NotFound))),
     }
+}
+
+/// List the account's signed-in devices
+///
+/// The phones and other devices signed in with their own tokens, newest first. Browsers signed in
+/// with a cookie aren't listed.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/account/devices",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "The account's devices", body = AccountDevices),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn get_devices<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    let Some(session) = session_for(&service, &headers)
+        .await
+        .map_err(problem_from_refusal)?
+    else {
+        return Err(problem_from_refusal(Refusal::new(401, "Sign in first.")));
+    };
+    let devices = service
+        .devices(&session)
+        .await
+        .map_err(problem_from_refusal)?
+        .into_iter()
+        .map(|device| AccountDevice {
+            id: device.hash.chars().take(DEVICE_ID_LENGTH).collect(),
+            current: device.hash == session.hash,
+            name: device.name,
+            signed_in_at: crate::time::iso(device.created_at),
+            expires_at: crate::time::iso(device.expires_at),
+        })
+        .collect();
+    send_json(StatusCode::OK, &AccountDevices { devices }, None)
+}
+
+/// Sign a device out
+///
+/// Ends one of the account's device tokens at once, from any of its signed-in browsers or devices.
+#[utoipa::path(
+    delete,
+    path = "/api/wayline/v1/account/devices/{id}",
+    tag = "accounts",
+    params(("id" = String, Path, description = "The device's id, from the list of devices")),
+    responses(
+        (status = 204, description = "The device is signed out"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Cross-site request refused", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "The account has no such device", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn delete_device<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    let Some(session) = session_for(&service, &headers)
+        .await
+        .map_err(problem_from_refusal)?
+    else {
+        return Err(problem_from_refusal(Refusal::new(401, "Sign in first.")));
+    };
+    if !service
+        .end_device(&session, &id)
+        .await
+        .map_err(problem_from_refusal)?
+    {
+        return Err(problem_from_refusal(Refusal::new(
+            404,
+            "That device isn’t signed in to this account.",
+        )));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
