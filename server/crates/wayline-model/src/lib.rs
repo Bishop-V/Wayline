@@ -14,10 +14,11 @@ mod server;
 mod transit;
 
 pub use accounts::{
-    Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
-    DeleteAccountRequest, OsmSignInRequest, OsmSignInResponse, PictureSource,
-    RegisterAccountRequest, ReviewJwk, ReviewKey, ReviewKeys, ReviewerPicture, ReviewerPictures,
-    ReviewerPicturesRequest, SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    Account, AccountDevice, AccountDevices, AccountOsm, AccountPicture, AccountState,
+    AddReviewKeyRequest, ChangePasswordRequest, DeleteAccountRequest, OsmSignInRequest,
+    OsmSignInResponse, PictureSource, RegisterAccountRequest, ReviewJwk, ReviewKey, ReviewKeys,
+    ReviewerPicture, ReviewerPictures, ReviewerPicturesRequest, SetCredentialsRequest,
+    SetPictureRequest, SignInRequest,
 };
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
