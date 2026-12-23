@@ -1,0 +1,365 @@
+// The directions panel: planning a trip across modes, caching mode tab times, listing route choices,
+// showing step-by-step details and starting navigation.
+import { parseDriveAvoid } from './drive-options';
+import type { MapView } from './map-renderer';
+import { createModeTimes, noTripReason, showModeTime, travelModes } from './mode-times';
+import { geocode as motisGeocode, hasRouteElevation } from './motis';
+import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
+import { canNavigate, startNavigation, stopNavigation } from './navigation';
+import { parseCoordinates } from './places';
+import type { Place } from './places';
+import { createJourneyCard, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
+import type { Endpoint } from './route-stops';
+import { action, element, message } from './ui';
+import { valhallaServes as defaultValhallaServes } from './valhalla';
+
+export type DirectionsPanelHost = {
+  /** The sidebar's scrollable body that wraps the directions view. */
+  scrollContainer: HTMLElement;
+  /** The map, once it has loaded. */
+  map: () => MapView | undefined;
+  /** True when the directions view is currently open. */
+  isRouteView: () => boolean;
+  /** The active travel mode. */
+  mode: () => Mode;
+  /** The stops manager's inputs, endpoints, list and update helpers. */
+  inputs: Record<Endpoint, HTMLInputElement>;
+  endpoints: Partial<Record<Endpoint, Place>>;
+  sides: () => Endpoint[];
+  destination: () => Endpoint;
+  waypointName: (side: Endpoint) => string;
+  updateStops: () => void;
+  /** Closes the directions search suggestions dropdown. */
+  closeSuggestions: () => void;
+  /** Clears any pending device-origin lookup. */
+  clearPendingOrigin: () => void;
+  /** Clears and refreshes the search-along-route panel. */
+  clearAlong: () => void;
+  refreshAlong: () => void;
+  /** The currently chosen journey on the map, if any. */
+  activeJourney: () => Journey | undefined;
+  setActiveJourney: (journey: Journey | undefined) => void;
+  /** Clears the selected place card when a journey is chosen. */
+  clearSelectedPlace: () => void;
+  /** Draws the active journey and alternatives on the map. */
+  drawJourney: () => void;
+  /** Redraws search pins after navigation ends. */
+  syncResultPins: () => void;
+  /** Formats a timestamp for the trip's starting time zone. */
+  time: (value: string) => string;
+  /** Renders a live-updating trip time element. */
+  routeTime: (start: string, end?: string, className?: string) => HTMLTimeElement;
+  /** Sets the trip clock's time zone for a point. */
+  useZoneAt: (point: [number, number]) => void;
+  /** Converts a datetime-local form value to a UTC instant using the trip clock. */
+  instant: (value: string) => string;
+  /** The map centre used to bias geocoding and default the trip time zone. */
+  biasPoint: () => [number, number];
+  /** Stores a resolved place into a stop field. */
+  setEndpoint: (side: Endpoint, place: Place) => void;
+  /** Records a place in recent route places. */
+  rememberPlace: (place: Place) => void;
+  /** Searches local/world places matching a query near a point. */
+  searchPlaces: (query: string, center: [number, number], matches: Place[], limit: number) => Promise<Place[]>;
+  /** Geocodes an address string near a point; defaults to the MOTIS geocoder. */
+  geocode?: (query: string, center: [number, number], signal: AbortSignal) => Promise<Place[]>;
+  /** Checks whether Valhalla serves a street mode; defaults to the app's Valhalla check. */
+  valhallaServes?: (travelMode: Mode) => Promise<boolean>;
+  /** Returns a coverage error if the points fall outside MOTIS routing coverage. */
+  coverageProblem: (points: [number, number][], travelMode: Mode) => Error | undefined;
+  /** Calls the routing backend for one mode and schedule. */
+  planRoute: (places: Place[], travelMode: Mode, schedule: RouteTiming, signal: AbortSignal, options: RouteOptions) => Promise<Journey[]>;
+  /** Downloads a journey as GPX. */
+  saveJourney: (journey: Journey, currentMode: Mode) => void;
+  /** Opens the share dialog for the current directions. */
+  share: (button: HTMLButtonElement) => void;
+};
+
+export type DirectionsPanel = {
+  readonly planning: boolean;
+  readonly alternatives: Journey[];
+  readonly cyclingElevation: boolean;
+  choose(journey: Journey, details?: boolean): void;
+  returnToList(): void;
+  reset(): void;
+  planSelectedEndpoints(): boolean;
+  run(): Promise<void>;
+  renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean): void;
+};
+
+/** Runs the directions panel inside #view-route in index.html. */
+export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelHost): DirectionsPanel {
+  const part = <T extends HTMLElement = HTMLElement>(id: string) => panel.querySelector<T>('#' + id)!;
+  const form = part<HTMLFormElement>('route-form');
+  const submitButton = part<HTMLButtonElement>('route-submit');
+  const timingSelect = part<HTMLSelectElement>('route-timing');
+  const dateInput = part<HTMLInputElement>('route-date');
+  const status = part('route-status');
+  const along = part('route-along');
+  const results = part('route-results');
+  const detail = part('route-details');
+  const geocode = host.geocode ?? motisGeocode;
+  const valhallaServes = host.valhallaServes ?? ((travelMode: Mode) => defaultValhallaServes(travelMode as 'WALK' | 'BIKE' | 'CAR'));
+
+  /** Travel times on the mode tabs for the trip in the form. */
+  const modeTimes = createModeTimes<Journey>({ onChange: (travelMode, time) => showModeTime(form, travelMode, time) });
+  let currentRoute: AbortController | undefined;
+  let routeAlternatives: Journey[] = [];
+  let cyclingElevation = false;
+  let chooseJourney: ((journey: Journey, details?: boolean) => void) | undefined;
+  let returnToJourneys: (() => void) | undefined;
+
+  /** The options a mode plans with; other tabs use each mode's default preference. */
+  function routeOptionsFor(travelMode: Mode, preference: RouteOptions['preference'] = 'recommended'): RouteOptions {
+    // Read checked boxes even while their group is hidden, so other tabs keep the saved choices.
+    const checked = (name: string) => [...form.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]:checked')]
+      .map((input) => input.value);
+    const avoid = parseDriveAvoid(checked('drive-avoid'));
+    return {
+      transitServices: checked('transit-service'),
+      preference,
+      ...(travelMode === 'CAR' && avoid.length ? { avoid } : {}),
+    };
+  }
+
+  /** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
+  function tripKey() {
+    const points = host.sides().map((side) => host.endpoints[side]?.point);
+    if (points.some((point) => !point)) return;
+    const options = routeOptionsFor('CAR');
+    return JSON.stringify([
+      points.map((point) => point!.map((value) => value.toFixed(6))),
+      timingSelect.value === 'depart' || timingSelect.value === 'arrive' ? [timingSelect.value, dateInput.value] : 'now',
+      options.transitServices, options.avoid ?? [],
+    ]);
+  }
+
+  async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
+    const field = host.inputs[side].value.trim();
+    const preset = host.endpoints[side] ?? parseCoordinates(field);
+    if (preset) return preset;
+    const center = host.biasPoint();
+    const matches = await geocode(field, center, signal).catch(() => []);
+    signal.throwIfAborted();
+    const [match] = await host.searchPlaces(field, center, matches, 1);
+    if (!match) throw new Error('Could not find the ' + host.waypointName(side) + '. Try an address or a map point.');
+    return match;
+  }
+
+  function beginNavigation(journey: Journey) {
+    startNavigation(journey, {
+      map: host.map,
+      time: host.time,
+      ended: () => {
+        if (host.isRouteView() && host.activeJourney()) host.drawJourney();
+        host.syncResultPins();
+      },
+    });
+  }
+
+  /**
+   * Plans one mode. Street modes go wherever this server's Valhalla tiles reach, and are held to the
+   * region's routing coverage only when MOTIS has to plan them. Transit always asks the server first,
+   * because its gateway can send plans on to Transitous beyond the region's own feeds.
+   */
+  async function planTrip(places: Place[], travelMode: Mode, schedule: RouteTiming, options: RouteOptions, signal: AbortSignal) {
+    const streetRouter = travelMode !== 'TRANSIT' && await valhallaServes(travelMode);
+    signal.throwIfAborted();
+    const outside = streetRouter ? undefined : host.coverageProblem(places.map((place) => place.point), travelMode);
+    if (outside && travelMode !== 'TRANSIT') throw outside;
+    const result = await host.planRoute(places, travelMode, schedule, signal, options).catch((error) => {
+      if (outside && !signal.aborted) throw outside;
+      throw error;
+    });
+    signal.throwIfAborted();
+    if (outside && !result.length) throw outside;
+    return result;
+  }
+
+  function fillModeTimes(key: string, places: Place[], schedule: RouteTiming) {
+    // Transit plans one destination, so its tab stays empty for trips with stops.
+    const modes = travelModes.filter((travelMode) => travelMode !== 'TRANSIT' || places.length === 2);
+    void modeTimes.fill(key, modes, (travelMode, signal) =>
+      planTrip(places, travelMode, schedule, routeOptionsFor(travelMode), signal)
+        .then((trips) => {
+          if (!trips.length) throw new Error(noTripReason(travelMode));
+          return trips;
+        }));
+  }
+
+  function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boolean) {
+    results.replaceChildren();
+    if (!journeys.length) {
+      status.textContent = currentMode === 'TRANSIT'
+        ? 'No scheduled trips found. Try a different date, time, or service.'
+        : 'No route found between these points.';
+      return;
+    }
+    routeAlternatives = journeys;
+    if (currentMode === 'BIKE') {
+      cyclingElevation = journeys.some(hasRouteElevation);
+      host.updateStops();
+    }
+    const list = element('ul', 'journeys');
+    list.setAttribute('aria-label', 'Route choices');
+    const elevation = element('div', 'journey-elevation');
+    const shareButton: HTMLButtonElement = action('Share directions', 'share-2', () => void host.share(shareButton), 'text-button route-share');
+    results.append(shareButton, list, elevation);
+    const credit = transitCredit(journeys);
+    if (credit) results.append(credit);
+    const cards = new Map<Journey, { card: HTMLElement; button: HTMLButtonElement; preview: HTMLElement }>();
+    let resultsScroll = 0;
+
+    returnToJourneys = () => {
+      detail.hidden = true;
+      detail.replaceChildren();
+      form.hidden = results.hidden = false;
+      along.hidden = currentMode === 'TRANSIT' || !host.activeJourney();
+      host.scrollContainer.scrollTop = resultsScroll;
+      const active = host.activeJourney();
+      if (active) cards.get(active)?.button.focus({ preventScroll: true });
+    };
+    const showDetails = (journey: Journey) => {
+      if (detail.hidden) resultsScroll = host.scrollContainer.scrollTop;
+      host.closeSuggestions();
+      form.hidden = results.hidden = along.hidden = true;
+      detail.hidden = false;
+      renderJourneyDetail(detail, journey, {
+        currentMode, scheduled, routeTime: host.routeTime,
+        origin: host.inputs.from.value,
+        destination: host.inputs[host.destination()].value,
+        back: () => returnToJourneys?.(),
+        download: () => host.saveJourney(journey, currentMode),
+        share: (button) => void host.share(button),
+        start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
+      });
+      host.scrollContainer.scrollTop = 0;
+      detail.querySelector('button')?.focus({ preventScroll: true });
+    };
+    chooseJourney = (journey, details = !detail.hidden) => {
+      if (!cards.has(journey)) return;
+      host.closeSuggestions();
+      for (const [option, { card, button, preview }] of cards) {
+        const isSelected = option === journey;
+        card.toggleAttribute('data-selected', isSelected);
+        button.setAttribute('aria-pressed', String(isSelected));
+        preview.hidden = !isSelected;
+      }
+      host.setActiveJourney(journey);
+      host.clearSelectedPlace();
+      if (currentMode === 'BIKE') renderCyclingElevation(elevation, journey);
+      if (details) showDetails(journey);
+      else {
+        along.hidden = currentMode === 'TRANSIT';
+        host.refreshAlong();
+        if (results.getBoundingClientRect().top > host.scrollContainer.getBoundingClientRect().bottom - 105) {
+          host.scrollContainer.scrollTop += results.getBoundingClientRect().top - host.scrollContainer.getBoundingClientRect().top - 84;
+        }
+      }
+      host.drawJourney();
+    };
+    journeys.forEach((journey, index) => {
+      const { card, button, preview } = createJourneyCard(journey, {
+        currentMode, scheduled, number: index + 1, routeTime: host.routeTime,
+        choose: (showDetails) => chooseJourney?.(journey, showDetails),
+        start: canNavigate(journey) ? () => beginNavigation(journey) : undefined,
+      });
+      cards.set(journey, { card, button, preview });
+      list.append(card);
+    });
+    chooseJourney(journeys[0], false);
+  }
+
+  function reset() {
+    modeTimes.keep(tripKey());
+    stopNavigation();
+    host.clearPendingOrigin();
+    currentRoute?.abort();
+    currentRoute = undefined;
+    if (host.activeJourney()) host.map()?.setRoute();
+    host.setActiveJourney(undefined);
+    routeAlternatives = [];
+    chooseJourney = returnToJourneys = undefined;
+    along.hidden = true;
+    host.clearAlong();
+    form.hidden = results.hidden = false;
+    detail.hidden = true;
+    detail.replaceChildren();
+    submitButton.disabled = false;
+    results.replaceChildren();
+  }
+
+  async function run() {
+    reset();
+    host.closeSuggestions();
+    const controller = new AbortController();
+    currentRoute = controller;
+    const currentMode = host.mode();
+    submitButton.disabled = true;
+    status.textContent = 'Planning route…';
+    const data = new FormData(form);
+    const preference = (data.get('route-preference') ?? 'recommended') as RouteOptions['preference'];
+    const options = routeOptionsFor(currentMode, preference);
+    let trip: { key: string; places: Place[]; schedule: RouteTiming } | undefined;
+    try {
+      host.useZoneAt(host.biasPoint());
+      const timing = timingSelect.value;
+      const schedule = timing === 'depart' || timing === 'arrive'
+        ? { kind: timing, time: host.instant(dateInput.value) } as const : { kind: 'now' } as const;
+      const sides = host.sides();
+      const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
+      if (controller.signal.aborted) return;
+      host.useZoneAt(places[0].point);
+      places.forEach((place, index) => {
+        host.setEndpoint(sides[index], place);
+        host.rememberPlace(place);
+      });
+      const key = tripKey()!;
+      // Trips that leave now are only reused for a short while, because departures move on.
+      modeTimes.keep(key, schedule.kind === 'now' ? 90_000 : Infinity);
+      trip = { key, places, schedule };
+      const reusable = preference === 'recommended';
+      let result = reusable ? modeTimes.cached(key, currentMode) : undefined;
+      if (!result) {
+        modeTimes.pending(key, currentMode);
+        try {
+          result = await planTrip(places, currentMode, schedule, options, controller.signal);
+          modeTimes.record(key, currentMode, { trips: result }, reusable);
+        } catch (error) {
+          modeTimes.record(key, currentMode, controller.signal.aborted ? undefined : { error });
+          throw error;
+        }
+      }
+      if (controller.signal.aborted) return;
+      status.textContent = '';
+      renderJourneys(result, currentMode, schedule.kind !== 'now');
+    } catch (error) {
+      if (!controller.signal.aborted) status.textContent = message(error);
+    } finally {
+      if (currentRoute === controller) {
+        currentRoute = undefined;
+        submitButton.disabled = false;
+      }
+      // Only once the chosen mode has its answer, so the other tabs never hold it up.
+      if (trip) fillModeTimes(trip.key, trip.places, trip.schedule);
+    }
+  }
+
+  function planSelectedEndpoints() {
+    if (!host.isRouteView() || !form.checkValidity() || !host.sides().every((side) => host.endpoints[side])) return false;
+    void run();
+    return true;
+  }
+
+  return {
+    get planning() { return Boolean(currentRoute); },
+    get alternatives() { return routeAlternatives; },
+    get cyclingElevation() { return cyclingElevation; },
+    choose: (journey, details) => chooseJourney?.(journey, details),
+    returnToList: () => returnToJourneys?.(),
+    reset,
+    planSelectedEndpoints,
+    run,
+    renderJourneys,
+  };
+}
