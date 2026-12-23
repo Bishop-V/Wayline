@@ -105,6 +105,7 @@ fun WaylineMap(
     onReady: (MapController) -> Unit,
     onLongPress: (LonLat) -> Unit,
     onLabelTap: (Place) -> Unit,
+    onCameraIdle: (LonLat) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -119,6 +120,7 @@ fun WaylineMap(
     val longPress by rememberUpdatedState(onLongPress)
     val labelTap by rememberUpdatedState(onLabelTap)
     val ready by rememberUpdatedState(onReady)
+    val cameraIdle by rememberUpdatedState(onCameraIdle)
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -145,7 +147,12 @@ fun WaylineMap(
             // Open where the person is, or where they left the map, as Google Maps does, not on a default view
             // that then rushes in once the location arrives.
             loaded.cameraPosition = startCamera(context, region, locationGranted)
-            loaded.addOnCameraIdleListener { saveView(context, loaded.cameraPosition) }
+            loaded.addOnCameraIdleListener {
+                saveView(context, loaded.cameraPosition)
+                loaded.cameraPosition.target?.let { target ->
+                    cameraIdle(LonLat(target.longitude, target.latitude))
+                }
+            }
             loaded.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) userMoved = true
             }

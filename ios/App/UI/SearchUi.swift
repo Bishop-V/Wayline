@@ -10,6 +10,7 @@ struct SearchBar: View {
     let onBack: () -> Void
     let onClear: () -> Void
     let onSubmit: () -> Void
+    var onAccount: (() -> Void)? = nil
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -39,11 +40,19 @@ struct SearchBar: View {
                 }
                 .accessibilityLabel("Clear search")
                 .foregroundStyle(WaylineColors.onSurfaceVariant)
+            } else if !open, let onAccount {
+                Button(action: onAccount) {
+                    Image(systemName: "person.circle")
+                        .font(.system(size: 22))
+                        .frame(width: 48, height: 48)
+                }
+                .accessibilityLabel("Account and settings")
+                .foregroundStyle(WaylineColors.onSurfaceVariant)
             } else {
                 Spacer().frame(width: 12)
             }
         }
-        .frame(height: 52)
+        .frame(minHeight: 52)
         .background(WaylineColors.surface, in: Capsule())
         .shadow(color: .black.opacity(open ? 0 : 0.18), radius: 4, y: 2)
         .onChange(of: focused) { _, isFocused in

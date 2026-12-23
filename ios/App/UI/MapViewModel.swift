@@ -25,7 +25,7 @@ struct Directions: Equatable {
     var error: String?
 }
 
-enum SearchTarget { case place, origin }
+enum SearchTarget { case place, origin, destination }
 
 /// The screen's state, as in the Android app's MapViewModel.
 @MainActor
@@ -33,8 +33,15 @@ enum SearchTarget { case place, origin }
 final class MapViewModel {
     let region: Region
     private let services: WaylineServices
+    var serverBase: String { services.serverBase }
     private var api: WaylineApi { services.api }
     private var osmApi: OsmApi { services.osmApi }
+
+    private(set) var homeState = HomeNavigationState()
+    private(set) var nearbyPlaces: [Place] = []
+    private(set) var nearbyLoading = false
+    private(set) var nearbyError: String?
+    @ObservationIgnored private var lastNearbyCenter: LonLat?
 
     private(set) var query = ""
     private(set) var searchOpen = false
@@ -64,8 +71,15 @@ final class MapViewModel {
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
     @ObservationIgnored private var departuresTask: Task<Void, Never>?
+    @ObservationIgnored private var nearbyTask: Task<Void, Never>?
     @ObservationIgnored private var styles: [String: URL] = [:]
     @ObservationIgnored private var searchRun = 0
+
+    private func syncHomeOverlays() {
+        homeState.searchOpen = searchOpen
+        homeState.hasPlace = selected != nil
+        homeState.hasDirections = directions != nil
+    }
 
     /// Set by the map: where the camera is, so search prefers nearby places.
     @ObservationIgnored var cameraCenter: () -> LonLat
@@ -107,17 +121,79 @@ final class MapViewModel {
     func openSearch(_ target: SearchTarget = .place) {
         searchTarget = target
         searchOpen = true
-        if target == .origin { updateQuery("") }
+        if target == .origin || target == .destination { updateQuery("") }
+        syncHomeOverlays()
+    }
+
+    func openDirectionsSearch() {
+        openSearch(.destination)
     }
 
     func closeSearch() {
         searchOpen = false
         searchTask?.cancel()
         searching = false
-        if searchTarget == .origin {
+        if searchTarget == .origin || searchTarget == .destination {
             searchTarget = .place
             query = selected?.name ?? ""
             results = []
+        }
+        syncHomeOverlays()
+    }
+
+    func selectTab(_ tab: HomeTab) {
+        homeState = homeState.selectTab(tab)
+    }
+
+    func setSheetDetent(_ detent: SheetDetent) {
+        homeState.detent = detent
+    }
+
+    func openAccount() {
+        homeState.accountOpen = true
+    }
+
+    func closeAccount() {
+        homeState.accountOpen = false
+    }
+
+    @discardableResult
+    func handleBack() -> Bool {
+        let result = homeState.back()
+        switch result.action {
+        case .closeAccount:
+            closeAccount()
+        case .closeSearch:
+            closeSearch()
+        case .closeDirections:
+            closeDirections()
+        case .dismissPlace:
+            dismissPlace()
+        case .collapseSheet, .returnToExplore:
+            homeState = result.state
+        case .exitApp:
+            return false
+        }
+        return true
+    }
+
+    func loadNearbyPlaces(near center: LonLat, force: Bool = false) {
+        if !force, let last = lastNearbyCenter, approximateMeters(last, center) < 500, (!nearbyPlaces.isEmpty || nearbyLoading) {
+            return
+        }
+        lastNearbyCenter = center
+        nearbyTask?.cancel()
+        nearbyLoading = true
+        nearbyError = nil
+        nearbyTask = Task {
+            do {
+                let list = try await api.nearbyPlaces(near: center, limit: 10)
+                if Task.isCancelled { return }
+                nearbyPlaces = list
+            } catch let error as WaylineError {
+                if !Task.isCancelled { nearbyError = error.message }
+            } catch {}
+            if !Task.isCancelled { nearbyLoading = false }
         }
     }
 
@@ -133,6 +209,7 @@ final class MapViewModel {
             searchOpen = false
             selected = nil
             updateQuery("")
+            syncHomeOverlays()
             return
         }
         activeCategoryId = category.id
@@ -141,6 +218,7 @@ final class MapViewModel {
         selected = nil
         directions = nil
         query = category.title
+        syncHomeOverlays()
         runSearch(category.title, delay: false)
     }
 
@@ -201,12 +279,25 @@ final class MapViewModel {
                 trip.origin = .chosen(place)
                 planTrip(trip)
             }
+            syncHomeOverlays()
+            return
+        }
+        if searchTarget == .destination {
+            searchTarget = .place
+            activeCategoryId = nil
+            query = place.name
+            results = []
+            selected = place
+            loadPlaceExtras(place)
+            startDirections(place)
+            syncHomeOverlays()
             return
         }
         activeCategoryId = nil
         query = place.name
         selected = place
         directions = nil
+        syncHomeOverlays()
         loadPlaceExtras(place)
     }
 
@@ -218,6 +309,7 @@ final class MapViewModel {
             trip.origin = .myLocation
             planTrip(trip)
         }
+        syncHomeOverlays()
     }
 
     /// A place someone tapped on the map, such as a shop label.
@@ -227,6 +319,7 @@ final class MapViewModel {
         selected = place
         query = place.name
         directions = nil
+        syncHomeOverlays()
         loadPlaceExtras(place)
     }
 
@@ -261,6 +354,7 @@ final class MapViewModel {
         selected = nil
         query = ""
         results = []
+        syncHomeOverlays()
     }
 
     private func loadPlaceExtras(_ place: Place) {
@@ -311,9 +405,11 @@ final class MapViewModel {
             var waiting = start
             waiting.error = "Choose a starting point, or turn on location."
             directions = waiting
+            syncHomeOverlays()
             return
         }
         planTrip(start)
+        syncHomeOverlays()
     }
 
     func setMode(_ mode: TravelMode) {
@@ -329,6 +425,7 @@ final class MapViewModel {
     func closeDirections() {
         routeTask?.cancel()
         directions = nil
+        syncHomeOverlays()
     }
 
     func retryDirections() {

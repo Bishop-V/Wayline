@@ -65,6 +65,7 @@ struct WaylineMap: UIViewRepresentable {
     let onReady: (MapController) -> Void
     let onLongPress: (LonLat) -> Void
     let onLabelTap: (Place) -> Void
+    var onCameraIdle: (LonLat) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(region: region) }
 
@@ -153,7 +154,9 @@ struct WaylineMap: UIViewRepresentable {
 
         nonisolated func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             MainActor.assumeIsolated {
-                saveView(center: LonLat(mapView.centerCoordinate.longitude, mapView.centerCoordinate.latitude), zoom: mapView.zoomLevel)
+                let center = LonLat(mapView.centerCoordinate.longitude, mapView.centerCoordinate.latitude)
+                saveView(center: center, zoom: mapView.zoomLevel)
+                map?.onCameraIdle(center)
             }
         }
 

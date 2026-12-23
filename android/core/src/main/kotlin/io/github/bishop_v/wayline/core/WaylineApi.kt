@@ -70,6 +70,22 @@ internal data class StopTimesResponse(
 @Serializable
 internal data class OfflineAssets(val files: List<String> = emptyList())
 
+@Serializable
+internal data class PlaceSummaryDto(
+    val id: String = "",
+    val name: String = "",
+    val kind: String = "",
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    val area: String? = null,
+    val address: String? = null,
+)
+
+@Serializable
+internal data class PlacesInAreaResponse(
+    val places: List<PlaceSummaryDto> = emptyList(),
+)
+
 /**
  * Talks to a Wayline server: the same endpoints the web app uses, relative to the site's address
  * (for example https://example.org/wayline/). See config/Caddyfile in the repository.
@@ -137,6 +153,56 @@ class WaylineApi(
         val street = match.street ?: return null
         val number = match.houseNumber ?: return null
         return if (approximateMeters(point, LonLat(match.lon, match.lat)) <= 80) "$number $street" else null
+    }
+
+    /**
+     * Notable places near [near] from open data. Tries `api/wayline/v1/places` first and falls back to
+     * `api/v1/reverse-geocode` when the server does not serve v1 places yet.
+     */
+    suspend fun nearbyPlaces(near: LonLat, limit: Int = 10): List<Place> {
+        val clampedLimit = limit.coerceIn(1, 50)
+        val deltaLat = 0.015
+        val cosLat = kotlin.math.max(0.2, kotlin.math.cos(near.lat * kotlin.math.PI / 180.0))
+        val deltaLon = 0.015 / cosLat
+        val bbox = String.format(
+            java.util.Locale.ROOT,
+            "%.5f,%.5f,%.5f,%.5f",
+            near.lon - deltaLon,
+            near.lat - deltaLat,
+            near.lon + deltaLon,
+            near.lat + deltaLat,
+        )
+        val unavailable = "Nearby places are unavailable right now."
+        val rawPlaces = try {
+            val response = get<PlacesInAreaResponse>(
+                "api/wayline/v1/places",
+                mapOf("bbox" to bbox, "limit" to clampedLimit.toString()),
+                unavailable,
+            )
+            response.places
+                .filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }
+                .map { dto ->
+                    Place(
+                        id = dto.id.ifBlank { "nearby:${dto.name}:${dto.lon}:${dto.lat}" },
+                        name = dto.name,
+                        point = LonLat(dto.lon, dto.lat),
+                        kind = dto.kind.ifBlank { "place" },
+                        area = dto.area?.takeIf { it.isNotBlank() },
+                        address = dto.address?.takeIf { it.isNotBlank() && it != dto.name },
+                    )
+                }
+        } catch (error: WaylineException) {
+            val matches = get<List<GeocodeMatch>>(
+                "api/v1/reverse-geocode",
+                mapOf("place" to near.toLatLonParam()),
+                unavailable,
+            )
+            matches
+                .filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }
+                .map { it.toPlace() }
+        }
+        val seen = HashSet<String>()
+        return rawPlaces.filter { seen.add(it.name.trim().lowercase(java.util.Locale.ROOT)) }.take(clampedLimit)
     }
 
     /** Up to six ways to make the trip. Transit uses timetables; the other modes are street routes. */

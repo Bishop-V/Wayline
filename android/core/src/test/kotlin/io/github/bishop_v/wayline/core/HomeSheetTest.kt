@@ -1,0 +1,106 @@
+package io.github.bishop_v.wayline.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class HomeSheetTest {
+    @Test
+    fun nearestDetentPicksClosestStop() {
+        assertEquals(SheetDetent.SMALL, SheetDetent.nearest(0.10))
+        assertEquals(SheetDetent.SMALL, SheetDetent.nearest(0.30))
+        assertEquals(SheetDetent.HALF, SheetDetent.nearest(0.50))
+        assertEquals(SheetDetent.FULL, SheetDetent.nearest(0.80))
+        assertEquals(SheetDetent.FULL, SheetDetent.nearest(1.0))
+    }
+
+    @Test
+    fun snapHonoursFlingVelocityAndSlowDrags() {
+        // Upward fling steps up even before crossing midpoint.
+        assertEquals(SheetDetent.HALF, SheetDetent.snap(SheetDetent.SMALL, 0.22, 0.8))
+        assertEquals(SheetDetent.FULL, SheetDetent.snap(SheetDetent.HALF, 0.55, 0.8))
+        assertEquals(SheetDetent.FULL, SheetDetent.snap(SheetDetent.FULL, 0.92, 0.8))
+        // Downward fling steps down even if close to the higher stop.
+        assertEquals(SheetDetent.HALF, SheetDetent.snap(SheetDetent.FULL, 0.82, -0.8))
+        assertEquals(SheetDetent.SMALL, SheetDetent.snap(SheetDetent.HALF, 0.42, -0.8))
+        assertEquals(SheetDetent.SMALL, SheetDetent.snap(SheetDetent.SMALL, 0.14, -0.8))
+        // Slow drag snaps to nearest stop.
+        assertEquals(SheetDetent.SMALL, SheetDetent.snap(SheetDetent.HALF, 0.25, -0.2))
+        assertEquals(SheetDetent.HALF, SheetDetent.snap(SheetDetent.SMALL, 0.45, 0.2))
+        assertEquals(SheetDetent.FULL, SheetDetent.snap(SheetDetent.HALF, 0.78, 0.1))
+    }
+
+    @Test
+    fun accessibilityCycleWrapsAroundStops() {
+        assertEquals(SheetDetent.HALF, SheetDetent.SMALL.nextAccessibilityStop())
+        assertEquals(SheetDetent.FULL, SheetDetent.HALF.nextAccessibilityStop())
+        assertEquals(SheetDetent.SMALL, SheetDetent.FULL.nextAccessibilityStop())
+    }
+
+    @Test
+    fun selectTabOpensFromSmallPreservesFullAndTogglesActiveTab() {
+        val initial = HomeNavigationState()
+        val youHalf = initial.selectTab(HomeTab.YOU)
+        assertEquals(HomeTab.YOU, youHalf.tab)
+        assertEquals(SheetDetent.HALF, youHalf.detent)
+
+        val youFull = youHalf.copy(detent = SheetDetent.FULL)
+        val contributeFull = youFull.selectTab(HomeTab.CONTRIBUTE)
+        assertEquals(HomeTab.CONTRIBUTE, contributeFull.tab)
+        assertEquals(SheetDetent.FULL, contributeFull.detent)
+
+        // Re-tapping active tab collapses from HALF or FULL to SMALL, and expands SMALL to HALF.
+        val collapsedFromFull = contributeFull.selectTab(HomeTab.CONTRIBUTE)
+        assertEquals(SheetDetent.SMALL, collapsedFromFull.detent)
+        val expandedFromSmall = collapsedFromFull.selectTab(HomeTab.CONTRIBUTE)
+        assertEquals(SheetDetent.HALF, expandedFromSmall.detent)
+        val collapsedFromHalf = expandedFromSmall.selectTab(HomeTab.CONTRIBUTE)
+        assertEquals(SheetDetent.SMALL, collapsedFromHalf.detent)
+    }
+
+    @Test
+    fun backFollowsOverlayPriorityAndPreservesUnderlyingTabAndDetent() {
+        val stacked = HomeNavigationState(
+            tab = HomeTab.YOU,
+            detent = SheetDetent.HALF,
+            searchOpen = true,
+            hasPlace = true,
+            hasDirections = true,
+            accountOpen = true,
+        )
+        assertFalse(stacked.showsTabSheet)
+        assertFalse(stacked.showsBottomBar)
+        assertTrue(stacked.canGoBack)
+
+        val r1 = stacked.back()
+        assertEquals(HomeBackAction.CLOSE_ACCOUNT, r1.action)
+        val r2 = r1.state.back()
+        assertEquals(HomeBackAction.CLOSE_SEARCH, r2.action)
+        val r3 = r2.state.back()
+        assertEquals(HomeBackAction.CLOSE_DIRECTIONS, r3.action)
+        assertEquals(HomeTab.YOU, r3.state.tab)
+        assertEquals(SheetDetent.HALF, r3.state.detent)
+
+        val r4 = r3.state.back()
+        assertEquals(HomeBackAction.DISMISS_PLACE, r4.action)
+        assertTrue(r4.state.showsTabSheet)
+        assertTrue(r4.state.showsBottomBar)
+        assertEquals(HomeTab.YOU, r4.state.tab)
+        assertEquals(SheetDetent.HALF, r4.state.detent)
+
+        val r5 = r4.state.back()
+        assertEquals(HomeBackAction.COLLAPSE_SHEET, r5.action)
+        assertEquals(HomeTab.YOU, r5.state.tab)
+        assertEquals(SheetDetent.SMALL, r5.state.detent)
+
+        val r6 = r5.state.back()
+        assertEquals(HomeBackAction.RETURN_TO_EXPLORE, r6.action)
+        assertEquals(HomeTab.EXPLORE, r6.state.tab)
+        assertEquals(SheetDetent.SMALL, r6.state.detent)
+        assertFalse(r6.state.canGoBack)
+
+        val r7 = r6.state.back()
+        assertEquals(HomeBackAction.EXIT_APP, r7.action)
+    }
+}
