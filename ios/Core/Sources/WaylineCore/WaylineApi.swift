@@ -498,6 +498,21 @@ public final class WaylineApi: @unchecked Sendable {
     }
 
     /// Upcoming transit departures at a stop or within 100 m of its coordinates.
+    /// Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none.
+    public func placePhotos(_ place: Place) async -> [PlacePhoto] {
+        guard let id = serverPlaceId(place) else { return [] }
+        let response: PlacePhotosResponse? = try? await get(
+            "api/wayline/v1/places/\(id)/photos", [], unavailable: "Photos are unavailable right now."
+        )
+        return response?.photos ?? []
+    }
+
+    /// Reviews of a place from Mangrove, newest first, with the ratings summed up.
+    public func placeReviews(_ place: Place) async throws -> PlaceReviews {
+        guard let id = serverPlaceId(place) else { return PlaceReviews() }
+        return try await get("api/wayline/v1/places/\(id)/reviews", [], unavailable: "Reviews are unavailable right now.")
+    }
+
     public func departures(_ place: Place, mode: String? = nil) async throws -> [Departure] {
         let unavailable = "Transit departures are unavailable right now."
         let modeParam: [(String, String)] = mode.map { $0.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [("mode", $0)] } ?? []
