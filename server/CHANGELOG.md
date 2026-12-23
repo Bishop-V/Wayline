@@ -16,6 +16,11 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 - Saved places and lists can sync between a person's signed-in devices. Devices encrypt each item before sending it to `POST /api/wayline/v1/sync/changes` and name it with an id they derive from the key, so the server stores only ciphertext. `GET /api/wayline/v1/sync/changes?since=` returns what changed since a point in the account's change log, and `GET /api/wayline/v1/account/sync-key` gives a signed-in device the key. As the accounts design decides, the server keeps that key by default so a new device gets the lists back after sign-in, which means the server's operator could read them.
 - The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It keeps the Node gateway's rules for Transitous (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
 
+### Changed
+
+- The `place-store` stage of `wayline data sync` writes its rows in batches and makes its indexes once the rows are in, which makes it about four times faster: 23 s down to 6 s for 300,000 places and 200,000 addresses on a test machine. The file it writes holds the same rows.
+- `wayline data sync` logs each stage's peak memory next to its time (on Linux, for the `wayline` program itself, not the programs a stage runs), and ends with a line listing the stages that ran, slowest first, with both.
+
 ### Fixed
 
 - A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.
