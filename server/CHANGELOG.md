@@ -8,11 +8,12 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
-- The accounts database moves to schema version 5 at the next start, which adds a `device` column to the sessions table. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.
+- The accounts database moves to schema version 6 at the next start, which adds a `device` column to the sessions table and the `sync_keys` and `sync_items` tables. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.
 
 ### Added
 
 - Phones and other apps can sign in with a device token instead of a cookie. A sign-in to `POST /api/wayline/v1/account/sessions` or `POST /api/wayline/v1/account/osm` with a `device_name` answers with a `device_token`, shown once, which the app sends as `Authorization: Bearer`. The server keeps only its hash and the device's name. `GET /api/wayline/v1/account/devices` lists an account's devices, and `DELETE /api/wayline/v1/account/devices/{id}` signs one out at once. A token lasts a year without use, and a password change signs out every other device.
+- Saved places and lists can sync between a person's signed-in devices. Devices encrypt each item before sending it to `POST /api/wayline/v1/sync/changes` and name it with an id they derive from the key, so the server stores only ciphertext. `GET /api/wayline/v1/sync/changes?since=` returns what changed since a point in the account's change log, and `GET /api/wayline/v1/account/sync-key` gives a signed-in device the key. As the accounts design decides, the server keeps that key by default so a new device gets the lists back after sign-in, which means the server's operator could read them.
 
 ### Fixed
 

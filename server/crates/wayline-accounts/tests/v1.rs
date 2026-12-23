@@ -1127,3 +1127,269 @@ async fn a_device_signs_in_with_its_own_token_and_can_be_signed_out() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn two_devices_sync_encrypted_items_and_converge() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "syncer", "password": "long enough password" })),
+    )
+    .await;
+    let browser = cookie_pair(&resp).expect("cookie");
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "syncer", "password": "long enough password", "device_name": "Phone" })),
+        )
+        .await,
+    )
+    .await;
+    let phone = body["device_token"].as_str().expect("token").to_owned();
+
+    // Signed out, nothing syncs.
+    assert_eq!(
+        send(&router, Method::GET, "/sync/changes", None, None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&router, Method::GET, "/account/sync-key", None, None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Both devices get the same key, the first time either asks.
+    let (status, cache, _, key) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-key",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache, "no-store");
+    assert_eq!(key["holder"], "server");
+    assert_eq!(key["key"].as_str().expect("key").len(), 43);
+    let (_, _, _, again) =
+        json_body(send_bearer(&router, Method::GET, "/account/sync-key", &phone, None).await).await;
+    assert_eq!(again, key);
+
+    // Nothing synced yet.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=0",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(body, json!({ "changes": [], "latest": 0, "more": false }));
+
+    // The browser sends two items; the phone, offline from 0, changes one of them and removes another.
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/sync/changes?since=0",
+            Some(&browser),
+            Some(json!({ "changes": [{ "item": "list-a", "data": "QUFB" }, { "item": "entry-1", "data": "QkJC" }] })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["latest"], 2);
+    let (_, _, _, body) = json_body(
+        send_bearer(
+            &router,
+            Method::POST,
+            "/sync/changes?since=0",
+            &phone,
+            Some(json!({ "changes": [{ "item": "entry-1", "data": "Q0ND" }, { "item": "entry-2", "data": "RERE" }, { "item": "entry-2", "data": null }] })),
+        )
+        .await,
+    )
+    .await;
+    // The phone's answer covers the browser's items too, each once, at its newest.
+    assert_eq!(body["latest"], 5);
+    assert_eq!(
+        body["changes"],
+        json!([
+            { "item": "list-a", "seq": 1, "data": "QUFB" },
+            { "item": "entry-1", "seq": 3, "data": "Q0ND" },
+            { "item": "entry-2", "seq": 5, "data": null },
+        ])
+    );
+    // The browser catches up from where it was and ends up the same.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=2",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        body["changes"],
+        json!([
+            { "item": "entry-1", "seq": 3, "data": "Q0ND" },
+            { "item": "entry-2", "seq": 5, "data": null },
+        ])
+    );
+    assert_eq!(body["latest"], 5);
+
+    // Changes that aren't ids and base64url ciphertext are refused, and so is a cross-site request.
+    for bad in [
+        json!({ "changes": [{ "item": "no spaces", "data": "QUFB" }] }),
+        json!({ "changes": [{ "item": "x", "data": "not base64!" }] }),
+        json!({ "changes": [{ "item": "x", "data": "" }] }),
+    ] {
+        let resp = send(
+            &router,
+            Method::POST,
+            "/sync/changes",
+            Some(&browser),
+            Some(bad),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/sync/changes")
+        .header(header::COOKIE, &browser)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::from(json!({ "changes": [] }).to_string()))
+        .expect("request");
+    request
+        .extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 12,
+        )))));
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response")
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Another account sees none of it.
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "someone-else", "password": "long enough password" })),
+    )
+    .await;
+    let other = cookie_pair(&resp).expect("cookie");
+    let (_, _, _, body) =
+        json_body(send(&router, Method::GET, "/sync/changes", Some(&other), None).await).await;
+    assert_eq!(body, json!({ "changes": [], "latest": 0, "more": false }));
+    let (_, _, _, other_key) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-key",
+            Some(&other),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_ne!(other_key["key"], key["key"]);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn sync_changes_come_in_pages() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "pager", "password": "long enough password" })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("cookie");
+    for batch in 0..2 {
+        let changes: Vec<Value> = (0..300)
+            .map(|n| json!({ "item": format!("i{batch}-{n}"), "data": "QUFB" }))
+            .collect();
+        let resp = send(
+            &router,
+            Method::POST,
+            "/sync/changes",
+            Some(&cookie),
+            Some(json!({ "changes": changes })),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+    let (_, _, _, first) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=0",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(first["changes"].as_array().expect("changes").len(), 500);
+    assert_eq!(first["more"], true);
+    assert_eq!(first["latest"], 500);
+    let (_, _, _, rest) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=500",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(rest["changes"].as_array().expect("changes").len(), 100);
+    assert_eq!(rest["more"], false);
+    assert_eq!(rest["latest"], 600);
+    let too_many: Vec<Value> = (0..501)
+        .map(|n| json!({ "item": format!("x{n}"), "data": "QUFB" }))
+        .collect();
+    let resp = send(
+        &router,
+        Method::POST,
+        "/sync/changes",
+        Some(&cookie),
+        Some(json!({ "changes": too_many })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = std::fs::remove_dir_all(dir);
+}
