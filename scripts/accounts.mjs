@@ -5,7 +5,14 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { clientAddress } from './transit-gateway.mjs';
+
+function clientAddress(request) {
+  const remote = request.socket?.remoteAddress ?? '';
+  const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  const forwarded = request.headers['x-forwarded-for'];
+  if (loopback && typeof forwarded === 'string' && forwarded) return forwarded.split(',')[0].trim();
+  return remote;
+}
 
 const day = 86_400_000;
 const sessionDays = 60;

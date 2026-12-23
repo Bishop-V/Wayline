@@ -1,42 +1,46 @@
 # Transit
 
-Wayline plans transit trips and shows departure boards with [MOTIS](https://github.com/motis-project/motis), using the timetables of the region in `config/region.json`. A small gateway can also ask [Transitous](https://transitous.org/) for trips the local timetables can't answer.
+Transit trips and departure boards come from the Wayline server's `transit` module ([its README](../server/crates/wayline-transit/README.md)), which asks [MOTIS](https://github.com/motis-project/motis) on the same host, using the timetables of the region in `config/region.json`. It can also ask [Transitous](https://transitous.org/) for trips the local timetables can't answer.
+
+## Turning it on
+
+Run MOTIS (`npm run routing`, or the service that serves the `transit` stage of `wayline data sync`), then switch the module on in `wayline.toml`:
+
+```toml
+[modules.transit]
+enabled = true
+mode = "local"
+motis_url = "http://127.0.0.1:8097"
+contact = "https://maps.example.org/"
+```
+
+`npm run dev` and `npm start` pass `/api/wayline/` to a `wayline serve` on `127.0.0.1:8100` (`WAYLINE_SERVER`), so start one with this section to see trips and boards while you work on the web app. Without the module the rest of the app works, and Transit and departure boards say they're unavailable.
 
 ## Trip planning
 
-Transit trip plans go through a small gateway that chooses where each plan comes from. Walking, cycling, and driving routes always use the local MOTIS service. Set `WAYLINE_TRANSIT` before you run `npm run dev`, `npm start`, or `npm run transit:gateway`:
+`POST /api/wayline/v1/trips` plans with **Leave now**, **Depart at** or **Arrive by**. Walking, cycling and driving routes never go through it. `mode` says who plans:
 
-- `local` (default): use only the local MOTIS service. No trip details leave your server.
-- `hybrid`: ask the local MOTIS service first. If it finds no trips, for example because the trip is outside the area it has timetables for, ask [Transitous](https://transitous.org/).
+- `local` (default): only the MOTIS on this host. No trip details leave your server.
+- `hybrid`: MOTIS first. If it finds no trips, for example because the trip is outside the area it has timetables for, ask [Transitous](https://transitous.org/).
 - `transitous`: send every transit plan to Transitous.
 
-Transitous is a community-run, non-commercial service. Its [usage policy](https://transitous.org/api/) asks apps to send a `User-Agent` with a contact, to link to its [data sources](https://transitous.org/sources/), and to talk to its maintainers before sending more than 720 trip plans a day. The gateway follows that policy:
+Transitous is a community-run, non-commercial service. Its [usage policy](https://transitous.org/api/) asks apps to send a `User-Agent` with a contact, to link to its [data sources](https://transitous.org/sources/), and to talk to its maintainers before sending more than 720 trip plans a day. The server follows that policy:
 
-- Requests carry `Wayline/<version> (+<contact>)`. Set `WAYLINE_CONTACT` to your own website or `mailto:` address and `WAYLINE_VERSION` to your release.
-- `TRANSITOUS_DAILY_LIMIT` (default 700) caps plans sent each UTC day, and `TRANSITOUS_CLIENT_LIMIT` (default 30) caps plans per visitor each hour. Raise the daily limit only after agreeing a higher one with the Transitous maintainers.
+- Requests carry `Wayline/<version> (+<contact>)`. Set `contact` to your own website or `mailto:` address.
+- `transitous_daily_limit` (default 700) caps plans sent each UTC day, and `transitous_client_limit` (default 30) caps plans per visitor each hour. Raise the daily limit only after agreeing a higher one with the Transitous maintainers.
 - Identical requests are cached for a minute ("Leave now") or ten minutes (a chosen time), and at most four requests run at once.
 - The route panel credits Transitous and links to its sources whenever a trip came from it.
 - The directions tabs show every mode's time, so planning a walk, bike or drive also asks for one transit plan once that route is shown. The answer is reused if you then open the Transit tab, so it doesn't add a second plan, and nothing is asked again until an end, the time or the options change (or, for "Leave now", after a minute and a half).
-- The gateway sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
+- The server sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
 
-In development and `npm start`, Vite runs the gateway for you. Behind Caddy, trip plans go straight to MOTIS by default, so no gateway is needed. To use Transitous there, run `npm run transit:gateway` beside MOTIS with `WAYLINE_TRANSIT=hybrid`; it listens on `127.0.0.1:8098` (`TRANSIT_GATEWAY_PORT`). Then send `/api/v6/plan` to it with the commented block in [config/Caddyfile](../config/Caddyfile). Use `TRANSITOUS_ORIGIN` to point at another MOTIS server with the same API, and `MOTIS_ORIGIN` for the local one. The server steps are in [Adding Transitous later](migration.md#adding-transitous-later).
+**Time zones.** Each stop carries its own time zone. The web app shows a trip on the clock where it starts, and when a stop or the destination is on another clock it shows that stop's own time with the zone's name ("09:31 GMT – 12:57 CET").
 
 ## Hosting Transitous data yourself
 
-To plan trips across North America without depending on the public Transitous API, run your own MOTIS with the feeds Transitous has already cleaned up. Transitous publishes its processed GTFS files at <https://api.transitous.org/gtfs/> and lists every feed, with its licence, in the [`feeds` folder](https://github.com/public-transport/transitous/tree/main/feeds) of its repository (`ca.json` and `us-*.json` for North America). Its [local instance guide](https://transitous.org/doc/) generates a MOTIS configuration for the feeds you download. Import it with a matching OpenStreetMap extract, serve it on the port in `MOTIS_ORIGIN`, and set `WAYLINE_TRANSIT=local`. Keep each feed's attribution visible, as the Transitous sources page does. A continent-wide import needs far more memory and disk than a single region's graph, so try one province or state first.
+To plan trips across North America without depending on the public Transitous API, run your own MOTIS with the feeds Transitous has already cleaned up. Transitous publishes its processed GTFS files at <https://api.transitous.org/gtfs/> and lists every feed, with its licence, in the [`feeds` folder](https://github.com/public-transport/transitous/tree/main/feeds) of its repository (`ca.json` and `us-*.json` for North America). Its [local instance guide](https://transitous.org/doc/) generates a MOTIS configuration for the feeds you download. Import it with a matching OpenStreetMap extract, serve it at the address in `motis_url`, and keep `mode = "local"`. Keep each feed's attribution visible, as the Transitous sources page does. A continent-wide import needs far more memory and disk than a single region's graph, so try one province or state first.
 
 ## Departures and live vehicles
 
-Station departure boards use the local MOTIS service. A station page groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and the board shows the platform from the feed's `platform_code` (MOTIS `track`) when there is one. The page asks for every departure in the next two hours (at least 24), so a line that runs once an hour still shows beside frequent buses, and each kind's tab lists its own next 24. A station with known stop ids gets every kind that serves those stops; a stop found only by position keeps to its own kind so neighbouring stops don't join its board. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform. Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+Station departure boards use the MOTIS on the server's own host, in every mode. `GET /api/wayline/v1/transit/departures` answers one board for a station with several stops, or for the stops around a position. The server groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and gives the platform from the feed's `platform_code` (MOTIS `track`) when there is one. The page asks for every departure in the next two hours (at least 24), so a line that runs once an hour still shows beside frequent buses, and each kind's tab lists its own next 24. A station with known stop ids gets every kind that serves those stops; a stop found only by position keeps to its own kind so neighbouring stops don't join its board. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform.
 
-## Wayline server transit API
-
-The Rust server exposes the same transit planning and station board capabilities under `/api/wayline/v1/` (see `server/crates/wayline-transit/README.md`):
-
-- `POST /api/wayline/v1/trips` — plans trips with **Leave now**, **Depart at** or **Arrive by**, returning Wayline's trip model, the answering source (`local` or `transitous`), precision-6 polylines, and per-stop IANA time zones (trips crossing zones report both).
-- `GET /api/wayline/v1/transit/stops/{id}` — stop details with lines grouped by kind of service on the server.
-- `GET /api/wayline/v1/transit/stops/{id}/departures` — upcoming departures with live estimates, platform labels/changes and lines grouped by kind of service.
-- `GET /api/wayline/v1/transit/departures` — one board for a station with several stops, or for the stops around a position.
-- `GET /api/wayline/v1/transit/trips/{id}` — a single trip's legs, intermediate stops, times and time zones.
-
-The module enforces the same Transitous rules as `scripts/transit-gateway.mjs` (`local` / `hybrid` / `transitous` modes, contact `User-Agent`, daily limit defaulting to 700, per-visitor hourly limit, caching, max 4 concurrent requests, and never forwarding visitor IP or headers). The existing `/api/v6/*` routes and `scripts/transit-gateway.mjs` remain available until clients move over.
+Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.

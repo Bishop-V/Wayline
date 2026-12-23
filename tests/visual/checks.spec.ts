@@ -137,6 +137,20 @@ test('the copy message shows in full', async ({ page }) => {
   await onScreen(page, toast);
 });
 
+test('a transit trip to another time zone shows each end on its own clock', async ({ page }, testInfo) => {
+  await openTown(page);
+  const stops = ['0.000600,0.001000||Harbour Light Cafe', '0.021000,0.021000||Old Town'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'transit']]).toString());
+  const trip = page.locator('.journey-card').first();
+  await onScreen(page, trip.locator('.journey'));
+  await expect(trip.locator('.journey-summary time')).toHaveText(/^9:26\sa\.m\.\s(GMT|UTC) – 1:02\sp\.m\.\s(CET|GMT\+1)$/);
+  await trip.getByRole('button', { name: 'Details' }).click();
+  const legs = page.locator('#route-details .route-legs');
+  await expect(legs.getByText('Harbour Quay')).toBeVisible();
+  await expect(legs.locator('.route-timeline-end time')).toHaveText(/^1:02\sp\.m\.\s(CET|GMT\+1)$/);
+  await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
+});
+
 test('on a phone a place opens as a sheet over the map, and its handle drags it to full height and back', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   await openCafe(page);

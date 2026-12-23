@@ -201,7 +201,7 @@ fallback = ["/var/lib/wayline/old-web"]   # optional
 
 The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
 
-The web app also calls routes this server doesn't answer yet: transit (`/api/v1/*`, `/api/v6/*`, `/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
+The web app also calls routes this server doesn't answer yet: MOTIS's address search and street routes (`/api/v1/*`, `/api/v6/*`), live vehicles and alerts (`/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
 
 ## Routing
 
@@ -235,6 +235,19 @@ restart = ["wayline-routing", "wayline-transit"]   # the services sync restarts 
 The graph and MOTIS's walks are built from `data.extract`. For routes that reach further than the extract, give either stage a wider extract of its own as `source` (a `.osm.pbf` file or `https://` address). A graph for a continent takes hours to build, so a graph that's already built (for example by Valhalla's Docker image) can be served as it is: set `data.routing.graph` to the full path of its tile extract (`.tar`) or tile folder. Sync then only writes Valhalla's settings for it, and reruns when the graph's file changes. The file must be readable by every user and outside `/home` and `/root`, because the NixOS service reads it as a user of its own.
 
 On NixOS, `routing.enable` and `transit.enable` (with `transit.motis`, the path of the `motis` program, which nixpkgs doesn't package) run those services, switch the stages on and fill in `restart`. They start once a sync has built the data.
+
+## Transit
+
+Transit trips and departure boards come from [MOTIS](https://github.com/motis-project/motis), which also runs as its own service beside `wayline`:
+
+```toml
+[modules.transit]
+enabled = true
+motis_url = "http://127.0.0.1:8097"
+mode = "local"                # "hybrid" also asks Transitous for trips MOTIS can't plan
+```
+
+[Transit](../docs/transit.md) explains the modes and what Transitous asks of servers that use it.
 
 ## Accounts
 

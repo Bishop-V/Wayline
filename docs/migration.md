@@ -8,7 +8,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | --- | --- | --- |
 | Coverage areas ([#2](https://github.com/Bishop-V/Wayline/pull/2)) | Nothing new to run. `config/region.json` now has `mapBounds` and a `coverage` list. | [architecture](architecture.md) |
 | Turn-by-turn navigation ([#1](https://github.com/Bishop-V/Wayline/pull/1)) | A Valhalla service on `127.0.0.1:8002`, run with Docker. | [navigation](navigation.md) |
-| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](#adding-transitous-later). | [transit](transit.md) |
+| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default. Trip plans now go through the Wayline server; see [Transit in the Rust server](#transit-in-the-rust-server). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | `wayline data sync` builds map-detail cells from the OpenStreetMap extract. The regional `map-details.geojson` remains for Android and offline packs. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
@@ -136,7 +136,6 @@ If your public web server sends the site to `npm start` (vite preview on `127.0.
 The new [Caddyfile](../config/Caddyfile) adds:
 
 - `/api/valhalla/route` and `/api/valhalla/status` to Valhalla on `127.0.0.1:8002`;
-- a commented-out route for the Transitous gateway, left off for now (trip plans, geocoding and departures still go to MOTIS on `127.0.0.1:8097`);
 - `POST /api/wikimedia/oauth2/access_token` to Meta-Wiki for the Wikimedia sign-in.
 
 Restart the Caddy process that serves this file so it picks up the change. The Caddyfile turns Caddy's admin API off (`admin off`), so `caddy reload` can't reach it: restart the service instead (for example `systemctl restart caddy`), or stop it and run `caddy run --config config/Caddyfile` again. Expect a second or two without the site. Carry over any blocks you added yourself.
@@ -224,43 +223,31 @@ git switch --detach "$(cat ../wayline-before-migration.txt)"
 
 Valhalla can stay stopped with the old version. Run `npm ci` again if you need to rebuild on the old commit.
 
-## Adding Transitous later
+## Transit in the Rust server
 
-Transitous is off by default, so trip plans stay on the server. When development is far enough along to use it:
+Transit trips and departure boards come from the Wayline server's `transit` module, not straight from MOTIS, and the Node Transitous gateway (`npm run transit:gateway`) is gone. A server that doesn't switch the module on loses both in the web app.
 
-1. Run the gateway beside MOTIS, the same way you run MOTIS (a systemd service or similar), from the Wayline folder:
+1. Keep MOTIS running as it is, and add this to `wayline.toml` (on NixOS, add `"transit"` to `services.wayline.roles`, and put other settings in `services.wayline.settings.modules.transit`):
 
-   ```sh
-   WAYLINE_TRANSIT=hybrid \
-   WAYLINE_CONTACT=https://phobos-station.uk/wayline/ \
-   WAYLINE_VERSION=2026.12 \
-   npm run transit:gateway
+   ```toml
+   [modules.transit]
+   enabled = true
+   mode = "local"                 # local, hybrid, or transitous
+   motis_url = "http://127.0.0.1:8097"
    ```
 
-   `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. `WAYLINE_CONTACT` goes into the `User-Agent` that Transitous asks for; use your website or a `mailto:` address. Leave `TRANSITOUS_DAILY_LIMIT` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers.
-2. In `config/Caddyfile`, remove `/api/v6/plan` from the `@journeys` line and uncomment the gateway block above it. Start the gateway **before** restarting Caddy, because every trip plan, walking and driving included, then goes through it.
-3. Check a trip outside the local timetables, for example within Edmonton:
+   `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. For it, also set `contact` to your website or a `mailto:` address, which goes into the `User-Agent` that Transitous asks for. Leave `transitous_daily_limit` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers. The gateway's `WAYLINE_TRANSIT`, `WAYLINE_CONTACT`, `TRANSITOUS_DAILY_LIMIT` and `TRANSITOUS_CLIENT_LIMIT` are now `mode`, `contact`, `transitous_daily_limit` and `transitous_client_limit`.
+2. Restart `wayline`. `wayline doctor` and `/readyz` say when MOTIS can't be reached.
+3. If the gateway ran, stop its service and remove its Caddy block. Keep the MOTIS routes (`/api/v1/*` and `/api/v6/*`): address search, the phone apps, and street routes on a server without Valhalla still use them.
 
-   ```sh
-   curl -s -D - -o /dev/null 'http://127.0.0.1:8088/api/v6/plan?fromPlace=53.544400,-113.490900&toPlace=53.523200,-113.526300&transitModes=TRANSIT'
-   ```
+**Check** (use two places in your area):
 
-   It should answer `200` with `X-Wayline-Transit-Source: transitous`, and the site should show a credit line linking to Transitous's data sources.
-
-Other settings are in [transit](transit.md#trip-planning).
-
-### Transit in the Rust server
-
-The Rust server's `transit` module answers trips, stop pages and departure boards from the MOTIS on the same host, with the same Transitous rules as the Node gateway. It stays off until you add this to `wayline.toml` (on NixOS, add `"transit"` to `services.wayline.roles`). Keep the `/api/v6/*` routes and the gateway until the apps have moved over:
-
-```toml
-[modules.transit]
-enabled = true
-mode = "local"                 # local, hybrid, or transitous
-motis_url = "http://127.0.0.1:8097"
-# transitous_daily_limit = 700
-# transitous_client_limit = 30
+```sh
+curl -s http://127.0.0.1:8100/api/wayline/v1/trips -H 'content-type: application/json' \
+  -d '{"from": [-114.0719, 51.0447], "to": [-114.1300, 51.0782]}' | head -c 300
 ```
+
+It should answer with `"answered_by":"local"` and a list of trips. Other settings are in [transit](transit.md#trip-planning).
 
 ## Adding accounts
 

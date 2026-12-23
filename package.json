@@ -13,7 +13,6 @@
     "tools:install": "node scripts/install-tools.mjs",
     "data:prepare": "node scripts/prepare-data.mjs",
     "routing": "node scripts/serve-routing.mjs",
-    "transit:gateway": "node scripts/transit-gateway.mjs",
     "transit:vehicles": "node scripts/live-vehicles.mjs",
     "accounts": "node scripts/accounts.mjs",
     "check": "tsc --noEmit",
