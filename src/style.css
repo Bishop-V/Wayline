@@ -1961,7 +1961,8 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
 .saved-list-row, .saved-place-row { display: flex; align-items: center; gap: 0.25rem; }
 :is(.saved-list-row, .saved-place-row) + :is(.saved-list-row, .saved-place-row) { border-top: 1px solid var(--border); }
 :is(.saved-list-row, .saved-place-row) > .result-row { flex: 1; min-width: 0; }
-.saved-list-row .result-icon { background: none; }
+/* As big as the list's round badge, so the badge stays centred and clear of the name. */
+.saved-list-row .result-icon { width: 28px; height: 28px; background: none; }
 .saved-place-controls { display: flex; flex: none; }
 .saved-place-controls .icon-button:disabled { cursor: default; opacity: 0.35; }
 .saved-shown-toggle[aria-pressed="false"] { color: var(--muted); }
