@@ -28,6 +28,7 @@ struct WaylineScreen: View {
     @State private var location: LocationUpdates?
     @State private var announcer = VoiceAnnouncer()
     @State private var shownMessage: String?
+    @State private var tripOptionsShown = false
 
     var body: some View {
         let guidance = vm.guidance
@@ -61,7 +62,9 @@ struct WaylineScreen: View {
                             vm.loadNearbyPlaces(near: center)
                             vm.onMapViewportChanged(center: center, zoom: controller?.zoom)
                         }
-                    }
+                    },
+                    focus: directions?.focus,
+                    onRouteTap: { vm.selectJourney($0) }
                 )
                 .ignoresSafeArea()
 
@@ -126,6 +129,15 @@ struct WaylineScreen: View {
                 vm.handleBack()
             }
         }
+        .sheet(isPresented: $tripOptionsShown) {
+            if let directions = vm.directions {
+                TripOptionsSheet(mode: directions.mode, timing: directions.timing, options: directions.options) { timing, options in
+                    tripOptionsShown = false
+                    vm.setTripOptions(timing: timing, options: options)
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
         .onAppear {
             startLocation()
             vm.loadNearbyPlaces(near: vm.region.center)
@@ -168,13 +180,21 @@ struct WaylineScreen: View {
                 directions: directions,
                 onBack: { vm.handleBack() },
                 onChooseOrigin: { vm.openSearch(.origin) },
-                onMode: { vm.setMode($0) }
+                onChooseDestination: { vm.openSearch(.destination) },
+                onSwap: { vm.swapEnds() },
+                onAddStop: { vm.addStop() },
+                onEditStop: { vm.editStop($0) },
+                onRemoveStop: { vm.removeStop($0) },
+                onMoveStopUp: { vm.moveStopUp($0) },
+                onMode: { vm.setMode($0) },
+                onOptions: { tripOptionsShown = true }
             )
         } else {
             let placeholder: String = {
                 switch vm.searchTarget {
                 case .origin: return "Choose a starting point"
                 case .destination: return "Choose a destination"
+                case .stop: return "Add a stop"
                 case .place: return "Search Wayline"
                 }
             }()
@@ -269,6 +289,7 @@ struct WaylineScreen: View {
                         directions: directions,
                         region: vm.region,
                         onSelect: { vm.selectJourney($0) },
+                        onPreviewStep: { vm.previewStep($0) },
                         onStartGuidance: {
                             if !locationGranted { requestLocation(follow: false) }
                             vm.startGuidance()

@@ -71,6 +71,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     var topHeight by remember { mutableIntStateOf(0) }
     var sheetHeight by remember { mutableIntStateOf(0) }
     var followAfterGrant by remember { mutableStateOf(false) }
+    var tripOptionsShown by remember { mutableStateOf(false) }
 
     val guidance = vm.guidance
     val guidanceActive = guidance != null
@@ -179,6 +180,8 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     vm.onMapViewportChanged(center, controller?.zoom)
                 }
             },
+            focus = directions?.focus,
+            onRouteTap = vm::selectJourney,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -219,13 +222,21 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     directions = directions,
                     onBack = { vm.handleBack() },
                     onChooseOrigin = { vm.openSearch(SearchTarget.ORIGIN) },
+                    onChooseDestination = { vm.openSearch(SearchTarget.DESTINATION) },
+                    onSwap = vm::swapEnds,
+                    onAddStop = vm::addStop,
+                    onEditStop = vm::editStop,
+                    onRemoveStop = vm::removeStop,
+                    onMoveStopUp = vm::moveStopUp,
                     onMode = vm::setMode,
+                    onOptions = { tripOptionsShown = true },
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 )
             } else {
                 val placeholder = when (vm.searchTarget) {
                     SearchTarget.ORIGIN -> "Choose a starting point"
                     SearchTarget.DESTINATION -> "Choose a destination"
+                    SearchTarget.STOP -> "Add a stop"
                     SearchTarget.PLACE -> "Search Wayline"
                 }
                 Column(
@@ -330,6 +341,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             directions = directions,
                             region = vm.region,
                             onSelect = vm::selectJourney,
+                            onPreviewStep = vm::previewStep,
                             onStartGuidance = {
                                 if (!locationGranted) requestLocation(follow = false)
                                 vm.startGuidance()
@@ -415,6 +427,21 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        val trip = directions
+        if (tripOptionsShown && trip != null) {
+            TripOptionsDialog(
+                mode = trip.mode,
+                timing = trip.timing,
+                options = trip.options,
+                zone = vm.region.zoneAt(java.time.Instant.now()),
+                onDismiss = { tripOptionsShown = false },
+                onDone = { timing, options ->
+                    tripOptionsShown = false
+                    vm.setTripOptions(timing, options)
+                },
+            )
         }
 
         if (home.accountOpen) {
