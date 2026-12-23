@@ -484,6 +484,22 @@ class WaylineApi(
     }
 
     /** Upcoming transit departures at a stop or within 100 m of its coordinates. */
+    /** Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none. */
+    suspend fun placePhotos(place: Place): List<PlacePhoto> {
+        val id = serverPlaceId(place) ?: return emptyList()
+        return try {
+            get<PlacePhotosResponse>("api/wayline/v1/places/$id/photos", emptyMap(), "Photos are unavailable right now.").photos
+        } catch (error: WaylineException) {
+            emptyList()
+        }
+    }
+
+    /** Reviews of a place from Mangrove, newest first, with the ratings summed up. */
+    suspend fun placeReviews(place: Place): PlaceReviews {
+        val id = serverPlaceId(place) ?: return PlaceReviews()
+        return get("api/wayline/v1/places/$id/reviews", emptyMap(), "Reviews are unavailable right now.")
+    }
+
     suspend fun departures(place: Place, mode: String? = null): List<Departure> {
         val error = "Transit departures are unavailable right now."
         val raw = if (place.stopIds.isNotEmpty()) {
