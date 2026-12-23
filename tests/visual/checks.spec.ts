@@ -96,7 +96,9 @@ test('reviews show a picture, stars and the date, with their source behind an in
   await expect(first.getByRole('img', { name: '5 out of 5 stars' })).toBeVisible();
   // Stars once had no icon behind them and drew nothing, so look for the shape itself.
   await expect(detail.locator('.detail-review-summary .detail-review-stars path')).toHaveCount(5);
-  await expect(reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user path')).toBeVisible();
+  const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
+  await expect(person.locator('path')).toBeVisible();
+  await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
   const panel = (await detail.boundingBox())!;
   for (const review of await reviews.all()) {
     const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
