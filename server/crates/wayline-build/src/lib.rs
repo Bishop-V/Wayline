@@ -7,6 +7,7 @@ pub mod address;
 pub mod area;
 pub mod fetch;
 pub mod geometry;
+pub mod house_numbers;
 pub mod lookup;
 pub mod osm;
 pub mod place;

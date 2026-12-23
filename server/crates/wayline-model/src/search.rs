@@ -48,6 +48,10 @@ pub struct SearchResult {
     pub areas: Vec<String>,
     /// Where it was found.
     pub found_in: FoundIn,
+    /// True for a house number OpenStreetMap doesn't have, worked out from the houses beside
+    /// it: the house should be about here. Missing otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimated: bool,
 }
 
 /// The answer to `GET /api/wayline/v1/search` and `GET /api/wayline/v1/search/suggest`.

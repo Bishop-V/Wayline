@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{Provider, Source};
+use crate::{Provider, ServiceAlert, Source};
 
 /// Which transit planner answered a trip request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -191,8 +191,28 @@ pub struct TripLeg {
     /// Intermediate stops between `from` and `to`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intermediate_stops: Vec<TripStop>,
+    /// What to do along a leg on foot, when the planner says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<TripStep>,
     /// Leg path as an encoded polyline with precision 6.
     pub shape: String,
+}
+
+/// One instruction on a leg on foot: which way to go and onto what.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct TripStep {
+    /// `depart`, `continue`, `left`, `right`, `slightly-left`, `slightly-right`, `hard-left`,
+    /// `hard-right`, `uturn-left`, `uturn-right`, `circle-clockwise`, `circle-counterclockwise`,
+    /// `stairs` or `elevator`. Treat any other as `continue`.
+    pub direction: String,
+    /// The street or path, when it has a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_name: Option<String>,
+    /// How far the step goes, in metres.
+    pub distance_m: f64,
+    /// Where it starts, as `[longitude, latitude]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<[f64; 2]>,
 }
 
 /// A stop or endpoint within a trip leg.
@@ -397,6 +417,10 @@ pub struct DeparturesResponse {
     pub has_real_time: bool,
     /// Lines serving this stop, grouped by kind of service.
     pub line_groups: Vec<TransitLineGroup>,
+    /// Service alerts in force for this stop or for the departures below, when the server reads
+    /// the agency's alerts.
+    #[serde(default)]
+    pub alerts: Vec<ServiceAlert>,
     /// Upcoming departures, sorted by departure time.
     pub departures: Vec<Departure>,
 }

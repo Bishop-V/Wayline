@@ -1,4 +1,4 @@
-//! Transitous gateway logic ported from `scripts/transit-gateway.mjs`:
+//! Who plans a trip, following Transitous's usage policy:
 //! `local`, `hybrid` and `transitous` routing modes, caching, daily limit, per-visitor hourly
 //! limit and max concurrent request limit.
 

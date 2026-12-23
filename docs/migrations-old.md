@@ -10,7 +10,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | --- | --- | --- |
 | Coverage areas ([#2](https://github.com/Bishop-V/Wayline/pull/2)) | Nothing new to run. `config/region.json` now has `mapBounds` and a `coverage` list. | [architecture](architecture.md) |
 | Turn-by-turn navigation ([#1](https://github.com/Bishop-V/Wayline/pull/1)) | A Valhalla service on `127.0.0.1:8002`, run with Docker. | [navigation](navigation.md) |
-| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default and trip plans go straight to MOTIS. See [Adding Transitous later](transit.md#using-transitous-behind-caddy). | [transit](transit.md) |
+| Transitous transit ([#5](https://github.com/Bishop-V/Wayline/pull/5), [#7](https://github.com/Bishop-V/Wayline/pull/7)) | Nothing for now. Transitous is off by default. Trip plans now go through the Wayline server; see [Transit in the Rust server](migration.md#transit-in-the-rust-server). | [transit](transit.md) |
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | `wayline data sync` builds map-detail cells from the OpenStreetMap extract. The regional `map-details.geojson` remains for Android and offline packs. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
@@ -138,7 +138,6 @@ If your public web server sends the site to `npm start` (vite preview on `127.0.
 The new [Caddyfile](../config/Caddyfile) adds:
 
 - `/api/valhalla/route` and `/api/valhalla/status` to Valhalla on `127.0.0.1:8002`;
-- a commented-out route for the Transitous gateway, left off for now (trip plans, geocoding and departures still go to MOTIS on `127.0.0.1:8097`);
 - `POST /api/wikimedia/oauth2/access_token` to Meta-Wiki for the Wikimedia sign-in.
 
 Restart the Caddy process that serves this file so it picks up the change. The Caddyfile turns Caddy's admin API off (`admin off`), so `caddy reload` can't reach it: restart the service instead (for example `systemctl restart caddy`), or stop it and run `caddy run --config config/Caddyfile` again. Expect a second or two without the site. Carry over any blocks you added yourself.
@@ -204,7 +203,7 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 
 - **Valhalla:** rebuild with `VALHALLA_REBUILD=True` every week or two for fresh OpenStreetMap edits. Expect Valhalla to stop serving while it rebuilds, so routes fall back to MOTIS and the Start button is hidden until it finishes.
 - **Place catalog:** run `npm run data:prepare -- --pois` after refreshing the extract, then `npm run build`.
-- **Live vehicles:** `npm run transit:vehicles` is unchanged.
+- **Live vehicles:** later versions read live feeds in the Rust server; see [Live vehicles and alerts in the Rust server](migration.md#live-vehicles-and-alerts-in-the-rust-server).
 
 ## Rolling back
 

@@ -28,7 +28,7 @@ pub enum BudgetRefusal {
 }
 
 impl BudgetRefusal {
-    /// Rider-facing error message matching `scripts/transit-gateway.mjs`.
+    /// The reason in words for the person who asked.
     pub const fn message(self) -> &'static str {
         match self {
             Self::DailyLimit => {

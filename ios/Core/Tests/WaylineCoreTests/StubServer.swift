@@ -62,6 +62,20 @@ extension URLRequest {
     }
 
     var path: String { url?.path ?? "" }
+
+    /// What the request sent. URLSession hands a protocol the body as a stream.
+    var sentBody: Data {
+        guard let stream = httpBodyStream else { return httpBody ?? Data() }
+        stream.open()
+        defer { stream.close() }
+        var body = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { return body }
+            body.append(contentsOf: buffer[..<count])
+        }
+    }
 }
 
 /// The repository's root, for tests that read the files both apps share.

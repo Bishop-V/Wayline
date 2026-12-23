@@ -1,63 +1,105 @@
 import type { FeatureCollection, Point } from 'geojson';
 import type { MapView } from './map-renderer';
+import { followVehicles } from './live-connection';
+import type { LiveVehicles } from './live-connection';
+import { serverMeta, thisSite } from './server-api';
+import type { LiveVehiclesInView } from './server-api';
+import { byId, externalLink } from './ui';
 
-type Feed = FeatureCollection<Point, { route: string; observed: number }> & { timestamp: number };
 const empty: FeatureCollection<Point> = { type: 'FeatureCollection', features: [] };
+/** How long a feed nobody was watching may take to answer before it counts as unavailable. */
+const firstReport = 10_000;
+
+function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Point> {
+  return {
+    type: 'FeatureCollection',
+    features: vehicles.map(({ id, location, line_name: route = '' }) => ({
+      type: 'Feature', id, geometry: { type: 'Point', coordinates: location }, properties: { route: route ?? '' },
+    })),
+  };
+}
+
+/** What the legend says about the vehicles in view. */
+export function vehicleSummary({ feeds, vehicles, more }: LiveVehiclesInView, waiting: boolean) {
+  if (vehicles.length) {
+    return vehicles.length.toLocaleString('en') + (more ? '+' : '') + (vehicles.length === 1 ? ' live vehicle' : ' live vehicles');
+  }
+  if (!feeds.length || feeds.some(({ stale }) => !stale)) return 'No live vehicles in this area.';
+  return waiting && feeds.some(({ updated_at }) => !updated_at) ? 'Loading vehicles…' : 'Live vehicles are unavailable right now.';
+}
 
 export function setupLiveTransit(map: MapView) {
-  const button = document.querySelector<HTMLButtonElement>('#toggle-live')!;
-  const panel = document.querySelector<HTMLElement>('#live-legend')!;
+  const button = byId<HTMLButtonElement>('toggle-live');
+  const panel = byId('live-legend');
   const label = panel.querySelector<HTMLElement>('span')!;
-  const url = new URL('api/vehicles', new URL(import.meta.env.BASE_URL, document.baseURI));
-  let active = false;
-  let refresh: ReturnType<typeof setTimeout> | undefined;
-  let request: AbortController | undefined;
+  const credit = byId('live-credit');
+  let live: LiveVehicles | undefined;
+  let latest: LiveVehiclesInView | undefined;
+  let waiting = false;
+  let waited: ReturnType<typeof setTimeout> | undefined;
 
-  async function load() {
-    if (!active || document.hidden) return;
-    clearTimeout(refresh);
-    request?.abort();
-    const controller = new AbortController();
-    request = controller;
-    let nextRefresh = 20000;
-    try {
-      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error('Live vehicles are unavailable on this host.');
-      const data = await response.json() as Feed;
-      if (controller.signal.aborted) return;
-      const now = Date.now() / 1000;
-      const age = Math.max(0, Math.round(now - data.timestamp));
-      if (!Number.isFinite(age) || now - data.timestamp >= 90) throw new Error('Live vehicle data has expired.');
-      const features = data.features.filter((item) => now - item.properties.observed < 90);
-      const oldest = features.reduce((value, vehicle) => Math.min(value, vehicle.properties.observed), data.timestamp);
-      nextRefresh = Math.min(nextRefresh, Math.max(1000, (oldest + 90 - now) * 1000));
-      map.setVehicles({ type: 'FeatureCollection', features });
-      label.textContent = features.length
-        ? features.length + (features.length === 1 ? ' live vehicle' : ' live vehicles') + ' · ' + age + 's ago'
-        : 'No vehicles in the latest report.';
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      map.setVehicles(empty);
-      label.textContent = error instanceof Error ? error.message : 'Live vehicles are unavailable.';
-    } finally {
-      if (active && !controller.signal.aborted) refresh = setTimeout(() => { void load(); }, nextRefresh);
-    }
+  function say(text: string) {
+    // The legend is read out when it changes, so leave it alone when it doesn't.
+    if (label.textContent !== text) label.textContent = text;
+  }
+
+  function show(vehicles: LiveVehiclesInView) {
+    latest = vehicles;
+    map.setVehicles(features(vehicles));
+    say(vehicleSummary(vehicles, waiting));
+    const shown = new Set(vehicles.vehicles.map(({ feed }) => feed));
+    const credits = vehicles.feeds.filter(({ id }) => shown.has(id))
+      .map(({ name, website }) => website ? externalLink(name, website) : name);
+    credit.replaceChildren(...credits.flatMap((item, index) => index ? [', ', item] : [item]));
+  }
+
+  function start() {
+    waiting = true;
+    waited = setTimeout(() => {
+      waiting = false;
+      if (latest) say(vehicleSummary(latest, waiting));
+    }, firstReport);
+    live = followVehicles({
+      box: () => {
+        const [[west, south], [east, north]] = map.browseViewport().mapBounds;
+        return [west, south, east, north];
+      },
+      show,
+      failed: () => {
+        latest = undefined;
+        map.setVehicles(empty);
+        credit.replaceChildren();
+        say('Live vehicles are unavailable right now.');
+      },
+    });
+  }
+
+  function stop() {
+    live?.close();
+    live = latest = undefined;
+    clearTimeout(waited);
   }
 
   button.addEventListener('click', () => {
-    active = !active;
-    panel.hidden = !active;
+    const active = button.getAttribute('aria-pressed') !== 'true';
     button.setAttribute('aria-pressed', String(active));
+    panel.hidden = !active;
     if (active) {
-      label.textContent = 'Loading vehicles…';
-      void load();
+      say('Loading vehicles…');
+      start();
     } else {
-      request?.abort();
-      clearTimeout(refresh);
+      stop();
       map.setVehicles(empty);
+      credit.replaceChildren();
     }
   });
+  map.onMoveEnd(() => live?.moved());
+  // A hidden tab holds no connection open.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && active) void load();
+    if (button.getAttribute('aria-pressed') !== 'true') return;
+    if (document.hidden) stop();
+    else if (!live) start();
   });
+  // The button shows only where the server follows live feeds.
+  void serverMeta(thisSite()).then(({ modules }) => { button.hidden = !modules.includes('live'); }).catch(() => {});
 }

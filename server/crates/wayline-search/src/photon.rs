@@ -416,6 +416,7 @@ fn result(feature: Feature) -> Option<SearchResult> {
         lon,
         areas,
         found_in: FoundIn::Worldwide,
+        estimated: false,
     })
 }
 

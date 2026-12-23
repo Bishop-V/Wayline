@@ -5,6 +5,7 @@
 
 mod accounts;
 mod context;
+mod live;
 mod meta;
 mod places;
 mod problem;
@@ -14,12 +15,17 @@ mod server;
 mod transit;
 
 pub use accounts::{
-    Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
-    DeleteAccountRequest, OsmSignInRequest, OsmSignInResponse, PictureSource,
-    RegisterAccountRequest, ReviewJwk, ReviewKey, ReviewKeys, ReviewerPicture, ReviewerPictures,
-    ReviewerPicturesRequest, SetCredentialsRequest, SetPictureRequest, SignInRequest,
+    Account, AccountDevice, AccountDevices, AccountOsm, AccountPicture, AccountState,
+    AddReviewKeyRequest, ChangePasswordRequest, DeleteAccountRequest, OsmSignInRequest,
+    OsmSignInResponse, PictureSource, RegisterAccountRequest, ReviewJwk, ReviewKey, ReviewKeys,
+    ReviewerPicture, ReviewerPictures, ReviewerPicturesRequest, SetCredentialsRequest,
+    SetPictureRequest, SignInRequest,
 };
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
+pub use live::{
+    ActivePeriod, AlertScope, AlertsResponse, LiveFeed, LiveMessage, LiveRequest, LiveVehicle,
+    ServiceAlert, VehiclesInView, VehiclesResponse,
+};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use places::{
     AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,
@@ -41,5 +47,6 @@ pub use server::{
 pub use transit::{
     Departure, DeparturePlatform, DeparturesResponse, TransitLine, TransitLineColors,
     TransitLineGroup, TransitMode, TransitSource, TransitStopResponse, TransitTiming,
-    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStop, TripsResponse,
+    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStep, TripStop,
+    TripsResponse,
 };

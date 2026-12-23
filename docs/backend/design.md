@@ -110,7 +110,7 @@ Status says whether the crate or module exists in the repository; it does not me
 | --- | --- | --- | --- | --- |
 | 0. Types | `wayline-model` | nothing in the workspace | API request and response types, IDs, the error catalogue, OpenAPI schema derives | Present |
 | 1. Shared | `wayline-core`, `wayline-kit` | layer 0 | `core`: pure logic with no I/O, no async, no server code, so it builds for WebAssembly and phones. `kit`: config loading, the shared HTTP client, caches, rate limiting, telemetry, the `Module` trait, privacy wrapper types | `wayline-core`: planned; `wayline-kit`: present |
-| 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters | Search, places, routing, transit, accounts and context: present; live and packs: planned |
+| 2. Modules | `wayline-search`, `wayline-places`, `wayline-routing`, `wayline-transit`, `wayline-live`, `wayline-packs`, `wayline-accounts`, `wayline-context` | layers 0 and 1 | One feature area each: routes, handlers, services, storage access, engine adapters | Search, places, routing, transit, live, accounts and context: present; packs: planned |
 | 3. Builders and bindings | `wayline-build`, `wayline-ffi` | any lower layer | `build`: the data build's stages, the release folder and `data sync`, and the `wayline-build` program. `ffi`: bindings for the apps | Build: present; FFI: planned |
 | 4. The program | `wayline-server` | any lower layer | The `wayline` command: `serve`, `data sync`, `init`, `check`, `doctor`. Wiring only. No feature logic | Present |
 
@@ -154,7 +154,7 @@ pub trait Module: Send + Sync + 'static {
 | `places` | `/places/{id}`, `/places/{id}/photos`, `/places/{id}/reviews`, `/areas/{id}` | `ReverseLookup` (from search), upstream clients for OpenStreetMap, Wikidata, Wikipedia, Commons, Panoramax, Mangrove | A small cache file | Present |
 | `routing` | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing | Present |
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | Nothing (in-memory daily/hourly counters) | Present |
-| `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | `RealtimeFeed` sources | Nothing (memory only) | Planned |
+| `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | GTFS-Realtime feeds; `BoardSource` (from transit). Gives transit its alerts as `AlertSource` | Nothing (memory only) | Present |
 | `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing | Planned |
 | `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: `/api/account/*` and the v1 `/account` endpoints; device tokens and `/sync/*` are planned |
 | `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing | Present |
@@ -169,7 +169,7 @@ Every outside engine or service sits behind a trait, so a second implementation 
 | `TransitEngine` | MOTIS over HTTP, with Transitous as a second instance under its own limits | OpenTripPlanner |
 | `Geocoder` | Wayline's tantivy index | Photon (fallback, already used), Nominatim for a host that has one |
 | `PlaceSource` | The release's place store, then OpenStreetMap read live for fresher data | Other open datasets with their own ID prefix |
-| `RealtimeFeed` | GTFS-Realtime over HTTP | GBFS for bikes and scooters, SIRI |
+| `RealtimeFeed`, once there is a second kind of feed | GTFS-Realtime over HTTP, directly in the `live` module | GBFS for bikes and scooters, SIRI |
 | `ReviewSource`, `PhotoSource` | Mangrove; Commons and Panoramax | Other open sources |
 | `AccountStore` | SQLite | PostgreSQL, as an option for big servers |
 

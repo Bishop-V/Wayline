@@ -310,6 +310,94 @@
         }
       }
     },
+    "/api/wayline/v1/account/devices": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "List the account's signed-in devices",
+        "description": "The phones and other devices signed in with their own tokens, newest first. Browsers signed in\nwith a cookie aren't listed.",
+        "operationId": "get_devices",
+        "responses": {
+          "200": {
+            "description": "The account's devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDevices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/devices/{id}": {
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Sign a device out",
+        "description": "Ends one of the account's device tokens at once, from any of its signed-in browsers or devices.",
+        "operationId": "delete_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's id, from the list of devices",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The device is signed out"
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-site request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The account has no such device",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/account/osm": {
       "post": {
         "tags": [
@@ -1236,6 +1324,94 @@
         }
       }
     },
+    "/api/wayline/v1/live": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Follow live vehicles and departures",
+        "description": "Upgrades to a WebSocket. The client sends `LiveRequest` messages and gets `LiveMessage`\nmessages, both as JSON text. The server pings every 30 seconds and closes a connection that\nhas been silent for 75.",
+        "operationId": "connect",
+        "responses": {
+          "101": {
+            "description": "The connection is now a WebSocket"
+          },
+          "400": {
+            "description": "Not a WebSocket request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many live connections from this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no room for another live connection",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/live/vehicles": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Get the live vehicles in a map view",
+        "description": "Vehicles with a recent position inside the box, and how fresh each feed is. A stale feed is\nlisted without its vehicles. Apps that can hold a connection open should use `GET /live`,\nwhich sends each new report as it arrives.",
+        "operationId": "get_vehicles",
+        "parameters": [
+          {
+            "name": "bbox",
+            "in": "query",
+            "description": "The view: west,south,east,north in degrees",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vehicles in the view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid view",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/meta": {
       "get": {
         "tags": [
@@ -1579,7 +1755,7 @@
           "search"
         ],
         "summary": "What is at a point",
-        "description": "The nearest address within 60 metres, the nearest place within 40 metres, and the areas\nthey are in, from this server's own data. `covered` is false when this server has no\nsearch data, so an empty answer says nothing about the point.",
+        "description": "The nearest address within 60 metres, the nearest place within 40 metres, and the areas\nthey are in, from this server's own data. An address that OpenStreetMap has is preferred to\none worked out from its neighbours (`estimated`), unless it is more than twice as far. `covered` is false when this server has no\nsearch data, so an empty answer says nothing about the point.",
         "operationId": "reverse",
         "parameters": [
           {
@@ -2036,6 +2212,28 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/transit/alerts": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Get the service alerts in force",
+        "description": "Every alert in force now from this server's alert feeds. Departure boards already carry the\nalerts about their own stop and lines.",
+        "operationId": "get_alerts",
+        "responses": {
+          "200": {
+            "description": "Alerts in force",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsResponse"
                 }
               }
             }
@@ -2641,6 +2839,55 @@
           }
         }
       },
+      "AccountDevice": {
+        "type": "object",
+        "description": "A phone or other device signed in to the account with its own token.",
+        "required": [
+          "id",
+          "name",
+          "signed_in_at",
+          "expires_at",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "Whether this request came from that device."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "When its token stops working unless it is used before then (RFC 3339, UTC)."
+          },
+          "id": {
+            "type": "string",
+            "description": "The device's id, for signing it out."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the device gave when it signed in."
+          },
+          "signed_in_at": {
+            "type": "string",
+            "description": "When it signed in (RFC 3339, UTC)."
+          }
+        }
+      },
+      "AccountDevices": {
+        "type": "object",
+        "description": "The devices signed in to the account with their own tokens, newest first.",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDevice"
+            },
+            "description": "Every device signed in with a token."
+          }
+        }
+      },
       "AccountOsm": {
         "type": "object",
         "description": "A linked OpenStreetMap account.",
@@ -2682,6 +2929,33 @@
                 "type": "null"
               }
             ]
+          },
+          "device_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "After a sign-in that gave a `device_name`: the device's token, shown only this once. Send\nit as `Authorization: Bearer` on later requests. The server keeps only its hash."
+          }
+        }
+      },
+      "ActivePeriod": {
+        "type": "object",
+        "description": "When an alert is in force. Either end may be open.",
+        "properties": {
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End in RFC 3339 format."
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Start in RFC 3339 format."
           }
         }
       },
@@ -2759,6 +3033,77 @@
             "format": "int32",
             "description": "The United States air quality index (0 to 500). Missing when the provider has no\nreading here.",
             "minimum": 0
+          }
+        }
+      },
+      "AlertScope": {
+        "type": "object",
+        "description": "One thing an alert is about. Every field that is set must match.",
+        "properties": {
+          "direction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Direction ID on the route."
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed route ID."
+          },
+          "route_type": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "GTFS `route_type`, for alerts about a whole kind of service."
+          },
+          "stop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed stop ID."
+          },
+          "trip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed trip ID."
+          }
+        }
+      },
+      "AlertsResponse": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/transit/alerts`.",
+        "required": [
+          "source",
+          "providers",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceAlert"
+            },
+            "description": "Alerts in force now, in the order the feeds list them."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Who to credit for the alerts."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The Wayline server that answered."
           }
         }
       },
@@ -3153,6 +3498,13 @@
           "departures"
         ],
         "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceAlert"
+            },
+            "description": "Service alerts in force for this stop or for the departures below, when the server reads\nthe agency's alerts."
+          },
           "departures": {
             "type": "array",
             "items": {
@@ -3327,6 +3679,260 @@
             "format": "int32",
             "description": "Requests a visitor may make in a minute.",
             "minimum": 0
+          }
+        }
+      },
+      "LiveFeed": {
+        "type": "object",
+        "description": "One live feed and how fresh it is.",
+        "required": [
+          "id",
+          "name",
+          "stale"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The feed's id on this server, which also starts the stop, route and trip IDs from it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Who publishes the feed, to credit beside its vehicles."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True when the feed's last report is too old to show as live, or none has arrived. Its\nvehicles are then left out."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the feed says it was made, in RFC 3339 format. Missing until the first report."
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The publisher's page about the data, for the credit's link."
+          }
+        }
+      },
+      "LiveMessage": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VehiclesInView",
+                "description": "The vehicles and the feeds they come from."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The subscription's name."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "description": "The vehicles in a view, sent at once and then whenever a feed reports or goes stale.",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "vehicles"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The vehicles in a view, sent at once and then whenever a feed reports or goes stale."
+          },
+          {
+            "type": "object",
+            "description": "A departure board, sent at once and then whenever it changes.",
+            "required": [
+              "id",
+              "board",
+              "type"
+            ],
+            "properties": {
+              "board": {
+                "$ref": "#/components/schemas/DeparturesResponse",
+                "description": "The board, as `GET /transit/departures` answers it."
+              },
+              "id": {
+                "type": "string",
+                "description": "The subscription's name."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "departures"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Something in a request couldn't be done. The connection stays open.",
+            "required": [
+              "problem",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The subscription's name, when the request had one."
+              },
+              "problem": {
+                "$ref": "#/components/schemas/Problem",
+                "description": "What went wrong."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What the server sends over the `/live` WebSocket, as JSON text. Each message is complete: it\nreplaces what the one before it with the same `id` said."
+      },
+      "LiveRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Follow a map view or some stops. Give either `view` or `stops`. Subscribing again with the\nsame `id` replaces what it followed, which is how a moving map keeps up.",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "A name the client picks, repeated in every message about this subscription."
+              },
+              "stops": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Send the departure board of these feed stop IDs."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "subscribe"
+                ]
+              },
+              "view": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "description": "Send the vehicles inside `[west, south, east, north]`, in degrees."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Stop following.",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The subscription's name."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "unsubscribe"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What a client sends over the `/live` WebSocket, as JSON text."
+      },
+      "LiveVehicle": {
+        "type": "object",
+        "description": "One vehicle and where it last was.",
+        "required": [
+          "id",
+          "feed",
+          "location",
+          "observed_at"
+        ],
+        "properties": {
+          "bearing": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Direction of travel in degrees clockwise from north, when the feed has it."
+          },
+          "feed": {
+            "type": "string",
+            "description": "The [`LiveFeed`] it comes from."
+          },
+          "id": {
+            "type": "string",
+            "description": "Stable while the feed keeps the vehicle's ID."
+          },
+          "line_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The line's name, when the feed's route IDs hold one."
+          },
+          "location": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Position as `[longitude, latitude]`."
+          },
+          "observed_at": {
+            "type": "string",
+            "description": "When the position was measured, in RFC 3339 format."
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed route ID, when the vehicle is on a trip."
+          },
+          "trip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed trip ID, when the vehicle is on a trip."
           }
         }
       },
@@ -3507,6 +4113,13 @@
             "type": "string",
             "description": "The one-time authorization code returned by OpenStreetMap."
           },
+          "device_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an app: the device's name (1 to 64 characters), to sign in with a device token\ninstead of a cookie. The answer carries the token once, as `device_token`."
+          },
           "link": {
             "type": "boolean",
             "description": "When true and already signed in, link the OpenStreetMap account to the current account."
@@ -3543,6 +4156,13 @@
                 "type": "null"
               }
             ]
+          },
+          "device_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "After a sign-in that gave a `device_name`: the device's token, shown only this once."
           },
           "link_error": {
             "type": [
@@ -4663,6 +5283,10 @@
             },
             "description": "The areas it's in, smallest first, for a second line such as `Berlin, Germany`."
           },
+          "estimated": {
+            "type": "boolean",
+            "description": "True for a house number OpenStreetMap doesn't have, worked out from the houses beside\nit: the house should be about here. Missing otherwise."
+          },
           "found_in": {
             "$ref": "#/components/schemas/FoundIn",
             "description": "Where it was found."
@@ -4847,6 +5471,47 @@
           "overlay"
         ]
       },
+      "ServiceAlert": {
+        "type": "object",
+        "description": "One notice from a transit agency.",
+        "required": [
+          "feed",
+          "title",
+          "active_periods",
+          "affects"
+        ],
+        "properties": {
+          "active_periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivePeriod"
+            },
+            "description": "When it is in force. Empty means until it is withdrawn."
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertScope"
+            },
+            "description": "What it is about."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain text, with a blank line between paragraphs."
+          },
+          "feed": {
+            "type": "string",
+            "description": "The feed it comes from."
+          },
+          "title": {
+            "type": "string",
+            "description": "One line of plain text."
+          }
+        }
+      },
       "SetCredentialsRequest": {
         "type": "object",
         "description": "Request body for adding a username and password to an OpenStreetMap-only account.",
@@ -4886,6 +5551,13 @@
           "password"
         ],
         "properties": {
+          "device_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an app: the device's name (1 to 64 characters), to sign in with a device token\ninstead of a cookie. The answer carries the token once, as `device_token`."
+          },
           "password": {
             "type": "string",
             "description": "The account password."
@@ -5459,6 +6131,13 @@
             "type": "string",
             "description": "Start time in RFC 3339 format with offset."
           },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripStep"
+            },
+            "description": "What to do along a leg on foot, when the planner says."
+          },
           "to": {
             "$ref": "#/components/schemas/TripStop",
             "description": "Where the leg ends."
@@ -5541,6 +6220,43 @@
           }
         },
         "additionalProperties": false
+      },
+      "TripStep": {
+        "type": "object",
+        "description": "One instruction on a leg on foot: which way to go and onto what.",
+        "required": [
+          "direction",
+          "distance_m"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "`depart`, `continue`, `left`, `right`, `slightly-left`, `slightly-right`, `hard-left`,\n`hard-right`, `uturn-left`, `uturn-right`, `circle-clockwise`, `circle-counterclockwise`,\n`stairs` or `elevator`. Treat any other as `continue`."
+          },
+          "distance_m": {
+            "type": "number",
+            "format": "double",
+            "description": "How far the step goes, in metres."
+          },
+          "location": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Where it starts, as `[longitude, latitude]`."
+          },
+          "street_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The street or path, when it has a name."
+          }
+        }
       },
       "TripStop": {
         "type": "object",
@@ -5665,6 +6381,64 @@
           }
         }
       },
+      "VehiclesInView": {
+        "type": "object",
+        "description": "The vehicles inside a map view.",
+        "required": [
+          "feeds",
+          "vehicles",
+          "more"
+        ],
+        "properties": {
+          "feeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveFeed"
+            },
+            "description": "The feeds that cover the view, stale ones included."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "True when the view held more vehicles than one answer carries."
+          },
+          "vehicles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveVehicle"
+            },
+            "description": "Vehicles inside the view with a recent position."
+          }
+        }
+      },
+      "VehiclesResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VehiclesInView",
+            "description": "The vehicles and the feeds they come from."
+          },
+          {
+            "type": "object",
+            "required": [
+              "source",
+              "providers"
+            ],
+            "properties": {
+              "providers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                "description": "Who to credit for the feeds in this answer."
+              },
+              "source": {
+                "$ref": "#/components/schemas/Source",
+                "description": "The Wayline server that answered."
+              }
+            }
+          }
+        ],
+        "description": "The answer to `GET /api/wayline/v1/live/vehicles`."
+      },
       "Weather": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/weather`: the forecast for the next hour near a place.\n\nThe position is rounded to a grid of 0.05 degrees (about 5 km) before the provider is asked,\nand the answer is for that grid point, so nearby places share one answer.",
@@ -5781,6 +6555,10 @@
     {
       "name": "transit",
       "description": "Transit trip planning, stops, departure boards and trip details"
+    },
+    {
+      "name": "live",
+      "description": "Live transit vehicles, service alerts and the live connection"
     }
   ]
 }

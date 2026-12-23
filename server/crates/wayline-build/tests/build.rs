@@ -455,7 +455,11 @@ async fn an_extract_becomes_places_and_a_place_store() {
     assert_eq!(cafe[0].areas, ["Berlin"]);
     assert_eq!(search("yoyogi")[0].id, "osm:way:100");
     assert_eq!(search("代々木公園")[0].id, "osm:way:100");
-    let county = search("example cou");
+    // Both fit what has been typed so far, and a country matters more than a county.
+    let typed = search("example cou");
+    assert_eq!(typed[0].id, "osm:way:205");
+    assert_eq!(typed[1].id, "osm:relation:400");
+    let county = search("example county");
     assert_eq!(county[0].id, "osm:relation:400");
     assert_eq!(county[0].record, Record::Area);
     assert_eq!(county[0].kind.as_deref(), Some("administrative"));
@@ -607,4 +611,78 @@ fn tempfolder(name: &str) -> std::path::PathBuf {
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("a test folder");
     folder
+}
+
+#[test]
+fn missing_house_numbers_are_worked_out_from_the_houses_that_are_mapped() {
+    let folder = tempfolder("house-numbers");
+    let extract = folder.join("test.osm.pbf");
+    let step = 0.0002;
+    let mut objects = Vec::new();
+    // Santiago: a line of even numbers between two houses, one of them already mapped beside it.
+    for (id, along, number) in [(1, 0.0, "2"), (2, 4.0, "10")] {
+        objects.push(node(
+            id,
+            -70.65 + along * step,
+            -33.45,
+            &[
+                ("addr:housenumber", number),
+                ("addr:street", "Calle Larga"),
+                ("addr:city", "Santiago"),
+            ],
+        ));
+    }
+    objects.push(node(
+        3,
+        -70.65 + 2.0 * step,
+        -33.4501,
+        &[("addr:housenumber", "6"), ("addr:street", "Calle Larga")],
+    ));
+    // Berlin: a plain gap on a street with houses at an even step.
+    for (id, along, number) in [(10, 0.0, "11"), (11, 1.0, "13"), (12, 3.0, "17")] {
+        objects.push(node(
+            id,
+            13.4 + along * step,
+            52.5,
+            &[
+                ("addr:housenumber", number),
+                ("addr:street", "Lindenstraße"),
+            ],
+        ));
+    }
+    objects.push(way(100, &[1, 2], &[("addr:interpolation", "even")]));
+    support::write(&extract, &objects);
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    run_all(&[&stages::Addresses], &context, false).expect("the addresses");
+
+    let found: Vec<Address> = fs::read_to_string(context.work.join(ADDRESSES_FILE))
+        .expect("the addresses")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("an address"))
+        .collect();
+    let estimated: Vec<(&str, &str, Option<&str>, [f64; 2])> = found
+        .iter()
+        .filter(|address| address.id.starts_with(wayline_search::ESTIMATED_ID))
+        .map(|address| {
+            (
+                address.house_number.as_str(),
+                address.street.as_str(),
+                address.city.as_deref(),
+                address.point,
+            )
+        })
+        .collect();
+    assert_eq!(
+        estimated,
+        [
+            ("4", "Calle Larga", Some("Santiago"), [-70.6498, -33.45]),
+            ("8", "Calle Larga", Some("Santiago"), [-70.6494, -33.45]),
+            ("15", "Lindenstraße", None, [13.4004, 52.5]),
+        ]
+    );
+    assert_eq!(found.len(), 6 + 3, "every mapped house is still there");
+    fs::remove_dir_all(folder).expect("cleaning up");
 }

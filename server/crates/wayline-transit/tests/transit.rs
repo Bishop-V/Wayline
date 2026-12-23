@@ -140,6 +140,19 @@ async fn replays_multi_city_fixtures() {
         Some("America/Chicago")
     );
     assert_eq!(trips.trips[0].legs[0].kind, Some(TransitMode::Rail));
+    // A walk keeps its directions.
+    let steps = &trips.trips[0].legs[1].steps;
+    assert_eq!(
+        (steps[0].direction.as_str(), steps[0].location),
+        ("depart", Some([-12.02, 3.85]))
+    );
+    assert_eq!(steps[0].street_name, None);
+    assert_eq!(steps[1].direction, "slightly-left");
+    assert_eq!(
+        steps[1].street_name.as_deref(),
+        Some("West Jackson Boulevard")
+    );
+    assert_eq!((steps[1].distance_m, steps[1].location), (250.0, None));
 
     // Verify visitor IP and cookies are never forwarded upstream.
     {

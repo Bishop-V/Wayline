@@ -42,4 +42,11 @@ class RegionTest {
         assertEquals(fixed.id, region.zoneAt(Instant.parse(fixed.from)).id)
         assertEquals(region.config.timeZone, region.zoneAt(Instant.parse(fixed.from).minusSeconds(1)).id)
     }
+
+    @Test
+    fun usesAStopsOwnTimeZone() {
+        val now = Instant.parse("2026-12-10T12:00:00Z")
+        assertEquals("Asia/Tokyo", region.zoneAt(now, "Asia/Tokyo").id)
+        for (zone in listOf(null, region.config.timeZone, "Not/AZone")) assertEquals(region.zoneAt(now), region.zoneAt(now, zone))
+    }
 }

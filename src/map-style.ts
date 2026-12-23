@@ -1,4 +1,4 @@
-import { layers } from '@protomaps/basemaps';
+import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt } from './map-detail';
@@ -6,6 +6,7 @@ import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive } from './region';
 import { neighbourhoodKinds } from './areas';
 import { withShortStreetNames } from './street-names';
+import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
@@ -196,9 +197,15 @@ const stackedRoad = /^roads_(?:bridges|tunnels)_/;
  * `lazyDetails` starts the traffic light, parking and street marking sources empty, for the web map to fill as the view
  * nears street level.
  */
-export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = {}): StyleSpecification {
+/**
+ * The language the map's labels are drawn in: the visitor's, where the basemap has names in it, else English. A
+ * label falls back to the English name, then the name as mapped, and only English names are shortened.
+ */
+export const mapLanguage = mapLabelLanguage(language_script_pairs.map((pair) => pair.lang));
+
+export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, language = mapLanguage } = {}): StyleSpecification {
   const palette = mapPalette(theme);
-  const basemapLayers = layers('basemap', palette, { lang: 'en' });
+  const basemapLayers = layers('basemap', palette, { lang: language });
   for (const layer of basemapLayers) {
     if (featureZoom[layer.id] !== undefined) layer.minzoom = featureZoom[layer.id];
     if (raisedCasings.includes(layer.id)) layer.maxzoom = mergedCasingZoom;
@@ -275,7 +282,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true } = 
       'interpolate', ['linear'], ['zoom'], 11, roadLabelSpacing.shield.overview, 14, roadLabelSpacing.shield.detail,
     ];
     if (layer.id === 'roads_labels_minor' || layer.id === 'roads_labels_major') {
-      layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field']) as ExpressionSpecification;
+      layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field'], language) as ExpressionSpecification;
     }
     if (layer.id === 'roads_labels_minor') {
       layer.minzoom = roadBands.local.labelZoom;

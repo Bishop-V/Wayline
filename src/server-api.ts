@@ -15,6 +15,16 @@ export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type AreaDetails = components['schemas']['AreaDetails'];
 export type OpenState = components['schemas']['OpenState'];
 export type SearchResult = components['schemas']['SearchResult'];
+export type TripRequestBody = components['schemas']['TripRequest'];
+export type Trip = components['schemas']['Trip'];
+export type TripLeg = components['schemas']['TripLeg'];
+export type TripStop = components['schemas']['TripStop'];
+export type Departure = components['schemas']['Departure'];
+export type DepartureBoard = components['schemas']['DeparturesResponse'];
+export type ServiceKind = components['schemas']['TransitMode'];
+export type LiveVehiclesInView = components['schemas']['VehiclesInView'];
+export type LiveRequest = components['schemas']['LiveRequest'];
+export type LiveMessage = components['schemas']['LiveMessage'];
 export type RouteRequestBody = components['schemas']['RouteRequest'];
 export type NavigationRoutes = components['schemas']['NavigationRoutes'];
 export type IsochroneRequestBody = components['schemas']['IsochroneRequest'];
@@ -77,8 +87,8 @@ export class ServerUnreachable extends Error {
 
 type Options = {
   signal?: AbortSignal;
-  /** Query parameters, such as a position. */
-  query?: Record<string, string>;
+  /** Query parameters, such as a position. A list repeats its parameter. */
+  query?: Record<string, string | readonly string[]>;
   /** Values for the path's `{name}` parts, such as a place's id. */
   params?: Record<string, string>;
   /** For tests. */
@@ -100,7 +110,9 @@ function buildUrl(server: string | URL, path: string, options: Options) {
     return encodeURIComponent(value);
   });
   const url = new URL(filled.replace(/^\//, ''), root);
-  if (options.query) url.search = new URLSearchParams(options.query).toString();
+  for (const [name, value] of Object.entries(options.query ?? {})) {
+    for (const item of typeof value === 'string' ? [value] : value) url.searchParams.append(name, item);
+  }
   return url;
 }
 
@@ -213,6 +225,26 @@ export const serverNavigationRoutes = (server: string | URL, body: RouteRequestB
 /** Travel time areas as a GeoJSON feature collection, from `/isochrones`. */
 export const serverIsochrones = (server: string | URL, body: IsochroneRequestBody, options?: Options) =>
   postJson(server, '/api/wayline/v1/isochrones', body, options);
+
+/** Transit trips between two places, saying which planner answered, from `/trips`. */
+export const serverTrips = (server: string | URL, body: TripRequestBody, options?: Options) =>
+  postJson(server, '/api/wayline/v1/trips', body, options);
+
+/** One departure board for a station's stops, or for the stops around a position, from `/transit/departures`. */
+export const serverDepartures = (server: string | URL,
+  query: { stop?: readonly string[]; lat?: string; lon?: string; kind?: ServiceKind; window?: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/transit/departures', { ...options, query });
+
+/** The live vehicles in a view (west,south,east,north) right now, from `/live/vehicles`. */
+export const serverVehicles = (server: string | URL, query: { bbox: string }, options?: Options) =>
+  getJson(server, '/api/wayline/v1/live/vehicles', { ...options, query });
+
+/** The address of a server's live connection, `/live`. */
+export function liveAddress(server: string | URL) {
+  const url = buildUrl(server, '/api/wayline/v1/live', {});
+  url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+  return url;
+}
 
 /** Which reviewers are accounts on this server showing a picture with their reviews, from `/reviewers/pictures`. */
 export const serverReviewerPictures = (server: string | URL, kids: string[], options?: Options) =>

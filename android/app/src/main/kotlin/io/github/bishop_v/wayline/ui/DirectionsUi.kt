@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,7 @@ import io.github.bishop_v.wayline.core.Leg
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.RouteAvoid
 import io.github.bishop_v.wayline.core.TripOptions
+import io.github.bishop_v.wayline.core.TripStop
 import io.github.bishop_v.wayline.core.TripTiming
 import io.github.bishop_v.wayline.core.Region
 import io.github.bishop_v.wayline.core.TravelMode
@@ -219,6 +221,17 @@ fun RouteList(
                 if (index == directions.selected) JourneyDetails(journey, region, onPreviewStep)
             }
         }
+        // Transitous asks apps to link to its data sources wherever its trips appear.
+        if (directions.journeys.any { it.fromTransitous }) {
+            val uriHandler = LocalUriHandler.current
+            Text(
+                "Trips planned with Transitous using open transit data",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { uriHandler.openUri("https://transitous.org/sources/") }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
+        }
         if (directions.mode != TravelMode.TRANSIT && directions.journeys.isNotEmpty() && !directions.loading) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -238,8 +251,11 @@ fun RouteList(
 
 @Composable
 private fun JourneyRow(journey: Journey, mode: TravelMode, region: Region, selected: Boolean, onClick: () -> Unit) {
-    val zone = region.zoneAt(runCatching { Instant.parse(journey.startTime) }.getOrDefault(Instant.now()))
-    val times = runCatching { Format.clock(journey.startTime, zone) + " – " + Format.clock(journey.endTime, zone) }.getOrNull()
+    val times = runCatching {
+        val start = Instant.parse(journey.startTime)
+        val end = Instant.parse(journey.endTime)
+        Format.tripTimes(start, region.zoneAt(start, journey.startTimeZone), end, region.zoneAt(end, journey.endTimeZone))
+    }.getOrNull()
     val detail = when {
         journey.transitSummary != null -> listOfNotNull(
             journey.transitSummary,
@@ -294,9 +310,14 @@ private fun JourneyDetails(journey: Journey, region: Region, onPreviewStep: (Lon
             Text(if (expanded) "Hide steps" else "Steps")
         }
         if (!expanded) return@Column
+        // Name the zones when the trip starts and ends on different clocks, as its summary does.
+        val nameZones = runCatching {
+            val end = Instant.parse(journey.endTime)
+            Format.clocksDiffer(region.zoneAt(end, journey.startTimeZone), region.zoneAt(end, journey.endTimeZone), end)
+        }.getOrDefault(false)
         for (leg in journey.legs) {
             if (leg.isTransit) {
-                TransitLegRow(leg, region, onPreviewStep)
+                TransitLegRow(leg, region, nameZones, onPreviewStep)
             } else {
                 for (step in leg.steps) {
                     Row(
@@ -319,12 +340,13 @@ private fun JourneyDetails(journey: Journey, region: Region, onPreviewStep: (Lon
 }
 
 @Composable
-private fun TransitLegRow(leg: Leg, region: Region, onPreviewStep: (LonLat?) -> Unit) {
-    val zone = region.zoneAt(runCatching { Instant.parse(leg.startTime) }.getOrDefault(Instant.now()))
-    val clock = { time: String -> runCatching { Format.clock(time, zone) }.getOrNull() }
+private fun TransitLegRow(leg: Leg, region: Region, nameZones: Boolean, onPreviewStep: (LonLat?) -> Unit) {
+    val clock = { time: String, stop: TripStop ->
+        runCatching { Instant.parse(time).let { Format.clock(it, region.zoneAt(it, stop.timeZone), nameZones) } }.getOrNull()
+    }
     val line = listOfNotNull(leg.label, leg.headsign?.let { "toward $it" }).joinToString(" ")
-    val board = listOfNotNull(clock(leg.startTime), leg.from.name, leg.from.track?.let { "platform $it" }).joinToString(" · ")
-    val alight = listOfNotNull(clock(leg.endTime), leg.to.name, leg.to.track?.let { "platform $it" }).joinToString(" · ")
+    val board = listOfNotNull(clock(leg.startTime, leg.from), leg.from.name, leg.from.track?.let { "platform $it" }).joinToString(" · ")
+    val alight = listOfNotNull(clock(leg.endTime, leg.to), leg.to.name, leg.to.track?.let { "platform $it" }).joinToString(" · ")
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().clickable { onPreviewStep(leg.from.point) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(line, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

@@ -4,14 +4,14 @@ import { link, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import region from './config/region.json' with { type: 'json' };
 import { defineConfig } from 'vite';
-import { createTransitGateway } from './scripts/transit-gateway.mjs';
 
 const motis = process.env.MOTIS_ORIGIN || 'http://127.0.0.1:8097';
 const valhalla = process.env.VALHALLA_ORIGIN || 'http://127.0.0.1:8002';
 // The Wayline server (`wayline serve`): the API, accounts and the older search path. Run it beside the dev server.
 const wayline = process.env.WAYLINE_SERVER || 'http://127.0.0.1:8100';
 const api = {
-  '/api/wayline/': { target: wayline, changeOrigin: true },
+  // `ws` for the live connection, /api/wayline/v1/live.
+  '/api/wayline/': { target: wayline, changeOrigin: true, ws: true },
   '/api/account/': { target: wayline, changeOrigin: true },
   '/api/geocode': { target: wayline, changeOrigin: true },
   '/.well-known/wayline-server': { target: wayline, changeOrigin: true },
@@ -21,7 +21,6 @@ const api = {
   '/api/v1/geocode': { target: motis, changeOrigin: true },
   '/api/v1/reverse-geocode': { target: motis, changeOrigin: true },
   '/api/v6/plan': { target: motis, changeOrigin: true },
-  '/api/v6/stoptimes': { target: motis, changeOrigin: true },
   '/api/wikimedia/oauth2/access_token': {
     target: 'https://meta.wikimedia.org',
     changeOrigin: true,
@@ -34,30 +33,6 @@ const api = {
     },
   },
 };
-
-let gateway;
-function transitPlans(server) {
-  gateway ??= createTransitGateway();
-  server.middlewares.use((request, response, next) => {
-    gateway(request, response, next).catch(next);
-  });
-}
-
-function transitSnapshots(server) {
-  server.middlewares.use(async (request, response, next) => {
-    const vehicles = request.url === '/api/vehicles';
-    if ((!vehicles && request.url !== '/api/transit-alerts') || request.method !== 'GET') { next(); return; }
-    response.setHeader('Cache-Control', 'no-store');
-    try {
-      const data = await readFile(vehicles ? '.data/realtime/vehicles.geojson' : '.data/realtime/alerts.json');
-      response.setHeader('Content-Type', vehicles ? 'application/geo+json' : 'application/json');
-      response.end(data);
-    } catch {
-      response.statusCode = 404;
-      response.end();
-    }
-  });
-}
 
 export default defineConfig(async ({ command }) => {
   // WAYLINE_BASEMAP names a file in config/basemaps: north-america, or world for every city.
@@ -126,8 +101,6 @@ export default defineConfig(async ({ command }) => {
           }
         },
       },
-      { name: 'wayline-transit-plans', configureServer: transitPlans, configurePreviewServer: transitPlans },
-      { name: 'wayline-transit-snapshots', configureServer: transitSnapshots, configurePreviewServer: transitSnapshots },
     ],
     build: { rolldownOptions: { input: { main: 'index.html', 'osm-login': 'osm-login.html', embed: 'embed.html' } } },
     server: { proxy: api },
