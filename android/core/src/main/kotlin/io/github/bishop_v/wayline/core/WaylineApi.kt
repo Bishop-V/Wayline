@@ -363,7 +363,17 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use { it.code to (it.body?.string() ?: "") }
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                val text = try {
+                    it.body?.string() ?: ""
+                } catch (error: IOException) {
+                    throw WaylineException(unavailable, error)
+                }
+                it.code to text
+            }
+        }
     }
 
     /**

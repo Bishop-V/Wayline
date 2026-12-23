@@ -200,7 +200,14 @@ const server = createServer((request, response) => {
     let text = '';
     request.on('data', (chunk) => (text += chunk));
     request.on('end', () => {
-      const body = Buffer.from(JSON.stringify(trips(JSON.parse(text))));
+      let body;
+      try {
+        body = Buffer.from(JSON.stringify(trips(JSON.parse(text))));
+      } catch (error) {
+        console.log(`  could not read the trip request (${error.message}): ${JSON.stringify(text)}`);
+        response.writeHead(400, { connection: 'close' }).end();
+        return;
+      }
       response.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length, connection: 'close' });
       response.end(body);
     });
