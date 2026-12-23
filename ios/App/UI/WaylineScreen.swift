@@ -26,9 +26,11 @@ struct WaylineScreen: View {
     @State private var sheetHeight: CGFloat = 0
     @State private var followAfterGrant = false
     @State private var location: LocationUpdates?
+    @State private var announcer = VoiceAnnouncer()
     @State private var shownMessage: String?
 
     var body: some View {
+        let guidance = vm.guidance
         let directions = vm.directions
         let selected = vm.selected
         let home = vm.homeState
@@ -38,9 +40,10 @@ struct WaylineScreen: View {
                 WaylineMap(
                     region: vm.region,
                     styleURL: vm.style(dark: colorScheme == .dark),
-                    selected: directions?.destination ?? selected,
+                    selected: guidance?.destination ?? directions?.destination ?? selected,
                     journeys: directions?.journeys ?? [],
                     selectedJourney: directions?.selected ?? 0,
+                    guidance: guidance,
                     locationGranted: locationGranted,
                     myLocation: vm.myLocation,
                     insets: MapInsets(top: topHeight + 24, bottom: sheetHeight + 24, side: 24),
@@ -48,9 +51,9 @@ struct WaylineScreen: View {
                         controller = map
                         vm.cameraCenter = { [weak map] in map?.center ?? vm.region.center }
                     },
-                    onLongPress: { point in if vm.directions == nil { vm.dropPin(point) } },
-                    onLabelTap: { place in if vm.directions == nil { vm.selectMapPlace(place) } },
-                    onCameraIdle: { center in vm.loadNearbyPlaces(near: center) }
+                    onLongPress: { point in if vm.directions == nil && vm.guidance == nil { vm.dropPin(point) } },
+                    onLabelTap: { place in if vm.directions == nil && vm.guidance == nil { vm.selectMapPlace(place) } },
+                    onCameraIdle: { center in if vm.guidance == nil { vm.loadNearbyPlaces(near: center) } }
                 )
                 .ignoresSafeArea()
 
@@ -72,11 +75,11 @@ struct WaylineScreen: View {
                 }
 
                 VStack(spacing: 0) {
-                    top(directions)
+                    top(guidance: guidance, directions: directions)
                         .reportHeight($topHeight)
                     Spacer(minLength: 0)
                     if !vm.searchOpen {
-                        bottom(directions: directions, selected: selected, home: home, availableSheetHeight: availableSheetHeight)
+                        bottom(guidance: guidance, directions: directions, selected: selected, home: home, availableSheetHeight: availableSheetHeight)
                     }
                 }
 
@@ -107,6 +110,18 @@ struct WaylineScreen: View {
             startLocation()
             vm.loadNearbyPlaces(near: vm.region.center)
         }
+        .onChange(of: vm.guidance != nil) { _, active in
+            location?.setNavigationMode(active, mode: vm.guidance?.mode)
+            if !active { announcer.stop() }
+        }
+        .onChange(of: vm.guidance?.muted) { _, muted in
+            if muted == true { announcer.stop() }
+        }
+        .onChange(of: vm.spokenPrompt?.seq) { _, _ in
+            guard let prompt = vm.spokenPrompt else { return }
+            announcer.speak(prompt.text)
+            vm.clearSpokenPrompt()
+        }
         .onChange(of: vm.message) { _, message in
             guard let message else { return }
             withAnimation { shownMessage = message }
@@ -125,8 +140,10 @@ struct WaylineScreen: View {
     }
 
     @ViewBuilder
-    private func top(_ directions: Directions?) -> some View {
-        if let directions, !vm.searchOpen {
+    private func top(guidance: GuidanceState?, directions: Directions?) -> some View {
+        if let guidance {
+            GuidanceTopBanner(guidance: guidance)
+        } else if let directions, !vm.searchOpen {
             DirectionsPanel(
                 directions: directions,
                 onBack: { vm.handleBack() },
@@ -163,54 +180,69 @@ struct WaylineScreen: View {
     }
 
     @ViewBuilder
-    private func bottom(directions: Directions?, selected: Place?, home: HomeNavigationState, availableSheetHeight: CGFloat) -> some View {
+    private func bottom(guidance: GuidanceState?, directions: Directions?, selected: Place?, home: HomeNavigationState, availableSheetHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            HStack(alignment: .bottom) {
-                Button("© OpenStreetMap") {
-                    if let url = URL(string: "https://www.openstreetmap.org/copyright") { openURL(url) }
-                }
-                .font(.caption2)
-                .underline()
-                .foregroundStyle(WaylineColors.onSurfaceVariant)
-                .padding(.bottom, 4)
-                Spacer()
-                VStack(spacing: 10) {
-                    Button {
-                        if locationGranted { controller?.followLocation() } else { requestLocation(follow: true) }
-                    } label: {
-                        Image(systemName: vm.myLocation != nil ? "location.fill" : "location")
-                            .font(.system(size: 18))
-                            .foregroundStyle(WaylineColors.primary)
-                            .frame(width: 44, height: 44)
-                            .background(WaylineColors.surface, in: RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+            if guidance == nil {
+                HStack(alignment: .bottom) {
+                    Button("© OpenStreetMap") {
+                        if let url = URL(string: "https://www.openstreetmap.org/copyright") { openURL(url) }
                     }
-                    .accessibilityLabel("Show my location")
-
-                    if directions == nil && selected == nil {
+                    .font(.caption2)
+                    .underline()
+                    .foregroundStyle(WaylineColors.onSurfaceVariant)
+                    .padding(.bottom, 4)
+                    Spacer()
+                    VStack(spacing: 10) {
                         Button {
-                            vm.openDirectionsSearch()
+                            if locationGranted { controller?.followLocation() } else { requestLocation(follow: true) }
                         } label: {
-                            Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
-                                .font(.system(size: 20))
-                                .foregroundStyle(.white)
-                                .frame(width: 52, height: 52)
-                                .background(WaylineColors.primary, in: RoundedRectangle(cornerRadius: 16))
-                                .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                            Image(systemName: vm.myLocation != nil ? "location.fill" : "location")
+                                .font(.system(size: 18))
+                                .foregroundStyle(WaylineColors.primary)
+                                .frame(width: 44, height: 44)
+                                .background(WaylineColors.surface, in: RoundedRectangle(cornerRadius: 12))
+                                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
                         }
-                        .accessibilityLabel("Directions")
+                        .accessibilityLabel("Show my location")
+
+                        if directions == nil && selected == nil {
+                            Button {
+                                vm.openDirectionsSearch()
+                            } label: {
+                                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 52, height: 52)
+                                    .background(WaylineColors.primary, in: RoundedRectangle(cornerRadius: 16))
+                                    .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                            }
+                            .accessibilityLabel("Directions")
+                        }
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
 
             Group {
-                if let directions {
+                if let guidance {
+                    GuidanceBottomBar(
+                        guidance: guidance,
+                        zone: vm.region.zoneAt(Date()),
+                        onToggleMute: { vm.toggleGuidanceMute() },
+                        onToggleOverview: { vm.toggleGuidanceOverview() },
+                        onEnd: { vm.stopGuidance() }
+                    )
+                    .reportHeight($sheetHeight)
+                } else if let directions {
                     RouteList(
                         directions: directions,
                         region: vm.region,
                         onSelect: { vm.selectJourney($0) },
+                        onStartGuidance: {
+                            if !locationGranted { requestLocation(follow: false) }
+                            vm.startGuidance()
+                        },
                         onRetry: { vm.retryDirections() },
                         onUseMyLocation: locationGranted ? nil : { requestLocation(follow: false) }
                     )
@@ -260,6 +292,7 @@ struct WaylineScreen: View {
         guard location == nil else { return }
         let updates = LocationUpdates(
             onLocation: { vm.onLocation($0) },
+            onLocationFix: { fix in if vm.guidance != nil { vm.onGuidanceLocation(fix) } },
             onAuthorization: { granted in
                 locationGranted = granted
                 if !granted { followAfterGrant = false }

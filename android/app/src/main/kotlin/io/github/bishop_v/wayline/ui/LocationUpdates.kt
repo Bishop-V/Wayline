@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import io.github.bishop_v.wayline.core.LocationFix
 import io.github.bishop_v.wayline.core.LonLat
 
 /**
@@ -19,10 +20,16 @@ import io.github.bishop_v.wayline.core.LonLat
  */
 @SuppressLint("MissingPermission") // Only runs while granted is true.
 @Composable
-fun LocationUpdates(granted: Boolean, onLocation: (LonLat) -> Unit) {
+fun LocationUpdates(
+    granted: Boolean,
+    navigationMode: Boolean = false,
+    onFix: (LocationFix) -> Unit = {},
+    onLocation: (LonLat) -> Unit,
+) {
     val context = LocalContext.current
     val latest = rememberUpdatedState(onLocation)
-    DisposableEffect(granted) {
+    val latestFix = rememberUpdatedState(onFix)
+    DisposableEffect(granted, navigationMode) {
         if (!granted) return@DisposableEffect onDispose { }
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         var best: Location? = null
@@ -33,7 +40,17 @@ fun LocationUpdates(granted: Boolean, onLocation: (LonLat) -> Unit) {
                 // Keep a coarse network fix from replacing a recent, more precise GPS one.
                 if (current == null || location.accuracy <= current.accuracy || location.time - current.time > 20_000) {
                     best = location
-                    latest.value(LonLat(location.longitude, location.latitude))
+                    val point = LonLat(location.longitude, location.latitude)
+                    latest.value(point)
+                    latestFix.value(
+                        LocationFix(
+                            point = point,
+                            accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else 10.0,
+                            bearing = if (location.hasBearing()) location.bearing.toDouble() else null,
+                            speed = if (location.hasSpeed()) location.speed.toDouble() else null,
+                            timestampMs = location.time,
+                        ),
+                    )
                 }
             }
 
@@ -51,8 +68,10 @@ fun LocationUpdates(granted: Boolean, onLocation: (LonLat) -> Unit) {
         providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
             .maxByOrNull { it.time }
             ?.let { listener.onLocationChanged(it) }
+        val intervalMs = if (navigationMode) 1_000L else 3_000L
+        val minDistanceMeters = if (navigationMode) 1f else 5f
         for (provider in providers) {
-            runCatching { manager.requestLocationUpdates(provider, 3_000L, 5f, listener, Looper.getMainLooper()) }
+            runCatching { manager.requestLocationUpdates(provider, intervalMs, minDistanceMeters, listener, Looper.getMainLooper()) }
         }
         onDispose { manager.removeUpdates(listener) }
     }

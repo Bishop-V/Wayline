@@ -9,10 +9,13 @@ import androidx.lifecycle.viewModelScope
 import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
 import io.github.bishop_v.wayline.core.Departure
+import io.github.bishop_v.wayline.core.GuidanceSession
+import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.HomeBackAction
 import io.github.bishop_v.wayline.core.HomeNavigationState
 import io.github.bishop_v.wayline.core.HomeTab
 import io.github.bishop_v.wayline.core.Journey
+import io.github.bishop_v.wayline.core.LocationFix
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.Place
@@ -90,6 +93,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var directions by mutableStateOf<Directions?>(null)
         private set
+    private val guidanceSession = GuidanceSession()
+    var guidance by mutableStateOf<GuidanceState?>(null)
+        private set
+    var guidanceLoading by mutableStateOf(false)
+        private set
+    var spokenPrompt by mutableStateOf<Pair<Long, String>?>(null)
+        private set
+    private var spokenSeq = 0L
     var message by mutableStateOf<String?>(null)
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
@@ -111,6 +122,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var routeJob: Job? = null
+    private var guidanceJob: Job? = null
     private var addressJob: Job? = null
     private var detailsJob: Job? = null
     private var departuresJob: Job? = null
@@ -121,6 +133,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             searchOpen = searchOpen,
             hasPlace = selected != null,
             hasDirections = directions != null,
+            hasGuidance = guidance != null,
         )
     }
 
@@ -198,6 +211,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val result = homeState.back()
         when (result.action) {
             HomeBackAction.CLOSE_ACCOUNT -> closeAccount()
+            HomeBackAction.END_GUIDANCE -> stopGuidance()
             HomeBackAction.CLOSE_SEARCH -> closeSearch()
             HomeBackAction.CLOSE_DIRECTIONS -> closeDirections()
             HomeBackAction.DISMISS_PLACE -> dismissPlace()
@@ -475,6 +489,97 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun messageShown() {
         message = null
+    }
+
+    fun startGuidance() {
+        val current = directions ?: return
+        if (current.mode == TravelMode.TRANSIT) {
+            message = "Turn-by-turn guidance is available for driving, cycling, and walking."
+            return
+        }
+        val from = when (val origin = current.origin) {
+            Origin.MyLocation -> currentLocation()
+            is Origin.Chosen -> origin.place.point
+        }
+        if (from == null) {
+            message = "Turn on location or choose a starting point first."
+            return
+        }
+        guidanceJob?.cancel()
+        guidanceLoading = true
+        guidanceJob = viewModelScope.launch {
+            try {
+                val routes = api.navigationRoutes(from, current.destination.point, current.mode)
+                val selectedRoute = routes.getOrNull(current.selected) ?: routes.first()
+                guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
+                syncHomeOverlays()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                message = error.message
+            } finally {
+                guidanceLoading = false
+            }
+        }
+    }
+
+    fun stopGuidance() {
+        guidanceJob?.cancel()
+        guidanceLoading = false
+        guidanceSession.stop()
+        guidance = null
+        spokenPrompt = null
+        syncHomeOverlays()
+    }
+
+    fun toggleGuidanceMute() {
+        guidance = guidanceSession.toggleMute()
+    }
+
+    fun toggleGuidanceOverview() {
+        guidance = guidanceSession.toggleOverview()
+    }
+
+    fun onGuidanceLocation(fix: LocationFix) {
+        val current = guidance ?: return
+        val wasRerouting = current.rerouting
+        val result = guidanceSession.onLocation(fix) ?: return
+        guidance = result.first
+        result.second?.let { speak(it) }
+        if (result.first.rerouting && !wasRerouting) {
+            rerouteGuidance(fix, result.first)
+        }
+    }
+
+    private fun rerouteGuidance(fix: LocationFix, current: GuidanceState) {
+        guidanceJob?.cancel()
+        speak("Rerouting")
+        guidanceJob = viewModelScope.launch {
+            try {
+                val routes = api.navigationRoutes(
+                    from = fix.point,
+                    to = current.destination.point,
+                    mode = current.mode,
+                    heading = fix.bearing,
+                )
+                guidance = guidanceSession.onRerouted(routes.first())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                guidance = guidanceSession.onRerouteFailed()
+                message = error.message
+            }
+        }
+    }
+
+    private fun speak(text: String) {
+        if (guidance?.muted == true) return
+        spokenSeq += 1
+        spokenPrompt = spokenSeq to text
+    }
+
+    fun clearSpokenPrompt() {
+        spokenPrompt = null
     }
 
     private fun planTrip(next: Directions) {

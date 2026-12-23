@@ -36,4 +36,29 @@ object Polyline {
     }
 
     fun decode(line: EncodedLine) = decode(line.points, line.precision, line.length)
+
+    /** Encodes points using the polyline algorithm at the given precision. */
+    fun encode(points: List<LonLat>, precision: Int = 6): String {
+        val factor = 10.0.pow(precision)
+        val output = StringBuilder()
+        var lastLat = 0L
+        var lastLon = 0L
+        fun write(value: Long) {
+            var rest = if (value < 0) -value * 2 - 1 else value * 2
+            while (rest >= 0x20) {
+                output.append(((0x20 or (rest and 0x1f).toInt()) + 63).toChar())
+                rest = rest ushr 5
+            }
+            output.append((rest.toInt() + 63).toChar())
+        }
+        for (point in points) {
+            val y = Math.round(point.lat * factor)
+            val x = Math.round(point.lon * factor)
+            write(y - lastLat)
+            write(x - lastLon)
+            lastLat = y
+            lastLon = x
+        }
+        return output.toString()
+    }
 }

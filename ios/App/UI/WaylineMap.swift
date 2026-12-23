@@ -59,6 +59,7 @@ struct WaylineMap: UIViewRepresentable {
     let selected: Place?
     let journeys: [Journey]
     let selectedJourney: Int
+    var guidance: GuidanceState? = nil
     let locationGranted: Bool
     let myLocation: LonLat?
     let insets: MapInsets
@@ -114,6 +115,8 @@ struct WaylineMap: UIViewRepresentable {
         private var framedPlaceId: String?
         private var framedRoute: (journeys: [Journey], selected: Int, insets: MapInsets)?
         private var drawnRoute: (journeys: [Journey], selected: Int)?
+        private var drawnGuidanceTrip: NavTrip?
+        private var lastGuidanceCamera: (snapped: LonLat, bearing: Double, overview: Bool, trip: NavTrip, insets: MapInsets)?
 
         init(region: Region) {
             self.region = region
@@ -142,6 +145,7 @@ struct WaylineMap: UIViewRepresentable {
                 addWaylineLayers(style, dark: mapView.traitCollection.userInterfaceStyle == .dark)
                 self.style = style
                 drawnRoute = nil
+                drawnGuidanceTrip = nil
                 update(mapView)
             }
         }
@@ -171,7 +175,7 @@ struct WaylineMap: UIViewRepresentable {
             let point = LonLat(location.coordinate.longitude, location.coordinate.latitude)
             MainActor.assumeIsolated {
                 // When the first position arrives, move to it once: a short ease when close, straight there when far.
-                guard let map, !centeredOnLocation, !userMoved, map.selected == nil, map.journeys.isEmpty,
+                guard let map, !centeredOnLocation, !userMoved, map.selected == nil, map.journeys.isEmpty, map.guidance == nil,
                       region.onMap(point)
                 else { return }
                 centeredOnLocation = true
@@ -247,6 +251,14 @@ struct WaylineMap: UIViewRepresentable {
 
         private func updateRoutes(_ style: MLNStyle) {
             guard let map, let source = style.source(withIdentifier: routeSource) as? MLNShapeSource else { return }
+            if let activeGuidance = map.guidance {
+                if drawnGuidanceTrip == activeGuidance.trip { return }
+                drawnGuidanceTrip = activeGuidance.trip
+                drawnRoute = nil
+                source.shape = guidanceRouteFeature(activeGuidance)
+                return
+            }
+            drawnGuidanceTrip = nil
             if let drawn = drawnRoute, drawn.journeys == map.journeys, drawn.selected == map.selectedJourney { return }
             drawnRoute = (map.journeys, map.selectedJourney)
             source.shape = routeFeatures(map.journeys, selected: map.selectedJourney)
@@ -254,6 +266,32 @@ struct WaylineMap: UIViewRepresentable {
 
         private func frame(_ view: MLNMapView) {
             guard let map else { return }
+            if let active = map.guidance {
+                if let last = lastGuidanceCamera,
+                   last.snapped == active.progress.snapped,
+                   last.bearing == active.progress.bearing,
+                   last.overview == active.overview,
+                   last.trip == active.trip,
+                   last.insets == map.insets {
+                    return
+                }
+                lastGuidanceCamera = (active.progress.snapped, active.progress.bearing, active.overview, active.trip, map.insets)
+                if active.overview, let bounds = active.trip.bounds {
+                    let camera = view.cameraThatFitsCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets)
+                    view.setCamera(camera, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                } else {
+                    let coordinate = CLLocationCoordinate2D(latitude: active.progress.snapped.lat, longitude: active.progress.snapped.lon)
+                    let camera = MLNMapCamera(
+                        lookingAtCenter: coordinate,
+                        altitude: 420,
+                        pitch: 45,
+                        heading: active.progress.bearing
+                    )
+                    view.setCamera(camera, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                }
+                return
+            }
+            lastGuidanceCamera = nil
             // Frame the chosen route above the sheet.
             if let bounds = map.journeys.indices.contains(map.selectedJourney) ? map.journeys[map.selectedJourney].bounds : nil {
                 if let framed = framedRoute, framed.journeys == map.journeys, framed.selected == map.selectedJourney, framed.insets == map.insets { return }
@@ -343,6 +381,15 @@ private func routeFeatures(_ journeys: [Journey], selected: Int) -> MLNShapeColl
         }
     }
     return MLNShapeCollectionFeature(shapes: features)
+}
+
+private func guidanceRouteFeature(_ guidance: GuidanceState) -> MLNShapeCollectionFeature {
+    let line = guidance.trip.points
+    guard line.count >= 2 else { return MLNShapeCollectionFeature(shapes: []) }
+    var coordinates = line.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+    let feature = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+    feature.attributes = ["selected": true, "color": colorHex(routeColor(guidance.mode.rawValue, nil))]
+    return MLNShapeCollectionFeature(shapes: [feature])
 }
 
 /// Calls `frame` once a screen refresh with how far through `durationMs` it is, ending on 1, then `done`.
