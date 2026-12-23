@@ -32,7 +32,7 @@ Off unless `wayline.toml` has a `[modules.search]` section. Every key has a defa
 
 ## The Photon fallback
 
-`GET /api/geocode` is a port of the web app's `scripts/geocoder.mjs`, rule for rule, so the Node middleware can stop with no change in the browser. It's a compatibility route: it answers in the old shape, not as a problem, and isn't in the OpenAPI description.
+`GET /api/geocode` is a port of the web app's old Node geocoder middleware, rule for rule, so it stopped with no change in the browser. It's a compatibility route: it answers in the old shape, not as a problem, and isn't in the OpenAPI description.
 
 - **The search.** `q` with its spaces tidied, at most 200 characters, `lang=en`, and `limit` from 1 to 10 (8 when not given). A missing or empty `q` is a bare 400.
 - **The position.** `lat` and `lon` are passed on only together, rounded to a tenth of a degree (about 11 km), with `zoom` rounded and held to 0 to 18.
