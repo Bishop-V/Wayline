@@ -310,6 +310,94 @@
         }
       }
     },
+    "/api/wayline/v1/account/devices": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "List the account's signed-in devices",
+        "description": "The phones and other devices signed in with their own tokens, newest first. Browsers signed in\nwith a cookie aren't listed.",
+        "operationId": "get_devices",
+        "responses": {
+          "200": {
+            "description": "The account's devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDevices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/account/devices/{id}": {
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Sign a device out",
+        "description": "Ends one of the account's device tokens at once, from any of its signed-in browsers or devices.",
+        "operationId": "delete_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's id, from the list of devices",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The device is signed out"
+          },
+          "401": {
+            "description": "Sign-in needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-site request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The account has no such device",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/account/osm": {
       "post": {
         "tags": [
@@ -2260,6 +2348,55 @@
           }
         }
       },
+      "AccountDevice": {
+        "type": "object",
+        "description": "A phone or other device signed in to the account with its own token.",
+        "required": [
+          "id",
+          "name",
+          "signed_in_at",
+          "expires_at",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "Whether this request came from that device."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "When its token stops working unless it is used before then (RFC 3339, UTC)."
+          },
+          "id": {
+            "type": "string",
+            "description": "The device's id, for signing it out."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the device gave when it signed in."
+          },
+          "signed_in_at": {
+            "type": "string",
+            "description": "When it signed in (RFC 3339, UTC)."
+          }
+        }
+      },
+      "AccountDevices": {
+        "type": "object",
+        "description": "The devices signed in to the account with their own tokens, newest first.",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDevice"
+            },
+            "description": "Every device signed in with a token."
+          }
+        }
+      },
       "AccountOsm": {
         "type": "object",
         "description": "A linked OpenStreetMap account.",
@@ -2301,6 +2438,13 @@
                 "type": "null"
               }
             ]
+          },
+          "device_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "After a sign-in that gave a `device_name`: the device's token, shown only this once. Send\nit as `Authorization: Bearer` on later requests. The server keeps only its hash."
           }
         }
       },
@@ -2893,6 +3037,13 @@
             "type": "string",
             "description": "The one-time authorization code returned by OpenStreetMap."
           },
+          "device_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an app: the device's name (1 to 64 characters), to sign in with a device token\ninstead of a cookie. The answer carries the token once, as `device_token`."
+          },
           "link": {
             "type": "boolean",
             "description": "When true and already signed in, link the OpenStreetMap account to the current account."
@@ -2929,6 +3080,13 @@
                 "type": "null"
               }
             ]
+          },
+          "device_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "After a sign-in that gave a `device_name`: the device's token, shown only this once."
           },
           "link_error": {
             "type": [
@@ -4272,6 +4430,13 @@
           "password"
         ],
         "properties": {
+          "device_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an app: the device's name (1 to 64 characters), to sign in with a device token\ninstead of a cookie. The answer carries the token once, as `device_token`."
+          },
           "password": {
             "type": "string",
             "description": "The account password."

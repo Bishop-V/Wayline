@@ -6,6 +6,14 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Upgrade steps
+
+- The accounts database moves to schema version 5 at the next start, which adds a `device` column to the sessions table. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.
+
+### Added
+
+- Phones and other apps can sign in with a device token instead of a cookie. A sign-in to `POST /api/wayline/v1/account/sessions` or `POST /api/wayline/v1/account/osm` with a `device_name` answers with a `device_token`, shown once, which the app sends as `Authorization: Bearer`. The server keeps only its hash and the device's name. `GET /api/wayline/v1/account/devices` lists an account's devices, and `DELETE /api/wayline/v1/account/devices/{id}` signs one out at once. A token lasts a year without use, and a password change signs out every other device.
+
 ### Fixed
 
 - A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.
