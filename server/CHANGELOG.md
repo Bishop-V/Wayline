@@ -6,22 +6,12 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-23
+
 ### Upgrade steps
 
 - **On NixOS, Wayline is updated through Nix again.** `services.wayline.manageWithCli` is gone: remove it from the configuration, or the rebuild stops with a message saying so. The next switch puts the program, the web app and `/etc/wayline/wayline.toml` back under Nix; a settings file the `wayline` command left is moved to `/etc/wayline/wayline.toml.before-nix`, so carry any hand edits into `services.wayline.settings` first. [Back to updates through Nix](../docs/migration.md#back-to-updates-through-nix-040) has the steps for a host that had it on.
-
-### Removed
-
-- `services.wayline.manageWithCli` in the NixOS module. New versions on NixOS come from a flake update and `nixos-rebuild switch`; `wayline data sync` still refreshes map, routing and transit data.
-
-### Fixed
-
-- The NixOS module's `wayline-routing` service starts: Valhalla reads the host's network interfaces when it starts, which needs a netlink socket, and the service's sandbox didn't allow one. Only that service gets it.
-- `wayline update` on a program Nix installed changes nothing and says to update the flake input and rebuild, instead of installing a release beside the one Nix manages.
-
-### Changed
-
-- The place store keeps each place's position in an R*Tree as well, and places in a view are found from the middle of the view outward, so a large view no longer reads every place in its band of latitude: on the benchmark's 500,000 places, a view about 200 km across around a town takes 6 ms instead of 40 ms, and one about 10 km across 6 ms instead of 8 ms. The answers are the same. The next `wayline data sync` rebuilds the store; until then the server answers from the older store as before, and a 0.3.0 server can still read the new one.
+- The accounts database moves to schema version 4 at the next start, which adds a `review_keys` table. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.3.0 also means going back to a copy of the file from before ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
 
 ### Added
 
@@ -32,11 +22,20 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- The place store keeps each place's position in an R*Tree as well, and places in a view are found from the middle of the view outward, so a large view no longer reads every place in its band of latitude: on the benchmark's 500,000 places, a view about 200 km across around a town takes 6 ms instead of 40 ms, and one about 10 km across 6 ms instead of 8 ms. The answers are the same. The next `wayline data sync` rebuilds the store; until then the server answers from the older store as before, and a 0.3.0 server can still read the new one.
 - `wayline serve` sends each answer as soon as it's written (it switches off Nagle's algorithm on its connections). Pages, scripts and other files no longer wait about 40 ms for the visitor's, or the proxy's, acknowledgement between their headers and their body: in a load test with 10 visitors at once, the web app's page went from 44 ms to 1 ms and from 235 to over 9,000 answers a second.
 - The `rail-lines` stage writes the transit lines layer as `maps/rail-lines.geojson`, a name that fits every city, and also as `maps/ctrain.geojson` for one release, so web apps from 0.3.0 and before still find it. The web app asks for the new name first and falls back to the old one on a server whose data was built before. The layer no longer gives two route numbers colours of their own; a line without a `colour` from OpenStreetMap is drawn in the default purple.
 - `wayline serve` sends the `.br` or `.gz` copy that the web app's build now writes beside each script, stylesheet and page, when the visitor accepts it, instead of compressing the file for every visitor. On a test machine this cut the server's time on the main script from about 10 ms to under 1 ms a request, and Brotli at its highest level makes it 14% smaller. Files without a copy are still compressed as they are sent, and every answer says it varies by `Accept-Encoding`.
 - Visitors who ask for the same weather, air quality, photos or reviews at the same moment now share one call to the outside service, where each used to make its own: in a test, 40 visitors arriving together made 2 calls instead of 40. When the call fails, the others get the same answer and it's remembered for 5 seconds, so a service that is down isn't asked again by everyone.
-- The accounts database moves to schema version 4 at the next start, which adds a `review_keys` table. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.3.0 also means going back to a copy of the file from before ([#252](https://github.com/Bishop-V/Wayline/pull/252)).
+
+### Removed
+
+- `services.wayline.manageWithCli` in the NixOS module. New versions on NixOS come from a flake update and `nixos-rebuild switch`; `wayline data sync` still refreshes map, routing and transit data.
+
+### Fixed
+
+- The NixOS module's `wayline-routing` service starts: Valhalla reads the host's network interfaces when it starts, which needs a netlink socket, and the service's sandbox didn't allow one. Only that service gets it.
+- `wayline update` on a program Nix installed changes nothing and says to update the flake input and rebuild, instead of installing a release beside the one Nix manages.
 
 ## 0.3.0 - 2026-12-22
 
