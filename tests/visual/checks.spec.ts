@@ -122,8 +122,14 @@ test('weather keeps its source behind an info button, on a town page and in This
   await expect(area.getByRole('link', { name: 'MET Norway' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('this-area-source-open.png') });
 
+  await page.route(/\/api\/wayline\/v1\/search\/suggest\?/, (route) => route.fulfill({
+    json: {
+      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 0, lon: 0, areas: [], found_in: 'index', score: 1 }],
+      attribution: [],
+    },
+  }));
   await page.locator('#search-input').fill('Fernhollow');
-  await page.locator('#live-search-matches li', { hasText: /^Fernhollow(?! (Bakery|Library))/ }).first().click();
+  await page.locator('#live-search-matches li', { hasText: 'Fernhollow' }).first().click();
   const detail = page.locator('#place-detail');
   await expect(detail.getByRole('heading', { name: 'Fernhollow', exact: true })).toBeVisible();
   const weather = detail.locator('.locality-weather');
