@@ -3,6 +3,7 @@
 // Wayline accounts, it finishes the sign-in so it can sign the person in to Wayline too; edits still go from the browser.
 import settings from '../config/contributions.json';
 import type { WaylineAccount } from './account-api';
+import { siteClientId } from './client-ids';
 import type { JsonElement } from './editor/osm-graph';
 import { lookupTimeLimit, mapDataTimeLimit, timeLimit } from './time-limit';
 
@@ -52,7 +53,8 @@ export const osmApi = trim(testServer ? config.testApi || 'https://master.apis.d
   : env.VITE_OSM_API || settings.osmApi);
 /** The main OpenStreetMap server, where Wayline accounts link, even while ?osm=test sends edits elsewhere. */
 export const accountOsmWebsite = trim(env.VITE_OSM_WEBSITE || settings.osmWebsite);
-const clientId = (testServer ? env.VITE_OSM_TEST_CLIENT_ID || config.testClientId || '' : env.VITE_OSM_CLIENT_ID || settings.clientId).trim();
+const clientId = (testServer ? env.VITE_OSM_TEST_CLIENT_ID || config.testClientId || '' 
+  : siteClientId('osm') || env.VITE_OSM_CLIENT_ID || settings.clientId).trim();
 export const contributionsEnabled = settings.enabled !== false;
 /** Adding and moving places stay off on the live map until they have been tried on the test server. */
 export const addPlacesEnabled = contributionsEnabled && (testServer || config.addPlaces === true);

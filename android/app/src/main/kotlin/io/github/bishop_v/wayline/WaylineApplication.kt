@@ -30,6 +30,6 @@ class WaylineApplication : Application() {
         val userAgent = "Wayline-Android/${BuildConfig.VERSION_NAME} (+https://github.com/Bishop-V/Wayline)"
         api = WaylineApi(BuildConfig.WAYLINE_SERVER, client, userAgent)
         osmApi = OsmApi(client = client, userAgent = userAgent)
-        offlineManager = OfflineManager(this, BuildConfig.WAYLINE_SERVER, client, userAgent, api)
+        offlineManager = OfflineManager(this, BuildConfig.WAYLINE_SERVER, client, userAgent)
     }
 }

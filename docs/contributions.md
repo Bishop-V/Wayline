@@ -105,8 +105,8 @@ Notes and "last checked" work without any setup. Editing needs an OAuth 2 applic
    - `http://127.0.0.1:4173/osm-login.html` for `npm run preview`
 4. Leave **Confidential application** unticked. Wayline runs in the browser and uses PKCE, so there is no client secret.
 5. Permissions: **Read user preferences** (`read_prefs`), **Modify the map** (`write_api`) and **Modify notes** (`write_notes`).
-6. Copy the **Client ID** into `clientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_CLIENT_ID` when building. The client ID is public; never put a client secret in the app.
-7. Rebuild with `npm run build`. "Sign in with OpenStreetMap" appears once the client ID is set.
+6. Copy the **Client ID** into `clientId` in [config/contributions.json](../config/contributions.json), or set `VITE_OSM_CLIENT_ID` when building. Where `wayline` serves the web app, put it in the server's settings as `osm_client_id` instead, with no build: see [Register your apps](../server/RUNNING.md#register-your-apps). The client ID is public; never put a client secret in the app.
+7. Rebuild with `npm run build`, unless the ID is in the server's settings. "Sign in with OpenStreetMap" appears once the client ID is set.
 
 To test against OpenStreetMap's development server, register an application at `https://master.apis.dev.openstreetmap.org` and set `osmWebsite` and `osmApi` to that address (or `VITE_OSM_WEBSITE` and `VITE_OSM_API`).
 

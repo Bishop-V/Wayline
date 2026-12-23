@@ -95,8 +95,9 @@ struct DraggableHomeSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(handleLabel)
-            .gesture(
-                DragGesture(minimumDistance: 6)
+            // Before the button's own tap. Measured on the screen, since the handle moves along with the finger.
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .global)
                     .updating($dragTranslation) { value, state, _ in
                         state = value.translation.height
                     }
@@ -141,7 +142,7 @@ struct DraggableHomeSheet: View {
             if detent != .small {
                 CategoryChips(activeCategoryId: activeCategoryId, onSelect: onSelectCategory)
                     .padding(.top, 6)
-                Text("Notable places nearby")
+                Text("Places nearby")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(WaylineColors.onSurfaceVariant)
                     .padding(.horizontal, 20)

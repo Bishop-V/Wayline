@@ -60,6 +60,24 @@ class OfflinePlaceSearchTest {
     }
 
     @Test
+    fun namesTheFontsAndIconsAnAreaDrawsWith() {
+        val latin = OfflineMapAssets.paths(setOf(0x1E00), devanagari = false)
+        assertTrue(latin.containsAll(listOf("maps/sprites/light.json", "maps/sprites/dark@2x.png")))
+        assertEquals(
+            listOf("0-255", "256-511", "7680-7935", "8192-8447").map { "maps/fonts/Noto Sans Regular/$it.pbf" },
+            latin.filter { it.endsWith(".pbf") },
+        )
+        assertTrue("maps/fonts/Noto Sans Devanagari Regular v1/57344-57599.pbf" in OfflineMapAssets.paths(setOf(0xE000), devanagari = true))
+    }
+
+    @Test
+    fun findsFilesLeftFromADownloadThatWasCutShort() {
+        val area = OfflineArea("a1", "Nairobi", 36.7, -1.4, 36.9, -1.2, "a1.pmtiles", "a1.places.json", 10, 1, 1, 0, 15)
+        val files = listOf("a1.pmtiles", "a1.places.json", "a2.pmtiles", "pmtiles_extract_1.tmp")
+        assertEquals(listOf("a2.pmtiles", "pmtiles_extract_1.tmp"), OfflineAreaStore.leftovers(files, listOf(area)))
+    }
+
+    @Test
     fun formatsBytesHumanReadably() {
         assertEquals("512 B", FormatBytes.format(512))
         assertEquals("10 KB", FormatBytes.format(10_240))

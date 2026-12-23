@@ -3,6 +3,7 @@
 // The token exchange goes through this site's server only because Wikimedia's token endpoint
 // is not guaranteed to answer cross-origin requests; the server adds nothing to the request.
 import contribute from '../config/contribute.json';
+import { siteClientId } from './client-ids';
 
 type PendingSignIn = { state: string; verifier: string; hash: string; place?: string; created: number };
 type StoredSession = { token: string; expires: number; username?: string };
@@ -14,7 +15,7 @@ const resumeKey = 'wayline:wikimedia-resume';
 const settings = contribute.wikimedia;
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 
-export const clientId = String(import.meta.env.VITE_WIKIMEDIA_CLIENT_ID ?? settings.clientId ?? '').trim();
+export const clientId = String(siteClientId('wikimedia') ?? import.meta.env.VITE_WIKIMEDIA_CLIENT_ID ?? settings.clientId ?? '').trim();
 export const commonsApi = settings.commonsApi;
 export const wikidataApi = settings.wikidataApi;
 
