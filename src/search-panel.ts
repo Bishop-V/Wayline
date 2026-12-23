@@ -7,7 +7,7 @@ import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, normalize,
   parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces,
 } from './places';
-import type { BrowseOptions, BrowseQuery, Place, Point, PriceLevel } from './places';
+import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, suggestionSubtitle } from './place-results';
 import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces } from './place-search';
@@ -23,8 +23,6 @@ export const resultsPageSize = 12;
 const nearestReachMetres = 50_000;
 
 export type BrowseLocation = { point: Point; name?: string };
-export type Bounds = [[number, number], [number, number]];
-export type SearchArea = NonNullable<BrowseOptions['area']>;
 
 export type SearchPanelHost = {
   /** The results panel container wrapping the explore view. */
@@ -57,7 +55,7 @@ export type SearchPanelHost = {
   setActiveBrowse: (query: BrowseQuery | undefined) => void;
   browseLocation: () => BrowseLocation | undefined;
   setBrowseLocation: (location?: BrowseLocation) => void;
-  nearbySearchArea: () => SearchArea | undefined;
+  nearbySearchArea: () => NearbySearchArea | undefined;
   /** Active search abort controller. */
   currentSearch: () => AbortController | undefined;
   setCurrentSearch: (controller: AbortController | undefined) => void;
@@ -572,7 +570,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       const location = host.browseLocation();
       const center = location?.point ?? (searchArea ? viewport?.center ?? host.biasPoint() : host.biasPoint());
       const area = host.nearbySearchArea();
-      const bounds = area?.bounds ? area : (searchArea ? viewport?.bounds : undefined);
+      const bounds = area ?? (searchArea ? viewport?.bounds : undefined);
       const remote = submit || textSearch ? host.geocodeEverywhere(query, center, controller.signal) : undefined;
       const present = (result: Place[], complete: boolean, preservePages = false) => {
         if (textSearch) {
@@ -585,7 +583,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       const limit = textSearch ? Infinity : liveMatchLimit;
       // Where the place index doesn't reach, search the named places on the map around the view instead.
       const onMapNearby = host.coverageAt(center, 'search') ? [] : host.map()?.namedPlacesNearby?.() ?? [];
-      const local = await searchPlaces(query, center, onMapNearby, limit, bounds as never);
+      const local = await searchPlaces(query, center, onMapNearby, limit, bounds);
       if (controller.signal.aborted) return;
       // Only a search that was just typed and sent opens a place by itself, never a search of an area or near a place.
       const opensDirectly = submit && textSearch && !searchArea && !location;
@@ -605,7 +603,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       const regional = await remote.local;
       if (controller.signal.aborted) return;
       if (regional.length) {
-        const partial = await searchPlaces(query, center, [...regional, ...onMapNearby], limit, bounds as never);
+        const partial = await searchPlaces(query, center, [...regional, ...onMapNearby], limit, bounds);
         if (controller.signal.aborted) return;
         const regionalDirect = opensDirectly ? directMatch(query, center, partial) : undefined;
         if (regionalDirect) {
@@ -617,7 +615,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       }
       const matches = await remote.all;
       if (controller.signal.aborted) return;
-      const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds as never) : local;
+      const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
       if (controller.signal.aborted) return;
       const remoteDirect = opensDirectly ? directMatch(query, center, result) : undefined;
       if (remoteDirect) {

@@ -215,13 +215,13 @@ test('displayLiveMatches toggles Photon credit and syncs search extras', () => {
 
 test('run handles coordinate searches inside and outside the map', async () => {
   const inside = setup({ onMap: () => true });
-  inside.searchInput.value = '51.0447, -114.0719';
+  inside.searchInput.value = '38.7223, -9.1393';
   await inside.searchPanel.run(true, false, false, true);
   assert.equal(inside.selectedPlaces.length, 1);
   assert.equal(inside.text('explore-status'), '');
 
   const outside = setup({ onMap: () => false });
-  outside.searchInput.value = '51.0447, -114.0719';
+  outside.searchInput.value = '38.7223, -9.1393';
   await outside.searchPanel.run(true, false, false, true);
   assert.equal(outside.selectedPlaces.length, 0);
   assert.equal(outside.text('explore-status'), 'These coordinates are outside the map.');

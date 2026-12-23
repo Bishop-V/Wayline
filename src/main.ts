@@ -29,7 +29,7 @@ import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
-import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
+import { formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
@@ -46,18 +46,18 @@ import { setupOffline } from './offline';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
-import { browseHoursLabel, renderHoursStatus } from './browse-hours';
+import { renderHoursStatus } from './browse-hours';
 import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
-import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
-import { renderRows, resultRow, suggestionSubtitle } from './place-results';
+import { localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } from './place-presentation';
+import { resultRow } from './place-results';
 import { savedListsView } from './saved-lists-ui';
 import { shownSavedPlaces } from './saved-lists';
-import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
-import { worldSearch, worldSuggestions } from './world-search';
+import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
+import { worldSearch } from './world-search';
 import {
-  browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, serverOpenState,
+  categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, normalize, osmFeature,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
