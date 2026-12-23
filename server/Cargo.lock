@@ -3649,6 +3649,8 @@ dependencies = [
  "tzf-rs",
  "url",
  "wayline-kit",
+ "wayline-model",
+ "wayline-packs",
  "wayline-places",
  "wayline-search",
 ]
@@ -3712,6 +3714,24 @@ dependencies = [
  "serde",
  "serde_json",
  "utoipa",
+]
+
+[[package]]
+name = "wayline-packs"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "tower",
+ "tower-http",
+ "tracing",
+ "utoipa",
+ "wayline-kit",
+ "wayline-model",
 ]
 
 [[package]]
@@ -3794,6 +3814,7 @@ dependencies = [
  "wayline-kit",
  "wayline-live",
  "wayline-model",
+ "wayline-packs",
  "wayline-places",
  "wayline-routing",
  "wayline-search",

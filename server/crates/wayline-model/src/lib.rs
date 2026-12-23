@@ -7,6 +7,7 @@ mod accounts;
 mod context;
 mod live;
 mod meta;
+mod packs;
 mod places;
 mod problem;
 mod routing;
@@ -27,6 +28,10 @@ pub use live::{
     ServiceAlert, VehiclesInView, VehiclesResponse,
 };
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
+pub use packs::{
+    CoverageArea, CoverageAreas, FeatureCollectionType, FeatureType, PackManifest, PackPart,
+    PackPartKind, PackSummary, Packs,
+};
 pub use places::{
     AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,
     PlaceReview, PlaceReviews, PlaceSummary, PlacesInArea, RatingSummary, StarCount,

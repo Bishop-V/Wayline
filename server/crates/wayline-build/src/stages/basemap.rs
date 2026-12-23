@@ -174,20 +174,7 @@ impl Stage for Basemap {
         }
 
         let area = self.area(context, downloaded_polygons)?;
-        let mut extract = Command::new("pmtiles");
-        extract
-            .arg("extract")
-            .arg(&self.plan.source)
-            .arg(&part)
-            .arg(&area);
-        if let Some(zoom) = self.plan.max_zoom {
-            extract.arg(format!("--maxzoom={zoom}"));
-        }
-        run(&mut extract, "pmtiles extract")?;
-        run(
-            Command::new("pmtiles").arg("verify").arg(&part),
-            "pmtiles verify",
-        )?;
+        cut_archive(&self.plan.source, &part, &area, self.plan.max_zoom)?;
         fs::rename(&part, &output)
             .with_context(|| format!("moving {} into place", output.display()))?;
         cleanup.disarm();
@@ -225,16 +212,42 @@ impl Basemap {
             Some(polygons) => polygons,
             None => self.fetch_boundaries()?,
         };
-        let region = context.work_file("basemap-region.geojson");
-        let shape = serde_json::json!({ "type": "MultiPolygon", "coordinates": polygons });
-        write_atomically(&region, |part| {
-            let mut bytes = serde_json::to_vec(&shape)?;
-            bytes.push(b'\n');
-            fs::write(part, bytes)?;
-            Ok(())
-        })?;
-        Ok(format!("--region={}", region.display()))
+        write_region(
+            &context.work_file("basemap-region.geojson"),
+            &serde_json::Value::Array(polygons),
+        )
     }
+}
+
+/// Cuts `area`, a `pmtiles extract` option, out of an archive into `output`, and checks it.
+pub(super) fn cut_archive(
+    source: &str,
+    output: &Path,
+    area: &str,
+    max_zoom: Option<u8>,
+) -> anyhow::Result<()> {
+    let mut extract = Command::new("pmtiles");
+    extract.arg("extract").arg(source).arg(output).arg(area);
+    if let Some(zoom) = max_zoom {
+        extract.arg(format!("--maxzoom={zoom}"));
+    }
+    run(&mut extract, "pmtiles extract")?;
+    run(
+        Command::new("pmtiles").arg("verify").arg(output),
+        "pmtiles verify",
+    )
+}
+
+/// Writes the polygons as a GeoJSON file and gives the `pmtiles extract` option that reads it.
+pub(super) fn write_region(path: &Path, polygons: &serde_json::Value) -> anyhow::Result<String> {
+    let shape = serde_json::json!({ "type": "MultiPolygon", "coordinates": polygons });
+    write_atomically(path, |part| {
+        let mut bytes = serde_json::to_vec(&shape)?;
+        bytes.push(b'\n');
+        fs::write(part, bytes)?;
+        Ok(())
+    })?;
+    Ok(format!("--region={}", path.display()))
 }
 
 /// Returns true when `archive` fits inside `target`, allowing a small rounding tolerance.

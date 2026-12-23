@@ -16,7 +16,12 @@ use std::sync::Arc;
 use axum::{Router, routing::get};
 use tower::ServiceBuilder;
 use tower_http::{
-    catch_panic::CatchPanicLayer, compression::CompressionLayer, limit::RequestBodyLimitLayer,
+    catch_panic::CatchPanicLayer,
+    compression::{
+        CompressionLayer,
+        predicate::{DefaultPredicate, NotForContentType, Predicate as _},
+    },
+    limit::RequestBodyLimitLayer,
 };
 use wayline_kit::Metrics;
 
@@ -57,7 +62,14 @@ pub fn router(app: Arc<App>) -> Router {
             Arc::clone(&app),
             middleware::observe,
         ))
-        .layer(CompressionLayer::new())
+        // Pack files are compressed already and answer range requests.
+        .layer(
+            CompressionLayer::new().compress_when(
+                DefaultPredicate::new()
+                    .and(NotForContentType::const_new(wayline_packs::MAP_TYPE))
+                    .and(NotForContentType::const_new(wayline_packs::GZIP_TYPE)),
+            ),
+        )
         .layer(axum::middleware::from_fn(middleware::problems))
         .layer(CatchPanicLayer::custom(middleware::panic_response))
         .layer(axum::middleware::from_fn_with_state(
@@ -125,6 +137,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc.merge(wayline_accounts::openapi());
     doc.merge(wayline_transit::openapi());
     doc.merge(wayline_live::openapi());
+    doc.merge(wayline_packs::openapi());
     // cargo xtask new-module adds each module's description above this line.
     doc.info.version = API_VERSION.to_owned();
     doc

@@ -155,7 +155,7 @@ pub trait Module: Send + Sync + 'static {
 | `routing` | `/routes`, `/routes/navigation`, `/isochrones` | `RoutingEngine` (Valhalla) | Nothing | Present |
 | `transit` | `/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/departures`, `/transit/trips/{id}` | `TransitEngine` (MOTIS, Transitous) | Nothing (in-memory daily/hourly counters) | Present |
 | `live` | `/live/vehicles`, `/transit/alerts`, `/live` (WebSocket) | GTFS-Realtime feeds; `BoardSource` (from transit). Gives transit its alerts as `AlertSource` | Nothing (memory only) | Present |
-| `packs` | `/meta`, `/coverage`, `/packs`, `/packs/{id}/manifest` | The data release | Nothing | Planned |
+| `packs` | `/coverage`, `/packs`, `/packs/{id}/manifest`, `/packs/files/{file}` | The data release | Nothing | Present |
 | `accounts` | `/account/*`, `/sync/*` | Nothing | `accounts.sqlite` | Present: `/api/account/*` and the v1 `/account` endpoints; device tokens and `/sync/*` are planned |
 | `context` | `/weather`, `/air-quality`, `/oauth/wikimedia/token` | Upstream clients | Nothing | Present |
 
