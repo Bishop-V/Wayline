@@ -1,9 +1,10 @@
 # A NixOS virtual machine that starts as a host on the last release, set up like Wayline's own
 # server (routing and transit services serving a data release, accounts, an older basemap served
 # as a fallback), and checks the move to this version through Nix with the steps in
-# docs/migration.md: the switch, the settings file, routing and transit staying up, trips through
-# the server's transit module, the way back to the last release's system, and a later version
-# arriving with the flake. Run with `nix build .#checks.x86_64-linux.upgrade`.
+# docs/migration.md: the switch, the settings file, routing and transit staying up, trips and
+# live vehicles through the server's transit and live modules, the way back to the last
+# release's system, and a later version arriving with the flake. Run with
+# `nix build .#checks.x86_64-linux.upgrade`.
 {
   module,
   package,
@@ -42,6 +43,11 @@ in
         echo '{}' > "$out/api/v1/health"
         cp ${../server/crates/wayline-transit/tests/fixtures/plan-cross-tz-denver-chicago.json} "$out/api/v6/plan"
       '';
+      # Stands in for an agency's GTFS-Realtime feed; its log shows each time it is read.
+      feeds = pkgs.runCommand "feeds" { } ''
+        mkdir -p "$out"
+        cp ${../server/crates/wayline-live/tests/fixtures/city.pb} "$out/city.pb"
+      '';
       motis = pkgs.writeShellScript "motis" ''
         exec ${pkgs.python3}/bin/python3 -m http.server 8097 --bind 127.0.0.1 --directory ${motisAnswers}
       '';
@@ -64,8 +70,21 @@ in
       upgraded = {
         disabledModules = [ lastModule ];
         imports = [ module ];
-        services.wayline.roles = [ "transit" ];
-        services.wayline.settings.modules.transit.motis_url = "http://127.0.0.1:8097";
+        services.wayline.roles = [
+          "transit"
+          "live"
+        ];
+        services.wayline.settings.modules.transit = {
+          mode = "local";
+          motis_url = "http://127.0.0.1:8097";
+        };
+        # Named after the timetable, as MOTIS names its stops, routes and trips.
+        services.wayline.settings.modules.live.feeds.city = {
+          name = "City Transit";
+          website = "https://transit.example.org/open-data";
+          vehicles = "http://127.0.0.1:8096/city.pb";
+          alerts = "http://127.0.0.1:8096/city.pb";
+        };
       };
       # A later version arriving with a flake update: another package in the store.
       later = pkgs.symlinkJoin {
@@ -84,6 +103,10 @@ in
       specialisation.later.configuration = {
         imports = [ upgraded ];
         services.wayline.package = lib.mkForce later;
+      };
+      systemd.services.test-feed = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server 8096 --bind 127.0.0.1 --directory ${feeds}";
       };
       # Valhalla's settings for an empty graph, as the routing stage would write them.
       environment.etc."wayline-test/valhalla.json".source =
@@ -134,6 +157,11 @@ in
     assert status == "200", status
     machine.succeed("grep -q '\"answered_by\":\"local\"' /tmp/trips.json")
     machine.succeed("grep -q '\"trips\"' /tmp/trips.json")
+    # Live vehicles: the feed is read once someone asks for a view, and the answer names it.
+    live = machine.succeed("curl --fail -s 'http://127.0.0.1:8100/api/wayline/v1/live/vehicles?bbox=-10,38,-9,39'")
+    assert '"city"' in live, live
+    machine.wait_until_succeeds("journalctl -u test-feed | grep -q 'GET /city.pb'")
+    machine.succeed("curl --fail -s http://127.0.0.1:8100/api/wayline/v1/transit/alerts")
     machine.succeed("wayline check")
     said = machine.fail("wayline update 2>&1")
     assert "installed by Nix" in said, said
