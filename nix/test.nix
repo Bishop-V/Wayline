@@ -96,11 +96,12 @@ in
     machine.succeed("systemctl show -p ExecStart wayline | grep -q /nix/store/")
 
     # A host the `wayline` command looked after (0.3.0's manageWithCli) has an ordinary settings
-    # file. The next switch moves it aside, Nix's link takes its place, and the server goes on.
+    # file. The next switch (here, running the system's activation again) moves it aside, Nix's
+    # link takes its place, and the server goes on.
     machine.succeed("cp --remove-destination /etc/static/wayline/wayline.toml /etc/wayline/wayline.toml")
     machine.succeed("echo '# edited on the host' >> /etc/wayline/wayline.toml")
     machine.succeed("test -f /etc/wayline/wayline.toml && test ! -L /etc/wayline/wayline.toml")
-    machine.succeed("/run/current-system/bin/switch-to-configuration test")
+    machine.succeed("/run/current-system/activate")
     machine.succeed("test -L /etc/wayline/wayline.toml")
     machine.fail("grep -q 'edited on the host' /etc/wayline/wayline.toml")
     machine.succeed("grep -q 'edited on the host' /etc/wayline/wayline.toml.before-nix")
