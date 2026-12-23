@@ -50,7 +50,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Search | `GET /search` | Text search (`q`) with optional focus point, `bbox`, category, filters (open now, cuisine, price) and `cursor` |
 | | `GET /search/suggest` | Search as you type: places, addresses, categories. Kept small and fast |
 | | `GET /search/categories` | Category list with icons and filter options, so every client shows the same chips |
-| | `GET /reverse` | What's at a point: nearest address, the place under the pin, its admin areas |
+| | `GET /reverse` | What's at a point: nearest address, the place under the pin, its admin areas. `estimated` marks a house number worked out from its neighbours, here and in search |
 | Places ([module](../../server/crates/wayline-places/README.md)) | `GET /places/{id}` | Full place details: names, kind, address, hours with "open now", contacts, subtitle, accessibility, "good to know", last checked date, related places |
 | | `GET /places/{id}/photos` | Photos with credits and licences |
 | | `GET /places/{id}/reviews` | Review summary and list from open review sources |
@@ -64,7 +64,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | | `GET /transit/stops/{id}/departures` | Departure board, with realtime and platforms where available |
 | | `GET /transit/departures` | One board for a station with several stops, or for the stops around a position |
 | | `GET /transit/trips/{id}` | One trip's stops and times |
-| | `GET /transit/alerts` | Service alerts for a map view, line or stop |
+| | `GET /transit/alerts` | Every service alert in force. Departure boards carry their own in `alerts` |
 | Live | `GET /live/vehicles` | Vehicle positions in a map view (snapshot) |
 | | `GET /live` (WebSocket) | Subscribe to a map view or a stop and receive updates |
 | Packs | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
@@ -129,7 +129,7 @@ Two shapes, on purpose:
 
 ## Live updates
 
-`GET /live` upgrades to a WebSocket. A client sends subscribe and unsubscribe messages for a map view, a stop or a trip, and receives vehicle positions, departure changes and alerts for what it subscribed to. Messages are JSON with a `type` field and are described in the spec's components, so the generated clients have types for them. The snapshot endpoints stay for clients that can't hold a socket open, and for the first paint.
+`GET /live` upgrades to a WebSocket. A client sends `subscribe` and `unsubscribe` messages for a map view or some stops, and receives the vehicles in the view, or the stops' departure board with its alerts, at once and then whenever they change. Each message replaces the one before it, so a client that misses some is never wrong for long. Messages are JSON with a `type` field and are described in the spec's components (`LiveRequest` and `LiveMessage`), so the generated clients have types for them. Following a single trip can be added the same way. The snapshot endpoints stay for clients that can't hold a socket open, and for the first paint.
 
 ## Generated clients and docs
 

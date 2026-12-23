@@ -162,6 +162,7 @@ fallback = []
 # osm_website = "https://www.openstreetmap.org"
 # osm_api = "https://api.openstreetmap.org"
 # # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
+# # See "Register your apps" in server/RUNNING.md.
 # osm_client_id = ""
 # The public path the site is served under, such as "/wayline/" behind a proxy. The sign-in
 # cookie is limited to it.
@@ -189,7 +190,9 @@ fallback = []
 # weather_url = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 # air_quality_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
 # wikimedia_token_url = "https://meta.wikimedia.org/w/rest.php/oauth2/access_token"
-# wikimedia_client_id = ""       # this site's Wikimedia app; the sign-in route is off without it
+# # This site's Wikimedia app; the sign-in route is off without it. See "Register your apps" in
+# # server/RUNNING.md.
+# wikimedia_client_id = ""
 # cache_entries = 10000          # grid points kept in each cache
 #
 # The search module: /search, /search/suggest and /reverse read the search index the data
@@ -263,3 +266,24 @@ web = ""
 service = "wayline"
 # How many releases stay installed, the current one included, so one can be put back.
 keep = 3
+
+# The live module: vehicles and service alerts from agencies' GTFS-Realtime feeds. Vehicle feeds
+# are read only while someone is watching. Name each feed after its timetable in
+# [data.transit.feeds], since MOTIS starts every stop, route and trip ID with that name.
+# [modules.live]
+# enabled = true
+# vehicle_poll_secs = 4           # between looks when a new vehicle report is due
+# alert_poll_secs = 60
+# stale_after_secs = 90           # older positions aren't shown as live
+# max_vehicles = 2000             # in one answer or message
+# max_connections = 1000          # live connections (WebSockets) at once
+# max_connections_per_visitor = 20
+#
+# [modules.live.feeds.city-bus]
+# name = "City Transit"           # credited beside the vehicles
+# website = "https://transit.example.org/open-data"
+# licence = "CC-BY-4.0"
+# vehicles = "https://transit.example.org/vehicles.pb"
+# alerts = "https://transit.example.org/alerts.pb"
+# area = [-1.6, 50.1, -1.1, 50.6] # optional: read vehicles only for map views that touch it
+# versioned_route_ids = false     # true when route IDs end in a version, such as 201-20724

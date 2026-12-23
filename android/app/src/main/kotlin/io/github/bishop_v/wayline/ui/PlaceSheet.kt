@@ -585,7 +585,7 @@ private fun DeparturesSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val groups = departureGroups(departures.take(24))
+                val groups = departureGroups(departures)
                 groups.forEach { (kind, rows) ->
                     if (groups.size > 1) {
                         Text(kind.group, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -603,12 +603,8 @@ private fun DepartureRow(
     zone: java.time.ZoneId?,
     use24Hour: Boolean,
 ) {
-    val badgeBg = parseHexColor(dep.routeColor) ?: MaterialTheme.colorScheme.secondaryContainer
-    val badgeFg = parseHexColor(dep.routeTextColor) ?: if (parseHexColor(dep.routeColor) != null) {
-        androidx.compose.ui.graphics.Color.White
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    }
+    val badgeBg = parseHexColor(dep.colors?.background) ?: MaterialTheme.colorScheme.secondaryContainer
+    val badgeFg = parseHexColor(dep.colors?.text) ?: MaterialTheme.colorScheme.onSecondaryContainer
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -619,7 +615,7 @@ private fun DepartureRow(
             shape = RoundedCornerShape(6.dp),
         ) {
             Text(
-                text = dep.routeShortName.ifBlank { dep.mode.lowercase() },
+                text = dep.lineName.ifBlank { dep.mode.lowercase() },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -628,14 +624,14 @@ private fun DepartureRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = dep.headsign.ifBlank { dep.place.name ?: dep.routeShortName },
+                text = dep.headsign.ifBlank { dep.stopName },
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-            dep.place.platform?.takeIf { it.isNotBlank() }?.let { platform ->
+            dep.platform?.let { platform ->
                 Text(
-                    "Platform $platform",
+                    platform.label,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -644,11 +640,11 @@ private fun DepartureRow(
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = formatDepartureTime(dep.place.time, zone, use24Hour),
+                text = formatDepartureTime(dep.time, zone ?: dep.timeZone?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }, use24Hour),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
             )
-            if (dep.cancelled) {
+            if (dep.isCancelled) {
                 Text(
                     "Cancelled",
                     style = MaterialTheme.typography.labelSmall,

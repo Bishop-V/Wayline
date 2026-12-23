@@ -173,6 +173,14 @@ struct RouteList: View {
             }
             .frame(maxHeight: 360)
             .fixedSize(horizontal: false, vertical: true)
+            // Transitous asks apps to link to its data sources wherever its trips appear.
+            if directions.journeys.contains(where: \.fromTransitous), let sources = URL(string: "https://transitous.org/sources/") {
+                Link("Trips planned with Transitous using open transit data", destination: sources)
+                    .font(.footnote)
+                    .foregroundStyle(WaylineColors.primary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+            }
             if directions.mode != .transit && !directions.journeys.isEmpty && !directions.loading {
                 HStack {
                     Spacer()
@@ -203,8 +211,13 @@ private struct JourneyRow: View {
     let action: () -> Void
 
     var body: some View {
-        let zone = region.zoneAt(parseInstant(journey.startTime) ?? Date())
-        let times = Format.clock(journey.startTime, zone: zone) + " – " + Format.clock(journey.endTime, zone: zone)
+        let times: String? = {
+            guard let start = parseInstant(journey.startTime), let end = parseInstant(journey.endTime) else { return nil }
+            return Format.tripTimes(
+                start: start, startZone: region.zoneAt(start, timeZone: journey.startTimeZone),
+                end: end, endZone: region.zoneAt(end, timeZone: journey.endTimeZone)
+            )
+        }()
         let detail: String? = {
             if let summary = journey.transitSummary {
                 let walk = journey.walkingSeconds >= 60 ? "Walk " + Format.duration(journey.walkingSeconds) : nil
@@ -222,7 +235,7 @@ private struct JourneyRow: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     if let detail { Text(detail).lineLimit(2).foregroundStyle(WaylineColors.onSurface) }
-                    if mode == .transit {
+                    if let times, mode == .transit {
                         Text(times).font(.subheadline).foregroundStyle(WaylineColors.onSurfaceVariant)
                     }
                 }
@@ -290,11 +303,19 @@ private struct JourneyDetails: View {
     }
 
     private func transitRow(_ leg: Leg) -> some View {
-        let zone = region.zoneAt(parseInstant(leg.startTime) ?? Date())
+        // Name the zones when the trip starts and ends on different clocks, as its summary does.
+        let nameZones = parseInstant(journey.endTime).map { end in
+            Format.clocksDiffer(
+                region.zoneAt(end, timeZone: journey.startTimeZone), region.zoneAt(end, timeZone: journey.endTimeZone), at: end
+            )
+        } ?? false
+        let clock = { (time: String, stop: TripStop) in
+            parseInstant(time).map { Format.clock($0, zone: region.zoneAt($0, timeZone: stop.timeZone), named: nameZones) }
+        }
         let line = [leg.label, leg.headsign.map { "toward " + $0 }].compactMap { $0 }.joined(separator: " ")
-        let board = [Format.clock(leg.startTime, zone: zone), leg.from.name, leg.from.track.map { "platform " + $0 }]
+        let board = [clock(leg.startTime, leg.from), leg.from.name, leg.from.track.map { "platform " + $0 }]
             .compactMap { $0 }.joined(separator: " · ")
-        let alight = [Format.clock(leg.endTime, zone: zone), leg.to.name, leg.to.track.map { "platform " + $0 }]
+        let alight = [clock(leg.endTime, leg.to), leg.to.name, leg.to.track.map { "platform " + $0 }]
             .compactMap { $0 }.joined(separator: " · ")
         return Button { onPreviewStep(leg.from.point) } label: {
             VStack(alignment: .leading, spacing: 2) {

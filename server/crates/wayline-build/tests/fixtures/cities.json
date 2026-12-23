@@ -1,0 +1,100 @@
+{
+  "about": "Real places from OpenStreetMap (https://www.openstreetmap.org/copyright, © OpenStreetMap contributors, ODbL), read in December 2026 and cut down to what a search needs, with what people might type and the places that should come first. An area's outline is only the box around it.",
+  "cities": [
+    {
+      "city": "Osaka",
+      "at": [135.5, 34.69],
+      "places": [
+        {"id": "relation/358674", "at": [135.5014539, 34.6937569], "box": [135.3099784, 34.586154, 135.5991702, 34.768849], "tags": {"name": "大阪市", "name:en": "Osaka", "boundary": "administrative", "admin_level": "7", "place": "city"}},
+        {"id": "way/34619038", "at": [135.5258555, 34.6873735], "box": [135.525632, 34.6871702, 135.5260774, 34.6875751], "tags": {"name": "大阪城", "name:en": "Osaka Castle", "historic": "castle"}},
+        {"id": "way/35457792", "at": [135.5272461, 34.686527], "box": [135.5202118, 34.6816342, 135.534293, 34.6915181], "tags": {"name": "大阪城公園", "name:en": "Osaka Castle Park", "leisure": "park"}},
+        {"id": "way/176303041", "at": [135.5301038, 34.6896442], "box": [135.5294449, 34.6890897, 135.5307637, 34.6901951], "tags": {"name": "大阪城ホール", "name:en": "Osaka-jō Hall", "amenity": "theatre"}},
+        {"id": "node/346685381", "at": [135.5344012, 34.6877568], "tags": {"name": "大阪城公園", "name:en": "Ōsakajōkōen", "railway": "station"}},
+        {"id": "way/254319878", "at": [135.5063098, 34.6525393], "box": [135.5061383, 34.6523975, 135.5064814, 34.6526811], "tags": {"name": "通天閣", "name:en": "Tsūtenkaku", "tourism": "viewpoint"}},
+        {"id": "way/231449111", "at": [135.4914613, 34.6912074], "box": [135.4910868, 34.6908842, 135.4920514, 34.6915115], "tags": {"name:en": "Osaka Science Museum", "name": "大阪市立科学館", "tourism": "museum"}}
+      ],
+      "searches": [
+        {"q": "大阪市", "first": ["relation/358674"]},
+        {"q": "osaka", "first": ["relation/358674"], "why": "The city, before everything named after it"},
+        {"q": "大阪城", "first": ["way/34619038"], "why": "The castle, before its park, hall and station"},
+        {"q": "Osaka Castle", "first": ["way/34619038", "way/35457792"]},
+        {"q": "osaka castel", "first": ["way/34619038"], "why": "Two letters swapped"},
+        {"q": "大阪城ホ", "first": ["way/176303041"], "typing": true},
+        {"q": "通天閣", "first": ["way/254319878"]},
+        {"q": "tsutenkaku", "first": ["way/254319878"], "why": "Typed without the long vowel"}
+      ]
+    },
+    {
+      "city": "Lisbon",
+      "at": [-9.14, 38.71],
+      "places": [
+        {"id": "relation/5400890", "at": [-9.1365919, 38.7077507], "box": [-9.2298356, 38.6913994, -9.0863328, 38.7967584], "tags": {"name": "Lisboa", "name:en": "Lisbon", "boundary": "administrative", "admin_level": "7", "place": "city"}},
+        {"id": "node/6022965184", "at": [-9.1348262, 38.7251086], "tags": {"name": "Lisboa", "shop": "bakery"}},
+        {"id": "node/8822657985", "at": [-9.1005479, 38.7680642], "tags": {"name": "Lisboa", "highway": "bus_stop"}},
+        {"id": "way/1382432568", "at": [-9.133483, 38.7139258], "box": [-9.133958, 38.7135739, -9.1330315, 38.7142821], "tags": {"name": "Castelo de São Jorge", "name:en": "São Jorge Castle", "tourism": "attraction"}},
+        {"id": "node/5448423387", "at": [-9.1337053, 38.7132067], "tags": {"name": "Jardim do Castelo de São Jorge", "leisure": "garden"}},
+        {"id": "way/168984058", "at": [-9.1339828, 38.7130466], "box": [-9.1341352, 38.7126117, -9.1338385, 38.7136025], "tags": {"name": "Núcleo Museológico do Castelo de São Jorge", "tourism": "museum"}},
+        {"id": "way/23697561", "at": [-9.1590528, 38.7146949], "box": [-9.1607165, 38.7135798, -9.157386, 38.7156856], "tags": {"name": "Jardim da Estrela", "leisure": "park"}},
+        {"id": "node/4400566547", "at": [-9.1600533, 38.7155455], "tags": {"name": "Jardim da Estrela", "highway": "bus_stop"}},
+        {"id": "way/415289273", "at": [-9.1592442, 38.7151022], "box": [-9.1593077, 38.7150518, -9.1591818, 38.7151498], "tags": {"name": "Coreto do Jardim da Estrela", "leisure": "bandstand"}},
+        {"id": "node/398922337", "at": [-9.2033202, 38.6974795], "tags": {"name": "Pastéis de Belém", "shop": "pastry", "addr:street": "Rua de Belém", "addr:housenumber": "84-92"}},
+        {"id": "node/1513483139", "at": [-9.2021881, 38.6971728], "tags": {"name": "Manteigaria \"Fábrica de Pastéis de Nata\"", "amenity": "cafe", "addr:street": "Rua de Belém", "addr:housenumber": "7"}}
+      ],
+      "searches": [
+        {"q": "Lisboa", "first": ["relation/5400890"], "why": "The city, before a bakery and a bus stop of the same name"},
+        {"q": "lisbon", "first": ["relation/5400890"]},
+        {"q": "castelo de sao jorge", "first": ["way/1382432568"], "why": "Typed without accents"},
+        {"q": "São Jorge Castle", "first": ["way/1382432568"]},
+        {"q": "jardim da estrela", "first": ["way/23697561", "node/4400566547"], "why": "The park, before the stop beside it"},
+        {"q": "pasteis de belem", "first": ["node/398922337"]},
+        {"q": "pasteis de belen", "first": ["node/398922337"], "why": "One wrong letter"},
+        {"q": "pasteis de bel", "first": ["node/398922337"], "typing": true},
+        {"q": "rua de belem 7", "first": ["node/1513483139"], "why": "Street before number, as in Portugal"}
+      ]
+    },
+    {
+      "city": "Nairobi",
+      "at": [36.82, -1.29],
+      "places": [
+        {"id": "relation/9185096", "at": [36.8172812, -1.2890006], "box": [36.6647016, -1.4448822, 37.1048735, -1.1606749], "tags": {"name": "Nairobi", "place": "city", "boundary": "place", "wikidata": "Q3870"}},
+        {"id": "relation/3492709", "at": [36.8288509, -1.302398], "box": [36.6647016, -1.4448822, 37.1048735, -1.1606749], "tags": {"name": "Nairobi County", "boundary": "administrative", "admin_level": "4"}},
+        {"id": "node/13375561501", "at": [36.8112025, -1.2745006], "tags": {"name": "Nairobi", "amenity": "bus_station"}},
+        {"id": "way/4742143", "at": [36.8167206, -1.2899465], "box": [36.8144192, -1.2931626, 36.8189551, -1.2868472], "tags": {"name": "Uhuru Park", "leisure": "park"}},
+        {"id": "way/40006019", "at": [36.7992997, -1.3259256], "box": [36.7961681, -1.3283802, 36.8026464, -1.3233724], "tags": {"name": "Uhuru Gardens", "leisure": "park"}},
+        {"id": "node/13556009622", "at": [36.791343, -1.325568], "tags": {"name": "Uhuru gardens Estate", "place": "quarter"}},
+        {"id": "node/10236080850", "at": [36.8699189, -1.2835771], "tags": {"name": "Uhuru Estate", "place": "quarter"}},
+        {"id": "relation/21601065", "at": [36.8736716, -1.3862816], "box": [36.7620623, -1.4450294, 36.9627826, -1.3275061], "tags": {"name": "Nairobi National Park", "leisure": "nature_reserve", "boundary": "national_park"}}
+      ],
+      "searches": [
+        {"q": "nairobi", "first": ["relation/9185096"], "why": "The city, before the bus station of the same name"},
+        {"q": "Uhuru Park", "first": ["way/4742143"]},
+        {"q": "uhuro park", "first": ["way/4742143"], "why": "One wrong letter"},
+        {"q": "uhuru gardens", "first": ["way/40006019"]},
+        {"q": "nairobi national park", "first": ["relation/21601065"]}
+      ]
+    },
+    {
+      "city": "Bogotá",
+      "at": [-74.08, 4.61],
+      "places": [
+        {"id": "relation/7426387", "at": [-74.0836331, 4.6533817], "box": [-74.2235137, 4.465596, -74.0101412, 4.8332542], "tags": {"name": "Bogotá", "name:en": "Bogota", "boundary": "administrative", "admin_level": "7", "place": "city"}},
+        {"id": "node/3419138350", "at": [-74.1181588, 4.6093121], "tags": {"name": "Bogotá", "shop": "chemist"}},
+        {"id": "way/532365495", "at": [-74.0562246, 4.7077809], "box": [-74.0565011, 4.7076461, -74.0559537, 4.7079379], "tags": {"name": "Bogotá Colombia Temple", "amenity": "place_of_worship"}},
+        {"id": "node/3638090405", "at": [-74.0718526, 4.6018403], "tags": {"name": "Museo del Oro", "name:en": "Gold Museum", "tourism": "museum"}},
+        {"id": "way/509352040", "at": [-74.0728824, 4.6011409], "box": [-74.0730922, 4.6010036, -74.0726734, 4.6012786], "tags": {"name": "Museo del Oro", "amenity": "bus_station"}},
+        {"id": "node/579611744", "at": [-75.5168261, 5.0668521], "tags": {"name": "Museo del Oro", "tourism": "museum"}},
+        {"id": "node/459837504", "at": [-84.0766799, 9.9334988], "tags": {"name": "Museo del Oro Precolombino", "tourism": "museum"}},
+        {"id": "node/14135823651", "at": [-74.0760726, 4.5979541], "tags": {"name": "Simón Bolívar", "historic": "memorial"}},
+        {"id": "node/4173926572", "at": [-74.0313077, 4.6950393], "tags": {"name": "Simón Bolívar", "historic": "memorial"}}
+      ],
+      "searches": [
+        {"q": "bogota", "first": ["relation/7426387"], "why": "The city, before a chemist of the same name"},
+        {"q": "museo del oro", "first": ["node/3638090405"], "why": "The museum, before its bus station"},
+        {"q": "museo del oro", "first": ["node/579611744"], "at": [-75.51, 5.07], "why": "The nearest of two museums with one name"},
+        {"q": "gold museum", "first": ["node/3638090405"]},
+        {"q": "muzeo del oro", "first": ["node/3638090405"], "why": "One wrong letter"},
+        {"q": "simon bolivar", "first": ["node/14135823651", "node/4173926572"], "why": "The nearer memorial first"}
+      ]
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 
 mod accounts;
 mod context;
+mod live;
 mod meta;
 mod places;
 mod problem;
@@ -22,6 +23,10 @@ pub use accounts::{
     SyncKey, SyncKeyHolder,
 };
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
+pub use live::{
+    ActivePeriod, AlertScope, AlertsResponse, LiveFeed, LiveMessage, LiveRequest, LiveVehicle,
+    ServiceAlert, VehiclesInView, VehiclesResponse,
+};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use places::{
     AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,
@@ -43,5 +48,6 @@ pub use server::{
 pub use transit::{
     Departure, DeparturePlatform, DeparturesResponse, TransitLine, TransitLineColors,
     TransitLineGroup, TransitMode, TransitSource, TransitStopResponse, TransitTiming,
-    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStop, TripsResponse,
+    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStep, TripStop,
+    TripsResponse,
 };

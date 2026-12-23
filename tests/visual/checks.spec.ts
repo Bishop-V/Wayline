@@ -81,14 +81,19 @@ test('reviews show a picture, stars and the date, with their source behind an in
   const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
   await expect(person.locator('path')).toBeVisible();
   await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
-  const panel = (await detail.boundingBox())!;
+  const panelElement = await detail.elementHandle();
   for (const review of await reviews.all()) {
-    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
-      .map((part) => review.locator(part).first().boundingBox()));
-    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
-    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
-    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
-    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+    // All read at the same moment, since the panel may still be sliding in.
+    const [panel, picture, name, info] = await review.evaluate((node, panelNode) => [
+      panelNode!, ...['.detail-review-picture', 'strong', '.credit-button'].map((part) => node.querySelector(part)!),
+    ].map((element) => {
+      const { x, width, height } = element.getBoundingClientRect();
+      return { x, width, height };
+    }), panelElement);
+    expect(picture.width, 'the picture is a circle').toBeCloseTo(picture.height, 0);
+    expect(picture.x + picture.width, 'the name sits beside the picture').toBeLessThan(name.x);
+    expect(name.x + name.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info.x + 1);
+    expect(info.x + info.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
   }
   const source = first.getByRole('link', { name: 'Original on Mangrove' });
   await expect(source).toBeHidden();
@@ -262,6 +267,23 @@ test('a transit trip to another time zone shows each end on its own clock', asyn
   await expect(legs.getByText('Harbour Quay')).toBeVisible();
   await expect(legs.locator('.route-timeline-end time')).toHaveText(/^1:02\sp\.m\.\s(CET|GMT\+1)$/);
   await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
+});
+
+test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  // A pointer opens the quick row first; a touch opens the whole panel.
+  if (isMobile) await page.locator('#map-type-toggle').click();
+  else {
+    await page.locator('#map-type-toggle').hover();
+    await page.locator('#map-layer-quick [data-layer=more]').click();
+  }
+  const panel = page.locator('#map-details-panel');
+  if (await panel.locator('#map-transit-options').isHidden()) await panel.locator('[data-layer=transit]').click();
+  await panel.locator('#toggle-live').click();
+  const legend = page.locator('#live-legend');
+  await expect(legend).toContainText('1 live vehicle');
+  await expect(legend.getByRole('link', { name: 'Demo Rail' })).toHaveAttribute('href', 'https://transit.example.org/data');
+  await page.screenshot({ path: testInfo.outputPath('live-vehicles.png') });
 });
 
 test('on a phone a place opens as a sheet over the map, and its handle drags it to full height and back', async ({ page, isMobile }, testInfo) => {

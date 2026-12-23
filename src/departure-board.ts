@@ -1,4 +1,4 @@
-import { departureAlerts, departures } from './transit';
+import { departures } from './transit';
 import type { Departure, DepartureBoard, ServiceKind } from './server-api';
 import { departureKinds, serviceKindLabels } from './transit-lines';
 import { kindLabel } from './places';
@@ -127,28 +127,23 @@ export function stationDepartures(
     list.replaceChildren();
     kindTabs.hidden = true;
     try {
-      const { departures: rows, has_real_time: live } = await load();
+      const { departures: rows, has_real_time: live, alerts: notices = [] } = await load();
       if (opened !== boardRequest || !panel.isConnected || panel.hidden) return;
       const clock = timeZoneAt(place.point) === region.timeZone ? region.name + ' time · ' : '';
       status.textContent = !rows.length ? 'No upcoming departures for this stop.'
         : clock + (live ? 'Includes live estimates' : 'Scheduled departures');
       boardRows = rows;
       renderKinds();
-      if (isRegional || rows.some((row) => row.agency_name === transit.agency)) {
-        void departureAlerts(place, rows).then((notices) => {
-          if (!notices.length || opened !== boardRequest || !panel.isConnected || panel.hidden) return;
-          alerts.replaceChildren(...notices.map(({ title, description }) => {
-            const item = element('li');
-            if (description) {
-              const details = element('details');
-              details.append(element('summary', '', title), element('p', '', description));
-              item.append(details);
-            } else item.append(element('strong', '', title));
-            return item;
-          }));
-          alerts.hidden = false;
-        }).catch(() => {});
-      }
+      alerts.replaceChildren(...notices.map(({ title, description }) => {
+        const item = element('li');
+        if (description) {
+          const details = element('details');
+          details.append(element('summary', '', title), element('p', '', description));
+          item.append(details);
+        } else item.append(element('strong', '', title));
+        return item;
+      }));
+      alerts.hidden = !notices.length;
     } catch (error) {
       if (opened === boardRequest && panel.isConnected && !panel.hidden) status.textContent = message(error);
     } finally {

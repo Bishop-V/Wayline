@@ -8,7 +8,7 @@ This guide is for a server that already runs Wayline 0.2.0 or later. Each sectio
 | --- | --- |
 | 0.3.0 | [`wayline data sync`](#building-the-data-with-wayline-data-sync) builds the data in place of `wayline-build`. Optional: [accounts](#accounts-in-the-rust-server), [the site](#serving-the-site-from-the-wayline-server-optional), and [routing and transit](#routing-and-transit-from-the-data-release-030) from the Wayline server. |
 | 0.4.0 | On NixOS, [updates come through Nix again](#back-to-updates-through-nix-040). |
-| After 0.4.0 | [Transit](#transit-in-the-rust-server) comes from the Wayline server only, so its `transit` module has to be on. |
+| After 0.4.0 | [Transit](#transit-in-the-rust-server) and [live vehicles and alerts](#live-vehicles-and-alerts-in-the-rust-server) come from the Wayline server only, so its `transit` and `live` modules have to be on. |
 
 Steps for a server older than 0.2.0, or one that still serves the site with Node, are in [older moves](migrations-old.md).
 
@@ -129,7 +129,7 @@ Before you start:
    ```
 
    If you build the NixOS configuration but haven't switched to it yet, use `./result/etc/wayline/wayline.toml` instead; see [Building the data with `wayline data sync`](#building-the-data-with-wayline-data-sync). Keep Caddy pointed at the old site until sync succeeds and `wayline` is running.
-4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla`, the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`), `/api/vehicles` and `/api/transit-alerts`. Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
+4. **Point Caddy at the server.** In the site block, keep the `handle` blocks for routes the server doesn't answer yet, copied from [config/Caddyfile](../config/Caddyfile): Valhalla's `@valhalla` and the MOTIS routes in `@journeys` (`/api/v1/*`, `/api/v6/*`). Keep any other routes for services that remain separate too; for example, `/api/account/*` must still point to the Node accounts service until accounts are moved into the Wayline server. Send everything else to the server in place of `root * dist`, the file server and the old Node routes. The server answers the API under `base_path` itself, so pass the whole path through:
 
    ```caddy
    {
@@ -152,8 +152,6 @@ Before you start:
    		uri strip_prefix /wayline
    		reverse_proxy 127.0.0.1:8097
    	}
-
-   	# /wayline/api/vehicles and /wayline/api/transit-alerts as in config/Caddyfile, with `root` set to the old site's .data/realtime
 
    	handle {
    		reverse_proxy 127.0.0.1:8100 {
@@ -288,7 +286,7 @@ Transit trips and departure boards come from the Wayline server's `transit` modu
 
    `hybrid` asks MOTIS first and Transitous only when MOTIS finds no trips. For it, also set `contact` to your website or a `mailto:` address, which goes into the `User-Agent` that Transitous asks for. Leave `transitous_daily_limit` at 700, under the 720 plans a day that Transitous asks to be told about, unless you've agreed a higher figure with its maintainers. The gateway's `WAYLINE_TRANSIT`, `WAYLINE_CONTACT`, `TRANSITOUS_DAILY_LIMIT` and `TRANSITOUS_CLIENT_LIMIT` are now `mode`, `contact`, `transitous_daily_limit` and `transitous_client_limit`.
 2. Restart `wayline`. `wayline doctor` and `/readyz` say when MOTIS can't be reached.
-3. If the gateway ran, stop its service and remove its Caddy block. Keep the MOTIS routes (`/api/v1/*` and `/api/v6/*`): address search, the phone apps, and street routes on a server without Valhalla still use them.
+3. If the gateway ran, stop its service and remove its Caddy block. Keep the MOTIS routes (`/api/v1/*` and `/api/v6/*`): address search, the phone apps' street routes, street routes on a server without Valhalla, and phone apps from before this change still use them.
 
 **Check** (use two places in your area):
 
@@ -298,3 +296,34 @@ curl -s http://127.0.0.1:8100/api/wayline/v1/trips -H 'content-type: application
 ```
 
 It should answer with `"answered_by":"local"` and a list of trips. Other settings are in [transit](transit.md#trip-planning).
+
+## Live vehicles and alerts in the Rust server
+
+Live vehicles and service alerts come from the Wayline server's `live` module, and the Node poller (`npm run transit:vehicles`) is gone, with the files it wrote and the `/api/vehicles` and `/api/transit-alerts` routes. The feeds' addresses moved from `transit` in `config/region.json` to the server's settings.
+
+1. Add the agency's feeds to `wayline.toml`. For Calgary, the region this repository comes with:
+
+   ```toml
+   [modules.live]
+   enabled = true
+
+   [modules.live.feeds.calgary]
+   name = "City of Calgary"
+   website = "https://data.calgary.ca/d/am7c-qe3u"
+   vehicles = "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream"
+   alerts = "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
+   versioned_route_ids = true
+   ```
+
+   On NixOS, add `"live"` to `services.wayline.roles` and put the feeds in `services.wayline.settings.modules.live.feeds.calgary`. The section's name has to be the timetable's name in MOTIS. Every setting is in [transit](transit.md#live-vehicles-and-service-alerts).
+2. Restart `wayline`.
+3. Stop the poller's service and remove the `/api/vehicles` and `/api/transit-alerts` blocks from Caddy. `.data/realtime` can be deleted. Caddy passes WebSockets on without any setting; another proxy in front may need them allowed for `/api/wayline/v1/live`.
+
+**Check** (use a box around your area: west, south, east, north):
+
+```sh
+curl -s 'http://127.0.0.1:8100/api/wayline/v1/live/vehicles?bbox=-114.4,50.8,-113.8,51.3' | head -c 600
+curl -s http://127.0.0.1:8100/api/wayline/v1/transit/alerts | head -c 300
+```
+
+The feed should say `"stale":false` with vehicles after it while service is running. If it stays stale, `journalctl -u wayline | grep wayline::live` says why.

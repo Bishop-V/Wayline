@@ -12,20 +12,6 @@ http://127.0.0.1:8088 {
 	header Referrer-Policy no-referrer
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 
-	handle /api/vehicles {
-		root * .data/realtime
-		rewrite * /vehicles.geojson
-		header Cache-Control "no-store"
-		file_server
-	}
-
-	handle /api/transit-alerts {
-		root * .data/realtime
-		rewrite * /alerts.json
-		header Cache-Control "no-store"
-		file_server
-	}
-
 	# The Wayline server (wayline serve): the API, accounts and the older worldwide search path. The
 	# Wikimedia sign-in falls back to the route below when the server has no Wikimedia app set.
 	@wayline path /api/wayline/* /api/account/* /api/geocode /.well-known/wayline-server
@@ -43,8 +29,8 @@ http://127.0.0.1:8088 {
 		}
 	}
 
-	# MOTIS: address search, the phone apps' trips and boards, and street routes without Valhalla. The web app's
-	# transit trips and boards go through the Wayline server above (docs/transit.md).
+	# MOTIS: address search, the phone apps' street routes, and street routes without Valhalla. Transit trips and boards
+	# go through the Wayline server above (docs/transit.md).
 	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/plan /api/v6/stoptimes
 	handle @journeys {
 		header Cache-Control "no-store"

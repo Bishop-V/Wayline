@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use wayline_model::Source;
 
 use crate::{
-    Metrics, Validate,
+    AlertSource, Metrics, Validate,
     http::{HttpClient, Upstream, UpstreamSettings},
 };
 
@@ -81,13 +81,14 @@ pub struct Release {
 }
 
 /// Services every module may use: the shared outbound HTTP client, the server's metrics and
-/// who the server is. Grows as caches and the traits between modules arrive.
+/// who the server is. Grows as the traits between modules arrive.
 #[derive(Debug, Clone)]
 pub struct Shared {
     http: HttpClient,
     metrics: Arc<Metrics>,
     source: Source,
     coverage: Vec<Vec<[f64; 2]>>,
+    alerts: Option<Arc<dyn AlertSource>>,
 }
 
 impl Default for Shared {
@@ -112,6 +113,7 @@ impl Shared {
                 name: "Wayline".to_owned(),
             },
             coverage: Vec::new(),
+            alerts: None,
         }
     }
 
@@ -141,6 +143,18 @@ impl Shared {
     /// Check a position with [`crate::covers`].
     pub fn coverage(&self) -> &[Vec<[f64; 2]>] {
         &self.coverage
+    }
+
+    /// The same services, with service alerts for departure boards.
+    #[must_use]
+    pub fn with_alerts(mut self, alerts: Arc<dyn AlertSource>) -> Self {
+        self.alerts = Some(alerts);
+        self
+    }
+
+    /// Service alerts for departure boards, when a module on this server has them.
+    pub fn alerts(&self) -> Option<&Arc<dyn AlertSource>> {
+        self.alerts.as_ref()
     }
 
     /// The metrics modules and their upstreams record into.
