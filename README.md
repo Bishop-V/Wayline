@@ -24,6 +24,7 @@ npm ci
 npm run tools:install   # PMTiles and MOTIS, on Linux x64 and arm64
 wayline data sync       # map data, fonts and icons from the server's data settings
 npm run data:prepare    # place data not built by sync
+wayline serve           # in a second terminal: API, accounts and search
 npm run dev
 ```
 

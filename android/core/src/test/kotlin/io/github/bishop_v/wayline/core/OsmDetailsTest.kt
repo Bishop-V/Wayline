@@ -4,10 +4,10 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class OsmDetailsTest {
     @Test
@@ -71,8 +71,8 @@ class OsmDetailsTest {
             val req = server.takeRequest()
             assertEquals("/api/0.6/node/42.json", req.path)
             assertNotNull(details)
-            assertEquals("Mo-Su 08:00-19:00", details?.openingHours)
-            assertEquals("+1-555-0199", details?.phone)
+            assertEquals("Mo-Su 08:00-19:00", details.openingHours)
+            assertEquals("+1-555-0199", details.phone)
         }
     }
 
@@ -116,9 +116,9 @@ class OsmDetailsTest {
             val req = server.takeRequest()
             assertEquals("/api/0.6/map.json", req.requestUrl?.encodedPath)
             assertNotNull(details)
-            assertEquals("way/99", details?.osmId)
-            assertEquals("yes", details?.wheelchair)
-            assertEquals("https://lumiere.example", details?.website)
+            assertEquals("way/99", details.osmId)
+            assertEquals("yes", details.wheelchair)
+            assertEquals("https://lumiere.example", details.website)
         }
     }
 

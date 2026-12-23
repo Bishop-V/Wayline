@@ -57,6 +57,8 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 private const val ROUTE_SOURCE = "wayline-route"
+private const val RESULTS_SOURCE = "wayline-results"
+private const val RESULTS_LAYER = "wayline-results"
 private const val PIN_SOURCE = "wayline-pin"
 private const val PIN_IMAGE = "wayline-pin"
 private const val PIN_LAYER = "wayline-pin"
@@ -76,6 +78,9 @@ private const val RESTROOM_IMAGE = "wayline-restroom"
 class MapController internal constructor(private val map: MapLibreMap, private val view: MapView) {
     val center: LonLat
         get() = map.cameraPosition.target?.let { LonLat(it.longitude, it.latitude) } ?: LonLat(0.0, 0.0)
+
+    val zoom: Double
+        get() = map.cameraPosition.zoom
 
     fun followLocation() {
         runCatching {
@@ -100,6 +105,7 @@ fun WaylineMap(
     region: Region,
     styleJson: String?,
     selected: Place?,
+    searchResults: List<Place> = emptyList(),
     journeys: List<Journey>,
     selectedJourney: Int,
     guidance: GuidanceState? = null,
@@ -110,6 +116,9 @@ fun WaylineMap(
     onLongPress: (LonLat) -> Unit,
     onLabelTap: (Place) -> Unit,
     onCameraIdle: (LonLat) -> Unit = {},
+    /** A point to show up close, such as a step picked in the step list. */
+    focus: LonLat? = null,
+    onRouteTap: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -125,6 +134,7 @@ fun WaylineMap(
     val labelTap by rememberUpdatedState(onLabelTap)
     val ready by rememberUpdatedState(onReady)
     val cameraIdle by rememberUpdatedState(onCameraIdle)
+    val routeTap by rememberUpdatedState(onRouteTap)
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -170,9 +180,15 @@ fun WaylineMap(
             loaded.addOnMapClickListener { point ->
                 val screen = loaded.projection.toScreenLocation(point)
                 val slop = 12 * context.resources.displayMetrics.density
-                val hit = loaded.queryRenderedFeatures(
-                    RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop), *TAPPABLE_LABELS,
-                ).firstNotNullOfOrNull { it.toPlace() }
+                val hitRect = RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop)
+                val route = loaded.queryRenderedFeatures(hitRect, "wayline-route-other").firstOrNull()
+                    ?.getNumberProperty("journey")?.toInt()
+                if (route != null) {
+                    routeTap(route)
+                    return@addOnMapClickListener true
+                }
+                val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, *TAPPABLE_LABELS)
+                    .firstNotNullOfOrNull { it.toPlace() }
                 if (hit != null) labelTap(hit)
                 hit != null
             }
@@ -236,6 +252,20 @@ fun WaylineMap(
         layer.setProperties(PropertyFactory.iconSize(1f), PropertyFactory.iconOpacity(1f))
     }
 
+    LaunchedEffect(style, searchResults, selected?.id) {
+        val source = style?.getSourceAs<GeoJsonSource>(RESULTS_SOURCE) ?: return@LaunchedEffect
+        val features = searchResults
+            .filter { it.id != selected?.id }
+            .map { place ->
+                Feature.fromGeometry(place.point.toGeoPoint()).apply {
+                    addStringProperty("id", place.id)
+                    addStringProperty("name", place.name)
+                    addStringProperty("kind", place.kind)
+                }
+            }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
     LaunchedEffect(style, journeys, selectedJourney, guidance?.trip) {
         val source = style?.getSourceAs<GeoJsonSource>(ROUTE_SOURCE) ?: return@LaunchedEffect
         val activeGuidance = guidance
@@ -244,6 +274,14 @@ fun WaylineMap(
         } else {
             source.setGeoJson(routeFeatures(journeys, selectedJourney))
         }
+    }
+
+    LaunchedEffect(map, focus) {
+        val loaded = map ?: return@LaunchedEffect
+        val point = focus ?: return@LaunchedEffect
+        loaded.animateCamera(
+            CameraUpdateFactory.newLatLngZoom(LatLng(point.lat, point.lon), maxOf(loaded.cameraPosition.zoom, 16.0)),
+        )
     }
 
     LaunchedEffect(map, insets) {
@@ -352,6 +390,7 @@ private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollec
             val line = runCatching { leg.line }.getOrNull()?.takeIf { it.size >= 2 } ?: return@mapNotNull null
             Feature.fromGeometry(LineString.fromLngLats(line.map { it.toGeoPoint() })).apply {
                 addBooleanProperty("selected", index == selected)
+                addNumberProperty("journey", index)
                 addStringProperty("color", colorHex(routeColor(leg.mode, leg.routeColor)))
             }
         }
@@ -402,6 +441,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
     style.addImage(PARKING_HATCH_IMAGE, parkingHatchBitmap(context, dark))
     style.addImage(RESTROOM_IMAGE, restroomBitmap(context, dark))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
+    style.addSource(GeoJsonSource(RESULTS_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
     val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
     val other = Expression.eq(Expression.get("selected"), Expression.literal(false))
@@ -422,6 +462,15 @@ private fun addWaylineLayers(context: Context, style: Style) {
     // Routes draw under the labels, so street names stay readable.
     val below = firstLabelLayer(style)
     for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    // Search result pins draw above routes and below the selected place pin.
+    style.addLayer(
+        CircleLayer(RESULTS_LAYER, RESULTS_SOURCE).withProperties(
+            PropertyFactory.circleRadius(7f),
+            PropertyFactory.circleColor("#D93025"),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeWidth(2f),
+        ),
+    )
     // The pin always shows, and map labels under it are hidden rather than drawn beneath it, as on the web map.
     style.addLayer(
         SymbolLayer(PIN_LAYER, PIN_SOURCE).withProperties(

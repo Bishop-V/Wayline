@@ -1,0 +1,42 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page } from '@playwright/test';
+
+// Opens the made-up town in fixtures/demo.osm.pbf, for every browser check that needs it.
+
+const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'));
+// Harbour Light Cafe, in the middle of the made-up town.
+export const cafe = { lat: 0.0006, lon: 0.001 };
+
+/** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
+export async function openTown(page: Page) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
+    json: {
+      source: { server: 'demo.wayline.test', name: 'Wayline demo' },
+      id: 'osm:node:2',
+      photos: [{
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Wayline_demo_cafe.jpg/960px-Wayline_demo_cafe.jpg',
+        page: 'https://commons.wikimedia.org/wiki/File:Wayline_demo_cafe.jpg',
+        author: 'Wayline demo',
+        license: 'CC0',
+      }],
+      attribution: [],
+    },
+  }));
+  await page.route(/^https:\/\/(upload|thumb)\.wikimedia\.org\//, (route) => route.fulfill({ body: photo, contentType: 'image/png' }));
+  await page.route((url) => url.hostname !== '127.0.0.1' && !/wikimedia\.org$/.test(url.hostname), (route) => route.abort());
+  await page.goto(`./#map=17/${cafe.lat}/${cafe.lon}`);
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+}
+
+/** Searches for the café and opens its place page. */
+export async function openCafe(page: Page) {
+  await page.locator('#search-input').fill('Harbour Light');
+  const suggestion = page.locator('#live-search-matches li', { hasText: 'Harbour Light Cafe' }).first();
+  await suggestion.click();
+  const detail = page.locator('#place-detail');
+  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+  return detail;
+}

@@ -19,15 +19,26 @@ import io.github.bishop_v.wayline.core.LocationFix
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.PlacePhoto
+import io.github.bishop_v.wayline.core.PlaceReviews
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
+import io.github.bishop_v.wayline.core.RecentSearch
+import io.github.bishop_v.wayline.core.RecentSearches
+import io.github.bishop_v.wayline.core.SearchAreaPrompt
+import io.github.bishop_v.wayline.core.SearchFilter
 import io.github.bishop_v.wayline.core.Service
 import io.github.bishop_v.wayline.core.SheetDetent
 import io.github.bishop_v.wayline.core.TravelMode
+import io.github.bishop_v.wayline.core.TripOptions
+import io.github.bishop_v.wayline.core.TripStop
+import io.github.bishop_v.wayline.core.TripTiming
 import io.github.bishop_v.wayline.core.WaylineException
 import io.github.bishop_v.wayline.core.approximateMeters
+import io.github.bishop_v.wayline.core.serverPlaceId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -50,13 +61,21 @@ data class Directions(
     val origin: Origin,
     val destination: Place,
     val mode: TravelMode,
+    /** Stops on the way, in order. */
+    val stops: List<Place> = emptyList(),
+    val timing: TripTiming = TripTiming.Now,
+    val options: TripOptions = TripOptions(),
     val journeys: List<Journey> = emptyList(),
+    /** The quickest time found for each travel mode, shown on the mode tabs. */
+    val modeTimes: Map<TravelMode, Double> = emptyMap(),
     val selected: Int = 0,
     val loading: Boolean = false,
     val error: String? = null,
+    /** A step picked in the step list, shown up close on the map. */
+    val focus: LonLat? = null,
 )
 
-enum class SearchTarget { PLACE, ORIGIN, DESTINATION }
+enum class SearchTarget { PLACE, ORIGIN, DESTINATION, STOP }
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as WaylineApplication
@@ -64,6 +83,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val serverBase: String = BuildConfig.WAYLINE_SERVER
     private val api = app.api
     private val osmApi = app.osmApi
+    private var editingStop: Int? = null
+
+    /** The stops on the way for the trip being guided, so a reroute still goes through the ones not reached yet. */
+    private var guidanceStops: List<LonLat> = emptyList()
 
     var homeState by mutableStateOf(HomeNavigationState())
         private set
@@ -120,7 +143,45 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val departuresError: String?
         get() = if (extrasPlaceId == selected?.id) departuresErrorState else null
 
-    private var searchJob: Job? = null
+    private var mediaPlaceId by mutableStateOf<String?>(null)
+    private var photosState by mutableStateOf<List<PlacePhoto>>(emptyList())
+    private var reviewsState by mutableStateOf<PlaceReviews?>(null)
+    private var reviewsErrorState by mutableStateOf<String?>(null)
+    private var mediaJob: Job? = null
+    val photos: List<PlacePhoto>
+        get() = if (mediaPlaceId == selected?.id) photosState else emptyList()
+
+    /** Null while the reviews are loading. */
+    val reviews: PlaceReviews?
+        get() = if (mediaPlaceId == selected?.id) reviewsState else null
+    val reviewsError: String?
+        get() = if (mediaPlaceId == selected?.id) reviewsErrorState else null
+
+    private val recentSearchStore = RecentSearchStore(application)
+    var recentSearches by mutableStateOf(recentSearchStore.load())
+        private set
+    var searchResultPlaces by mutableStateOf<List<Place>>(emptyList())
+        private set
+    var searchResultsTitle by mutableStateOf("")
+        private set
+    var searchResultsLoading by mutableStateOf(false)
+        private set
+    var searchResultsError by mutableStateOf<String?>(null)
+        private set
+    var searchFilter by mutableStateOf(SearchFilter())
+        private set
+    private var searchAreaCenter: LonLat? = null
+    private var searchAreaZoom: Double? = null
+    private var searchAreaCategory: String? = null
+    var showSearchThisArea by mutableStateOf(false)
+        private set
+
+    val filteredSearchResults: List<Place>
+        get() = searchFilter.apply(searchResultPlaces, now = Instant.now()) { point -> hourZoneFor(point) }
+
+    var searchJob: Job? = null
+        private set
+    private var resultsJob: Job? = null
     private var routeJob: Job? = null
     private var guidanceJob: Job? = null
     private var addressJob: Job? = null
@@ -134,6 +195,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             hasPlace = selected != null,
             hasDirections = directions != null,
             hasGuidance = guidance != null,
+            hasSearchResults = searchResultPlaces.isNotEmpty() || searchResultsLoading,
         )
     }
 
@@ -172,7 +234,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun openSearch(target: SearchTarget = SearchTarget.PLACE) {
         searchTarget = target
         searchOpen = true
-        if (target == SearchTarget.ORIGIN || target == SearchTarget.DESTINATION) updateQuery("")
+        if (target != SearchTarget.PLACE) updateQuery("")
         syncHomeOverlays()
     }
 
@@ -183,7 +245,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSearch() {
         searchOpen = false
         searchJob?.cancel()
-        if (searchTarget == SearchTarget.ORIGIN || searchTarget == SearchTarget.DESTINATION) {
+        if (searchTarget != SearchTarget.PLACE) {
             searchTarget = SearchTarget.PLACE
             query = selected?.name ?: ""
             results = emptyList()
@@ -215,6 +277,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             HomeBackAction.CLOSE_SEARCH -> closeSearch()
             HomeBackAction.CLOSE_DIRECTIONS -> closeDirections()
             HomeBackAction.DISMISS_PLACE -> dismissPlace()
+            HomeBackAction.CLEAR_SEARCH_RESULTS -> clearSearchResults()
             HomeBackAction.COLLAPSE_SHEET, HomeBackAction.RETURN_TO_EXPLORE -> homeState = result.state
             HomeBackAction.EXIT_APP -> return false
         }
@@ -250,35 +313,197 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    /** Set by the map: current zoom level for "Search this area" threshold calculation. */
+    var cameraZoom: () -> Double = { 13.0 }
+
+    fun onMapViewportChanged(center: LonLat, zoom: Double? = null) {
+        if (searchResultPlaces.isEmpty() && !searchResultsLoading) {
+            showSearchThisArea = false
+            return
+        }
+        showSearchThisArea = SearchAreaPrompt.shouldShow(
+            searchCenter = searchAreaCenter,
+            currentCenter = center,
+            searchZoom = searchAreaZoom,
+            currentZoom = zoom ?: cameraZoom(),
+        )
+    }
+
+    private fun recordRecentQuery(text: String, subtitle: String? = null) {
+        val item = RecentSearch(
+            id = "q:${text.trim().lowercase(java.util.Locale.ROOT)}",
+            query = text.trim(),
+            subtitle = subtitle,
+            timestampMs = System.currentTimeMillis(),
+        )
+        recentSearches = RecentSearches.add(recentSearches, item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    private fun recordRecentPlace(place: Place) {
+        val item = RecentSearch(
+            id = "p:${place.id}",
+            query = place.name,
+            subtitle = place.subtitle.ifBlank { null },
+            placeId = place.id,
+            lat = place.point.lat,
+            lon = place.point.lon,
+            kind = place.kind,
+            timestampMs = System.currentTimeMillis(),
+        )
+        recentSearches = RecentSearches.add(recentSearches, item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    fun removeRecentSearch(id: String) {
+        recentSearches = RecentSearches.remove(recentSearches, id)
+        recentSearchStore.save(recentSearches)
+    }
+
+    fun clearRecentSearches() {
+        recentSearches = RecentSearches.clear()
+        recentSearchStore.save(recentSearches)
+    }
+
+    fun chooseRecentSearch(recent: RecentSearch) {
+        val placeId = recent.placeId
+        val lat = recent.lat
+        val lon = recent.lon
+        if (placeId != null && lat != null && lon != null) {
+            val place = Place(
+                id = placeId,
+                name = recent.query,
+                point = LonLat(lon, lat),
+                kind = recent.kind ?: "place",
+            )
+            choose(place)
+        } else {
+            query = recent.query
+            submitSearch(recent.query)
+        }
+    }
+
     fun selectCategory(category: QuickCategory) {
         if (activeCategoryId == category.id) {
-            activeCategoryId = null
-            searchOpen = false
-            selected = null
-            updateQuery("")
-            syncHomeOverlays()
+            clearSearchResults()
             return
         }
         activeCategoryId = category.id
         searchTarget = SearchTarget.PLACE
-        searchOpen = true
+        searchOpen = false
         selected = null
         directions = null
         query = category.title
-        searchError = null
-        syncHomeOverlays()
+        runFullSearch(category.title, category = category.id, near = cameraCenter())
+    }
+
+    fun submitSearch(explicitQuery: String? = null) {
+        val text = (explicitQuery ?: query).trim()
+        if (text.isEmpty()) return
+        searchOpen = false
         searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            searching = true
+        if (searchTarget != SearchTarget.PLACE) {
+            results.firstOrNull()?.let { choose(it) }
+            return
+        }
+        query = text
+        selected = null
+        directions = null
+        recordRecentQuery(text)
+        runFullSearch(text, category = null, near = cameraCenter())
+    }
+
+    fun searchThisArea() {
+        val title = searchResultsTitle.ifBlank { query }.trim()
+        if (title.isEmpty() && searchAreaCategory.isNullOrBlank()) return
+        runFullSearch(
+            text = if (searchAreaCategory != null) "" else title,
+            category = searchAreaCategory,
+            near = cameraCenter(),
+            displayTitle = title,
+        )
+    }
+
+    private fun runFullSearch(
+        text: String,
+        category: String?,
+        near: LonLat,
+        displayTitle: String = text.ifBlank { category.orEmpty() },
+    ) {
+        resultsJob?.cancel()
+        searchResultsTitle = displayTitle
+        searchResultsLoading = true
+        searchResultsError = null
+        searchAreaCenter = near
+        searchAreaZoom = cameraZoom()
+        searchAreaCategory = category
+        showSearchThisArea = false
+        searchFilter = SearchFilter()
+        syncHomeOverlays()
+        resultsJob = viewModelScope.launch {
             try {
-                results = api.geocode(category.title, currentLocation() ?: cameraCenter())
-                if (results.isEmpty()) searchError = "No places match \"${category.title}\"."
+                val found = api.search(query = text, near = near, category = category)
+                searchResultPlaces = found
+                if (found.isEmpty()) searchResultsError = "No matching places found."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: WaylineException) {
-                searchError = error.message
+                searchResultsError = error.message
             } finally {
-                searching = false
+                searchResultsLoading = false
+                syncHomeOverlays()
             }
         }
+    }
+
+    fun clearSearchResults() {
+        resultsJob?.cancel()
+        activeCategoryId = null
+        searchResultPlaces = emptyList()
+        searchResultsTitle = ""
+        searchResultsLoading = false
+        searchResultsError = null
+        searchFilter = SearchFilter()
+        searchAreaCenter = null
+        searchAreaZoom = null
+        searchAreaCategory = null
+        showSearchThisArea = false
+        if (selected == null) query = ""
+        syncHomeOverlays()
+    }
+
+    fun toggleOpenNowFilter() {
+        searchFilter = searchFilter.copy(openNow = !searchFilter.openNow)
+    }
+
+    fun cycleRatingFilter() {
+        val options = SearchFilter.ratingOptions
+        val current = searchFilter.minRating
+        val next = when {
+            current == null -> options.first()
+            else -> options.firstOrNull { it > current }
+        }
+        searchFilter = searchFilter.copy(minRating = next)
+    }
+
+    fun cyclePriceFilter() {
+        val available = SearchFilter.availablePrices(searchResultPlaces)
+        if (available.isEmpty()) return
+        val current = searchFilter.maxPrice
+        val next = when {
+            current == null -> available.first()
+            else -> available.firstOrNull { it > current }
+        }
+        searchFilter = searchFilter.copy(maxPrice = next)
+    }
+
+    fun toggleCategoryFilter(kind: String) {
+        val next = if (searchFilter.category.equals(kind, ignoreCase = true)) null else kind
+        searchFilter = searchFilter.copy(category = next)
+    }
+
+    fun clearSearchFilters() {
+        searchFilter = searchFilter.clear()
     }
 
     fun updateQuery(text: String) {
@@ -294,11 +519,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         searchJob = viewModelScope.launch {
-            delay(250)
+            delay(200)
             searching = true
             try {
-                results = api.geocode(text.trim(), currentLocation() ?: cameraCenter())
+                results = api.suggest(text.trim(), currentLocation() ?: cameraCenter(), limit = 5)
                 if (results.isEmpty()) searchError = "No places match \"${text.trim()}\"."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: WaylineException) {
                 searchError = error.message
             } finally {
@@ -310,16 +537,37 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSearch() {
         activeCategoryId = null
         updateQuery("")
-        if (!searchOpen) dismissPlace()
+        if (!searchOpen) {
+            dismissPlace()
+            clearSearchResults()
+        }
     }
 
     fun choose(place: Place) {
         searchOpen = false
+        if (searchTarget == SearchTarget.STOP) {
+            searchTarget = SearchTarget.PLACE
+            query = selected?.name ?: ""
+            results = emptyList()
+            directions?.let { trip ->
+                val index = editingStop
+                val stops = if (index != null && index in trip.stops.indices) {
+                    trip.stops.toMutableList().also { it[index] = place }
+                } else {
+                    trip.stops + place
+                }
+                val mode = if (trip.mode == TravelMode.TRANSIT) TravelMode.CAR else trip.mode
+                planTrip(trip.copy(stops = stops, mode = mode), refreshTimes = true)
+            }
+            editingStop = null
+            syncHomeOverlays()
+            return
+        }
         if (searchTarget == SearchTarget.ORIGIN) {
             searchTarget = SearchTarget.PLACE
             query = selected?.name ?: ""
             results = emptyList()
-            directions?.let { planTrip(it.copy(origin = Origin.Chosen(place))) }
+            directions?.let { planTrip(it.copy(origin = Origin.Chosen(place)), refreshTimes = true) }
             syncHomeOverlays()
             return
         }
@@ -329,8 +577,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             query = place.name
             results = emptyList()
             selected = place
+            recordRecentPlace(place)
             loadPlaceExtras(place)
-            startDirections(place)
+            val trip = directions
+            if (trip != null) planTrip(trip.copy(destination = place), refreshTimes = true) else startDirections(place)
             syncHomeOverlays()
             return
         }
@@ -338,6 +588,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         query = place.name
         selected = place
         directions = null
+        recordRecentPlace(place)
         syncHomeOverlays()
         loadPlaceExtras(place)
     }
@@ -346,7 +597,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         searchOpen = false
         searchTarget = SearchTarget.PLACE
         query = selected?.name ?: ""
-        directions?.let { planTrip(it.copy(origin = Origin.MyLocation)) }
+        directions?.let { planTrip(it.copy(origin = Origin.MyLocation), refreshTimes = true) }
         syncHomeOverlays()
     }
 
@@ -415,6 +666,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         if (!place.isTransitStop && updated.isTransitStop) {
                             loadDeparturesFor(updated)
                         }
+                        if (serverPlaceId(place) == null && serverPlaceId(updated) != null) loadMedia(updated)
                     }
                 } finally {
                     if (selected?.id == requestId) detailsLoadingState = false
@@ -424,6 +676,68 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
         if (place.isTransitStop) {
             loadDeparturesFor(place)
+        }
+        loadMedia(place)
+    }
+
+    /** Photos and reviews, from the server's Wikimedia Commons and Mangrove lookups, as on the web place page. */
+    private fun loadMedia(place: Place) {
+        mediaJob?.cancel()
+        val requestId = place.id
+        mediaPlaceId = requestId
+        photosState = emptyList()
+        reviewsState = null
+        reviewsErrorState = null
+        if (serverPlaceId(place) == null) {
+            reviewsState = PlaceReviews()
+            return
+        }
+        mediaJob = viewModelScope.launch {
+            val photos = async { api.placePhotos(place) }
+            try {
+                val found = api.placeReviews(place)
+                if (selected?.id == requestId) reviewsState = found
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: WaylineException) {
+                if (selected?.id == requestId) {
+                    reviewsErrorState = error.message
+                    reviewsState = PlaceReviews()
+                }
+            }
+            val list = photos.await()
+            if (selected?.id == requestId) photosState = list
+        }
+    }
+
+    /** Whether Start can begin guidance to a place straight away: location is on and it's in the routing area. */
+    fun canStartGuidance(place: Place): Boolean {
+        val here = currentLocation() ?: return false
+        return region.coverageAt(here, Service.ROUTING) != null && region.coverageAt(place.point, Service.ROUTING) != null
+    }
+
+    /** Starts driving guidance to a place from the place sheet, without stopping at the route list. */
+    fun startGuidance(place: Place) {
+        val here = currentLocation()
+        if (here == null) {
+            message = "Turn on location first."
+            return
+        }
+        guidanceJob?.cancel()
+        guidanceLoading = true
+        guidanceJob = viewModelScope.launch {
+            try {
+                val route = api.navigationRoutes(listOf(here, place.point), TravelMode.CAR).first()
+                guidanceStops = emptyList()
+                guidance = guidanceSession.start(route, place, TravelMode.CAR)
+                syncHomeOverlays()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                message = error.message
+            } finally {
+                guidanceLoading = false
+            }
         }
     }
 
@@ -459,16 +773,77 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             syncHomeOverlays()
             return
         }
-        planTrip(start)
+        planTrip(start, refreshTimes = true)
         syncHomeOverlays()
     }
 
     fun setMode(mode: TravelMode) {
-        directions?.let { if (it.mode != mode) planTrip(it.copy(mode = mode)) }
+        val trip = directions ?: return
+        if (trip.mode == mode) return
+        if (mode == TravelMode.TRANSIT && trip.stops.isNotEmpty()) {
+            message = "Choose walking, biking, or driving for more than one stop."
+            return
+        }
+        planTrip(trip.copy(mode = mode), refreshTimes = false)
     }
 
     fun selectJourney(index: Int) {
-        directions = directions?.copy(selected = index)
+        val trip = directions ?: return
+        if (index !in trip.journeys.indices) return
+        directions = trip.copy(selected = index, focus = null)
+    }
+
+    /** Shows a step from the step list up close on the map; null frames the whole route again. */
+    fun previewStep(point: LonLat?) {
+        directions = directions?.copy(focus = point)
+    }
+
+    fun addStop() {
+        editingStop = null
+        openSearch(SearchTarget.STOP)
+    }
+
+    fun editStop(index: Int) {
+        editingStop = index
+        openSearch(SearchTarget.STOP)
+    }
+
+    fun removeStop(index: Int) {
+        val trip = directions ?: return
+        if (index !in trip.stops.indices) return
+        planTrip(trip.copy(stops = trip.stops.filterIndexed { i, _ -> i != index }), refreshTimes = true)
+    }
+
+    /** Moves a stop one place earlier on the way. */
+    fun moveStopUp(index: Int) {
+        val trip = directions ?: return
+        if (index <= 0 || index !in trip.stops.indices) return
+        val stops = trip.stops.toMutableList().also { java.util.Collections.swap(it, index, index - 1) }
+        planTrip(trip.copy(stops = stops), refreshTimes = true)
+    }
+
+    /** Turns the trip around: the destination becomes the start, and the stops run the other way. */
+    fun swapEnds() {
+        val trip = directions ?: return
+        val newDestination = when (val origin = trip.origin) {
+            is Origin.Chosen -> origin.place
+            Origin.MyLocation -> {
+                val here = currentLocation()
+                if (here == null) {
+                    message = "Turn on location or choose a starting point first."
+                    return
+                }
+                Place(id = "my-location", name = "Your location", point = here, kind = "Coordinates")
+            }
+        }
+        val newOrigin = if (trip.destination.id == "my-location") Origin.MyLocation else Origin.Chosen(trip.destination)
+        planTrip(trip.copy(origin = newOrigin, destination = newDestination, stops = trip.stops.reversed()), refreshTimes = true)
+    }
+
+    fun setTripOptions(timing: TripTiming, options: TripOptions) {
+        val trip = directions ?: return
+        if (trip.timing == timing && trip.options == options) return
+        planTrip(trip.copy(timing = timing, options = options), refreshTimes = true)
     }
 
     fun closeDirections() {
@@ -478,13 +853,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryDirections() {
-        directions?.let { planTrip(it) }
+        directions?.let { planTrip(it, refreshTimes = true) }
     }
 
     /** Location has its first fix, so a trip waiting for a start can go ahead. */
     private fun locationAvailable() {
         val current = directions ?: return
-        if (current.origin == Origin.MyLocation && current.journeys.isEmpty() && !current.loading) planTrip(current)
+        if (current.origin == Origin.MyLocation && current.journeys.isEmpty() && !current.loading) planTrip(current, refreshTimes = true)
     }
 
     fun messageShown() {
@@ -509,8 +884,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         guidanceLoading = true
         guidanceJob = viewModelScope.launch {
             try {
-                val routes = api.navigationRoutes(from, current.destination.point, current.mode)
-                val selectedRoute = routes.getOrNull(current.selected) ?: routes.first()
+                val selectedRoute = current.journeys.getOrNull(current.selected)?.navigationRoute
+                    ?: api.navigationRoutes(
+                        listOf(from) + current.stops.map { it.point } + current.destination.point,
+                        current.mode,
+                        options = current.options,
+                    ).first()
+                guidanceStops = current.stops.map { it.point }
                 guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -556,9 +936,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         speak("Rerouting")
         guidanceJob = viewModelScope.launch {
             try {
+                val leg = current.trip.steps.getOrNull(current.progress.stepIndex)?.leg ?: 0
                 val routes = api.navigationRoutes(
-                    from = fix.point,
-                    to = current.destination.point,
+                    stops = listOf(fix.point) + guidanceStops.drop(leg) + current.destination.point,
                     mode = current.mode,
                     heading = fix.bearing,
                 )
@@ -582,34 +962,60 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         spokenPrompt = null
     }
 
-    private fun planTrip(next: Directions) {
+    private fun planTrip(next: Directions, refreshTimes: Boolean) {
         routeJob?.cancel()
         val from = when (val origin = next.origin) {
             Origin.MyLocation -> currentLocation()
             is Origin.Chosen -> origin.place.point
         }
         if (from == null) {
-            directions = next.copy(journeys = emptyList(), loading = false, error = "Choose a starting point, or turn on location.")
+            directions = next.copy(journeys = emptyList(), loading = false, focus = null, error = "Choose a starting point, or turn on location.")
             return
         }
+        val points = listOf(from) + next.stops.map { it.point } + next.destination.point
         val transit = next.mode == TravelMode.TRANSIT
         val service = if (transit) Service.TRANSIT else Service.ROUTING
-        if (region.coverageAt(from, service) == null || region.coverageAt(next.destination.point, service) == null) {
+        if (points.any { region.coverageAt(it, service) == null }) {
             val what = if (transit) "Transit directions" else "Directions"
-            directions = next.copy(journeys = emptyList(), loading = false,
+            directions = next.copy(journeys = emptyList(), loading = false, focus = null,
                 error = "$what work within ${region.coverageNames(service)} for now.")
             return
         }
-        directions = next.copy(journeys = emptyList(), selected = 0, loading = true, error = null)
+        val stops = listOf(TripStop.at(next.origin.label, from)) +
+            next.stops.map { TripStop.at(it.name, it.point) } +
+            TripStop.at(next.destination.name, next.destination.point)
+        directions = next.copy(
+            journeys = emptyList(), selected = 0, loading = true, error = null, focus = null,
+            modeTimes = if (refreshTimes) emptyMap() else next.modeTimes,
+        )
         routeJob = viewModelScope.launch {
             try {
-                val journeys = api.plan(from, next.destination.point, next.mode)
-                directions = directions?.copy(journeys = journeys, loading = false,
-                    error = if (journeys.isEmpty()) "No ${next.mode.label.lowercase()} routes found." else null)
+                val journeys = api.planTrip(stops, next.mode, next.timing, next.options)
+                val best = journeys.minOfOrNull { it.duration }
+                directions = directions?.let { trip ->
+                    trip.copy(
+                        journeys = journeys, loading = false,
+                        error = if (journeys.isEmpty()) "No ${next.mode.label.lowercase()} routes found." else null,
+                        modeTimes = if (best != null) trip.modeTimes + (next.mode to best) else trip.modeTimes,
+                    )
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: WaylineException) {
                 directions = directions?.copy(loading = false, error = error.message)
+            }
+            if (!refreshTimes) return@launch
+            // The other modes' quickest times, for the mode tabs.
+            for (mode in TravelMode.entries) {
+                if (mode == next.mode || (mode == TravelMode.TRANSIT && stops.size > 2)) continue
+                val best = try {
+                    api.planTrip(stops, mode, next.timing, next.options).minOfOrNull { it.duration }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: WaylineException) {
+                    null
+                } ?: continue
+                directions = directions?.let { it.copy(modeTimes = it.modeTimes + (mode to best)) }
             }
         }
     }
