@@ -394,12 +394,21 @@ public struct GuidanceUpdate: Equatable, Sendable {
     public var spokenAnnouncement: String?
     public var shouldReroute: Bool
     public var offRouteStrikes: Int
+    /// Whether this fix is close enough to the route to say how far along it is.
+    public var onRoute: Bool
 
-    public init(progress: NavProgress, spokenAnnouncement: String? = nil, shouldReroute: Bool = false, offRouteStrikes: Int = 0) {
+    public init(
+        progress: NavProgress,
+        spokenAnnouncement: String? = nil,
+        shouldReroute: Bool = false,
+        offRouteStrikes: Int = 0,
+        onRoute: Bool = true
+    ) {
         self.progress = progress
         self.spokenAnnouncement = spokenAnnouncement
         self.shouldReroute = shouldReroute
         self.offRouteStrikes = offRouteStrikes
+        self.onRoute = onRoute
     }
 }
 
@@ -427,6 +436,8 @@ public struct GuidanceState: Equatable, Sendable {
     public var lastAnnouncement: String?
     /// Lanes, the speed limit and the speed. Only while driving.
     public var drive: DriveStatus?
+    /// Legs of this route already driven, so a new route only goes to the stops still ahead.
+    public var legsDone = 0
 
     public var arrived: Bool { progress.arrived }
 
@@ -747,6 +758,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
     private var mode: TravelMode = .car
     private var previousAlong: Double = 0
     private var offRouteStrikes: Int = 0
+    private var arrived = false
     private let voiceQueue = VoiceQueue()
     private let laneVoice = LaneVoice()
 
@@ -757,6 +769,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
         currentTrip = NavigationCore.createTrip(route)
         previousAlong = 0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
         laneVoice.clear()
     }
@@ -765,6 +778,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
         currentTrip = NavigationCore.createTrip(route)
         previousAlong = 0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
         laneVoice.clear()
     }
@@ -772,27 +786,35 @@ public final class WaylineNavigationEngine: NavigationEngine {
     public func update(fix: LocationFix) -> GuidanceUpdate? {
         guard let trip = currentTrip else { return nil }
         let position = NavigationCore.locate(trip: trip, point: fix.point, previousAlong: previousAlong)
-        let progress = NavigationCore.progressAt(trip: trip, position: position)
-        previousAlong = max(previousAlong, position.along)
+        let threshold = NavigationCore.offRouteThresholdFor(mode: mode)
+        let onRoute = position.offRoute <= threshold + min(fix.accuracy, 60)
+        var progress = NavigationCore.progressAt(trip: trip, position: position)
+        // Beside the route, the nearest point on it says nothing about how far the trip has come.
+        if onRoute {
+            previousAlong = max(previousAlong, position.along)
+            arrived = arrived || progress.arrived
+        }
+        progress.arrived = arrived
         let check: OffRouteCheck
-        if progress.arrived {
+        if arrived {
             check = OffRouteCheck(offRoute: false, strikes: 0)
         } else {
             check = NavigationCore.offRouteCheck(
                 previous: offRouteStrikes,
                 offRouteMetres: position.offRoute,
                 accuracy: fix.accuracy,
-                threshold: NavigationCore.offRouteThresholdFor(mode: mode)
+                threshold: threshold
             )
         }
         offRouteStrikes = check.strikes
-        let due = check.offRoute ? nil : voiceQueue.due(trip: trip, stepIndex: progress.stepIndex, distanceToManeuver: progress.distanceToManeuver)
+        let due = onRoute ? voiceQueue.due(trip: trip, stepIndex: progress.stepIndex, distanceToManeuver: progress.distanceToManeuver) : nil
         let voice = due.map { mode == .car ? laneVoice.words(trip: trip, stepIndex: progress.stepIndex, due: $0) : $0.announcement }
         return GuidanceUpdate(
             progress: progress,
             spokenAnnouncement: voice,
             shouldReroute: check.offRoute,
-            offRouteStrikes: check.strikes
+            offRouteStrikes: check.strikes,
+            onRoute: onRoute
         )
     }
 
@@ -800,6 +822,7 @@ public final class WaylineNavigationEngine: NavigationEngine {
         currentTrip = nil
         previousAlong = 0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
         laneVoice.clear()
     }
@@ -809,6 +832,8 @@ public final class WaylineNavigationEngine: NavigationEngine {
 public final class GuidanceSession {
     private let engine: NavigationEngine
     public private(set) var state: GuidanceState?
+    private var lastRerouteMs: Int64?
+    private static let rerouteWaitMs: Int64 = 8_000
 
     public init(engine: NavigationEngine = WaylineNavigationEngine()) {
         self.engine = engine
@@ -817,6 +842,7 @@ public final class GuidanceSession {
     @discardableResult
     public func start(route: OsrmRoute, destination: Place, mode: TravelMode, sound: GuidanceSound = .all) -> GuidanceState {
         engine.start(route: route, mode: mode)
+        lastRerouteMs = nil
         let trip = engine.currentTrip ?? NavigationCore.createTrip(route)
         let initialPosition = trip.points.first.map { NavigationCore.locate(trip: trip, point: $0, previousAlong: 0) }
             ?? NavPosition(along: 0, offRoute: 0, stepIndex: 0, snapped: destination.point, bearing: 0)
@@ -841,7 +867,14 @@ public final class GuidanceSession {
     public func onLocation(_ fix: LocationFix) -> (state: GuidanceState, spokenAnnouncement: String?)? {
         guard var current = state, let update = engine.update(fix: fix) else { return nil }
         let spoken = current.sound == .all ? update.spokenAnnouncement : nil
-        let shouldReroute = update.shouldReroute && !current.rerouting
+        // Without a wait, a failed reroute would ask the server again with every fix. The web app waits as long.
+        let waited = lastRerouteMs.map { fix.timestampMs - $0 >= Self.rerouteWaitMs } ?? true
+        let shouldReroute = update.shouldReroute && !current.rerouting && waited
+        if shouldReroute { lastRerouteMs = fix.timestampMs }
+        let steps = current.trip.steps
+        if update.onRoute, steps.indices.contains(update.progress.stepIndex) {
+            current.legsDone = max(current.legsDone, steps[update.progress.stepIndex].leg)
+        }
         current.progress = update.progress
         current.rerouting = current.rerouting || shouldReroute
         current.offRouteStrikes = update.offRouteStrikes
@@ -849,9 +882,8 @@ public final class GuidanceSession {
             current.lastAnnouncement = announcement
         }
         if current.mode == .car, !update.progress.arrived {
-            let near = NavigationCore.offRouteThresholdFor(mode: current.mode) + min(fix.accuracy, 60)
             current.drive = DriveGuidance.status(
-                trip: current.trip, progress: update.progress, metresPerSecond: fix.speed, onRoute: update.progress.offRoute <= near
+                trip: current.trip, progress: update.progress, metresPerSecond: fix.speed, onRoute: update.onRoute
             )
         } else {
             current.drive = nil
@@ -871,6 +903,7 @@ public final class GuidanceSession {
         current.progress = NavigationCore.progressAt(trip: trip, position: initialPosition)
         current.rerouting = false
         current.offRouteStrikes = 0
+        current.legsDone = 0
         state = current
         return current
     }

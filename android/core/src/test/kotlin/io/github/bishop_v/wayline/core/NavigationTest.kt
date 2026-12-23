@@ -194,6 +194,79 @@ class NavigationTest {
         assertTrue(arrived.first.arrived)
     }
 
+    /** Straight north through one stop, about 111 m to the stop and as far again to the end. */
+    private fun routeWithAStop(): OsrmRoute {
+        fun leg(from: LonLat, to: LonLat) = OsrmLeg(
+            steps = listOf(
+                OsrmStep(
+                    geometry = Polyline.encode(listOf(from, to)),
+                    maneuver = OsrmManeuver(type = "depart", modifier = "straight", location = listOf(from.lon, from.lat)),
+                    name = "Mill Ln",
+                    distance = 111.0,
+                    duration = 12.0,
+                    voiceInstructions = listOf(OsrmVoiceInstruction(distanceAlongGeometry = 111.0, announcement = "Continue on Mill Ln")),
+                ),
+            ),
+            distance = 111.0,
+            duration = 12.0,
+        )
+        val stop = LonLat(10.0, 45.001)
+        return OsrmRoute(distance = 222.0, duration = 24.0, legs = listOf(leg(LonLat(10.0, 45.0), stop), leg(stop, LonLat(10.0, 45.002))))
+    }
+
+    @Test
+    fun triesAnotherRouteAfterAWaitAndOnlyCountsStopsReallyPassed() {
+        val session = GuidanceSession()
+        session.start(routeWithAStop(), destination, TravelMode.CAR)
+
+        // A street beside the second leg: nothing is said, and the stop still lies ahead.
+        val beside = session.onLocation(LocationFix(LonLat(9.995, 45.0015), accuracy = 5.0, timestampMs = 1_000))!!
+        assertNull(beside.second)
+        assertEquals(0, beside.first.legsDone)
+
+        val passed = session.onLocation(LocationFix(LonLat(10.0, 45.0013), accuracy = 5.0, timestampMs = 2_000))!!
+        assertEquals("Continue on Mill Ln", passed.second)
+        assertEquals(1, passed.first.legsDone)
+
+        fun wrongTurn(timestampMs: Long) =
+            session.onLocation(LocationFix(LonLat(9.995, 45.0015), accuracy = 5.0, timestampMs = timestampMs))!!.first
+        assertFalse(wrongTurn(3_000).rerouting)
+        assertFalse(wrongTurn(4_000).rerouting)
+        assertTrue(wrongTurn(5_000).rerouting)
+        session.onRerouteFailed()
+        assertFalse(wrongTurn(6_000).rerouting, "Asked again straight after a failure")
+        assertFalse(wrongTurn(12_000).rerouting)
+        val again = wrongTurn(13_000)
+        assertTrue(again.rerouting)
+        assertEquals(1, again.legsDone)
+        assertEquals(0, session.onRerouted(reroutedRoute())!!.legsDone)
+    }
+
+    @Test
+    fun arrivesOnlyOnTheRouteAndStaysArrived() {
+        val session = GuidanceSession()
+        session.start(routeWithAStop(), destination, TravelMode.CAR)
+        assertFalse(session.onLocation(LocationFix(LonLat(9.995, 45.002), accuracy = 5.0))!!.first.arrived)
+        assertTrue(session.onLocation(LocationFix(LonLat(10.0, 45.002), accuracy = 5.0))!!.first.arrived)
+        // Walking on from the car doesn't bring the trip back.
+        repeat(4) {
+            val away = session.onLocation(LocationFix(LonLat(9.995, 45.001), accuracy = 5.0))!!
+            assertTrue(away.first.arrived)
+            assertFalse(away.first.rerouting)
+        }
+    }
+
+    @Test
+    fun aSourceOfLocationReplacesItselfButNotAMorePreciseOne() {
+        fun replaces(same: Boolean, accuracy: Double, gapMs: Long, navigating: Boolean = true) =
+            NavigationCore.replacesFix(same, accuracy, currentAccuracy = 5.0, gapMs = gapMs, navigating = navigating)
+        assertTrue(replaces(same = true, accuracy = 12.0, gapMs = 1_000))
+        assertFalse(replaces(same = false, accuracy = 40.0, gapMs = 1_000))
+        assertTrue(replaces(same = false, accuracy = 4.0, gapMs = 1_000))
+        assertTrue(replaces(same = false, accuracy = 40.0, gapMs = 6_000))
+        assertFalse(replaces(same = false, accuracy = 40.0, gapMs = 6_000, navigating = false))
+    }
+
     @Test
     fun soundAndOverviewButtonsBehaveProperly() {
         val session = GuidanceSession()

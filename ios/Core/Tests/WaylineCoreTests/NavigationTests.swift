@@ -183,6 +183,69 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(arrived.state.arrived)
     }
 
+    /// Straight north through one stop, about 111 m to the stop and as far again to the end.
+    private func routeWithAStop() -> OsrmRoute {
+        func leg(_ from: LonLat, _ to: LonLat) -> OsrmLeg {
+            OsrmLeg(
+                steps: [
+                    OsrmStep(
+                        geometry: Polyline.encode([from, to]),
+                        maneuver: OsrmManeuver(type: "depart", modifier: "straight", location: [from.lon, from.lat]),
+                        name: "Mill Ln",
+                        distance: 111,
+                        duration: 12,
+                        voiceInstructions: [OsrmVoiceInstruction(distanceAlongGeometry: 111, announcement: "Continue on Mill Ln")]
+                    ),
+                ],
+                distance: 111,
+                duration: 12
+            )
+        }
+        let stop = LonLat(10.0, 45.001)
+        return OsrmRoute(distance: 222, duration: 24, legs: [leg(LonLat(10.0, 45.0), stop), leg(stop, LonLat(10.0, 45.002))])
+    }
+
+    func testTriesAnotherRouteAfterAWaitAndOnlyCountsStopsReallyPassed() {
+        let session = GuidanceSession()
+        session.start(route: routeWithAStop(), destination: destination, mode: .car)
+
+        // A street beside the second leg: nothing is said, and the stop still lies ahead.
+        let beside = session.onLocation(LocationFix(point: LonLat(9.995, 45.0015), accuracy: 5, timestampMs: 1_000))!
+        XCTAssertNil(beside.spokenAnnouncement)
+        XCTAssertEqual(0, beside.state.legsDone)
+
+        let passed = session.onLocation(LocationFix(point: LonLat(10.0, 45.0013), accuracy: 5, timestampMs: 2_000))!
+        XCTAssertEqual("Continue on Mill Ln", passed.spokenAnnouncement)
+        XCTAssertEqual(1, passed.state.legsDone)
+
+        func wrongTurn(_ timestampMs: Int64) -> GuidanceState {
+            session.onLocation(LocationFix(point: LonLat(9.995, 45.0015), accuracy: 5, timestampMs: timestampMs))!.state
+        }
+        XCTAssertFalse(wrongTurn(3_000).rerouting)
+        XCTAssertFalse(wrongTurn(4_000).rerouting)
+        XCTAssertTrue(wrongTurn(5_000).rerouting)
+        session.onRerouteFailed()
+        XCTAssertFalse(wrongTurn(6_000).rerouting, "Asked again straight after a failure")
+        XCTAssertFalse(wrongTurn(12_000).rerouting)
+        let again = wrongTurn(13_000)
+        XCTAssertTrue(again.rerouting)
+        XCTAssertEqual(1, again.legsDone)
+        XCTAssertEqual(0, session.onRerouted(reroutedRoute())!.legsDone)
+    }
+
+    func testArrivesOnlyOnTheRouteAndStaysArrived() {
+        let session = GuidanceSession()
+        session.start(route: routeWithAStop(), destination: destination, mode: .car)
+        XCTAssertFalse(session.onLocation(LocationFix(point: LonLat(9.995, 45.002), accuracy: 5))!.state.arrived)
+        XCTAssertTrue(session.onLocation(LocationFix(point: LonLat(10.0, 45.002), accuracy: 5))!.state.arrived)
+        // Walking on from the car doesn't bring the trip back.
+        for _ in 0..<4 {
+            let away = session.onLocation(LocationFix(point: LonLat(9.995, 45.001), accuracy: 5))!
+            XCTAssertTrue(away.state.arrived)
+            XCTAssertFalse(away.state.rerouting)
+        }
+    }
+
     func testSoundAndOverviewButtonsBehaveProperly() {
         let session = GuidanceSession()
         let start = session.start(route: recordedRoute(), destination: destination, mode: .walk)

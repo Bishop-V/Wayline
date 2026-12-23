@@ -1,15 +1,41 @@
 import Foundation
 
+/// What a downloaded map holds: places to search, and which files of the map's fonts its names are written with.
+public struct ExtractedPlaces: Sendable {
+    public let places: [Place]
+    /// The first code point of each block of 256 that the names use.
+    public let glyphRanges: Set<Int>
+    /// Whether some names need the separate Devanagari font.
+    public let devanagari: Bool
+}
+
+/// The code points that a map's names use, kept while its tiles are read.
+struct NameLetters {
+    var ranges = Set<Int>()
+    var devanagari = false
+
+    mutating func add(_ text: String) {
+        // The map draws nothing beyond this, so there are no font files for it either.
+        for scalar in text.unicodeScalars where scalar.value <= 0xFFFF { ranges.insert(Int(scalar.value) & ~0xFF) }
+    }
+}
+
 /// Extracts searchable point places (`pois` and `places` vector tile layers) from a local PMTiles archive
 /// so offline place search works in any city without any server-side files or `config/region.json`.
 public enum MvtPlaceExtractor {
     private static let targetLayers: Set<String> = ["pois", "places"]
 
-    public static func extractFromArchive(fileURL: URL, bounds: Bounds) -> [Place] {
-        var seen: [String: (zoom: Int, place: Place)] = [:]
-        var orderedKeys: [String] = []
+    public static func extractFromArchive(fileURL: URL, bounds: Bounds) throws -> [Place] {
+        try readArchive(fileURL: fileURL, bounds: bounds).places
+    }
 
-        try? PmTiles.forEachTile(fileURL: fileURL) { z, x, y, rawBytes, compression in
+    public static func readArchive(fileURL: URL, bounds: Bounds) throws -> ExtractedPlaces {
+        // A place is in the tiles of many zooms, a little further off its spot in each wider one. Keep the closest.
+        var best: [String: (zoom: Int, place: Place)] = [:]
+        var orderedKeys: [String] = []
+        var letters = NameLetters()
+
+        try PmTiles.forEachTile(fileURL: fileURL) { z, x, y, rawBytes, compression in
             let tileBytes: Data
             if compression == pmTilesCompressionGzip {
                 guard let decoded = try? PmTiles.decompress(rawBytes, compression: pmTilesCompressionGzip) else { return }
@@ -19,25 +45,44 @@ public enum MvtPlaceExtractor {
             } else {
                 return
             }
-            for place in decodeTile(tileBytes, z: z, tileX: x, tileY: y) {
-                guard bounds.contains(place.point) else { continue }
-                let latBucket = Int64((place.point.lat * 2000.0).rounded())
-                let lonBucket = Int64((place.point.lon * 2000.0).rounded())
-                let dedupeKey = "\(place.name.lowercased())|\(latBucket)|\(lonBucket)"
-                if let prev = seen[dedupeKey] {
-                    if z >= prev.zoom {
-                        seen[dedupeKey] = (z, place)
-                    }
+            for place in decodeTile(tileBytes, z: z, tileX: x, tileY: y, letters: &letters) {
+                let key = "\(place.id)|\(place.name)"
+                if let known = best[key] {
+                    if z >= known.zoom { best[key] = (z, place) }
                 } else {
-                    seen[dedupeKey] = (z, place)
-                    orderedKeys.append(dedupeKey)
+                    best[key] = (z, place)
+                    orderedKeys.append(key)
                 }
             }
         }
-        return orderedKeys.compactMap { seen[$0]?.place }
+        // Two features can still be the same place, such as a park's point and its entrance sign.
+        var seen = Set<String>()
+        var ids = Set<String>()
+        var places: [Place] = []
+        let closestFirst = orderedKeys.enumerated().sorted { a, b in
+            let (zoomA, zoomB) = (best[a.element]?.zoom ?? 0, best[b.element]?.zoom ?? 0)
+            return zoomA != zoomB ? zoomA > zoomB : a.offset < b.offset
+        }
+        for (_, key) in closestFirst {
+            guard var place = best[key]?.place, bounds.contains(place.point) else { continue }
+            let latBucket = Int64((place.point.lat * 2000.0).rounded())
+            let lonBucket = Int64((place.point.lon * 2000.0).rounded())
+            guard seen.insert("\(place.name.lowercased())|\(latBucket)|\(lonBucket)").inserted else { continue }
+            // Lists on screen need every id to be different, whatever the archive numbers its features by.
+            if !ids.insert(place.id).inserted {
+                place.id = "\(place.id):\(place.name):\(place.point.toLatLonParam())"
+            }
+            places.append(place)
+        }
+        return ExtractedPlaces(places: places, glyphRanges: letters.ranges, devanagari: letters.devanagari)
     }
 
     public static func decodeTile(_ tileData: Data, z: Int, tileX: Int64, tileY: Int64) -> [Place] {
+        var letters = NameLetters()
+        return decodeTile(tileData, z: z, tileX: tileX, tileY: tileY, letters: &letters)
+    }
+
+    private static func decodeTile(_ tileData: Data, z: Int, tileX: Int64, tileY: Int64, letters: inout NameLetters) -> [Place] {
         let bytes = [UInt8](tileData)
         var out: [Place] = []
         var tileReader = ProtoReader(bytes: bytes, start: 0, end: bytes.count)
@@ -47,7 +92,7 @@ public enum MvtPlaceExtractor {
             let wire = tag & 0x7
             if field == 3 && wire == 2 {
                 let (s, e) = tileReader.readBytesSlice()
-                parseLayer(bytes: bytes, start: s, end: e, z: z, tileX: tileX, tileY: tileY, out: &out)
+                parseLayer(bytes: bytes, start: s, end: e, z: z, tileX: tileX, tileY: tileY, out: &out, letters: &letters)
             } else {
                 tileReader.skipField(wire)
             }
@@ -62,7 +107,8 @@ public enum MvtPlaceExtractor {
         z: Int,
         tileX: Int64,
         tileY: Int64,
-        out: inout [Place]
+        out: inout [Place],
+        letters: inout NameLetters
     ) {
         var name = ""
         var extent = 4096
@@ -86,12 +132,14 @@ public enum MvtPlaceExtractor {
                 let (vs, ve) = r.readBytesSlice()
                 values.append(parseValue(bytes: bytes, start: vs, end: ve))
             case (5, 0):
-                extent = max(1, Int(r.readVarint()))
+                extent = max(1, r.readInt())
             default:
                 r.skipField(wire)
             }
         }
 
+        for case let value? in values { letters.add(value) }
+        if keys.contains(where: { $0.hasPrefix("pgf:") }) { letters.devanagari = true }
         guard targetLayers.contains(name), !rawFeatures.isEmpty else { return }
 
         for (fStart, fEnd) in rawFeatures {
@@ -163,13 +211,13 @@ public enum MvtPlaceExtractor {
             case (2, 2):
                 r.readPackedVarints(into: &tags)
             case (2, 0):
-                tags.append(Int(r.readVarint()))
+                tags.append(r.readInt())
             case (3, 0):
-                geomType = Int(r.readVarint())
+                geomType = r.readInt()
             case (4, 2):
                 r.readPackedVarints(into: &geom)
             case (4, 0):
-                geom.append(Int(r.readVarint()))
+                geom.append(r.readInt())
             default:
                 r.skipField(wire)
             }
@@ -239,7 +287,12 @@ public enum MvtPlaceExtractor {
 
         mutating func readTag() -> Int? {
             guard pos < end else { return nil }
-            return Int(readVarint())
+            return readInt()
+        }
+
+        /// A number that a broken tile can't make too large: Swift stops the app on one that doesn't fit.
+        mutating func readInt() -> Int {
+            Int(UInt32(truncatingIfNeeded: readVarint()))
         }
 
         mutating func readVarint() -> UInt64 {
@@ -257,7 +310,7 @@ public enum MvtPlaceExtractor {
         }
 
         mutating func readBytesSlice() -> (Int, Int) {
-            let len = max(0, Int(readVarint()))
+            let len = readInt()
             let start = pos
             let sliceEnd = min(end, start + len)
             pos = sliceEnd
@@ -273,7 +326,7 @@ public enum MvtPlaceExtractor {
             let (s, e) = readBytesSlice()
             var sub = ProtoReader(bytes: bytes, start: s, end: e)
             while sub.hasNext {
-                target.append(Int(sub.readVarint()))
+                target.append(sub.readInt())
             }
         }
 
@@ -284,7 +337,7 @@ public enum MvtPlaceExtractor {
             case 1:
                 pos = min(end, pos + 8)
             case 2:
-                let len = max(0, Int(readVarint()))
+                let len = readInt()
                 pos = min(end, pos + len)
             case 5:
                 pos = min(end, pos + 4)

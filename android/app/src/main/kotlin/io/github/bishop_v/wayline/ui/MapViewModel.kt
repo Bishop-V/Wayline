@@ -93,6 +93,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The stops on the way for the trip being guided, so a reroute still goes through the ones not reached yet. */
     private var guidanceStops: List<LonLat> = emptyList()
+    private var guidanceOptions = TripOptions()
+    private var rerouteAnnounced = false
 
     var homeState by mutableStateOf(HomeNavigationState())
         private set
@@ -127,9 +129,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var guidanceLoading by mutableStateOf(false)
         private set
-    var spokenPrompt by mutableStateOf<Pair<Long, String>?>(null)
-        private set
-    private var spokenSeq = 0L
+
+    /** Says a direction aloud. Called directly, since the screen's own updates stop while the phone is locked. */
+    var onSpeak: ((String) -> Unit)? = null
     var message by mutableStateOf<String?>(null)
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
@@ -220,6 +222,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var nearbyJob: Job? = null
     private var offlineEstimateJob: Job? = null
     private var offlineDownloadJob: Job? = null
+    private var offlineDownloadRun = 0
 
     private fun syncHomeOverlays() {
         homeState = homeState.copy(
@@ -251,6 +254,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 isOnline = onlineNow
                 if (onlineNow && archiveUrl == null) {
                     archiveUrl = runCatching { api.mapArchiveUrl(region.config.archive) }.getOrNull()
+                    archiveUrl?.let { offlineManager.lastArchiveUrl = it }
                 }
             }
         }
@@ -258,28 +262,26 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private val styles = mutableMapOf<String, String>()
 
+    /** The middle of the map when it last came to rest, so the style can change as the map moves to another area. */
+    private var viewCenter by mutableStateOf<LonLat?>(null)
+
     /**
-     * Online style when connected, or local file:// PMTiles/fonts/sprites style for a downloaded area
-     * when offline (airplane mode).
+     * The online map, or the downloaded area in view when there's no connection. Where no area reaches, the online
+     * map stays, since the phone still holds the parts of it seen lately. Null while the online map is being found.
      */
     fun style(dark: Boolean): String? {
-        val online = isOnline && archiveUrl != null
-        if (online) {
-            val archive = archiveUrl!!
+        val center = viewCenter ?: cameraCenter()
+        val here = if (isOnline) emptyList() else offlineAreas.filter { center in it.bounds && offlineManager.archiveFile(it).exists() }
+        val area = here.firstOrNull { it.id == activeOfflineAreaId } ?: here.firstOrNull()
+        if (area == null) {
+            val archive = archiveUrl ?: offlineManager.lastArchiveUrl.takeIf { !isOnline } ?: return null
             return styles.getOrPut("online:$dark:$archive") {
                 val file = if (dark) "styles/dark.json" else "styles/light.json"
                 val json = app.assets.open(file).bufferedReader().use { it.readText() }
                 NativeStyle.resolve(json, BuildConfig.WAYLINE_SERVER, archive)
             }
         }
-        val focusPoint = selected?.point ?: cameraCenter()
-        val area = offlineAreas.firstOrNull { it.id == activeOfflineAreaId && focusPoint in it.bounds }
-            ?: offlineAreas.firstOrNull { focusPoint in it.bounds }
-            ?: offlineAreas.firstOrNull { it.id == activeOfflineAreaId }
-            ?: offlineAreas.firstOrNull()
-            ?: return null
         val archiveFile = offlineManager.archiveFile(area)
-        if (!archiveFile.exists()) return null
         return styles.getOrPut("offline:$dark:${area.id}") {
             val file = if (dark) "styles/dark.json" else "styles/light.json"
             val json = app.assets.open(file).bufferedReader().use { it.readText() }
@@ -349,11 +351,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         offlineDownloading = true
         offlineProgress = 0L to 1L
         offlineError = null
+        // A cancelled download takes a moment to stop, and mustn't then clear the state of the one after it.
+        val run = ++offlineDownloadRun
         offlineDownloadJob = viewModelScope.launch {
             try {
                 val url = archiveUrl ?: api.mapArchiveUrl(region.config.archive).also { archiveUrl = it }
                 val area = offlineManager.downloadArea(url, areaName, bounds) { done, total ->
-                    offlineProgress = done to total
+                    if (run == offlineDownloadRun) offlineProgress = done to total
                 }
                 offlineAreas = offlineManager.listAreas()
                 activeOfflineAreaId = area.id
@@ -363,13 +367,16 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: WaylineException) {
                 offlineError = error.message
             } finally {
-                offlineDownloading = false
-                offlineProgress = null
+                if (run == offlineDownloadRun) {
+                    offlineDownloading = false
+                    offlineProgress = null
+                }
             }
         }
     }
 
     fun cancelOfflineDownload() {
+        offlineDownloadRun++
         offlineDownloadJob?.cancel()
         offlineDownloading = false
         offlineProgress = null
@@ -494,6 +501,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     var cameraZoom: () -> Double = { 13.0 }
 
     fun onMapViewportChanged(center: LonLat, zoom: Double? = null) {
+        viewCenter = center
         if (searchResultPlaces.isEmpty() && !searchResultsLoading) {
             showSearchThisArea = false
             return
@@ -974,6 +982,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val route = api.navigationRoutes(listOf(here, place.point), TravelMode.CAR).first()
                 guidanceStops = emptyList()
+                guidanceOptions = TripOptions()
                 guidance = guidanceSession.start(route, place, TravelMode.CAR)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -1145,6 +1154,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         options = current.options,
                     ).first()
                 guidanceStops = current.stops.map { it.point }
+                guidanceOptions = current.options
                 guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -1162,7 +1172,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         guidanceLoading = false
         guidanceSession.stop()
         guidance = null
-        spokenPrompt = null
+        rerouteAnnounced = false
         syncHomeOverlays()
     }
 
@@ -1182,6 +1192,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val result = guidanceSession.onLocation(fix) ?: return
         guidance = result.first
         result.second?.let { speak(it) }
+        if (result.first.offRouteStrikes == 0) rerouteAnnounced = false
         if (result.first.rerouting && !wasRerouting) {
             rerouteGuidance(fix, result.first)
         }
@@ -1189,21 +1200,27 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun rerouteGuidance(fix: LocationFix, current: GuidanceState) {
         guidanceJob?.cancel()
-        speak("Rerouting", news = true)
+        // Later tries, after one that failed, are quiet.
+        val firstTry = !rerouteAnnounced
+        rerouteAnnounced = true
+        if (firstTry) speak("Rerouting", news = true)
         guidanceJob = viewModelScope.launch {
             try {
-                val leg = current.trip.steps.getOrNull(current.progress.stepIndex)?.leg ?: 0
+                val stopsAhead = guidanceStops.drop(current.legsDone)
                 val routes = api.navigationRoutes(
-                    stops = listOf(fix.point) + guidanceStops.drop(leg) + current.destination.point,
+                    stops = listOf(fix.point) + stopsAhead + current.destination.point,
                     mode = current.mode,
-                    heading = fix.bearing,
+                    // Standing still, a phone's heading is only noise.
+                    heading = fix.bearing.takeIf { (fix.speed ?: 0.0) > 1.0 },
+                    options = guidanceOptions,
                 )
+                guidanceStops = stopsAhead
                 guidance = guidanceSession.onRerouted(routes.first())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {
                 guidance = guidanceSession.onRerouteFailed()
-                message = error.message
+                if (firstTry) message = error.message
             }
         }
     }
@@ -1212,12 +1229,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private fun speak(text: String, news: Boolean = false) {
         val sound = guidance?.sound ?: GuidanceSound.ALL
         if (sound == GuidanceSound.MUTED || sound == GuidanceSound.ALERTS && !news) return
-        spokenSeq += 1
-        spokenPrompt = spokenSeq to text
-    }
-
-    fun clearSpokenPrompt() {
-        spokenPrompt = null
+        onSpeak?.invoke(text)
     }
 
     private fun planTrip(next: Directions, refreshTimes: Boolean) {

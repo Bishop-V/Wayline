@@ -186,6 +186,8 @@ data class GuidanceUpdate(
     val spokenAnnouncement: String? = null,
     val shouldReroute: Boolean = false,
     val offRouteStrikes: Int = 0,
+    /** Whether this fix is close enough to the route to say how far along it is. */
+    val onRoute: Boolean = true,
 )
 
 /**
@@ -214,6 +216,8 @@ data class GuidanceState(
     val lastAnnouncement: String? = null,
     /** Lanes, the speed limit and the speed. Only while driving. */
     val drive: DriveStatus? = null,
+    /** Legs of this route already driven, so a new route only goes to the stops still ahead. */
+    val legsDone: Int = 0,
 ) {
     val arrived: Boolean get() = progress.arrived
 
@@ -442,6 +446,15 @@ object NavigationCore {
         return OffRouteCheck(offRoute = strikes >= 3, strikes = strikes)
     }
 
+    /**
+     * Whether a new position should replace the current one, where a phone gives several sources of location.
+     * A source always replaces itself, or a slightly worse reading would freeze guidance through a turn. Another
+     * source only takes over when it's as precise, or when the current one has gone quiet, as in a tunnel.
+     * iOS joins its sources itself and doesn't need this.
+     */
+    fun replacesFix(sameSource: Boolean, accuracy: Double, currentAccuracy: Double, gapMs: Long, navigating: Boolean): Boolean =
+        sameSource || accuracy <= currentAccuracy || gapMs > if (navigating) 5_000 else 20_000
+
     /** Mode-specific off-route thresholds in metres, matching the web app. */
     fun offRouteThresholdFor(mode: TravelMode): Double = when (mode) {
         TravelMode.CAR -> 45.0
@@ -502,6 +515,7 @@ class WaylineNavigationEngine : NavigationEngine {
     private var mode: TravelMode = TravelMode.CAR
     private var previousAlong: Double = 0.0
     private var offRouteStrikes: Int = 0
+    private var arrived = false
     private val voiceQueue = VoiceQueue()
     private val laneVoice = LaneVoice()
 
@@ -510,6 +524,7 @@ class WaylineNavigationEngine : NavigationEngine {
         currentTrip = NavigationCore.createTrip(route)
         previousAlong = 0.0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
         laneVoice.clear()
     }
@@ -518,6 +533,7 @@ class WaylineNavigationEngine : NavigationEngine {
         currentTrip = NavigationCore.createTrip(route)
         previousAlong = 0.0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
         laneVoice.clear()
     }
@@ -525,20 +541,27 @@ class WaylineNavigationEngine : NavigationEngine {
     override fun update(fix: LocationFix): GuidanceUpdate? {
         val trip = currentTrip ?: return null
         val position = NavigationCore.locate(trip, fix.point, previousAlong)
-        val progress = NavigationCore.progressAt(trip, position)
-        previousAlong = max(previousAlong, position.along)
-        val check = if (progress.arrived) {
+        val threshold = NavigationCore.offRouteThresholdFor(mode)
+        val onRoute = position.offRoute <= threshold + min(fix.accuracy, 60.0)
+        val nearest = NavigationCore.progressAt(trip, position)
+        // Beside the route, the nearest point on it says nothing about how far the trip has come.
+        if (onRoute) {
+            previousAlong = max(previousAlong, position.along)
+            arrived = arrived || nearest.arrived
+        }
+        val progress = nearest.copy(arrived = arrived)
+        val check = if (arrived) {
             OffRouteCheck(offRoute = false, strikes = 0)
         } else {
             NavigationCore.offRouteCheck(
                 previous = offRouteStrikes,
                 offRouteMetres = position.offRoute,
                 accuracy = fix.accuracy,
-                threshold = NavigationCore.offRouteThresholdFor(mode),
+                threshold = threshold,
             )
         }
         offRouteStrikes = check.strikes
-        val voice = if (!check.offRoute) {
+        val voice = if (onRoute) {
             voiceQueue.due(trip, progress.stepIndex, progress.distanceToManeuver)?.let {
                 if (mode == TravelMode.CAR) laneVoice.words(trip, progress.stepIndex, it) else it.announcement
             }
@@ -550,6 +573,7 @@ class WaylineNavigationEngine : NavigationEngine {
             spokenAnnouncement = voice,
             shouldReroute = check.offRoute,
             offRouteStrikes = check.strikes,
+            onRoute = onRoute,
         )
     }
 
@@ -557,6 +581,7 @@ class WaylineNavigationEngine : NavigationEngine {
         currentTrip = null
         previousAlong = 0.0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
         laneVoice.clear()
     }
@@ -568,9 +593,11 @@ class GuidanceSession(
 ) {
     var state: GuidanceState? = null
         private set
+    private var lastRerouteMs: Long? = null
 
     fun start(route: OsrmRoute, destination: Place, mode: TravelMode, sound: GuidanceSound = GuidanceSound.ALL): GuidanceState {
         engine.start(route, mode)
+        lastRerouteMs = null
         val trip = engine.currentTrip ?: NavigationCore.createTrip(route)
         val initialPosition = trip.points.firstOrNull()?.let { NavigationCore.locate(trip, it, 0.0) }
             ?: NavPosition(0.0, 0.0, 0, destination.point, 0.0)
@@ -596,15 +623,19 @@ class GuidanceSession(
         val current = state ?: return null
         val update = engine.update(fix) ?: return null
         val spoken = if (current.sound == GuidanceSound.ALL) update.spokenAnnouncement else null
-        val shouldReroute = update.shouldReroute && !current.rerouting
+        // Without a wait, a failed reroute would ask the server again with every fix. The web app waits as long.
+        val waited = lastRerouteMs?.let { fix.timestampMs - it >= REROUTE_WAIT_MS } ?: true
+        val shouldReroute = update.shouldReroute && !current.rerouting && waited
+        if (shouldReroute) lastRerouteMs = fix.timestampMs
+        val leg = current.trip.steps.getOrNull(update.progress.stepIndex)?.leg ?: 0
         val next = current.copy(
             progress = update.progress,
             rerouting = current.rerouting || shouldReroute,
             offRouteStrikes = update.offRouteStrikes,
             lastAnnouncement = update.spokenAnnouncement ?: current.lastAnnouncement,
+            legsDone = if (update.onRoute) max(current.legsDone, leg) else current.legsDone,
             drive = if (current.mode == TravelMode.CAR && !update.progress.arrived) {
-                val near = NavigationCore.offRouteThresholdFor(current.mode) + min(fix.accuracy, 60.0)
-                DriveGuidance.status(current.trip, update.progress, fix.speed, onRoute = update.progress.offRoute <= near)
+                DriveGuidance.status(current.trip, update.progress, fix.speed, onRoute = update.onRoute)
             } else {
                 null
             },
@@ -625,6 +656,7 @@ class GuidanceSession(
             progress = progress,
             rerouting = false,
             offRouteStrikes = 0,
+            legsDone = 0,
         )
         state = next
         return next
@@ -655,5 +687,9 @@ class GuidanceSession(
     fun stop() {
         engine.reset()
         state = null
+    }
+
+    private companion object {
+        const val REROUTE_WAIT_MS = 8_000L
     }
 }

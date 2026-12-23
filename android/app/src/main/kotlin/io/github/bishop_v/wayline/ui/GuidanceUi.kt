@@ -1,6 +1,7 @@
 package io.github.bishop_v.wayline.ui
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -229,7 +230,14 @@ class VoiceAnnouncer(context: Context) {
     private var tts: TextToSpeech? = TextToSpeech(context.applicationContext) { status ->
         if (status == TextToSpeech.SUCCESS) {
             ready = true
-            tts?.language = Locale.getDefault()
+            // The directions are in English, so another language's voice would misread them.
+            tts?.language = Locale.getDefault().takeIf { it.language == "en" } ?: Locale.US
+            tts?.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
         }
     }
 

@@ -6,15 +6,21 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Added
+
+- `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
+
+## 0.5.0 - 2026-12-23
+
 ### Upgrade steps
 
+- **On NixOS**, [moving to 0.5.0](../docs/migration.md#moving-to-050-on-nixos) does the transit and live steps below in one switch, then runs `wayline data sync`. Every host needs that sync for the new house numbers, search order and rail lines file. The house numbers haven't been tried on a whole country's extract yet, so the first sync may take longer than usual.
 - **Switch the `transit` module on if your site offers transit.** The web app now asks this server for transit trips and departure boards, where it used to ask MOTIS, and the Node Transitous gateway is gone. [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the steps.
 - **Move the live feeds into `[modules.live]` if your site shows live vehicles or service alerts.** The Node poller (`npm run transit:vehicles`) and its `/api/vehicles` and `/api/transit-alerts` routes are gone, and the web app asks this server. [Live vehicles and alerts in the Rust server](../docs/migration.md#live-vehicles-and-alerts-in-the-rust-server) has the steps.
 - The accounts database moves to schema version 6 at the next start, which adds a `device` column to the sessions table and the `sync_keys` and `sync_items` tables. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.
 
 ### Added
 
-- `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
 - `wayline data sync` works out house numbers that OpenStreetMap leaves out between the houses it has, along `addr:interpolation` lines and in short gaps on evenly numbered streets, so address search and `GET /api/wayline/v1/reverse` find them. They are marked `estimated`, and the web app calls them an approximate location. The `addresses`, `search-index` and `place-store` stages run again at the next `wayline data sync`; the first reads the extract up to two more times ([#334](https://github.com/Bishop-V/Wayline/pull/334)).
 - `POST /api/wayline/v1/places/{id}/refresh` reads one place again from OpenStreetMap, so an edit made in Wayline shows on the place page straight away instead of after the next `wayline data sync`. The server keeps what it read in memory, for 14 days or until a data build has a later edit. A visitor can refresh 20 places a minute. `osm_api` in `[modules.places]` names another OpenStreetMap server ([#326](https://github.com/Bishop-V/Wayline/pull/326)).
 - Phones and other apps can sign in with a device token instead of a cookie. A sign-in to `POST /api/wayline/v1/account/sessions` or `POST /api/wayline/v1/account/osm` with a `device_name` answers with a `device_token`, shown once, which the app sends as `Authorization: Bearer`. The server keeps only its hash and the device's name. `GET /api/wayline/v1/account/devices` lists an account's devices, and `DELETE /api/wayline/v1/account/devices/{id}` signs one out at once. A token lasts a year without use, and a password change signs out every other device.

@@ -6,6 +6,15 @@ import kotlin.test.assertTrue
 
 class MvtPlaceExtractorTest {
     @Test
+    fun aBrokenTileDoesNotStopTheApp() {
+        // A layer that says it is longer than any number of bytes, and one cut off halfway.
+        val huge = byteArrayOf(0x1A, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0x01, 0x0A)
+        assertTrue(MvtPlaceExtractor.decodeTile(huge, z = 10, tileX = 1L, tileY = 1L).isEmpty())
+        val good = MvtPlaceExtractor.encodeSinglePointTile(layerName = "pois", name = "Cafe", kind = "cafe", px = 1, py = 1)
+        for (length in good.indices) MvtPlaceExtractor.decodeTile(good.copyOf(length), z = 10, tileX = 1L, tileY = 1L)
+    }
+
+    @Test
     fun decodesPoiAndPlacePointsWithAccurateCoordinates() {
         val rawTile = MvtPlaceExtractor.encodeSinglePointTile(
             layerName = "pois",
