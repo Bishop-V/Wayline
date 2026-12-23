@@ -12,7 +12,7 @@ This runbook takes a server that runs the Calgary pilot as it was at commit `d8a
 | Place contributions ([#3](https://github.com/Bishop-V/Wayline/pull/3) and later) | A rebuilt place catalog. The OpenStreetMap app is already registered. | [contributions](contributions.md) |
 | Commons photos ([#4](https://github.com/Bishop-V/Wayline/pull/4)) | A Wikimedia OAuth app and a Caddy route for its sign-in. | [place photos](commons-photos.md) |
 | Traffic lights and parking | `wayline data sync` builds map-detail cells from the OpenStreetMap extract. The regional `map-details.geojson` remains for Android and offline packs. See [Adding traffic lights and parking](#adding-traffic-lights-and-parking). | [architecture](architecture.md) |
-| Accounts | An accounts service on `127.0.0.1:8099` (`npm run accounts`, Node.js 22.13+) and a Caddy route. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
+| Accounts | The Wayline server's accounts module. See [Adding accounts](#adding-accounts). | [accounts](accounts.md) |
 | Main roads when zoomed out | `wayline data sync` builds `main-roads.pmtiles` from the OpenStreetMap extract. See [Main roads when zoomed out](#main-roads-when-zoomed-out). | [data](data.md) |
 | Lane lines and crosswalks | `wayline data sync` builds street-marking cells; the regional `street-markings.geojson` remains for Android and offline packs. See [Adding lane lines and crosswalks](#adding-lane-lines-and-crosswalks). | [data](data.md) |
 | Any city | A rebuild. Optionally, traffic lights and parking from a wider extract, and a world basemap. See [Making Wayline work in any city](#making-wayline-work-in-any-city). | [architecture](architecture.md) |
@@ -282,28 +282,11 @@ The feed should say `"stale":false` with vehicles after it while service is runn
 
 ## Adding accounts
 
-1. Check `node --version` prints 22.13 or newer.
-2. Run the service beside MOTIS, the same way you run MOTIS (a systemd service or similar), from the Wayline folder:
-
-   ```sh
-   npm run accounts
-   ```
-
-   It keeps accounts in `.data/accounts.db`.
-3. Copy the `/api/account/*` block and the `servers { trusted_proxies … }` global option from `config/Caddyfile` into the Caddy setup that serves the site, then restart Caddy as in step 6. If the site is served by `npm start`, restart that instead; it already includes accounts.
-4. Check it:
-
-   ```sh
-   curl -s -D - http://127.0.0.1:8088/api/account/me
-   ```
-
-   It should answer `200` with `X-Wayline-Accounts: 1` and `{"account":null}`. On the site, **Sign in** should appear at the top right, and **Sign in with OpenStreetMap** there should come back signed in.
+Accounts are the Wayline server's accounts module; the Node accounts service is gone. A server that never ran accounts only needs the module switched on, as in step 2 below, and the `servers { trusted_proxies … }` global option from `config/Caddyfile` if Caddy sits in front.
 
 ### Accounts in the Rust server
 
-The Rust server has its own accounts module, which reads the same `.data/accounts.db` and serves both `/api/account/*` (for the current web app) and `/api/wayline/v1/account` (the versioned API). It stays off until `[modules.accounts]` is added to `wayline.toml` (or `"accounts"` is added to `services.wayline.roles` on NixOS). Leave it off while the Node accounts service still answers `/api/account/*`: both can open the file at once (each waits for the other's writes), but only one should serve the site.
-
-To move a live server off the Node accounts service:
+The Rust server's accounts module reads the same `.data/accounts.db` that the Node service used, and serves both `/api/account/*` (for the current web app) and `/api/wayline/v1/account` (the versioned API). It stays off until `[modules.accounts]` is added to `wayline.toml` (or `"accounts"` is added to `services.wayline.roles` on NixOS). To move a live server off the Node accounts service, which this version no longer includes:
 
 1. **Stop and disable** the Node accounts service (`npm run accounts`).
 2. **Enable the module** in the server config, pointing `database` at the same SQLite file, setting `osm_client_id` to the same registered app used by the web build, and setting `cookie_path` to the site's public path (for example, `/wayline/` when served behind a proxy under that path). Leaving `osm_client_id` empty keeps browser-only sign-in for editing, without creating or linking a Wayline account.
@@ -639,7 +622,7 @@ Sync publishes the fonts with the rest of the map assets.
 
 ## Weather, air quality and Wikimedia sign-in from the Wayline server
 
-The app now asks the site's Wayline server (`wayline serve`, see [server/RUNNING.md](../server/RUNNING.md)) for the weather card, the air quality layer and the Wikimedia sign-in for Commons uploads, under `/api/wayline/v1/`. The server rounds positions to about 5 km before asking MET Norway or Open-Meteo, keeps answers for as long as the provider allows, and sends nothing about the visitor. Until the server runs on a site, the app falls back to the older routes (`/api/weather`, Open-Meteo straight from the browser, `/api/wikimedia/oauth2/access_token`), so a pull and a build change nothing on their own.
+The app now asks the site's Wayline server (`wayline serve`, see [server/RUNNING.md](../server/RUNNING.md)) for the weather card, the air quality layer and the Wikimedia sign-in for Commons uploads, under `/api/wayline/v1/`. The server rounds positions to about 5 km before asking MET Norway or Open-Meteo, keeps answers for as long as the provider allows, and sends nothing about the visitor. Until the server runs on a site, the app falls back to the older routes (`/api/weather`, Open-Meteo straight from the browser, `/api/wikimedia/oauth2/access_token`), so a pull and a build change nothing on their own. The weather card's fallback has since been removed with the Node services, so the weather card needs the server's `context` module.
 
 To switch a site over, turn the context module on in the server's settings and start it:
 

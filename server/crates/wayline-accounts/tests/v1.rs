@@ -327,6 +327,26 @@ async fn v1_account_lifecycle_and_password_change() {
 }
 
 #[tokio::test]
+async fn an_old_cookie_sent_first_does_not_hide_the_live_session() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "Gale", "password": "a long enough password" })),
+    )
+    .await;
+    let live = cookie_pair(&resp).expect("session cookie");
+    // The old accounts service set its cookie on a narrower path, so browsers send that one first.
+    let both = format!("wayline_session={}; {live}", "a".repeat(43));
+    let (_, _, _, body) =
+        json_body(send(&router, Method::GET, "/account", Some(&both), None).await).await;
+    assert_eq!(body["account"]["username"], "Gale");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn cookies_are_limited_to_the_configured_path() {
     let (router, _osm, dir) = setup_with_cookie_path("/wayline/").await;
     let resp = send(

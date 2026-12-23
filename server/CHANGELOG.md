@@ -16,6 +16,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 - The `live` module reads GTFS-Realtime vehicle positions and service alerts from any number of agencies. `GET /api/wayline/v1/live/vehicles?bbox=` answers the vehicles in a map view, `GET /api/wayline/v1/live` sends them over a WebSocket as they are reported, along with any departure boards the app follows, and `GET /api/wayline/v1/transit/alerts` lists the alerts in force. Departure boards carry the alerts about them in `alerts`. Vehicle feeds are read only while someone is watching, and positions older than `stale_after_secs` are never shown as live. It is off until `[modules.live]` is switched on.
 - The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It follows Transitous's usage policy (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
 
+### Fixed
+
+- A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.
+
 ## 0.4.0 - 2026-12-23
 
 ### Upgrade steps
