@@ -8,6 +8,7 @@ This guide is for a server that already runs Wayline 0.2.0 or later. Each sectio
 | --- | --- |
 | 0.3.0 | [`wayline data sync`](#building-the-data-with-wayline-data-sync) builds the data in place of `wayline-build`. Optional: [accounts](#accounts-in-the-rust-server), [the site](#serving-the-site-from-the-wayline-server-optional), and [routing and transit](#routing-and-transit-from-the-data-release-030) from the Wayline server. |
 | 0.4.0 | On NixOS, [updates come through Nix again](#back-to-updates-through-nix-040). |
+| After 0.4.0 | Trips and departure boards can come [from the Wayline server](#transit-in-the-rust-server). |
 
 Steps for a server older than 0.2.0, or one that still serves the site with Node, are in [older moves](migrations-old.md).
 
@@ -271,3 +272,13 @@ From then on:
 6. **Clean up** once it works: `sudo rm -rf /opt/wayline` (the releases `wayline update` used; nothing reads them now) and `sudo rm /etc/wayline/wayline.toml.before-nix`.
 
 `sudo nixos-rebuild switch --rollback` goes back to 0.3.0 as it was: its switch writes the settings file again and points the server at `/opt/wayline/current`, so keep `/opt/wayline` until the new version has run for a while.
+
+## Transit in the Rust server
+
+The Rust server's `transit` module answers trips, stop pages and departure boards from the MOTIS on the same host, with the same Transitous rules as the Node gateway. It stays off until you add this to `wayline.toml` (on NixOS, add `"transit"` to `services.wayline.roles`). Keep the `/api/v6/*` routes and the gateway until the apps have moved over:
+
+```toml
+[modules.transit]
+enabled = true
+mode = "local"                 # local, hybrid, or transitous
+motis_url = "http://127.0.0.1:8097"

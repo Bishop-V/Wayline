@@ -255,7 +255,7 @@ Register your own OpenStreetMap app for `osm_client_id`; it needs no approval. S
 - **region** answers everything for its area: the map, search, places and routing, as its modules allow.
 - **overlay** adds to the map inside a small area, like a campus's indoor floors, and leaves the base map and street routing to a region server. An overlay must state its area.
 
-Modules are switched on in the settings file, one `[modules.<name>]` section each. A module can also state its own `coverage` when it answers for less than the whole server, such as transit for one city inside a larger region.
+Modules are switched on in the settings file, one `[modules.<name>]` section each. A module can also state its own `coverage` when it answers for less than the whole server, such as transit for one city inside a larger region. The web app reads the area for places, and only asks the server for the details, photos and reviews of places inside it.
 
 ## Logs and health
 
