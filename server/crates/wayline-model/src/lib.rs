@@ -41,5 +41,6 @@ pub use server::{
 pub use transit::{
     Departure, DeparturePlatform, DeparturesResponse, TransitLine, TransitLineColors,
     TransitLineGroup, TransitMode, TransitSource, TransitStopResponse, TransitTiming,
-    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStop, TripsResponse,
+    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStep, TripStop,
+    TripsResponse,
 };

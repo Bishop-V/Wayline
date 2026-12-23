@@ -22,6 +22,8 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal const val NO_ROUTE = "No route found between these points."
+
 /** A message that can be shown to the person as it is. */
 class WaylineException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -254,30 +256,46 @@ class WaylineApi(
     }
 
     /** Up to six ways to make the trip. Transit uses timetables; the other modes are street routes. */
-    suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Instant? = null): List<Journey> {
-        if (mode == TravelMode.TRANSIT) return planTransit(from, to, departAt)
+    suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Instant? = null): List<Journey> =
+        plan(from, to, mode, departAt?.let { TripTiming.DepartAt(it) } ?: TripTiming.Now)
+
+    /** Up to six ways to make the trip, leaving or arriving at a time, step-free if asked. */
+    suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, timing: TripTiming, options: TripOptions = TripOptions()): List<Journey> {
+        if (mode == TravelMode.TRANSIT) return planTransit(from, to, timing, options)
         val params = buildMap {
             put("fromPlace", from.toLatLonParam())
             put("toPlace", to.toLatLonParam())
             put("transitModes", "")
             put("directModes", mode.motisMode)
             put("maxDirectTime", "14400")
-            if (departAt != null) {
-                put("time", departAt.toString())
-                put("arriveBy", "false")
+            if (options.wheelchair && mode != TravelMode.CAR && mode != TravelMode.BIKE) put("pedestrianProfile", "WHEELCHAIR")
+            when (timing) {
+                TripTiming.Now -> Unit
+                is TripTiming.DepartAt -> {
+                    put("time", timing.time.toString())
+                    put("arriveBy", "false")
+                }
+                is TripTiming.ArriveBy -> {
+                    put("time", timing.time.toString())
+                    put("arriveBy", "true")
+                }
             }
         }
         return get<PlanResponse>("api/v6/plan", params, "Directions are unavailable right now.").direct.take(6)
     }
 
-    private suspend fun planTransit(from: LonLat, to: LonLat, departAt: Instant?): List<Journey> {
+    /** Up to six transit trips from the server, in the order its planner suggests. */
+    private suspend fun planTransit(from: LonLat, to: LonLat, timing: TripTiming, options: TripOptions): List<Journey> {
         val unavailable = "Transit directions are unavailable right now."
         val body = buildJsonObject {
             put("from", buildJsonArray { add(JsonPrimitive(from.lon)); add(JsonPrimitive(from.lat)) })
             put("to", buildJsonArray { add(JsonPrimitive(to.lon)); add(JsonPrimitive(to.lat)) })
-            if (departAt != null) {
-                put("timing", buildJsonObject { put("kind", "depart"); put("time", departAt.toString()) })
+            when (timing) {
+                TripTiming.Now -> Unit
+                is TripTiming.DepartAt -> put("timing", buildJsonObject { put("kind", "depart"); put("time", timing.time.toString()) })
+                is TripTiming.ArriveBy -> put("timing", buildJsonObject { put("kind", "arrive"); put("time", timing.time.toString()) })
             }
+            if (options.wheelchair) put("preference", "accessible")
         }.toString()
         val (status, text) = postJson(url("api/wayline/v1/trips"), body, unavailable)
         if (status == 429) {
@@ -288,6 +306,40 @@ class WaylineApi(
         if (status == 400) throw WaylineException("The server couldn't use these places.")
         if (status !in 200..299) throw WaylineException(unavailable)
         return runCatching { json.decodeFromString<TripsResponse>(text).toJourneys() }.getOrNull() ?: throw WaylineException(unavailable)
+    }
+
+    /**
+     * Routes for the directions screen: up to three street routes through every stop, or up to six transit trips,
+     * as the web app plans them (src/motis.ts and src/valhalla.ts).
+     */
+    suspend fun planTrip(
+        stops: List<TripStop>,
+        mode: TravelMode,
+        timing: TripTiming = TripTiming.Now,
+        options: TripOptions = TripOptions(),
+    ): List<Journey> {
+        if (stops.size < 2) return emptyList()
+        for (index in 1 until stops.size) {
+            if (stops[index - 1].point == stops[index].point) throw WaylineException("Choose different places for consecutive stops.")
+        }
+        if (mode == TravelMode.TRANSIT) {
+            if (stops.size != 2) throw WaylineException("Choose walking, biking, or driving for more than one stop.")
+            return plan(stops[0].point, stops[1].point, mode, timing, options)
+        }
+        return try {
+            navigationRoutes(stops.map { it.point }, mode, options = options, alternatives = true)
+                .take(3).map { routeToJourney(it, stops, mode, timing) }
+        } catch (error: WaylineException) {
+            if (error.message == NO_ROUTE) throw error
+            // The street router isn't available here: plan each part with the timetable planner instead.
+            val segments = ArrayList<Journey>()
+            for (index in 1 until stops.size) {
+                val found = plan(stops[index - 1].point, stops[index].point, mode, timing, options)
+                if (stops.size == 2) return found
+                segments.add(found.firstOrNull() ?: throw WaylineException(NO_ROUTE))
+            }
+            listOfNotNull(joinSegments(segments, timing))
+        }
     }
 
     private suspend fun postJson(url: HttpUrl, body: String, unavailable: String): Pair<Int, String> {
@@ -317,6 +369,17 @@ class WaylineApi(
         heading: Double? = null,
         units: String = "metric",
         language: String = "en",
+    ): List<OsrmRoute> = navigationRoutes(listOf(from, to), mode, heading, units = units, language = language)
+
+    /** Street routes through every stop in order, with alternatives when asked for and there are just two stops. */
+    suspend fun navigationRoutes(
+        stops: List<LonLat>,
+        mode: TravelMode,
+        heading: Double? = null,
+        options: TripOptions = TripOptions(),
+        alternatives: Boolean = false,
+        units: String = "metric",
+        language: String = "en",
     ): List<OsrmRoute> {
         val (serverMode, costing) = when (mode) {
             TravelMode.CAR -> "drive" to "auto"
@@ -326,26 +389,27 @@ class WaylineApi(
         }
         val unavailable = "Turn-by-turn routing is unavailable right now."
         val normalizedHeading = heading?.takeIf { it.isFinite() }?.let { ((Math.round(it).toInt() % 360) + 360) % 360 }
+        val avoid = if (mode == TravelMode.CAR) RouteAvoid.entries.filter { it in options.avoid } else emptyList()
+        val accessible = mode == TravelMode.WALK && options.wheelchair
+        val withAlternatives = alternatives && stops.size == 2
         val serverBody = buildJsonObject {
             put("mode", serverMode)
-            put(
-                "stops",
-                buildJsonArray {
-                    add(buildJsonArray { add(JsonPrimitive(from.lon)); add(JsonPrimitive(from.lat)) })
-                    add(buildJsonArray { add(JsonPrimitive(to.lon)); add(JsonPrimitive(to.lat)) })
-                },
-            )
+            put("stops", buildJsonArray { stops.forEach { add(buildJsonArray { add(JsonPrimitive(it.lon)); add(JsonPrimitive(it.lat)) }) } })
             put("units", units)
             put("language", language)
             if (normalizedHeading != null) put("heading", normalizedHeading)
+            if (avoid.isNotEmpty()) put("avoid", buildJsonArray { avoid.forEach { add(JsonPrimitive(it.id)) } })
+            if (accessible) put("preference", "accessible")
+            if (withAlternatives) put("alternatives", true)
         }.toString()
         val (status, text) = postJson(url("api/wayline/v1/routes/navigation"), serverBody, unavailable)
         if (status in 200..299) {
             val decoded = runCatching { json.decodeFromString<OsrmRoutesResponse>(text) }.getOrNull()
                 ?: throw WaylineException(unavailable)
-            return decoded.routes.ifEmpty { throw WaylineException("No route found between these points.") }
+            return decoded.routes.ifEmpty { throw WaylineException(NO_ROUTE) }
         }
         if (status == 429) throw WaylineException("The server is busy. Try again in a moment.")
+        if (status == 422) throw WaylineException(NO_ROUTE)
         if (status != 404 && status != 501) throw WaylineException(unavailable)
 
         // Fall back to the legacy Valhalla proxy when the routing module isn't running.
@@ -354,28 +418,32 @@ class WaylineApi(
             put(
                 "locations",
                 buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put("lat", from.lat)
-                            put("lon", from.lon)
-                            put("type", "break")
-                            if (normalizedHeading != null) {
-                                put("heading", normalizedHeading)
-                                put("heading_tolerance", 45)
-                            }
-                        },
-                    )
-                    add(
-                        buildJsonObject {
-                            put("lat", to.lat)
-                            put("lon", to.lon)
-                            put("type", "break")
-                        },
-                    )
+                    stops.forEachIndexed { index, stop ->
+                        add(
+                            buildJsonObject {
+                                put("lat", stop.lat)
+                                put("lon", stop.lon)
+                                put("type", "break")
+                                if (index == 0 && normalizedHeading != null) {
+                                    put("heading", normalizedHeading)
+                                    put("heading_tolerance", 45)
+                                }
+                            },
+                        )
+                    }
                 },
             )
             put("costing", costing)
+            val costingOptions = buildJsonObject {
+                if (RouteAvoid.TOLLS in avoid) put("use_tolls", 0)
+                if (RouteAvoid.HIGHWAYS in avoid) put("use_highways", 0)
+                if (RouteAvoid.FERRIES in avoid) put("use_ferry", 0)
+                if (accessible) put("type", "wheelchair")
+            }
+            if (costingOptions.isNotEmpty()) put("costing_options", buildJsonObject { put(costing, costingOptions) })
+            if (withAlternatives) put("alternates", 2)
             put("format", "osrm")
+            put("shape_format", "polyline6")
             put("banner_instructions", true)
             put("voice_instructions", true)
             put(
@@ -391,7 +459,7 @@ class WaylineApi(
         if (fallbackStatus !in 200..299) throw WaylineException(unavailable)
         val decoded = runCatching { json.decodeFromString<OsrmRoutesResponse>(fallbackText) }.getOrNull()
             ?: throw WaylineException(unavailable)
-        return decoded.routes.ifEmpty { throw WaylineException("No route found between these points.") }
+        return decoded.routes.ifEmpty { throw WaylineException(NO_ROUTE) }
     }
 
     /**

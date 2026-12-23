@@ -68,10 +68,12 @@ final class WaylineApiTests: XCTestCase {
           "duration_s":900,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:15:00Z","transfers":0,
           "start_time_zone":"Europe/London","end_time_zone":"Europe/Paris","legs":[
             {"mode":"WALK","duration_s":300,"distance_m":400,"start_time":"2026-12-10T20:00:00Z","end_time":"2026-12-10T20:05:00Z",
-             "from":{"name":"A","location":[-120.2,38.5]},"to":{"name":"B","location":[-120.95,40.7]},"shape":""},
+             "from":{"name":"A","location":[-120.2,38.5]},"to":{"name":"B","location":[-120.95,40.7]},"shape":"",
+             "steps":[{"direction":"slightly-left","street_name":"Main St","distance_m":400,"location":[-120.2,38.5]}]},
             {"mode":"BUS","duration_s":600,"start_time":"2026-12-10T20:05:00Z","end_time":"2026-12-10T20:15:00Z","line_name":"201",
              "headsign":"Harbour","agency_name":"City Transit","colors":{"background":"#0055aa","text":"#ffffff"},
-             "from":{"name":"B","location":[-120.95,40.7]},"to":{"name":"C","location":[-120.2,38.5]},"shape":"_izlhA~rlgdF_{geC~ywl@"}
+             "from":{"name":"B","location":[-120.95,40.7],"track":"4","time_zone":"Europe/London"},"to":{"name":"C","location":[-120.2,38.5]},
+             "intermediate_stops":[{"name":"B2","location":[-120.5,39]}],"shape":"_izlhA~rlgdF_{geC~ywl@"}
           ]}]}
         """)
         let trips = try await api.plan(
@@ -93,8 +95,22 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertTrue(trip.fromTransitous)
         XCTAssertEqual("City Transit", trip.legs[1].agencyName)
         XCTAssertEqual("#0055aa", trip.legs[1].routeColor)
-        XCTAssertEqual(LonLat(-120.95, 40.7), LonLat(trip.legs[1].from.lon, trip.legs[1].from.lat))
-        XCTAssertEqual(2, try Polyline.decode(trip.legs[1].legGeometry).count)
+        XCTAssertEqual(TripStop(name: "B", point: LonLat(-120.95, 40.7), track: "4", timeZone: "Europe/London"), trip.legs[1].from)
+        XCTAssertEqual(2, trip.legs[1].stopCount)
+        XCTAssertEqual([TripStep(instruction: "Bear left onto Main St", distance: 400, location: LonLat(-120.2, 38.5))], trip.legs[0].steps)
+        XCTAssertEqual(2, trip.legs[1].line.count)
+
+        StubServer.enqueue(#"{"answered_by":"local","trips":[]}"#)
+        let arrive = TripTiming.arriveBy(try XCTUnwrap(parseInstant("2026-12-10T21:00:00Z")))
+        let none = try await api.plan(
+            from: LonLat(-120.2, 38.5), to: LonLat(-120.95, 40.7), mode: .transit, timing: arrive, options: TripOptions(wheelchair: true)
+        )
+        XCTAssertTrue(none.isEmpty)
+        let arrival = try XCTUnwrap(JSONSerialization.jsonObject(with: StubServer.takeRequest().sentBody) as? NSDictionary)
+        XCTAssertEqual([
+            "from": [-120.2, 38.5], "to": [-120.95, 40.7], "timing": ["kind": "arrive", "time": "2026-12-10T21:00:00Z"],
+            "preference": "accessible",
+        ] as NSDictionary, arrival)
     }
 
     func testExplainsWhyThereAreNoTransitTrips() async {

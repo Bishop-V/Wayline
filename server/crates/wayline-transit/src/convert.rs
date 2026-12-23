@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use wayline_model::{Departure, TransitMode, Trip, TripLeg, TripPreference, TripStop};
+use wayline_model::{Departure, TransitMode, Trip, TripLeg, TripPreference, TripStep, TripStop};
 
 use crate::{
-    engine::{MotisItinerary, MotisLeg, MotisPlace, MotisStopTime},
+    engine::{MotisItinerary, MotisLeg, MotisPlace, MotisStep, MotisStopTime},
     lines::{departure_platform, is_transit_mode, line_colors, line_name, service_kind},
     polyline,
 };
@@ -82,7 +82,28 @@ pub fn convert_leg(leg: &MotisLeg) -> TripLeg {
         real_time: leg.real_time,
         cancelled: leg.cancelled,
         intermediate_stops,
+        steps: leg
+            .steps
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(convert_step)
+            .collect(),
         shape,
+    }
+}
+
+fn convert_step(step: &MotisStep) -> TripStep {
+    TripStep {
+        direction: match step.relative_direction.as_str() {
+            "" => "continue".to_owned(),
+            direction => direction.to_ascii_lowercase().replace('_', "-"),
+        },
+        street_name: Some(step.street_name.clone()).filter(|name| !name.is_empty()),
+        distance_m: step.distance,
+        location: polyline::decode(&step.polyline.points, step.polyline.precision)
+            .ok()
+            .and_then(|line| line.first().copied()),
     }
 }
 

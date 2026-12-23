@@ -41,6 +41,9 @@ function toLeg(leg: TripLeg): Leg {
     headsign: leg.headsign ?? undefined,
     agencyName: leg.agency_name ?? undefined, agencyUrl: leg.agency_url ?? undefined, agencyFareUrl: leg.agency_fare_url ?? undefined,
     intermediateStops: leg.intermediate_stops?.map(toStop),
+    steps: leg.steps?.map((step) => ({
+      relativeDirection: step.direction.toUpperCase().replaceAll('-', '_'), streetName: step.street_name ?? undefined, distance: step.distance_m,
+    })),
     legGeometry: { points: leg.shape, precision: 6 },
   };
 }

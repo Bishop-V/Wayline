@@ -104,7 +104,7 @@ export function createRouteStops(form: HTMLFormElement, host: RouteStopsHost): R
       stopRow.classList.toggle('route-intermediate', !destination);
       stopRow.querySelector<HTMLElement>('.route-waypoint')!.dataset.number = String(index + 1);
       stopRow.querySelector('label')!.textContent = destination && !multiple ? 'To' : label;
-      host.inputs[side].placeholder = 'Choose ' + label + ', or click on the map…';
+      host.inputs[side].placeholder = 'Choose ' + label + ', or click map';
       stopRow.querySelector('.route-search')!.setAttribute('aria-label', 'Search for ' + label);
       const reorder = stopRow.querySelector<HTMLButtonElement>('.route-reorder')!;
       reorder.setAttribute('aria-label', 'Reorder ' + label);

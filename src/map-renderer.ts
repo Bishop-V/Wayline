@@ -16,6 +16,7 @@ import type { ArrivalGuidance } from './arrival';
 import type { IndoorPlan } from './indoor';
 import type { MapLayerState } from './map-layers';
 import { playPinMotion, selectionMotion } from './pin-animation';
+import { labelSpots, placeLabels } from './route-badges';
 
 export type MapClick = (point: Point, place?: Place, keyboard?: boolean) => void;
 export type MapPlaceHover = {
@@ -1139,15 +1140,14 @@ export function otherRouteLines(choices: Journey[], active?: Journey): FeatureCo
   };
 }
 
-export function routeChoiceBadges(choices: Journey[], active: Journey | undefined, select?: (journey: Journey) => void) {
+export type RouteChoiceBadge = { points: Point[]; button: HTMLButtonElement };
+
+/** The travel-time labels for the route choices, each with the places along its route it may sit. */
+export function routeChoiceBadges(choices: Journey[], active: Journey | undefined, select?: (journey: Journey) => void): RouteChoiceBadge[] {
   if (!select || choices.length < 2) return [];
-  const spacing = Math.min(0.095, 0.67 / (choices.length - 1));
-  return choices.flatMap((journey, index) => {
-    const lines = routeLines(journey).features.map((feature) => feature.geometry.coordinates);
-    const points = lines.reduce((longest, line) => line.length > longest.length ? line : longest, []);
-    if (!points.length) return [];
-    const [lon, lat] = points[Math.floor(points.length * (0.28 + index * spacing))];
-    const point: Point = [lon, lat];
+  const lines = choices.map((journey) => routeLines(journey).features.map((feature) => feature.geometry.coordinates));
+  return labelSpots(lines, active ? choices.indexOf(active) : 0).map(({ index, points }) => {
+    const journey = choices[index];
     const button = document.createElement('button');
     button.className = 'route-choice-badge';
     button.type = 'button';
@@ -1158,7 +1158,21 @@ export function routeChoiceBadges(choices: Journey[], active: Journey | undefine
       event.stopPropagation();
       select(journey);
     });
-    return [{ point, button }];
+    return { points, button };
+  });
+}
+
+/** Moves each label to where it covers no other at the map's current zoom, and hides one with no room. */
+export function arrangeRouteBadges(
+  badges: readonly RouteChoiceBadge[], project: (point: Point) => { x: number; y: number }, move: (index: number, point: Point) => void,
+) {
+  for (const { button } of badges) button.hidden = false;
+  const places = placeLabels(badges.map(({ points, button }) => ({
+    points, size: { width: button.offsetWidth || 64, height: button.offsetHeight || 30 },
+  })), project);
+  places.forEach((point, index) => {
+    badges[index].button.hidden = !point;
+    if (point) move(index, point);
   });
 }
 

@@ -5459,6 +5459,13 @@
             "type": "string",
             "description": "Start time in RFC 3339 format with offset."
           },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripStep"
+            },
+            "description": "What to do along a leg on foot, when the planner says."
+          },
           "to": {
             "$ref": "#/components/schemas/TripStop",
             "description": "Where the leg ends."
@@ -5541,6 +5548,43 @@
           }
         },
         "additionalProperties": false
+      },
+      "TripStep": {
+        "type": "object",
+        "description": "One instruction on a leg on foot: which way to go and onto what.",
+        "required": [
+          "direction",
+          "distance_m"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "`depart`, `continue`, `left`, `right`, `slightly-left`, `slightly-right`, `hard-left`,\n`hard-right`, `uturn-left`, `uturn-right`, `circle-clockwise`, `circle-counterclockwise`,\n`stairs` or `elevator`. Treat any other as `continue`."
+          },
+          "distance_m": {
+            "type": "number",
+            "format": "double",
+            "description": "How far the step goes, in metres."
+          },
+          "location": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Where it starts, as `[longitude, latitude]`."
+          },
+          "street_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The street or path, when it has a name."
+          }
+        }
       },
       "TripStop": {
         "type": "object",

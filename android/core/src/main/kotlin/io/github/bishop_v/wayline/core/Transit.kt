@@ -40,8 +40,25 @@ data class Departure(
 internal data class DeparturesResponse(val departures: List<Departure> = emptyList())
 
 @Serializable
-internal data class TripStopDto(val name: String = "", val location: List<Double>) {
-    fun toStop() = TripStop(name, lat = location[1], lon = location[0])
+internal data class TripStopDto(
+    val name: String = "",
+    val location: List<Double>,
+    val track: String? = null,
+    @SerialName("time_zone") val timeZone: String? = null,
+) {
+    fun toStop() = TripStop(name, lat = location[1], lon = location[0], track = track, timeZone = timeZone)
+}
+
+@Serializable
+internal data class TripStepDto(
+    val direction: String,
+    @SerialName("street_name") val streetName: String? = null,
+    @SerialName("distance_m") val distance: Double,
+    val location: List<Double>? = null,
+) {
+    fun toStep() = TripStep(
+        stepInstruction(direction.uppercase().replace('-', '_'), streetName), distance, location?.let { LonLat(it[0], it[1]) },
+    )
 }
 
 @Serializable
@@ -58,11 +75,14 @@ internal data class TripLegDto(
     @SerialName("agency_name") val agencyName: String? = null,
     val colors: LineColors? = null,
     val shape: String = "",
+    val steps: List<TripStepDto> = emptyList(),
+    @SerialName("intermediate_stops") val intermediateStops: List<TripStopDto> = emptyList(),
 ) {
     fun toLeg() = Leg(
         mode = mode, duration = duration, distance = distance, startTime = startTime, endTime = endTime,
         from = from.toStop(), to = to.toStop(), routeShortName = lineName, headsign = headsign, agencyName = agencyName,
         routeColor = colors?.background, legGeometry = EncodedLine(shape),
+        intermediateStops = intermediateStops.map { it.toStop() }, streetSteps = steps.map { it.toStep() },
     )
 }
 

@@ -74,10 +74,29 @@ struct DeparturesResponse: Decodable {
 struct TripStopDto: Decodable {
     var name: String
     var location: [Double]
+    var track: String?
+    var time_zone: String?
 
     func toStop() -> TripStop? {
         guard location.count == 2 else { return nil }
-        return TripStop(name: name, lat: location[1], lon: location[0])
+        return TripStop(name: name, point: LonLat(location[0], location[1]), track: track, timeZone: time_zone)
+    }
+}
+
+struct TripStepDto: Decodable {
+    var direction: String
+    var street_name: String?
+    var distance_m: Double
+    var location: [Double]?
+
+    func toStep() -> TripStep {
+        TripStep(
+            instruction: stepInstruction(
+                direction: direction.uppercased().replacingOccurrences(of: "-", with: "_"), street: street_name
+            ),
+            distance: distance_m,
+            location: location.flatMap { $0.count == 2 ? LonLat($0[0], $0[1]) : nil }
+        )
     }
 }
 
@@ -94,13 +113,15 @@ struct TripLegDto: Decodable {
     var agency_name: String?
     var colors: LineColors?
     var shape: String
+    var steps: [TripStepDto]?
+    var intermediate_stops: [TripStopDto]?
 
     func toLeg() -> Leg? {
         guard let from = from.toStop(), let to = to.toStop() else { return nil }
         return Leg(
             mode: mode, duration: duration_s, distance: distance_m, startTime: start_time, endTime: end_time,
-            from: from, to: to, routeShortName: line_name, routeLongName: nil, headsign: headsign, agencyName: agency_name,
-            routeColor: colors?.background, legGeometry: EncodedLine(points: shape)
+            from: from, to: to, lineName: line_name, headsign: headsign, agencyName: agency_name, routeColor: colors?.background,
+            shape: EncodedLine(points: shape), steps: (steps ?? []).map { $0.toStep() }, stopCount: (intermediate_stops ?? []).count + 1
         )
     }
 }
