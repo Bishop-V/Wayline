@@ -25,7 +25,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 - The `place-store` stage of `wayline data sync` writes its rows in batches and makes its indexes once the rows are in, which makes it about four times faster: 23 s down to 6 s for 300,000 places and 200,000 addresses on a test machine. The file it writes holds the same rows.
 - `wayline data sync` logs each stage's peak memory next to its time (on Linux, for the `wayline` program itself, not the programs a stage runs), and ends with a line listing the stages that ran, slowest first, with both.
 - `wayline doctor` says how people add photos: on Wikimedia Commons' own upload page, or in the web app when the server has its own Wikimedia app. [Register your apps](RUNNING.md#register-your-apps) is a new guide to registering the server's own OpenStreetMap and Wikimedia apps, and `wayline init` points to it ([#341](https://github.com/Bishop-V/Wayline/pull/341)).
-- The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#PRNUM](https://github.com/Bishop-V/Wayline/pull/PRNUM)).
+- The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
 
 ### Fixed
 
