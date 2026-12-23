@@ -7,7 +7,7 @@ import test from 'node:test';
 
 const script = resolve('scripts/check-added-files.mjs');
 
-test('refuses large files and build output, even when a later commit removes them', (t) => {
+test('refuses large files and build output that the change as a whole adds', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'added-files-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
@@ -28,11 +28,13 @@ test('refuses large files and build output, even when a later commit removes the
 
   commit('server/target/debug/wayline', 'binary');
   commit('big.bin', Buffer.alloc(5 * 1024 * 1024 + 1));
-  git('rm', '-q', 'big.bin');
+  commit('dist/removed.js', 'taken out again');
+  git('rm', '-q', 'dist/removed.js');
   git('commit', '-q', '-m', 'remove');
   const refused = check();
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /server\/target\/debug\/wayline is build output/);
+  assert.doesNotMatch(refused.stderr, /removed\.js/);
   assert.match(refused.stderr, /big\.bin is 5\.0 MB/);
 
   commit('.github/allowed-files.txt', '# why\nbig.bin\nserver/target/**\n');

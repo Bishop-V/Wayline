@@ -1,6 +1,7 @@
 // Fails a pull request that adds a file over 5 MB or build output:
 //   node scripts/check-added-files.mjs <base commit>
-// Every commit is checked, because a merge keeps a file that a later commit removed.
+// Only the change as a whole counts: pull requests are squashed, so a file that a later commit
+// removed never reaches main.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
@@ -17,15 +18,12 @@ const allowed = existsSync(allowList)
   ? readFileSync(allowList, 'utf8').split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
   : [];
 
-// Added and changed files, in the change as a whole and in each of its commits.
-const format = ['--raw', '-z', '--no-abbrev', '--no-renames', '--diff-filter=AM'];
-const changes = git('diff', ...format, `${base}...HEAD`)
-  + git('log', ...format, '--no-merges', '--format=', `${base}..HEAD`);
+const changes = git('diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--diff-filter=AM', `${base}...HEAD`);
 
 const problems = new Map();
 const fields = changes.split('\0');
 for (let i = 0; i + 1 < fields.length; i += 2) {
-  const [, mode, before, after, status] = fields[i].replace(/^\n*:/, '').split(' ');
+  const [, mode, before, after, status] = fields[i].slice(1).split(' ');
   const path = fields[i + 1];
   if (mode === '160000' || allowed.some((pattern) => matchesGlob(path, pattern))) continue;
   if (status === 'A' && buildOutput.test(path)) problems.set(path, 'is build output');
@@ -37,8 +35,8 @@ for (let i = 0; i + 1 < fields.length; i += 2) {
 for (const [path, reason] of problems) console.error(`${path} ${reason}`);
 if (problems.size) {
   console.error(`
-Take these out of every commit on the branch: removing them in a new commit leaves them in history.
-To keep a file on purpose, add its path to ${allowList} in the same pull request and say why.`);
+Take these out of the pull request. To keep a file on purpose, add its path to ${allowList}
+in the same pull request and say why.`);
   process.exit(1);
 }
 console.log('No large files or build output added.');
