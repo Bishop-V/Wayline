@@ -6,8 +6,11 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-23
+
 ### Upgrade steps
 
+- **On NixOS**, [moving to 0.5.0](../docs/migration.md#moving-to-050-on-nixos) does the transit and live steps below in one switch, then runs `wayline data sync`. Every host needs that sync for the new house numbers, search order and rail lines file. The house numbers haven't been tried on a whole country's extract yet, so the first sync may take longer than usual.
 - **Switch the `transit` module on if your site offers transit.** The web app now asks this server for transit trips and departure boards, where it used to ask MOTIS, and the Node Transitous gateway is gone. [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the steps.
 - **Move the live feeds into `[modules.live]` if your site shows live vehicles or service alerts.** The Node poller (`npm run transit:vehicles`) and its `/api/vehicles` and `/api/transit-alerts` routes are gone, and the web app asks this server. [Live vehicles and alerts in the Rust server](../docs/migration.md#live-vehicles-and-alerts-in-the-rust-server) has the steps.
 - The accounts database moves to schema version 6 at the next start, which adds a `device` column to the sessions table and the `sync_keys` and `sync_items` tables. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.

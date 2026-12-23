@@ -9,6 +9,31 @@ import kotlin.math.atan
 import kotlin.math.roundToLong
 import kotlin.math.sinh
 
+/** What a downloaded map holds: places to search, and which files of the map's fonts its names are written with. */
+class ExtractedPlaces(
+    val places: List<Place>,
+    /** The first code point of each block of 256 that the names use. */
+    val glyphRanges: Set<Int>,
+    /** Whether some names need the separate Devanagari font. */
+    val devanagari: Boolean,
+)
+
+/** The code points that a map's names use, kept while its tiles are read. */
+internal class NameLetters {
+    val ranges = sortedSetOf<Int>()
+    var devanagari = false
+
+    fun add(text: String) {
+        var index = 0
+        while (index < text.length) {
+            val point = text.codePointAt(index)
+            // The map draws nothing beyond this, so there are no font files for it either.
+            if (point <= 0xFFFF) ranges.add(point and 0xFF.inv())
+            index += Character.charCount(point)
+        }
+    }
+}
+
 /**
  * Extracts searchable point places (`pois` and `places` vector tile layers) from a local PMTiles archive
  * so offline place search works in any city without any server-side files or `config/region.json`.
@@ -16,9 +41,12 @@ import kotlin.math.sinh
 object MvtPlaceExtractor {
     private val targetLayers = setOf("pois", "places")
 
-    fun extractFromArchive(archiveFile: File, bounds: Bounds): List<Place> {
-        // Store best (highest-zoom) place per normalized (name, quantized ~55m grid cell).
-        val seen = LinkedHashMap<String, Pair<Int, Place>>()
+    fun extractFromArchive(archiveFile: File, bounds: Bounds): List<Place> = readArchive(archiveFile, bounds).places
+
+    fun readArchive(archiveFile: File, bounds: Bounds): ExtractedPlaces {
+        // A place is in the tiles of many zooms, a little further off its spot in each wider one. Keep the closest.
+        val best = LinkedHashMap<String, Pair<Int, Place>>()
+        val letters = NameLetters()
 
         PmTiles.forEachTile(archiveFile) { z, x, y, rawBytes, compression ->
             val tileBytes = when (compression) {
@@ -28,21 +56,30 @@ object MvtPlaceExtractor {
                 PMTILES_COMPRESSION_NONE -> rawBytes
                 else -> return@forEachTile
             }
-            for (place in decodeTile(tileBytes, z, x, y)) {
-                if (place.point !in bounds) continue
-                val latBucket = (place.point.lat * 2000.0).roundToLong()
-                val lonBucket = (place.point.lon * 2000.0).roundToLong()
-                val dedupeKey = "${place.name.lowercase()}|$latBucket|$lonBucket"
-                val prev = seen[dedupeKey]
-                if (prev == null || z >= prev.first) {
-                    seen[dedupeKey] = z to place
-                }
+            for (place in decodeTile(tileBytes, z, x, y, letters)) {
+                val key = "${place.id}|${place.name}"
+                val known = best[key]
+                if (known == null || z >= known.first) best[key] = z to place
             }
         }
-        return seen.values.map { it.second }
+        // Two features can still be the same place, such as a park's point and its entrance sign.
+        val seen = HashSet<String>()
+        val ids = HashSet<String>()
+        val places = best.values.sortedByDescending { it.first }.map { it.second }.filter { place ->
+            val latBucket = (place.point.lat * 2000.0).roundToLong()
+            val lonBucket = (place.point.lon * 2000.0).roundToLong()
+            place.point in bounds && seen.add("${place.name.lowercase()}|$latBucket|$lonBucket")
+        }.map { place ->
+            // Lists on screen need every id to be different, whatever the archive numbers its features by.
+            if (ids.add(place.id)) place else place.copy(id = "${place.id}:${place.name}:${place.point.toLatLonParam()}")
+        }
+        return ExtractedPlaces(places, letters.ranges, letters.devanagari)
     }
 
-    fun decodeTile(tileBytes: ByteArray, z: Int, tileX: Long, tileY: Long): List<Place> {
+    fun decodeTile(tileBytes: ByteArray, z: Int, tileX: Long, tileY: Long): List<Place> =
+        decodeTile(tileBytes, z, tileX, tileY, null)
+
+    private fun decodeTile(tileBytes: ByteArray, z: Int, tileX: Long, tileY: Long, letters: NameLetters?): List<Place> {
         val out = ArrayList<Place>()
         val tileReader = ProtoReader(tileBytes, 0, tileBytes.size)
         while (tileReader.hasNext()) {
@@ -51,7 +88,7 @@ object MvtPlaceExtractor {
             val wire = tag and 0x7
             if (field == 3 && wire == 2) {
                 val slice = tileReader.readBytesSlice()
-                parseLayer(tileBytes, slice.first, slice.second, z, tileX, tileY, out)
+                parseLayer(tileBytes, slice.first, slice.second, z, tileX, tileY, out, letters)
             } else {
                 tileReader.skipField(wire)
             }
@@ -67,6 +104,7 @@ object MvtPlaceExtractor {
         tileX: Long,
         tileY: Long,
         out: MutableList<Place>,
+        letters: NameLetters?,
     ) {
         var name = ""
         var extent = 4096
@@ -92,6 +130,10 @@ object MvtPlaceExtractor {
             }
         }
 
+        if (letters != null) {
+            for (value in values) if (value != null) letters.add(value)
+            if (keys.any { it.startsWith("pgf:") }) letters.devanagari = true
+        }
         if (name !in targetLayers || rawFeatures.isEmpty()) return
 
         for ((fStart, fEnd) in rawFeatures) {
@@ -227,7 +269,7 @@ object MvtPlaceExtractor {
         fun readBytesSlice(): Pair<Int, Int> {
             val len = readVarint().toInt().coerceAtLeast(0)
             val start = pos
-            val sliceEnd = minOf(end, start + len)
+            val sliceEnd = minOf(end.toLong(), start.toLong() + len).toInt()
             pos = sliceEnd
             return start to sliceEnd
         }
@@ -249,7 +291,7 @@ object MvtPlaceExtractor {
                 1 -> pos = minOf(end, pos + 8)
                 2 -> {
                     val len = readVarint().toInt().coerceAtLeast(0)
-                    pos = minOf(end, pos + len)
+                    pos = minOf(end.toLong(), pos.toLong() + len).toInt()
                 }
                 5 -> pos = minOf(end, pos + 4)
                 else -> pos = end

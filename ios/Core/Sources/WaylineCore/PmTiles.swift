@@ -338,8 +338,16 @@ public enum PmTiles {
             }
         }
 
-        let count = Int(try readVarint())
+        // Swift stops the app on a number that doesn't fit, so check what a broken file could hold.
+        func readSmall() throws -> Int {
+            let value = try readVarint()
+            guard value >= 0, value <= Int64(Int32.max) else { throw WaylineError("Malformed PMTiles directory.") }
+            return Int(value)
+        }
+
+        let count = try readSmall()
         if count == 0 { return [] }
+        guard count <= bytes.count else { throw WaylineError("Malformed PMTiles directory.") }
         var tileIds = [Int64](repeating: 0, count: count)
         var runLengths = [Int](repeating: 0, count: count)
         var lengths = [Int](repeating: 0, count: count)
@@ -347,17 +355,17 @@ public enum PmTiles {
 
         var lastId: Int64 = 0
         for i in 0..<count {
-            lastId += try readVarint()
+            lastId &+= try readVarint()
             tileIds[i] = lastId
         }
-        for i in 0..<count { runLengths[i] = Int(try readVarint()) }
-        for i in 0..<count { lengths[i] = Int(try readVarint()) }
+        for i in 0..<count { runLengths[i] = try readSmall() }
+        for i in 0..<count { lengths[i] = try readSmall() }
         for i in 0..<count {
             let v = try readVarint()
             if v == 0 && i > 0 {
-                offsets[i] = offsets[i - 1] + Int64(lengths[i - 1])
+                offsets[i] = offsets[i - 1] &+ Int64(lengths[i - 1])
             } else {
-                offsets[i] = v - 1
+                offsets[i] = v &- 1
             }
         }
 
@@ -728,6 +736,24 @@ public enum PmTiles {
     }
 }
 
+/// Reads parts of one version of an archive, and stops if the server swaps the file on the way.
+private final class ArchiveReader {
+    private let read: (Int64, Int64) async throws -> (Data, String)
+    private var version: String?
+
+    init(read: @escaping (Int64, Int64) async throws -> (Data, String)) {
+        self.read = read
+    }
+
+    func callAsFunction(start: Int64, length: Int64) async throws -> Data {
+        if length <= 0 { return Data() }
+        let (data, seen) = try await read(start, length)
+        if let version, version != seen { throw WaylineError("The map changed while it was downloading. Try again.") }
+        version = seen
+        return data
+    }
+}
+
 public final class PmTilesClient: @unchecked Sendable {
     private let session: URLSession
     private let userAgent: String
@@ -737,13 +763,22 @@ public final class PmTilesClient: @unchecked Sendable {
         self.userAgent = userAgent
     }
 
-    private func fetchRange(url: URL, start: Int64, length: Int64) async throws -> Data {
-        if length <= 0 { return Data() }
+    private func reader(_ url: URL, wifiOnly: Bool) -> ArchiveReader {
+        ArchiveReader { start, length in
+            try await self.fetchRange(url: url, start: start, length: length, wifiOnly: wifiOnly)
+        }
+    }
+
+    /// The bytes, and what tells this version of the file apart from the next.
+    private func fetchRange(url: URL, start: Int64, length: Int64, wifiOnly: Bool) async throws -> (Data, String) {
         let end = start + length - 1
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        // iOS then refuses mobile data itself, also when Wi-Fi is lost halfway.
+        request.allowsExpensiveNetworkAccess = !wifiOnly
+        request.allowsConstrainedNetworkAccess = !wifiOnly
 
         let data: Data
         let response: URLResponse
@@ -757,18 +792,13 @@ public final class PmTilesClient: @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw WaylineError("Could not reach the map server.")
         }
-        guard (200..<300).contains(http.statusCode) || http.statusCode == 206 else {
+        if http.statusCode == 200 { throw WaylineError("This server can't send part of its map.") }
+        guard http.statusCode == 206 else {
             throw WaylineError("Could not download map data (\(http.statusCode)).")
         }
-        if http.statusCode == 200 {
-            let from = min(max(0, Int(start)), data.count)
-            let to = min(data.count, from + Int(length))
-            return Data(data[data.index(data.startIndex, offsetBy: from)..<data.index(data.startIndex, offsetBy: to)])
-        }
-        if data.count > Int(length) {
-            return Data(data.prefix(Int(length)))
-        }
-        return data
+        let total = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.map(String.init) ?? ""
+        let version = (http.value(forHTTPHeaderField: "ETag") ?? http.value(forHTTPHeaderField: "Last-Modified") ?? "") + " " + total
+        return (data.count > Int(length) ? Data(data.prefix(Int(length))) : data, version)
     }
 
     private struct ResolvedExtractPlan {
@@ -780,8 +810,8 @@ public final class PmTilesClient: @unchecked Sendable {
         let estimatedBytes: Int64
     }
 
-    private func resolvePlan(archiveURL: URL, bounds: Bounds, maxZoom: Int) async throws -> ResolvedExtractPlan {
-        let headChunk = try await fetchRange(url: archiveURL, start: 0, length: 16_384)
+    private func resolvePlan(archive: ArchiveReader, bounds: Bounds, maxZoom: Int) async throws -> ResolvedExtractPlan {
+        let headChunk = try await archive(start: 0, length: 16_384)
         let header = try PmTiles.parseHeader(headChunk)
         let effectiveMin = header.minZoom
         let effectiveMax = min(header.maxZoom, max(header.minZoom, maxZoom))
@@ -794,7 +824,7 @@ public final class PmTilesClient: @unchecked Sendable {
                 let e = headChunk.index(headChunk.startIndex, offsetBy: end)
                 return Data(headChunk[s..<e])
             }
-            return try await fetchRange(url: archiveURL, start: offset, length: Int64(length))
+            return try await archive(start: offset, length: Int64(length))
         }
 
         let rootRaw = try await readArchiveSlice(offset: header.rootDirOffset, length: Int(header.rootDirLength))
@@ -841,8 +871,8 @@ public final class PmTilesClient: @unchecked Sendable {
         )
     }
 
-    public func estimate(archiveURL: URL, bounds: Bounds, maxZoom: Int = 14) async throws -> PmTilesEstimate {
-        let plan = try await resolvePlan(archiveURL: archiveURL, bounds: bounds, maxZoom: maxZoom)
+    public func estimate(archiveURL: URL, bounds: Bounds, maxZoom: Int) async throws -> PmTilesEstimate {
+        let plan = try await resolvePlan(archive: reader(archiveURL, wifiOnly: false), bounds: bounds, maxZoom: maxZoom)
         return PmTilesEstimate(
             tileCount: plan.matchedTiles.count,
             tileBytes: plan.estimatedBytes,
@@ -855,14 +885,15 @@ public final class PmTilesClient: @unchecked Sendable {
         archiveURL: URL,
         bounds: Bounds,
         outURL: URL,
-        maxZoom: Int = 14,
+        maxZoom: Int,
+        wifiOnly: Bool = false,
         onProgress: @Sendable (_ downloadedBytes: Int64, _ totalBytes: Int64) -> Void = { _, _ in }
     ) async throws -> PmTilesExtractResult {
-        let plan = try await resolvePlan(archiveURL: archiveURL, bounds: bounds, maxZoom: maxZoom)
+        let archive = reader(archiveURL, wifiOnly: wifiOnly)
+        let plan = try await resolvePlan(archive: archive, bounds: bounds, maxZoom: maxZoom)
         let metadata: Data
         if plan.header.jsonMetadataLength > 0 {
-            metadata = try await fetchRange(
-                url: archiveURL,
+            metadata = try await archive(
                 start: plan.header.jsonMetadataOffset,
                 length: plan.header.jsonMetadataLength
             )
@@ -889,7 +920,7 @@ public final class PmTilesClient: @unchecked Sendable {
             for batch in batches {
                 let fetchStart = plan.header.tileDataOffset + batch.start
                 let fetchLen = batch.endInclusive - batch.start + 1
-                let batchBytes = try await fetchRange(url: archiveURL, start: fetchStart, length: fetchLen)
+                let batchBytes = try await archive(start: fetchStart, length: fetchLen)
                 for chunk in batch.chunks {
                     let relStart = Int(chunk.startOffset - batch.start)
                     let relEnd = relStart + chunk.length
