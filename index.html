@@ -287,7 +287,7 @@
           </header>
           <div id="map-details-grid" class="layer-tile-grid" role="group" aria-labelledby="map-details-title"></div>
           <div id="map-transit-options" class="map-transit-options" role="group" aria-label="Transit options" hidden>
-            <button type="button" id="toggle-live" aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live vehicles</button>
+            <button type="button" id="toggle-live" hidden aria-label="Show live transit vehicles" aria-pressed="false"><i data-lucide="bus-front"></i> Live vehicles</button>
             <button type="button" id="toggle-stop-names" aria-label="Show bus stop names" aria-pressed="false"><i data-lucide="tag"></i> Stop names</button>
           </div>
           <div id="map-details-notes" class="map-details-notes" aria-live="polite"></div>
@@ -324,7 +324,7 @@
           <div id="train-legend" class="train-legend" role="group" hidden></div>
           <div id="air-quality-legend" class="train-legend air-quality-legend" role="group" aria-label="Air quality" hidden></div>
           <div id="live-legend" class="train-legend" role="status" hidden>
-            <span></span><a href="https://data.calgary.ca/d/am7c-qe3u" target="_blank" rel="noopener noreferrer">City of Calgary</a>
+            <span></span><span id="live-credit"></span>
           </div>
         </div>
         <footer class="map-footer" aria-label="Map scale and attribution">

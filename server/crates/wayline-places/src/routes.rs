@@ -1,24 +1,25 @@
-//! The module's HTTP handlers: `/places`, `/places/{id}` and `/areas/{id}`. The endpoint tests are in
+//! The module's HTTP handlers: `/places`, `/places/{id}` with its photos, reviews and refresh, and
+//! `/areas/{id}`. The endpoint tests are in
 //! `tests/api.rs`.
 
 use std::sync::Arc;
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use wayline_kit::ApiProblem;
+use wayline_kit::{ApiProblem, Visitor};
 use wayline_model::{
     AreaDetails, PlaceDetails, PlacePhotos, PlaceReviews, PlaceSummary, PlacesInArea, Problem,
     ProblemKind, Provider,
 };
 
-use crate::Places;
+use crate::{Places, StoredPlace};
 
 /// How long a client may keep a place or area: the data changes only with a new build.
 const MAX_AGE: u32 = 3_600;
@@ -31,6 +32,7 @@ pub(crate) fn router(module: Arc<Places>) -> Router {
     Router::new()
         .route("/places", get(places_in_area))
         .route("/places/{id}", get(place))
+        .route("/places/{id}/refresh", post(refresh))
         .route("/places/{id}/photos", get(photos))
         .route("/places/{id}/reviews", get(reviews))
         .route("/areas/{id}", get(area))
@@ -47,6 +49,7 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
         paths(
             places_in_area,
             place,
+            refresh,
             photos,
             reviews,
             area,
@@ -223,6 +226,7 @@ pub(crate) async fn places_in_area(
             source: places.source.clone(),
             places: found
                 .into_iter()
+                .filter_map(|place| places.refreshes.current_summary(place))
                 .map(|place| PlaceSummary {
                     id: place.id,
                     name: place.name,
@@ -283,52 +287,104 @@ pub(crate) async fn place(
         ),
     };
     let place = places
-        .store()
         .place(&id)
         .await
         .map_err(|error| failed(&error))?
         .ok_or_else(|| not_found("place"))?;
-    let open = place.opening_hours.as_deref().and_then(|hours| {
-        crate::hours::open_state(
-            hours,
-            place.time_zone.as_deref(),
-            place.lat,
-            place.lon,
-            at.unwrap_or_else(Utc::now),
-        )
-    });
+    let details = details(&places, place, at.unwrap_or_else(Utc::now));
     // An answer about now goes stale as the clock moves; one about a set time doesn't.
-    let max_age = if open.is_some() && at.is_none() {
+    let max_age = if details.open.is_some() && at.is_none() {
         OPEN_NOW_MAX_AGE
     } else {
         MAX_AGE
     };
-    Ok(cached(
-        max_age,
-        Json(PlaceDetails {
-            source: places.source.clone(),
-            id: place.id,
-            name: place.name,
-            other_names: place.other_names,
-            kind: place.kind,
-            lat: place.lat,
-            lon: place.lon,
-            address: place.address,
-            areas: place.areas,
-            contact: place.contact,
-            opening_hours: place.opening_hours,
-            time_zone: place.time_zone,
-            open,
-            wheelchair: place.wheelchair,
-            cuisine: place.cuisine,
-            religion: place.religion,
-            check_date: place.check_date,
-            last_edited: place.last_edited,
-            wikidata: place.wikidata,
-            tags: place.tags,
-            attribution: vec![openstreetmap()],
-        }),
-    ))
+    Ok(cached(max_age, Json(details)))
+}
+
+/// A place as the API answers it, saying whether it is open at `at`.
+fn details(places: &Places, place: StoredPlace, at: DateTime<Utc>) -> PlaceDetails {
+    let open = place.opening_hours.as_deref().and_then(|hours| {
+        crate::hours::open_state(hours, place.time_zone.as_deref(), place.lat, place.lon, at)
+    });
+    PlaceDetails {
+        source: places.source.clone(),
+        id: place.id,
+        name: place.name,
+        other_names: place.other_names,
+        kind: place.kind,
+        lat: place.lat,
+        lon: place.lon,
+        address: place.address,
+        areas: place.areas,
+        contact: place.contact,
+        opening_hours: place.opening_hours,
+        time_zone: place.time_zone,
+        open,
+        wheelchair: place.wheelchair,
+        cuisine: place.cuisine,
+        religion: place.religion,
+        check_date: place.check_date,
+        last_edited: place.last_edited,
+        wikidata: place.wikidata,
+        tags: place.tags,
+        attribution: vec![openstreetmap()],
+    }
+}
+
+/// Refresh a place after an edit
+///
+/// Reads one place again from OpenStreetMap and answers with it as it is now, so an edit shows
+/// straight away. From then on `/places` and `/places/{id}` give the new details too, until a
+/// data build with a later edit replaces them or the server restarts. Search keeps the older
+/// name and address until the next data build. Call it once a change is saved: a visitor can
+/// refresh 20 places a minute. A place that was deleted, or that lost its name, is not found.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/places/{id}/refresh",
+    tag = "places",
+    params(
+        ("id" = String, Path, description = "The place's id, such as `osm:node:123`"),
+    ),
+    responses(
+        (status = 200, description = "The place as OpenStreetMap has it now", body = PlaceDetails),
+        (status = 404, description = "This server's data has no place with that id, or it is no longer on OpenStreetMap", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many refreshes; `Retry-After` says how many seconds to wait", body = wayline_model::Problem, content_type = "application/problem+json"),
+        (status = 503, description = "OpenStreetMap couldn't be reached", body = wayline_model::Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn refresh(
+    State(places): State<Arc<Places>>,
+    visitor: Option<Extension<Visitor>>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiProblem> {
+    // Only places this server has are worth asking OpenStreetMap about.
+    if places
+        .store()
+        .place(&id)
+        .await
+        .map_err(|error| failed(&error))?
+        .is_none()
+    {
+        return Err(not_found("place"));
+    }
+    if let Some(seconds) = visitor.and_then(|Extension(visitor)| places.refreshes.wait(&visitor)) {
+        let mut response = ApiProblem::from(ProblemKind::RateLimited).into_response();
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+        return Ok(response);
+    }
+    places.refreshes.refresh(&id).await?;
+    let place = places
+        .place(&id)
+        .await
+        .map_err(|error| failed(&error))?
+        .ok_or_else(|| not_found("place"))?;
+    Ok((
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        Json(details(&places, place, Utc::now())),
+    )
+        .into_response())
 }
 
 /// How long a client may keep a place's photo list.
@@ -359,7 +415,6 @@ pub(crate) async fn photos(
     Path(id): Path<String>,
 ) -> Result<Response, ApiProblem> {
     let place = places
-        .store()
         .place(&id)
         .await
         .map_err(|error| failed(&error))?
@@ -412,7 +467,6 @@ pub(crate) async fn reviews(
     Path(id): Path<String>,
 ) -> Result<Response, ApiProblem> {
     let place = places
-        .store()
         .place(&id)
         .await
         .map_err(|error| failed(&error))?

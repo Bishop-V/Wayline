@@ -81,8 +81,8 @@ All server commands go through `cargo xtask`, so there is nothing else to instal
 | `cargo xtask new-migration <module> <name>` | Add a numbered migration to a module |
 | `cargo xtask db-prepare` | Refresh the committed query data after changing a query |
 | `cargo xtask fixtures` | Build the small fixture data release used by tests |
-| `cargo xtask search-quality` | Run the search quality cases and print scores |
-| `cargo xtask compare <feature>` | Compare a new endpoint with the old path it replaces |
+| `cargo test -p wayline-build --test search_quality` | Run the search quality cases: real places in several countries, in `tests/fixtures/cities.json`, and what should come first |
+| `cargo xtask compare <feature>` | Compare a new endpoint with the old path it replaces. So far `search`: the server's search and the web app's own ranking, on the search quality cases (needs Node and `npm ci`) |
 | `cargo xtask bench` | Run benchmarks and compare with `main` |
 | `cargo run -p wayline-server -- serve --config server/config/dev.toml` | Run the server locally on the fixture data |
 

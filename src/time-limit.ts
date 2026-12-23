@@ -4,6 +4,8 @@ export const lookupTimeLimit = 8000;
 export const mapDataTimeLimit = 30_000;
 /** How long a route may take to plan before it counts as failed. */
 export const routeTimeLimit = 20_000;
+/** How long transit trips may take to plan: the server may ask its own planner and then Transitous. */
+export const tripTimeLimit = 45_000;
 
 /**
  * A signal that ends after `ms`, or sooner when `signal` does, so a stalled connection fails like any other instead of

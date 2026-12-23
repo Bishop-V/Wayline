@@ -180,10 +180,56 @@ impl fmt::Debug for Account {
 }
 
 /// The current signed-in account, or `null` when signed out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct AccountState {
     /// The signed-in account, or `null`.
     pub account: Option<Account>,
+    /// After a sign-in that gave a `device_name`: the device's token, shown only this once. Send
+    /// it as `Authorization: Bearer` on later requests. The server keeps only its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
+}
+
+impl AccountState {
+    /// The account, with no device token.
+    #[must_use]
+    pub fn of(account: Option<Account>) -> Self {
+        Self {
+            account,
+            device_token: None,
+        }
+    }
+}
+
+impl fmt::Debug for AccountState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountState")
+            .field("account", &self.account)
+            .field("has_device_token", &self.device_token.is_some())
+            .finish()
+    }
+}
+
+/// A phone or other device signed in to the account with its own token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AccountDevice {
+    /// The device's id, for signing it out.
+    pub id: String,
+    /// The name the device gave when it signed in.
+    pub name: String,
+    /// When it signed in (RFC 3339, UTC).
+    pub signed_in_at: String,
+    /// When its token stops working unless it is used before then (RFC 3339, UTC).
+    pub expires_at: String,
+    /// Whether this request came from that device.
+    pub current: bool,
+}
+
+/// The devices signed in to the account with their own tokens, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AccountDevices {
+    /// Every device signed in with a token.
+    pub devices: Vec<AccountDevice>,
 }
 
 /// Request body for creating a username-and-password account.
@@ -209,6 +255,10 @@ pub struct SignInRequest {
     pub username: String,
     /// The account password.
     pub password: String,
+    /// For an app: the device's name (1 to 64 characters), to sign in with a device token
+    /// instead of a cookie. The answer carries the token once, as `device_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
 }
 
 impl fmt::Debug for SignInRequest {
@@ -278,6 +328,10 @@ pub struct OsmSignInRequest {
     /// When true and already signed in, link the OpenStreetMap account to the current account.
     #[serde(default)]
     pub link: bool,
+    /// For an app: the device's name (1 to 64 characters), to sign in with a device token
+    /// instead of a cookie. The answer carries the token once, as `device_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
 }
 
 impl fmt::Debug for OsmSignInRequest {
@@ -300,6 +354,9 @@ pub struct OsmSignInResponse {
     /// Why linking was refused, when the sign-in succeeded but linking did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_error: Option<String>,
+    /// After a sign-in that gave a `device_name`: the device's token, shown only this once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
 }
 
 impl fmt::Debug for OsmSignInResponse {
@@ -308,4 +365,70 @@ impl fmt::Debug for OsmSignInResponse {
             .field("has_link_error", &self.link_error.is_some())
             .finish_non_exhaustive()
     }
+}
+
+/// Who holds the key that a person's synced saved places and lists are encrypted with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncKeyHolder {
+    /// The home server keeps the key and hands it to the person's signed-in devices, so a new
+    /// device gets the lists back after sign-in. The server's operator could read them.
+    Server,
+}
+
+/// The key a signed-in device encrypts and decrypts synced saved places and lists with.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncKey {
+    /// 32 random bytes, base64url without padding: an AES-256-GCM key.
+    pub key: String,
+    /// Who holds the key.
+    pub holder: SyncKeyHolder,
+}
+
+impl fmt::Debug for SyncKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncKey")
+            .field("holder", &self.holder)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One change a device sends: an item, encrypted on the device, or its removal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChangeInput {
+    /// The item's id, chosen by the device: 1 to 64 letters, digits, `-` or `_`. Devices derive it
+    /// from the key, so the server can't tell which list or place it is.
+    pub item: String,
+    /// The item, encrypted on the device, as base64url without padding; `null` removes it.
+    #[serde(default)]
+    pub data: Option<String>,
+}
+
+/// Changes a device sends, applied in order. The newest change to an item wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChangesRequest {
+    /// The changes, at most 500.
+    pub changes: Vec<SyncChangeInput>,
+}
+
+/// One item as the server last received it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChange {
+    /// The item's id.
+    pub item: String,
+    /// Where this change sits in the account's change log.
+    pub seq: i64,
+    /// The item, encrypted on the device, or `null` when it was removed.
+    pub data: Option<String>,
+}
+
+/// The account's items changed since a point in its change log, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncChanges {
+    /// The changes after `since`, each item once, at its newest.
+    pub changes: Vec<SyncChange>,
+    /// The newest point in the change log that this answer covers; pass it as `since` next time.
+    pub latest: i64,
+    /// Whether more changes follow; ask again with `since` set to `latest`.
+    pub more: bool,
 }

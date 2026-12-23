@@ -73,9 +73,9 @@ class PlaceMediaTest {
 
     @Test
     fun departuresGroupByKindOfServiceInTheWebOrder() {
-        val bus = Departure(mode = "BUS", headsign = "A")
-        val train = Departure(mode = "REGIONAL_RAIL", headsign = "B")
-        val tram = Departure(mode = "TRAM", headsign = "C")
+        val bus = Departure("2026-12-14T18:05:00Z", mode = "BUS", headsign = "A")
+        val train = Departure("2026-12-14T18:05:00Z", mode = "REGIONAL_RAIL", headsign = "B")
+        val tram = Departure("2026-12-14T18:05:00Z", mode = "TRAM", headsign = "C")
         val groups = departureGroups(listOf(bus, tram, train, bus.copy(headsign = "D")))
         assertEquals(listOf(ServiceKind.RAIL, ServiceKind.LIGHT_RAIL, ServiceKind.BUS), groups.map { it.first })
         assertEquals(listOf("A", "D"), groups.last().second.map { it.headsign })

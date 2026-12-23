@@ -18,6 +18,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.time.Instant
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -41,38 +42,6 @@ internal data class GeocodeMatch(
     val street: String? = null,
     val houseNumber: String? = null,
     val modes: List<String> = emptyList(),
-)
-
-@Serializable
-data class DeparturePlace(
-    val name: String? = null,
-    val stopId: String? = null,
-    val departure: String? = null,
-    val scheduledDeparture: String? = null,
-    val track: String? = null,
-    val scheduledTrack: String? = null,
-) {
-    val time: String? get() = departure ?: scheduledDeparture
-    val scheduled: String? get() = scheduledDeparture ?: departure
-    val platform: String? get() = track ?: scheduledTrack
-}
-
-@Serializable
-data class Departure(
-    val place: DeparturePlace = DeparturePlace(),
-    val mode: String = "",
-    val realTime: Boolean = false,
-    val cancelled: Boolean = false,
-    val headsign: String = "",
-    val routeShortName: String = "",
-    val routeColor: String? = null,
-    val routeTextColor: String? = null,
-    val tripId: String? = null,
-)
-
-@Serializable
-internal data class StopTimesResponse(
-    val stopTimes: List<Departure> = emptyList(),
 )
 
 @Serializable
@@ -290,15 +259,15 @@ class WaylineApi(
     suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Instant? = null): List<Journey> =
         plan(from, to, mode, departAt?.let { TripTiming.DepartAt(it) } ?: TripTiming.Now)
 
-    /** Up to six ways to make the trip from the timetable planner, leaving or arriving at a time, step-free if asked. */
+    /** Up to six ways to make the trip, leaving or arriving at a time, step-free if asked. */
     suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, timing: TripTiming, options: TripOptions = TripOptions()): List<Journey> {
-        val transit = mode == TravelMode.TRANSIT
+        if (mode == TravelMode.TRANSIT) return planTransit(from, to, timing, options)
         val params = buildMap {
             put("fromPlace", from.toLatLonParam())
             put("toPlace", to.toLatLonParam())
-            put("transitModes", if (transit) "TRANSIT" else "")
-            put("directModes", if (transit) "" else mode.motisMode)
-            if (!transit) put("maxDirectTime", "14400")
+            put("transitModes", "")
+            put("directModes", mode.motisMode)
+            put("maxDirectTime", "14400")
             if (options.wheelchair && mode != TravelMode.CAR && mode != TravelMode.BIKE) put("pedestrianProfile", "WHEELCHAIR")
             when (timing) {
                 TripTiming.Now -> Unit
@@ -312,10 +281,31 @@ class WaylineApi(
                 }
             }
         }
-        val result = get<PlanResponse>("api/v6/plan", params, "Directions are unavailable right now.")
-        var journeys = if (transit) result.itineraries else result.direct
-        if (transit && timing is TripTiming.ArriveBy) journeys = journeys.sortedByDescending { it.startTime }
-        return journeys.take(6)
+        return get<PlanResponse>("api/v6/plan", params, "Directions are unavailable right now.").direct.take(6)
+    }
+
+    /** Up to six transit trips from the server, in the order its planner suggests. */
+    private suspend fun planTransit(from: LonLat, to: LonLat, timing: TripTiming, options: TripOptions): List<Journey> {
+        val unavailable = "Transit directions are unavailable right now."
+        val body = buildJsonObject {
+            put("from", buildJsonArray { add(JsonPrimitive(from.lon)); add(JsonPrimitive(from.lat)) })
+            put("to", buildJsonArray { add(JsonPrimitive(to.lon)); add(JsonPrimitive(to.lat)) })
+            when (timing) {
+                TripTiming.Now -> Unit
+                is TripTiming.DepartAt -> put("timing", buildJsonObject { put("kind", "depart"); put("time", timing.time.toString()) })
+                is TripTiming.ArriveBy -> put("timing", buildJsonObject { put("kind", "arrive"); put("time", timing.time.toString()) })
+            }
+            if (options.wheelchair) put("preference", "accessible")
+        }.toString()
+        val (status, text) = postJson(url("api/wayline/v1/trips"), body, unavailable)
+        if (status == 429) {
+            // Says which limit was reached, such as Transitous's daily one.
+            val reason = runCatching { json.decodeFromString<ProblemDto>(text).detail }.getOrNull()
+            throw WaylineException(reason ?: "The server is busy. Try again in a moment.")
+        }
+        if (status == 400) throw WaylineException("The server couldn't use these places.")
+        if (status !in 200..299) throw WaylineException(unavailable)
+        return runCatching { json.decodeFromString<TripsResponse>(text).toJourneys() }.getOrNull() ?: throw WaylineException(unavailable)
     }
 
     /**
@@ -483,7 +473,6 @@ class WaylineApi(
         return base.resolve(listed ?: "maps/$fallbackArchive").toString()
     }
 
-    /** Upcoming transit departures at a stop or within 100 m of its coordinates. */
     /** Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none. */
     suspend fun placePhotos(place: Place): List<PlacePhoto> {
         val id = serverPlaceId(place) ?: return emptyList()
@@ -500,37 +489,20 @@ class WaylineApi(
         return get("api/wayline/v1/places/$id/reviews", emptyMap(), "Reviews are unavailable right now.")
     }
 
-    suspend fun departures(place: Place, mode: String? = null): List<Departure> {
-        val error = "Transit departures are unavailable right now."
-        val raw = if (place.stopIds.isNotEmpty()) {
-            place.stopIds.flatMap { stopId ->
-                val params = buildMap {
-                    put("stopId", stopId)
-                    put("radius", "0")
-                    put("n", "24")
-                    if (!mode.isNullOrBlank()) put("mode", mode)
-                }
-                get<StopTimesResponse>("api/v6/stoptimes", params, error).stopTimes
+    /** Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first. */
+    suspend fun departures(place: Place): List<Departure> {
+        val address = url("api/wayline/v1/transit/departures").newBuilder().apply {
+            if (place.stopIds.isNotEmpty()) {
+                place.stopIds.take(MAX_BOARD_STOPS).forEach { addQueryParameter("stop", it) }
+            } else {
+                addQueryParameter("lat", String.format(Locale.ROOT, "%.6f", place.point.lat))
+                addQueryParameter("lon", String.format(Locale.ROOT, "%.6f", place.point.lon))
+                boardKind(place)?.let { addQueryParameter("kind", it) }
             }
-        } else {
-            val params = buildMap {
-                put("center", place.point.toLatLonParam())
-                put("radius", "100")
-                put("n", "24")
-                if (!mode.isNullOrBlank()) put("mode", mode)
-            }
-            get<StopTimesResponse>("api/v6/stoptimes", params, error).stopTimes
-        }
-        val seen = HashSet<String>()
-        return raw
-            .filter { dep ->
-                val key = listOf(dep.tripId ?: dep.routeShortName, dep.headsign, dep.place.time ?: "").joinToString("|")
-                seen.add(key)
-            }
-            .sortedBy { dep ->
-                dep.place.time?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-                    ?: Long.MAX_VALUE
-            }
+        }.build()
+        val unavailable = "Transit departures are unavailable right now."
+        val text = getText(address, unavailable)
+        return runCatching { json.decodeFromString<DeparturesResponse>(text).departures }.getOrNull() ?: throw WaylineException(unavailable)
     }
 }
 

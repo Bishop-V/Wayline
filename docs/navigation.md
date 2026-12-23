@@ -10,7 +10,9 @@ flowchart LR
   Android[Android app, Ferrostar] -.-> Caddy
   iOS[iOS app, Ferrostar] -.-> Caddy
   Caddy -->|/api/valhalla/route| Valhalla[Valhalla: car, bike, walk]
-  Caddy -->|/api/v6/plan, stoptimes, geocode| MOTIS[MOTIS: transit, geocoding]
+  Caddy -->|/api/wayline/v1/trips, transit| Server[Wayline server]
+  Server --> MOTIS[MOTIS: transit, geocoding]
+  Caddy -->|/api/v6/plan, geocode| MOTIS
 ```
 
 - **One route format for every client.** Wayline asks Valhalla for routes with `format: "osrm"`, `banner_instructions` and `voice_instructions`. That is the response shape Ferrostar parses on Android, iOS and the web, so the native apps can point Ferrostar's Valhalla route provider at `/api/valhalla/route` without a separate API. [Request builder](../src/valhalla.ts)

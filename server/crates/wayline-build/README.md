@@ -8,7 +8,7 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | --- | --- | --- |
 | `places` | The extract | `places.jsonl`: every named place, one JSON object a line |
 | `admin-areas` | The extract | `areas.jsonl`: every administrative area with its outline, largest first |
-| `addresses` | The extract | `addresses.jsonl`: every house number with its street or place, one JSON object a line |
+| `addresses` | The extract | `addresses.jsonl`: every house number with its street or place, and the ones missing between them, one JSON object a line |
 | `search-index` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `search/`: the search index, with every place, area and address and the names of the areas each is in |
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
@@ -20,8 +20,6 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | `place-reviews` | `places.jsonl` and Mangrove | `site/maps/place-reviews.json`: the Mangrove reviews inside the box around the places, matched by OpenStreetMap id or by name within 50 m, for the ratings in the web app's lists. When Mangrove can't be reached it keeps the earlier file, or writes an empty one. Only `wayline data sync` runs it |
 | `map-assets` | Nothing (downloads) | `site/maps/fonts/` and `site/maps/sprites/`: every glyph range of the map's label fonts and the light and dark icon sheets, from Protomaps' basemap assets. `wayline data sync` runs it; `wayline-build` does not |
 | `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
-
-Street interpolation comes next (`addr:interpolation` lines) for streets where only some houses are numbered.
 
 ## Data sync
 
@@ -114,12 +112,23 @@ The `admin-areas` stage keeps closed ways and boundary or multipolygon relations
 
 The `addresses` stage keeps every node, closed way or relation with `addr:housenumber` and either `addr:street` or, where houses are numbered by a hamlet or block instead of a street, `addr:place`. Most of these have no name, which is why this stage reads the extract on its own. Each address has its number, street or place, unit, postcode, the city it gives, and a point: the node, or the label point of the building. Addresses on nodes are written as they are read. Addresses on buildings wait in memory, with the positions of their corners, until all the ways have been read, since an extract lists positions before the ways that use them; memory grows with the number of addressed buildings. Addresses on ways that aren't closed, such as a numbered stretch of fence, are skipped.
 
+### Missing house numbers
+
+OpenStreetMap often has only some of a street's houses, so the stage also works out numbers that are missing between them. Their ids start with `estimated:`, and the API marks them `estimated`, so nothing passes a guess off as a mapped address. There are two sources:
+
+- **`addr:interpolation` lines.** A mapper drew a line between two numbered houses and said what lies between: even numbers, odd ones, all of them, or a step. The numbers are spaced evenly along the line. A line whose ends don't fit its step, or that would add more than 200 numbers or run over 2 km, is left out, and so are `alphabetic` lines and those tagged `addr:inclusion=potential`.
+- **Short gaps.** Between 10 and 16 on a street where the houses beside the gap go up by 2, there is a 12 and a 14, if there is room for them. The gap may miss at most 4 houses, and must be 0.6 to 1.6 times as long as the houses beside it suggest. That matters because many streets, above all in North America, number their houses by 4 or 10: there nothing is filled in, since a number in between doesn't exist.
+
+A number that is already on the same street within 400 m, in any form (`14`, `14a`, `12-14`), is never added. Houses numbered by a block or hamlet have no street to follow, so they aren't used.
+
+For this the stage keeps a record of 24 bytes for each numbered house, and each street's name once. It reads the extract once more for the lines, and a third time for their corners when there are any.
+
 ## The search index
 
 The `search-index` stage writes the index that [wayline-search](../wayline-search/README.md) defines and reads. Each place, area and address carries the names of the areas it's in, found with the same outline test as the place store. An area and a place with the same Wikidata item, such as a city's boundary and its town node, are one thing to someone searching, so only the area is kept; the log counts the places left out. Importance, which raises a result above others that match as well:
 
 - **Areas:** from 0.4 to 0.9 by level, the largest highest, and 0.1 more with a Wikidata item.
-- **Places:** 0.1 for most, up to 0.9 for a country node, 0.6 for a city and less for towns and villages; up to 0.2 more for size, about 0.1 for a square kilometre; and 0.1 more with a Wikidata item.
+- **Places:** 0.1 for most, 0.05 for stops and car parks, which are often named after what they serve, up to 0.9 for a country node, 0.6 for a city and less for towns and villages; up to 0.2 more for size, about 0.1 for a square kilometre; and 0.1 more with a Wikidata item.
 - **Addresses:** none.
 
 The folder is written as `search.part` and swapped into place when finished.

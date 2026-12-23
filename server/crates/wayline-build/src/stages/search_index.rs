@@ -35,7 +35,8 @@ impl Stage for SearchIndex {
 
     fn version(&self) -> u32 {
         // The index's own schema version changes what's written too.
-        1_000 + wayline_search::INDEX_SCHEMA_VERSION
+        // 2: every name kept as written, and stops less important than what they serve.
+        2_000 + wayline_search::INDEX_SCHEMA_VERSION
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -200,8 +201,8 @@ fn area_importance(area: &Area) -> f64 {
     (by_level + known).min(1.0)
 }
 
-/// Towns and big parks rank above a corner shop, and anything with a Wikidata item above
-/// what has none.
+/// Towns and big parks rank above a corner shop, a shop above the bus stop named after it, and
+/// anything with a Wikidata item above what has none.
 fn place_importance(place: &Place) -> f64 {
     let by_kind = match place.kind.as_str() {
         "country" => 0.9,
@@ -210,6 +211,8 @@ fn place_importance(place: &Place) -> f64 {
         "town" | "county" | "island" => 0.45,
         "village" | "borough" | "suburb" => 0.3,
         "quarter" | "neighbourhood" | "hamlet" | "islet" | "locality" => 0.2,
+        // Stops and car parks are named after what they serve, and the name alone means that.
+        "bus_stop" | "bus_station" | "platform" | "stop" | "stop_position" | "parking" => 0.05,
         _ => 0.1,
     };
     // Up to 0.2 more for size: a square kilometre adds about 0.1.

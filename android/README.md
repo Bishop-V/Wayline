@@ -8,7 +8,7 @@ This first version shows the map in light and dark, searches places and quick ca
 
 - **Map style:** `app/src/main/assets/styles/` holds the web style from `src/map-style.ts`, written out as JSON. After changing the map style, run `npm run android:style` in the repository root and commit the result. `npm test` fails while the copies are out of date.
 - **Region:** the build copies `config/region.json` into the app, so the map extent and the areas with search, routing and transit match the web app.
-- **Server endpoints:** search uses `api/v1/geocode` and `api/v1/reverse-geocode`, and trips use `api/v6/plan`, all relative to the site's address. The map archive is found through `offline-assets.json`, because the web build names it after its contents.
+- **Server endpoints:** search uses `api/v1/geocode` and `api/v1/reverse-geocode`, street trips use `api/v6/plan`, and transit trips and departure boards use the Wayline server's `api/wayline/v1/trips` and `api/wayline/v1/transit/departures`, all relative to the site's address. The map archive is found through `offline-assets.json`, because the web build names it after its contents.
 
 ## Building
 

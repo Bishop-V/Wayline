@@ -23,7 +23,9 @@ use axum::{
 };
 use futures_util::future::join_all;
 use serde::{Deserialize, de::IntoDeserializer};
-use wayline_kit::{ApiProblem, Module, Readiness, Shared, Visitor};
+use wayline_kit::{
+    AlertSource, ApiProblem, BoardFuture, BoardSource, Module, Readiness, Shared, Visitor,
+};
 use wayline_model::{
     Departure, DeparturesResponse, Problem, ProblemKind, Source, TransitMode, TransitStopResponse,
     TransitTiming, TransitTripResponse, TripRequest, TripsResponse,
@@ -58,6 +60,7 @@ const MAX_TRIP_LIMIT: u32 = 12;
 pub struct Transit {
     source: Source,
     gateway: TransitGateway<Motis, Motis>,
+    alerts: Option<Arc<dyn AlertSource>>,
 }
 
 impl std::fmt::Debug for Transit {
@@ -85,6 +88,7 @@ impl Module for Transit {
         );
         Ok(Self {
             source: shared.source().clone(),
+            alerts: shared.alerts().cloned(),
             gateway: TransitGateway::new(
                 config.mode,
                 local,
@@ -274,7 +278,7 @@ async fn get_stop(
         return Err(invalid("Stop ID must not be empty."));
     }
     let (place, departures) = transit
-        .board(
+        .departures(
             vec![BoardStops::Id(id.clone())],
             &DeparturesQuery::default(),
             None,
@@ -301,7 +305,7 @@ async fn get_stop(
 impl Transit {
     /// The upcoming departures from some stops, each listed once, soonest first, with what MOTIS
     /// knows about the first stop that answered. One stop that fails doesn't empty the board.
-    async fn board(
+    async fn departures(
         &self,
         stops: Vec<BoardStops>,
         query: &DeparturesQuery,
@@ -352,16 +356,36 @@ impl Transit {
         stop_ids: Vec<String>,
         place: Option<&MotisPlace>,
         departures: Vec<Departure>,
-    ) -> Response {
-        no_store(Json(DeparturesResponse {
+    ) -> DeparturesResponse {
+        DeparturesResponse {
             source: self.source.clone(),
             providers: self.gateway.local().providers(),
+            alerts: self
+                .alerts
+                .as_ref()
+                .map(|alerts| alerts.alerts_for(&stop_ids, &departures))
+                .unwrap_or_default(),
             stop_ids,
             time_zone: time_zone(place, &departures),
             has_real_time: departures.iter().any(|departure| departure.real_time),
             line_groups: lines::group_station_lines(&departures),
             departures,
-        }))
+        }
+    }
+}
+
+impl BoardSource for Transit {
+    fn board(&self, stop_ids: Vec<String>) -> BoardFuture<'_> {
+        Box::pin(async move {
+            let request = BoardRequest {
+                stop_ids,
+                ..BoardRequest::default()
+            };
+            let (place, departures) = self
+                .departures(request.stops()?, &request.size, None)
+                .await?;
+            Ok(self.departures_response(request.stop_ids, place.as_ref(), departures))
+        })
     }
 }
 
@@ -411,9 +435,13 @@ async fn get_departures(
         return Err(invalid("Stop ID must not be empty."));
     }
     let (place, departures) = transit
-        .board(vec![BoardStops::Id(id.clone())], &query, None)
+        .departures(vec![BoardStops::Id(id.clone())], &query, None)
         .await?;
-    Ok(transit.departures_response(vec![id], place.as_ref(), departures))
+    Ok(no_store(Json(transit.departures_response(
+        vec![id],
+        place.as_ref(),
+        departures,
+    ))))
 }
 
 /// Which stops, kind and size of board a `/transit/departures` query asks for.
@@ -515,9 +543,13 @@ async fn get_board(
 ) -> Result<Response, ApiProblem> {
     let request = BoardRequest::parse(query.as_deref().unwrap_or_default())?;
     let (place, departures) = transit
-        .board(request.stops()?, &request.size, request.kind)
+        .departures(request.stops()?, &request.size, request.kind)
         .await?;
-    Ok(transit.departures_response(request.stop_ids, place.as_ref(), departures))
+    Ok(no_store(Json(transit.departures_response(
+        request.stop_ids,
+        place.as_ref(),
+        departures,
+    ))))
 }
 
 /// Get details for a single transit trip
@@ -572,6 +604,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::TripsResponse,
             wayline_model::Trip,
             wayline_model::TripLeg,
+            wayline_model::TripStep,
             wayline_model::TripStop,
             wayline_model::TransitLineColors,
             wayline_model::TransitLine,

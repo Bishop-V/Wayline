@@ -51,6 +51,9 @@ export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: st
 
 const cache = new Map<string, Promise<Partial<Place>>>();
 
+/** Drops what was read of a feature, so the next look sees an edit. */
+export const forgetOsmDetails = (feature: string) => { cache.delete(feature); };
+
 /** Reads a feature's current tags from the OpenStreetMap API. Fails quietly to no details. */
 export function liveOsmDetails(feature: string) {
   let request = cache.get(feature);

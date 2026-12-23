@@ -1,11 +1,7 @@
 import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
 import type { DriveAvoidOption } from './drive-options';
-import region from '../config/region.json';
 import { visitorLanguage } from './language';
-
-const feedPrefix = ((region as { transit?: { feed?: string } }).transit?.feed ?? region.id) + '_';
-const lightRailNetwork = (region as { transit?: { lightRail?: { network?: string } } }).transit?.lightRail?.network;
 
 export type { DriveAvoidOption };
 export type Mode = 'WALK' | 'BIKE' | 'TRANSIT' | 'CAR';
@@ -17,13 +13,18 @@ export type RouteOptions = {
 };
 type Match = { id: string; name: string; lat: number; lon: number; type: string; category?: string; areas?: { name: string }[];
   street?: string; houseNumber?: string; modes?: string[] };
-type EncodedLine = { points: string; precision: number; length: number };
+/** An encoded line. Without `length`, every point in it counts. */
+type EncodedLine = { points: string; precision: number; length?: number };
 export type Step = {
   relativeDirection: string; streetName?: string; distance: number; elevationUp?: number; elevationDown?: number;
   /** Written instruction from the street router, when it provides one. */
   instruction?: string;
 };
-type Stop = { name: string; lat: number; lon: number; stopCode?: string; arrival?: string; departure?: string };
+export type Stop = {
+  name: string; lat: number; lon: number; stopCode?: string; arrival?: string; departure?: string;
+  /** The time zone the stop's times are shown in, when the planner knows it. */
+  timeZone?: string;
+};
 export type Leg = {
   mode: string;
   duration: number;
@@ -51,41 +52,10 @@ export type Journey = {
   source?: 'transitous';
 };
 export type NavigableRoute = { route: OsrmRoute; mode: Mode; destinations: Point[]; options?: RouteOptions };
-export type Departure = {
-  mode: string;
-  routeId?: string;
-  routeType?: number;
-  directionId?: string;
-  routeShortName: string;
-  routeLongName?: string;
-  /** Line name for people when the feed has no short name (MOTIS 2.2 and later). */
-  displayName?: string;
-  /** GTFS route_color and route_text_color, as `RRGGBB`, when the feed sets them. */
-  routeColor?: string;
-  routeTextColor?: string;
-  agencyName?: string;
-  headsign: string;
-  realTime: boolean;
-  cancelled?: boolean;
-  tripCancelled?: boolean;
-  tripId?: string;
-  place: {
-    name: string; departure: string; stopId?: string; stopCode?: string; scheduledDeparture?: string;
-    /** Platform or track, with live changes; `scheduledTrack` is the timetabled one. Missing when the feed has none. */
-    track?: string; scheduledTrack?: string;
-  };
-};
-type TransitAlert = {
-  title: string;
-  description?: string;
-  periods: { start: number; end: number }[];
-  entities: { stopId?: string; routeId?: string; directionId?: number; tripId?: string; routeType?: number }[];
-};
-
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
 const latLon = ([lon, lat]: Point) => [lat.toFixed(6), lon.toFixed(6)].join(',');
 
-async function request<T>(path: string, params: Record<string, string>, signal?: AbortSignal) {
+async function get<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
   const url = new URL(path, base);
   url.search = new URLSearchParams(params).toString();
   const response = await fetch(url, { signal, cache: 'no-store', headers: { Accept: 'application/json' } }).catch((error) => {
@@ -93,18 +63,10 @@ async function request<T>(path: string, params: Record<string, string>, signal?:
     throw new Error('The local MOTIS service is unavailable.');
   });
   if (response.status === 400) throw new Error('The journey planner could not use these endpoints.');
-  if (response.status === 429) {
-    const reason = await response.json().catch(() => undefined) as { error?: string } | undefined;
-    throw new Error(reason?.error || 'Transit trip planning is busy. Try again later.');
-  }
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('The local MOTIS service is unavailable.');
   }
-  return { data: await response.json() as T, source: response.headers.get('X-Wayline-Transit-Source') };
-}
-
-async function get<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  return (await request<T>(path, params, signal)).data;
+  return await response.json() as T;
 }
 
 export async function geocode(text: string, center: Point, signal?: AbortSignal): Promise<Place[]> {
@@ -152,30 +114,22 @@ export function hasRouteElevation(journey: Journey) {
 
 async function plan(from: Point, to: Point, mode: Mode, timing: RouteTiming, signal: AbortSignal, options?: RouteOptions,
   elevationCosts = options?.preference === 'climbing' ? 'LOW' : 'NONE'): Promise<Journey[]> {
-  const transit = mode === 'TRANSIT';
-  const { data: result, source } = await request<{ direct: Journey[]; itineraries: Journey[] }>('api/v6/plan', {
+  const { direct: journeys } = await get<{ direct: Journey[] }>('api/v6/plan', {
     fromPlace: latLon(from), toPlace: latLon(to),
-    transitModes: transit ? options?.transitServices.join(',') || 'TRANSIT' : '',
-    directModes: transit ? '' : mode,
-    ...(!transit ? { maxDirectTime: '14400' } : {}),
+    transitModes: '', directModes: mode, maxDirectTime: '14400',
     ...(options?.preference === 'accessible' ? { pedestrianProfile: 'WHEELCHAIR' } : {}),
     ...(mode === 'BIKE' && elevationCosts !== 'NONE' ? { elevationCosts } : {}),
     ...(timing.kind !== 'now' ? { time: timing.time, arriveBy: String(timing.kind === 'arrive') } : {}),
   }, signal);
-  const journeys = transit ? result.itineraries : result.direct;
-  if (source === 'transitous') for (const journey of journeys) journey.source = 'transitous';
-  if (options?.preference === 'transfers') {
-    journeys.sort((a, b) => (a.transfers ?? 0) - (b.transfers ?? 0));
-  } else if (options?.preference === 'walking') {
+  if (options?.preference === 'walking') {
     journeys.sort((a, b) => walkingDuration(a) - walkingDuration(b));
   } else if (options?.preference === 'shortest') {
     journeys.sort((a, b) => routeDistance(a) - routeDistance(b));
-  } else if (transit && timing.kind === 'arrive') {
-    journeys.sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
   }
   return journeys.slice(0, 6);
 }
 
+/** Routes on streets from MOTIS, for a server without a street router. Transit trips come from transit.ts. */
 export async function planRoute(places: readonly Place[], mode: Mode, timing: RouteTiming, signal: AbortSignal, options?: RouteOptions): Promise<Journey[]> {
   if (places.length === 2) {
     const [from, to] = places;
@@ -192,7 +146,6 @@ export async function planRoute(places: readonly Place[], mode: Mode, timing: Ro
     }
     return [...unique.values()];
   }
-  if (mode === 'TRANSIT') throw new Error('Choose walking, biking, or driving for multiple stops.');
   const pairs = places.slice(1).map((to, index) => ({ from: places[index], to }));
   if (pairs.some(({ from, to }) => latLon(from.point) === latLon(to.point))) {
     throw new Error('Choose different places for consecutive stops.');
@@ -227,59 +180,6 @@ export async function planRoute(places: readonly Place[], mode: Mode, timing: Ro
   return [{ duration, startTime: new Date(start).toISOString(), endTime: new Date(start + duration * 1000).toISOString(), legs, stops }];
 }
 
-/** How far ahead a station page looks, so a line that runs every hour or two still shows beside frequent ones. */
-export const departureWindowSeconds = 2 * 60 * 60;
-
-/**
- * Departures from a station: at least the next 24, and every one in the next two hours, sorted by time. The
- * station page builds its lines and its tabs by kind from these, so a busy kind can't push a rarer one out.
- */
-export async function departures(place: Place) {
-  // Known stop ids ask for those stops alone, so every kind that serves them is wanted. A lookup by position
-  // can reach neighbouring stops, so there the place's own kind keeps the board to this stop's service.
-  const mode = place.stopIds?.length ? '' : (lightRailNetwork !== undefined && place.network === lightRailNetwork)
-    || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'TRAM'
-    : place.kind === 'bus_stop' || place.kind === 'bus_station' ? 'BUS' : '';
-  const options: Record<string, string> = { n: '24', window: String(departureWindowSeconds), ...(mode ? { mode } : {}) };
-  const stops = place.stopIds?.length ? place.stopIds.map((stopId) => ({ ...options, stopId, radius: '0' })) : [
-    { ...options, center: latLon(place.point), radius: '100' },
-  ];
-  const boards = await Promise.allSettled(stops.map((params) => get<{ stopTimes: Departure[] }>('api/v6/stoptimes', params)));
-  const available = boards.flatMap((board) => board.status === 'fulfilled' ? [board.value] : []);
-  if (!available.length && boards[0].status === 'rejected') throw boards[0].reason;
-  const unique = new Map<string, Departure>();
-  for (const departure of available.flatMap(({ stopTimes }) => stopTimes)) {
-    if (!departure.place.departure || !Number.isFinite(Date.parse(departure.place.departure))) continue;
-    const key = [departure.tripId ?? departure.routeShortName, departure.headsign, departure.place.departure].join('|');
-    unique.set(key, departure);
-  }
-  return [...unique.values()].sort((a, b) => a.place.departure.localeCompare(b.place.departure));
-}
-
-export async function departureAlerts(place: Place, departures: Departure[]) {
-  const { fetchedAt, alerts } = await get<{ fetchedAt: number; alerts: TransitAlert[] }>('api/transit-alerts', {});
-  const now = Date.now();
-  if (!Number.isFinite(fetchedAt) || now - fetchedAt > 5 * 60_000) return [];
-  const seconds = now / 1000;
-  // MOTIS prefixes ids with the feed's name from config/motis.yml (the region's id).
-  const prefix = feedPrefix;
-  const localId = (id: string) => id.startsWith(prefix) ? id.slice(prefix.length) : id;
-  const routeNumber = (id: string) => localId(id).split('-')[0];
-  const knownStops = new Set(place.stopIds?.map(localId));
-  return alerts.filter(({ periods, entities }) => {
-    if (periods.length && !periods.some(({ start, end }) => (!start || start <= seconds) && (!end || seconds < end))) return false;
-    return entities.some(({ stopId, routeId, directionId, tripId, routeType }) => {
-      if (stopId && !routeId && directionId == null && !tripId && routeType == null && knownStops.has(localId(stopId))) return true;
-      if (!stopId && !routeId && !tripId && routeType == null) return false;
-      return departures.some((row) => (!stopId || (row.place.stopId && localId(row.place.stopId) === localId(stopId)))
-        && (!routeId || routeNumber(routeId) === routeNumber(row.routeId || row.routeShortName))
-        && (directionId == null || String(directionId) === row.directionId)
-        && (!tripId || row.tripId?.split(prefix).at(-1) === localId(tripId))
-        && (routeType == null || routeType === row.routeType));
-    });
-  });
-}
-
 const decodedLines = new WeakMap<EncodedLine, Point[]>();
 
 export function decodeLine(line: EncodedLine): Point[] {
@@ -303,7 +203,7 @@ export function decodeLine(line: EncodedLine): Point[] {
     }
     throw new Error('Unexpected route geometry');
   }
-  for (let index = 0; index < length; index++) {
+  for (let index = 0; length === undefined ? offset < points.length : index < length; index++) {
     lat += readDelta();
     lon += readDelta();
     result.push([lon / factor, lat / factor]);

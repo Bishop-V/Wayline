@@ -4,6 +4,7 @@ import region from '../config/region.json';
 import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, loadAreas } from './areas';
 import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
+import { onPlaceRefreshed } from './place-refresh';
 import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
@@ -27,6 +28,7 @@ import { createMeasureTool } from './measure-tool';
 import { createDroppedPin } from './dropped-pin';
 import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
+import type { TimeZones } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
 import { addDetailRow, createPlaceRows, phoneNumbers } from './place-rows';
 import { createPlaceCover } from './place-cover';
@@ -942,6 +944,16 @@ function addMissingPlace(near?: Point) {
   void import('./place-editor').then(({ startAddPlace }) => startAddPlace(placeEditorHooks(), near));
 }
 
+// An edit just saved from the open place's page shows on it straight away.
+onPlaceRefreshed((feature) => {
+  const place = selected;
+  if (!place || osmFeature(place) !== feature) return;
+  // Only what says which place it is, so details that the edit took away don't stay.
+  const { id, name, point, kind, osm, source } = place;
+  void placeDetails({ id, name, point, kind, osm, source }).then((record) => {
+    if (selected === place) void selectPlace(record, false, selectedArea, false);
+  }).catch(() => {});
+});
 onMovePlace((place, feature) => {
   void import('./place-editor').then(({ startMovePlace }) => startMovePlace(placeEditorHooks(),
     { feature, name: place.name, point: place.point }));
@@ -2353,7 +2365,7 @@ const routeStops = createRouteStops(routeForm, {
 
 // Trip times use the clock where the trip starts (see trip-clock.ts).
 const tripClock = createTripClock((point) => timeZoneAt(point) ?? deviceTimeZone(), [region.center[0], region.center[1]], () => clock24h);
-const time = (value: string) => tripClock.time(value);
+const time = (value: string, zone?: string | null) => tripClock.time(value, zone);
 function syncRouteTiming() {
   const scheduled = routeTiming.value !== 'now';
   byId('route-date-field').hidden = !scheduled;
@@ -2361,10 +2373,12 @@ function syncRouteTiming() {
   routeDate.required = scheduled;
   if (scheduled && !routeDate.value) routeDate.value = tripClock.localDateTime(Date.now());
 }
-function routeTime(start: string, end?: string, className = '') {
-  const node = element('time', className, end ? tripClock.range(start, end) : time(start));
+const routeTimeZones = new WeakMap<HTMLTimeElement, TimeZones>();
+function routeTime(start: string, end?: string, className = '', zones: TimeZones = []) {
+  const node = element('time', className, end ? tripClock.range(start, end, zones) : time(start, zones[0]));
   node.dateTime = start;
   node.dataset.routeTime = end ?? '';
+  routeTimeZones.set(node, zones);
   return node;
 }
 function drawJourneyOnMap() {
@@ -3092,7 +3106,8 @@ clockSwitch.addEventListener('change', () => {
   tripClock.refresh();
   for (const node of document.querySelectorAll<HTMLTimeElement>('time[data-route-time], time[data-locality-time]')) {
     const end = node.dataset.routeTime;
-    node.textContent = end ? tripClock.range(node.dateTime, end) : time(node.dateTime);
+    const zones = routeTimeZones.get(node) ?? [];
+    node.textContent = end ? tripClock.range(node.dateTime, end, zones) : time(node.dateTime, zones[0]);
   }
   redrawHours();
 });

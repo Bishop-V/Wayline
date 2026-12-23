@@ -18,7 +18,7 @@ use axum::{
 use serde_json::Value;
 use tower::ServiceExt;
 use wayline_kit::{Module, Release, Shared};
-use wayline_search::{Config, Entry, IndexWriter, Record, Search};
+use wayline_search::{Config, ESTIMATED_ID, Entry, IndexWriter, Record, Search};
 
 const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
     {"geometry":{"type":"Point","coordinates":[-70.25,43.66]},
@@ -99,6 +99,12 @@ fn build_index(name: &str) -> PathBuf {
             Record::Address,
             "12 Mill Road",
             [10.0002, 50.0002],
+        ),
+        entry(
+            &format!("{ESTIMATED_ID}14:50.0002000,10.0004000"),
+            Record::Address,
+            "14 Mill Road",
+            [10.0004, 50.0002],
         ),
     ] {
         writer.add(&entry).expect("adding");
@@ -292,6 +298,17 @@ async fn reverse_finds_the_address_and_place_at_a_point() {
         answer["areas"],
         serde_json::json!(["Riverton", "Exampleland"])
     );
+
+    // Between the two, a little nearer the worked-out number: the mapped one is still the answer.
+    let (_, _, answer) = get_json(&app, "/reverse?lat=50.0002&lon=10.00031").await;
+    assert_eq!(answer["address"]["name"], "12 Mill Road");
+    assert!(answer["address"].get("estimated").is_none());
+    // Right at the worked-out number, it is the answer and says what it is.
+    let (_, _, answer) = get_json(&app, "/reverse?lat=50.0002&lon=10.0004").await;
+    assert_eq!(answer["address"]["name"], "14 Mill Road");
+    assert_eq!(answer["address"]["estimated"], true);
+    let (_, _, answer) = get_json(&app, "/search?q=14+mill+road").await;
+    assert_eq!(answer["results"][0]["estimated"], true);
 
     // Far from everything: nothing, but still covered.
     let (_, _, answer) = get_json(&app, "/reverse?lat=51&lon=11").await;

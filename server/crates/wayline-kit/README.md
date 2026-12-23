@@ -16,6 +16,7 @@ None.
 - `http.rs`: the shared outbound HTTP client: `Upstream`, one per outside service, with its own timeout, concurrency limit, circuit breaker and body size limit from `UpstreamSettings`
 - `cache.rs`: `Cache`, a small in-memory cache with an expiry per entry and a cap on entries, for answers from outside services
 - `metrics.rs`: request counts and durations by route template and status class, and outbound calls by upstream and outcome, as Prometheus text
+- `links.rs`: what one module may ask of another: `AlertSource` (live, for transit's boards) and `BoardSource` (transit, for live connections)
 - `private.rs`: `Private<T>`, which prints `[private]` in logs, so search text, coordinates and IDs never reach them
 - `visitor.rs`: `Visitor`, the address a request came from, which the server puts in every request for modules with limits of their own
 

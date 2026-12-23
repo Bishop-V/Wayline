@@ -31,9 +31,29 @@ test('a place page shows its photo at the top', async ({ page }) => {
   const image = detail.locator('.detail-photo img').first();
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
-  const title = detail.getByRole('heading', { name: 'Harbour Light Cafe' });
-  const [photoBox, titleBox] = await Promise.all([image.boundingBox(), title.boundingBox()]);
-  expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
+  const title = await detail.getByRole('heading', { name: 'Harbour Light Cafe' }).elementHandle();
+  // Both read at the same moment, as on a phone the sheet may still be sliding up.
+  const [photoBottom, titleTop] = await image.evaluate(
+    (photo, heading) => [photo.getBoundingClientRect().bottom, heading!.getBoundingClientRect().top], title,
+  );
+  expect(photoBottom, 'the photo sits above the name').toBeLessThanOrEqual(titleTop + 1);
+});
+
+test('Add photo leads to the upload page on Commons when the site has no Wikimedia app', async ({ page }, testInfo) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  const add = detail.getByRole('button', { name: 'Add photo' });
+  await add.scrollIntoViewIfNeeded();
+  await add.click();
+  const dialog = page.getByRole('dialog', { name: 'Add a photo of Harbour Light Cafe' });
+  await expect(dialog).toContainText('uploaded on Wikimedia Commons');
+  const link = dialog.getByRole('link', { name: 'Continue to Commons' });
+  await expect(link).toHaveAttribute('href', /^https:\/\/commons\.wikimedia\.org\/wiki\/Special:UploadWizard\?caption=Harbour\+Light\+Cafe&/);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await page.screenshot({ path: testInfo.outputPath('add-photo.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(add).toBeFocused();
 });
 
 test('reviews show a picture, stars and the date, with their source behind an info button', async ({ page }, testInfo) => {
@@ -61,14 +81,19 @@ test('reviews show a picture, stars and the date, with their source behind an in
   const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
   await expect(person.locator('path')).toBeVisible();
   await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
-  const panel = (await detail.boundingBox())!;
+  const panelElement = await detail.elementHandle();
   for (const review of await reviews.all()) {
-    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
-      .map((part) => review.locator(part).first().boundingBox()));
-    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
-    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
-    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
-    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+    // All read at the same moment, since the panel may still be sliding in.
+    const [panel, picture, name, info] = await review.evaluate((node, panelNode) => [
+      panelNode!, ...['.detail-review-picture', 'strong', '.credit-button'].map((part) => node.querySelector(part)!),
+    ].map((element) => {
+      const { x, width, height } = element.getBoundingClientRect();
+      return { x, width, height };
+    }), panelElement);
+    expect(picture.width, 'the picture is a circle').toBeCloseTo(picture.height, 0);
+    expect(picture.x + picture.width, 'the name sits beside the picture').toBeLessThan(name.x);
+    expect(name.x + name.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info.x + 1);
+    expect(info.x + info.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
   }
   const source = first.getByRole('link', { name: 'Original on Mangrove' });
   await expect(source).toBeHidden();
@@ -228,6 +253,37 @@ test('the copy message shows in full', async ({ page }) => {
   await page.locator('#share-link-copy').click();
   const toast = page.locator('#clipboard-toast[data-visible]');
   await onScreen(page, toast);
+});
+
+test('a transit trip to another time zone shows each end on its own clock', async ({ page }, testInfo) => {
+  await openTown(page);
+  const stops = ['0.000600,0.001000||Harbour Light Cafe', '0.021000,0.021000||Old Town'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'transit']]).toString());
+  const trip = page.locator('.journey-card').first();
+  await onScreen(page, trip.locator('.journey'));
+  await expect(trip.locator('.journey-summary time')).toHaveText(/^9:26\sa\.m\.\s(GMT|UTC) – 1:02\sp\.m\.\s(CET|GMT\+1)$/);
+  await trip.getByRole('button', { name: 'Details' }).click();
+  const legs = page.locator('#route-details .route-legs');
+  await expect(legs.getByText('Harbour Quay')).toBeVisible();
+  await expect(legs.locator('.route-timeline-end time')).toHaveText(/^1:02\sp\.m\.\s(CET|GMT\+1)$/);
+  await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
+});
+
+test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  // A pointer opens the quick row first; a touch opens the whole panel.
+  if (isMobile) await page.locator('#map-type-toggle').click();
+  else {
+    await page.locator('#map-type-toggle').hover();
+    await page.locator('#map-layer-quick [data-layer=more]').click();
+  }
+  const panel = page.locator('#map-details-panel');
+  if (await panel.locator('#map-transit-options').isHidden()) await panel.locator('[data-layer=transit]').click();
+  await panel.locator('#toggle-live').click();
+  const legend = page.locator('#live-legend');
+  await expect(legend).toContainText('1 live vehicle');
+  await expect(legend.getByRole('link', { name: 'Demo Rail' })).toHaveAttribute('href', 'https://transit.example.org/data');
+  await page.screenshot({ path: testInfo.outputPath('live-vehicles.png') });
 });
 
 test('on a phone a place opens as a sheet over the map, and its handle drags it to full height and back', async ({ page, isMobile }, testInfo) => {

@@ -913,3 +913,483 @@ async fn a_picture_shows_with_reviews_only_under_the_current_review_key() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+async fn send_bearer(
+    router: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> Response {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
+    let body = match body {
+        Some(value) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(value.to_string())
+        }
+        None => Body::empty(),
+    };
+    let mut req = builder.body(body).expect("request");
+    req.extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 11,
+        )))));
+    router.clone().oneshot(req).await.expect("response")
+}
+
+#[tokio::test]
+async fn a_device_signs_in_with_its_own_token_and_can_be_signed_out() {
+    let (router, osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "phone-owner", "password": "long enough password" })),
+    )
+    .await;
+    let browser = cookie_pair(&resp).expect("browser cookie");
+
+    // A bad device name is refused before the password is checked.
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "phone-owner", "password": "long enough password", "device_name": " " })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Signing in with a device name gives a token, once, and no cookie.
+    let (status, _, set_cookie, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "phone-owner", "password": "long enough password", "device_name": "  Pixel 7 Pro " })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_cookie, None);
+    assert_eq!(body["account"]["username"], "phone-owner");
+    let token = body["device_token"]
+        .as_str()
+        .expect("a device token")
+        .to_owned();
+    assert_eq!(token.len(), 43);
+
+    // The token works as a bearer token, and never sets a cookie.
+    let (status, _, set_cookie, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &token, None).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_cookie, None);
+    assert_eq!(body["account"]["username"], "phone-owner");
+    assert!(body.get("device_token").is_none());
+
+    // A browser's cookie value isn't accepted as a token, and a bad token is signed out.
+    let cookie_value = browser
+        .split_once('=')
+        .map(|(_, value)| value.to_owned())
+        .expect("value");
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &cookie_value, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", "not-a-token", None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+
+    // The browser lists the device by name, and it isn't the current one there.
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/devices",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let devices = body["devices"].as_array().expect("devices");
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0]["name"], "Pixel 7 Pro");
+    assert_eq!(devices[0]["current"], false);
+    let id = devices[0]["id"].as_str().expect("id").to_owned();
+    assert_eq!(id.len(), 16);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account/devices", &token, None).await).await;
+    assert_eq!(body["devices"][0]["current"], true);
+
+    // Signing in with OpenStreetMap from an app gives a token too.
+    osm.allow("code-d", "tok-d", 7, "Phone Mapper");
+    let (status, _, set_cookie, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/osm",
+            None,
+            Some(json!({
+                "server": "https://api.openstreetmap.org", "code": "code-d", "verifier": "v",
+                "redirect_uri": "https://maps.example.org/osm-login.html", "device_name": "Tablet"
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_cookie, None);
+    assert_eq!(body["token"], "tok-d");
+    assert!(body["device_token"].as_str().is_some());
+
+    // The browser signs the device out, and its token stops working at once.
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account/devices/0123456789abcdef",
+        Some(&browser),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = send(
+        &router,
+        Method::DELETE,
+        &format!("/account/devices/{id}"),
+        Some(&browser),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &token, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+    let resp = send(&router, Method::GET, "/account/devices", None, None).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // A device can sign itself out, and a password change signs out every other device.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "phone-owner", "password": "long enough password", "device_name": "Phone" })),
+        )
+        .await,
+    )
+    .await;
+    let phone = body["device_token"].as_str().expect("token").to_owned();
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/password",
+        Some(&browser),
+        Some(json!({ "current": "long enough password", "password": "another long password" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &phone, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "phone-owner", "password": "another long password", "device_name": "Phone" })),
+        )
+        .await,
+    )
+    .await;
+    let phone = body["device_token"].as_str().expect("token").to_owned();
+    let resp = send_bearer(
+        &router,
+        Method::DELETE,
+        "/account/sessions/current",
+        &phone,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, _, _, body) =
+        json_body(send_bearer(&router, Method::GET, "/account", &phone, None).await).await;
+    assert_eq!(body, json!({ "account": null }));
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn two_devices_sync_encrypted_items_and_converge() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "syncer", "password": "long enough password" })),
+    )
+    .await;
+    let browser = cookie_pair(&resp).expect("cookie");
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sessions",
+            None,
+            Some(json!({ "username": "syncer", "password": "long enough password", "device_name": "Phone" })),
+        )
+        .await,
+    )
+    .await;
+    let phone = body["device_token"].as_str().expect("token").to_owned();
+
+    // Signed out, nothing syncs.
+    assert_eq!(
+        send(&router, Method::GET, "/sync/changes", None, None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&router, Method::GET, "/account/sync-key", None, None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Both devices get the same key, the first time either asks.
+    let (status, cache, _, key) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-key",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache, "no-store");
+    assert_eq!(key["holder"], "server");
+    assert_eq!(key["key"].as_str().expect("key").len(), 43);
+    let (_, _, _, again) =
+        json_body(send_bearer(&router, Method::GET, "/account/sync-key", &phone, None).await).await;
+    assert_eq!(again, key);
+
+    // Nothing synced yet.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=0",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(body, json!({ "changes": [], "latest": 0, "more": false }));
+
+    // The browser sends two items; the phone, offline from 0, changes one of them and removes another.
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/sync/changes?since=0",
+            Some(&browser),
+            Some(json!({ "changes": [{ "item": "list-a", "data": "QUFB" }, { "item": "entry-1", "data": "QkJC" }] })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["latest"], 2);
+    let (_, _, _, body) = json_body(
+        send_bearer(
+            &router,
+            Method::POST,
+            "/sync/changes?since=0",
+            &phone,
+            Some(json!({ "changes": [{ "item": "entry-1", "data": "Q0ND" }, { "item": "entry-2", "data": "RERE" }, { "item": "entry-2", "data": null }] })),
+        )
+        .await,
+    )
+    .await;
+    // The phone's answer covers the browser's items too, each once, at its newest.
+    assert_eq!(body["latest"], 5);
+    assert_eq!(
+        body["changes"],
+        json!([
+            { "item": "list-a", "seq": 1, "data": "QUFB" },
+            { "item": "entry-1", "seq": 3, "data": "Q0ND" },
+            { "item": "entry-2", "seq": 5, "data": null },
+        ])
+    );
+    // The browser catches up from where it was and ends up the same.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=2",
+            Some(&browser),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        body["changes"],
+        json!([
+            { "item": "entry-1", "seq": 3, "data": "Q0ND" },
+            { "item": "entry-2", "seq": 5, "data": null },
+        ])
+    );
+    assert_eq!(body["latest"], 5);
+
+    // Changes that aren't ids and base64url ciphertext are refused, and so is a cross-site request.
+    for bad in [
+        json!({ "changes": [{ "item": "no spaces", "data": "QUFB" }] }),
+        json!({ "changes": [{ "item": "x", "data": "not base64!" }] }),
+        json!({ "changes": [{ "item": "x", "data": "" }] }),
+    ] {
+        let resp = send(
+            &router,
+            Method::POST,
+            "/sync/changes",
+            Some(&browser),
+            Some(bad),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/sync/changes")
+        .header(header::COOKIE, &browser)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::from(json!({ "changes": [] }).to_string()))
+        .expect("request");
+    request
+        .extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 12,
+        )))));
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response")
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Another account sees none of it.
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "someone-else", "password": "long enough password" })),
+    )
+    .await;
+    let other = cookie_pair(&resp).expect("cookie");
+    let (_, _, _, body) =
+        json_body(send(&router, Method::GET, "/sync/changes", Some(&other), None).await).await;
+    assert_eq!(body, json!({ "changes": [], "latest": 0, "more": false }));
+    let (_, _, _, other_key) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-key",
+            Some(&other),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_ne!(other_key["key"], key["key"]);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn sync_changes_come_in_pages() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "pager", "password": "long enough password" })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("cookie");
+    for batch in 0..2 {
+        let changes: Vec<Value> = (0..300)
+            .map(|n| json!({ "item": format!("i{batch}-{n}"), "data": "QUFB" }))
+            .collect();
+        let resp = send(
+            &router,
+            Method::POST,
+            "/sync/changes",
+            Some(&cookie),
+            Some(json!({ "changes": changes })),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+    let (_, _, _, first) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=0",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(first["changes"].as_array().expect("changes").len(), 500);
+    assert_eq!(first["more"], true);
+    assert_eq!(first["latest"], 500);
+    let (_, _, _, rest) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=500",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(rest["changes"].as_array().expect("changes").len(), 100);
+    assert_eq!(rest["more"], false);
+    assert_eq!(rest["latest"], 600);
+    let too_many: Vec<Value> = (0..501)
+        .map(|n| json!({ "item": format!("x{n}"), "data": "QUFB" }))
+        .collect();
+    let resp = send(
+        &router,
+        Method::POST,
+        "/sync/changes",
+        Some(&cookie),
+        Some(json!({ "changes": too_many })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = std::fs::remove_dir_all(dir);
+}

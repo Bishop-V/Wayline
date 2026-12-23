@@ -104,6 +104,26 @@ export function uploadSummary(place: CommonsPlace) {
   return 'Photo of ' + place.name.replace(/[[\]{}|<>]/g, '') + ', uploaded with Wayline';
 }
 
+/**
+ * Commons' own upload page, with what is known about the place filled in. Its `lat` and `lon` are
+ * left out: they say where the camera stood, and only the photo or its photographer knows that.
+ */
+export function commonsUploadPage(place: CommonsPlace & { address?: string }, category?: string) {
+  // The description is wikitext, so the place's own words keep no characters that mean something there.
+  const plain = (text = '') => text.replace(/[[\]{}|<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = plain(place.name);
+  const wikidata = validWikidata(place.wikidata);
+  const url = new URL('https://commons.wikimedia.org/wiki/Special:UploadWizard');
+  url.searchParams.set('caption', name);
+  url.searchParams.set('description', [
+    [name, plain(place.address)].filter(Boolean).join(', '),
+    wikidata && 'Place: [[d:' + wikidata + '|' + wikidata + ']]',
+  ].filter(Boolean).join('\n\n'));
+  const cleaned = category && cleanCategory(category);
+  if (cleaned) url.searchParams.set('categories', cleaned);
+  return url.href;
+}
+
 /** Structured data for the new file: a caption and, when known, what it depicts. */
 export function structuredData(caption: string, wikidata?: string) {
   const data: { labels?: Record<string, { language: string; value: string }>; claims?: unknown[] } = {};

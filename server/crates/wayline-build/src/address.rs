@@ -13,7 +13,8 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Address {
-    /// `osm:node:123` or `osm:way:45`.
+    /// `osm:node:123` or `osm:way:45`, or one that starts with [`wayline_search::ESTIMATED_ID`]
+    /// for a number worked out from the houses beside it.
     pub id: String,
     /// The house number as written, such as `12`, `12a` or `12-14`.
     pub house_number: String,
@@ -71,6 +72,7 @@ impl Address {
     }
 }
 
-fn round7(value: f64) -> f64 {
+/// Seven decimals: about a centimetre.
+pub(crate) fn round7(value: f64) -> f64 {
     (value * 1e7).round() / 1e7
 }
