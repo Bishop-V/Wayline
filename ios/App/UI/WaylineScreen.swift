@@ -1,16 +1,10 @@
 import SwiftUI
 import WaylineCore
 
-private struct HeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private extension View {
     /// Reports this view's height, so the map can keep clear of it when it frames a place or a route.
     func reportHeight(_ height: Binding<CGFloat>) -> some View {
-        background(GeometryReader { proxy in Color.clear.preference(key: HeightKey.self, value: proxy.size.height) })
-            .onPreferenceChange(HeightKey.self) { height.wrappedValue = $0 }
+        onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.wrappedValue = $0 }
     }
 }
 
