@@ -191,10 +191,11 @@ test('the lists in the Saved panel have their icon beside the name, not lower or
   const rows = page.locator('.saved-list-row');
   await expect(rows.first()).toBeVisible();
   for (const row of await rows.all()) {
-    const [badge, label] = await Promise.all([row.locator('.saved-list-badge').boundingBox(), row.locator('.result-label').boundingBox()]);
-    expect(badge).not.toBeNull();
-    expect(label).not.toBeNull();
-    if (!badge || !label) return;
+    // Both read at the same moment, as on a phone the panel may still be sliding up.
+    const [badge, label] = await row.evaluate((node) => ['.saved-list-badge', '.result-label'].map((part) => {
+      const { x, y, width, height } = node.querySelector(part)!.getBoundingClientRect();
+      return { x, y, width, height };
+    }));
     expect(Math.abs(badge.y + badge.height / 2 - (label.y + label.height / 2)), 'centred on the text').toBeLessThan(1.5);
     expect(label.x - (badge.x + badge.width), 'a clear gap before the text').toBeGreaterThanOrEqual(6);
   }
