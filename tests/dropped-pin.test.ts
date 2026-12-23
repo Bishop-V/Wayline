@@ -55,6 +55,7 @@ function setup(options: { area?: string; address?: string; addPlace?: boolean } 
     address: async () => options.address,
     directions: () => { calls.push('directions'); },
     share: () => { calls.push('share'); },
+    changed: () => { calls.push(pin.active ? 'at ' + pin.point!.join(',') : 'closed'); },
     ...(options.addPlace ? { addPlace: (point: Point) => { calls.push('add ' + point.join(',')); } } : {}),
   });
   const byId = (id: string) => win.document.getElementById(id)!;
@@ -86,6 +87,7 @@ test('the buttons are directions and share, with add a missing place only where 
   withAdd.pin.show(withAdd.place, false);
   const buttons = [...withAdd.byId('dropped-pin').querySelectorAll<HTMLButtonElement>('.dropped-pin-actions button')];
   assert.deepEqual(buttons.map((b) => b.getAttribute('aria-label')), ['Directions to dropped pin', 'Add a missing place here', 'Share dropped pin']);
+  withAdd.calls.length = 0;
   for (const button of buttons) button.click();
   assert.deepEqual(withAdd.calls, ['directions', 'add -114.07,51.05', 'share']);
 });
@@ -102,4 +104,15 @@ test('closing the card clears the pin, and an answer that comes late is ignored'
   assert.equal(byId('dropped-pin-address').hidden, true);
   pin.dismiss(true);
   assert.equal(cleared(), 1, 'closing again does nothing');
+});
+
+test('opening the card for a spot and closing it are both told, so travel time can follow the pin', () => {
+  const { pin, place, calls } = setup();
+  pin.show(place, false);
+  pin.show({ ...place, point: [2.35, 48.86] }, false);
+  pin.dismiss();
+  pin.dismiss();
+  assert.deepEqual(calls.filter((call) => call !== 'closed'), ['at -114.07,51.05', 'at 2.35,48.86']);
+  assert.equal(calls.at(-1), 'closed');
+  assert.equal(calls.length, 4);
 });

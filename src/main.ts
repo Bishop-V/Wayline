@@ -195,6 +195,7 @@ const droppedPin = createDroppedPin(byId('dropped-pin'), {
   address: (point, signal) => nearbyAddress(point, signal),
   directions: (place) => directionsTo(place),
   share: (place, button) => void share(place, button),
+  changed: () => mapLayers.moved(),
   ...(addPlacesEnabled ? { addPlace: (point: Point) => addMissingPlace(point) } : {}),
 });
 const browseType = byId<HTMLSelectElement>('browse-type');
@@ -995,8 +996,8 @@ byId('search-tag').addEventListener('click', () => {
 });
 const mapLayers = setupMapLayers({
   map: () => mapView,
-  origin: () => selected && !selected.id.startsWith('pin:') && !byId('place-detail').hidden
-    ? { point: selected.point, label: 'the selected place' }
+  origin: () => droppedPin.active && droppedPin.point ? { point: droppedPin.point, label: 'the dropped pin' }
+    : selected && !byId('place-detail').hidden ? { point: selected.point, label: 'the selected place' }
     : devicePoint && { point: devicePoint, label: 'your location' },
   startMeasuring: () => measure.start(),
   stopMeasuring: () => measure.stop(),
