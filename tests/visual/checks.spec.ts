@@ -118,6 +118,40 @@ test('reviews show a picture, stars and the date, with their source behind an in
   await page.screenshot({ path: testInfo.outputPath('reviews-dark-source-open.png') });
 });
 
+test('weather keeps its source behind an info button, on a town page and in This area', async ({ page }, testInfo) => {
+  await page.route(/\/api\/wayline\/v1\/weather(\?|$)/, (route) => route.fulfill({
+    json: { temperature_c: -4.6, symbol: 'partlycloudy_day', attribution: [] },
+  }));
+  await openTown(page);
+  await page.locator('#search-input').click();
+  const area = page.locator('#area-weather');
+  await expect(area).toBeVisible();
+  await expect(area.locator('#area-weather-temperature')).toHaveText('-5°C');
+  await expect(area.getByRole('link', { name: 'MET Norway' })).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('this-area.png') });
+  await area.getByRole('button', { name: 'Forecast source and licence' }).click();
+  await expect(area.getByRole('link', { name: 'MET Norway' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('this-area-source-open.png') });
+
+  await page.route(/\/api\/wayline\/v1\/search\/suggest\?/, (route) => route.fulfill({
+    json: {
+      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 0, lon: 0, areas: [], found_in: 'index', score: 1 }],
+      attribution: [],
+    },
+  }));
+  await page.locator('#search-input').fill('Fernhollow');
+  await page.locator('#live-search-matches li', { hasText: 'Fernhollow' }).first().click();
+  const detail = page.locator('#place-detail');
+  await expect(detail.getByRole('heading', { name: 'Fernhollow', exact: true })).toBeVisible();
+  const weather = detail.locator('.locality-weather');
+  await expect(weather).toContainText('-5°C');
+  await expect(weather.getByRole('link', { name: 'MET Norway' })).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('town-weather.png') });
+  await weather.getByRole('button', { name: 'Forecast source and licence' }).click();
+  await expect(weather.getByRole('link', { name: 'CC BY 4.0' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('town-weather-source-open.png') });
+});
+
 test('right-click opens the menu for the spot that was clicked', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Phones open this menu with a long press, which a test browser can’t send.');
   await openTown(page);

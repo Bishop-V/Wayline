@@ -62,6 +62,7 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
+import { creditButton } from './credit-button';
 import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
@@ -88,7 +89,7 @@ import { createRouteStops, maxDestinations } from './route-stops';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
-import { areaForecast, weatherCell } from './weather';
+import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 declare global {
   interface Window {
@@ -160,6 +161,9 @@ const searchDropdown = byId('search-dropdown');
 const liveSearch = byId('live-search');
 const liveSearchMatches = byId('live-search-matches');
 const liveSearchCredit = byId('live-search-credit');
+const areaWeatherCredit = creditButton(byId('area-weather-credit'), weatherCreditLabel);
+areaWeatherCredit.hidden = true;
+byId('area-weather-icon').parentElement?.append(areaWeatherCredit);
 const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
@@ -619,17 +623,16 @@ function refreshAreaWeather() {
   weatherRequest = request;
   const temperature = byId('area-weather-temperature');
   const condition = byId('area-weather-condition');
-  const credit = byId('area-weather-credit');
   temperature.textContent = '';
   condition.textContent = 'Loading weather…';
-  credit.hidden = true;
+  areaWeatherCredit.hidden = true;
   byId('area-weather-icon').replaceChildren(icon('cloud'));
   void areaForecast(cell).then((forecast) => {
     if (weatherRequest !== request) return;
     request.until = Date.now() + 15 * 60_000;
     temperature.textContent = forecast.temperature + '°C';
     condition.textContent = forecast.label;
-    credit.hidden = false;
+    areaWeatherCredit.hidden = false;
     byId('area-weather-icon').replaceChildren(icon(forecast.icon));
   }).catch(() => {
     if (weatherRequest === request) condition.textContent = 'Weather unavailable';
