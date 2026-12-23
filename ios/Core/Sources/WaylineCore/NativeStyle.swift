@@ -17,4 +17,33 @@ public enum NativeStyle {
         }
         return text.replacingOccurrences(of: placeholderBase, with: base)
     }
+
+    /// Rewrites a style JSON to read only local files (no network calls offline).
+    public static func resolveOffline(_ styleJson: String, localArchivePath: String, localAssetsRootPath: String) -> String {
+        let normalizedArchive = toFileUri(localArchivePath)
+        let archiveEscaped = normalizedArchive.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let rawAssets = toFileUri(localAssetsRootPath)
+        let assetsUri = rawAssets.hasSuffix("/") ? rawAssets : rawAssets + "/"
+
+        var text = styleJson
+        let archivePattern = "\"pmtiles://" + NSRegularExpression.escapedPattern(for: placeholderBase) + "[^\"]*\""
+        if let regex = try? NSRegularExpression(pattern: archivePattern) {
+            let range = NSRange(text.startIndex..., in: text)
+            let replacement = NSRegularExpression.escapedTemplate(for: "\"pmtiles://" + archiveEscaped + "\"")
+            text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)
+        }
+        let geoJsonPattern = "\"data\"\\s*:\\s*\"" + NSRegularExpression.escapedPattern(for: placeholderBase) + "maps/[^\"]+\\.geojson\""
+        if let regex = try? NSRegularExpression(pattern: geoJsonPattern) {
+            let range = NSRange(text.startIndex..., in: text)
+            let replacement = NSRegularExpression.escapedTemplate(for: "\"data\":{\"type\":\"FeatureCollection\",\"features\":[]}")
+            text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)
+        }
+        return text.replacingOccurrences(of: placeholderBase, with: assetsUri)
+    }
+
+    private static func toFileUri(_ path: String) -> String {
+        let raw = path.hasPrefix("file://") ? String(path.dropFirst("file://".count)) : path
+        let rooted = raw.hasPrefix("/") ? raw : "/" + raw
+        return "file://" + rooted
+    }
 }
