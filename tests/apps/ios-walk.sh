@@ -54,8 +54,6 @@ if [ $status -ne 0 ]; then
   grep -v ' Wayline\[' /tmp/wayline-app.log | cut -c1-400 | tail -30
   echo 'Memory over time:'; cat /tmp/wayline-mem.log
   echo 'Crash reports:'
-  data=$(xcrun simctl get_app_container "$device" io.github.bishop-v.wayline data 2>/dev/null || true)
-  [ -n "$data" ] && cat "$data/tmp/crash.txt" 2>/dev/null | head -150
   sleep 20
   ls -lt ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
   rm -rf /tmp/diag

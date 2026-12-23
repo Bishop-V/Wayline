@@ -32,12 +32,6 @@ final class ScreenshotTour: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
     }
 
-    /// Answers the location question if the system asks it.
-    private func allowLocation() {
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
-        if allow.waitForExistence(timeout: 3) { allow.tap() }
-    }
-
     func testWalkThroughTheMainScreens() {
         for theme in ["light", "dark"] {
             XCUIDevice.shared.appearance = theme == "dark" ? .dark : .light
@@ -60,7 +54,6 @@ final class ScreenshotTour: XCTestCase {
             screenshot("ios-\(theme)-3-place")
 
             directions.tap()
-            allowLocation()
             waitFor(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "15 min")).firstMatch, in: app, timeout: 45)
             sleep(3)
             screenshot("ios-\(theme)-4-directions")

@@ -32,8 +32,6 @@ final class WaylineServices {
 struct WaylineApp: App {
     @State private var vm = MapViewModel(services: WaylineServices())
 
-    init() { installTempCrashLog() }
-
     var body: some Scene {
         WindowGroup {
             WaylineScreen(vm: vm)
