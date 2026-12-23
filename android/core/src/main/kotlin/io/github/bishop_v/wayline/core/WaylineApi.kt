@@ -94,6 +94,23 @@ internal data class PlacesInAreaResponse(
     val places: List<PlaceSummaryDto> = emptyList(),
 )
 
+@Serializable
+internal data class SearchResultDto(
+    val id: String = "",
+    val type: String = "place",
+    val name: String = "",
+    val kind: String? = null,
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    val areas: List<String> = emptyList(),
+    val found_in: String = "local",
+)
+
+@Serializable
+internal data class SearchResultsResponse(
+    val results: List<SearchResultDto> = emptyList(),
+)
+
 /**
  * Talks to a Wayline server: the same endpoints the web app uses, relative to the site's address
  * (for example https://example.org/wayline/). See config/Caddyfile in the repository.
@@ -155,6 +172,62 @@ class WaylineApi(
             "Search is unavailable right now.",
         )
         return matches.filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }.map { it.toPlace() }
+    }
+
+    /**
+     * Live suggestions while typing via `api/wayline/v1/search/suggest` (server-ranked, index-only).
+     * Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+     */
+    suspend fun suggest(query: String, near: LonLat?, limit: Int = 5): List<Place> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val params = buildMap {
+            put("q", trimmed)
+            put("limit", limit.coerceIn(1, 10).toString())
+            if (near != null) {
+                put("lat", String.format(java.util.Locale.ROOT, "%.4f", near.lat))
+                put("lon", String.format(java.util.Locale.ROOT, "%.4f", near.lon))
+            }
+        }
+        return try {
+            val response = get<SearchResultsResponse>(
+                "api/wayline/v1/search/suggest",
+                params,
+                "Search is unavailable right now.",
+            )
+            response.results.mapNotNull { it.toPlace() }
+        } catch (error: WaylineException) {
+            if (near != null) geocode(trimmed, near).take(limit.coerceIn(1, 10)) else throw error
+        }
+    }
+
+    /**
+     * Full search via `api/wayline/v1/search` (server-ranked, worldwide fallback handled server-side).
+     * Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+     */
+    suspend fun search(query: String, near: LonLat?, category: String? = null, limit: Int = 20): List<Place> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() && category.isNullOrBlank()) return emptyList()
+        val params = buildMap {
+            if (trimmed.isNotEmpty()) put("q", trimmed)
+            if (!category.isNullOrBlank()) put("category", category)
+            put("limit", limit.coerceIn(1, 20).toString())
+            if (near != null) {
+                put("lat", String.format(java.util.Locale.ROOT, "%.4f", near.lat))
+                put("lon", String.format(java.util.Locale.ROOT, "%.4f", near.lon))
+            }
+        }
+        return try {
+            val response = get<SearchResultsResponse>(
+                "api/wayline/v1/search",
+                params,
+                "Search is unavailable right now.",
+            )
+            response.results.mapNotNull { it.toPlace() }
+        } catch (error: WaylineException) {
+            val fallbackQuery = trimmed.ifEmpty { category.orEmpty() }
+            if (near != null && fallbackQuery.isNotEmpty()) geocode(fallbackQuery, near) else throw error
+        }
     }
 
     /** The street address at a point, when one is within 80 metres. */
@@ -405,6 +478,25 @@ internal fun GeocodeMatch.toPlace(): Place {
         area = areas.firstOrNull()?.name?.takeIf { it.isNotBlank() },
         address = address?.takeIf { it != name },
         stopIds = if (type == "STOP" && id.isNotEmpty()) listOf(id) else emptyList(),
+    )
+}
+
+internal fun SearchResultDto.toPlace(): Place? {
+    if (name.isBlank() || !lat.isFinite() || !lon.isFinite()) return null
+    val osmId = id.takeIf { it.startsWith("osm:") }?.removePrefix("osm:")?.replace(':', '/')
+    val resolvedKind = kind?.takeIf { it.isNotBlank() } ?: when (type) {
+        "area" -> "area"
+        "address" -> "address"
+        else -> "place"
+    }
+    return Place(
+        id = id.ifBlank { "search:$name:$lon:$lat" },
+        name = name,
+        point = LonLat(lon, lat),
+        kind = resolvedKind,
+        area = areas.takeIf { it.isNotEmpty() }?.joinToString(", "),
+        osmId = osmId,
+        foundWorldwide = found_in == "worldwide",
     )
 }
 

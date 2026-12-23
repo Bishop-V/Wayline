@@ -99,6 +99,21 @@ struct PlacesInAreaResponse: Decodable {
     var places: [PlaceSummaryDto]?
 }
 
+struct SearchResultDto: Decodable {
+    var id: String?
+    var type: String?
+    var name: String?
+    var kind: String?
+    var lat: Double?
+    var lon: Double?
+    var areas: [String]?
+    var found_in: String?
+}
+
+struct SearchResultsResponse: Decodable {
+    var results: [SearchResultDto]?
+}
+
 /// Talks to a Wayline server: the same endpoints the web and Android apps use, relative to the site's address
 /// (for example https://example.org/wayline/). Every endpoint the app calls is in this file, so moving to the
 /// server's own API is a change here alone.
@@ -160,6 +175,58 @@ public final class WaylineApi: @unchecked Sendable {
             unavailable: "Search is unavailable right now."
         )
         return matches.compactMap { $0.toPlace() }
+    }
+
+    /// Live suggestions while typing via `api/wayline/v1/search/suggest` (server-ranked, index-only).
+    /// Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+    public func suggest(_ query: String, near: LonLat?, limit: Int = 5) async throws -> [Place] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let clampedLimit = min(max(limit, 1), 10)
+        var params: [(String, String)] = [("q", trimmed), ("limit", String(clampedLimit))]
+        if let near {
+            params.append(("lat", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lat)))
+            params.append(("lon", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lon)))
+        }
+        do {
+            let response: SearchResultsResponse = try await get(
+                "api/wayline/v1/search/suggest",
+                params,
+                unavailable: "Search is unavailable right now."
+            )
+            return (response.results ?? []).compactMap { $0.toPlace() }
+        } catch let error as WaylineError {
+            if let near { return Array(try await geocode(trimmed, near: near).prefix(clampedLimit)) }
+            throw error
+        }
+    }
+
+    /// Full search via `api/wayline/v1/search` (server-ranked, worldwide fallback handled server-side).
+    /// Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+    public func search(_ query: String, near: LonLat?, category: String? = nil, limit: Int = 20) async throws -> [Place] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cat = category?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || (cat != nil && !cat!.isEmpty) else { return [] }
+        let clampedLimit = min(max(limit, 1), 20)
+        var params: [(String, String)] = [("limit", String(clampedLimit))]
+        if !trimmed.isEmpty { params.append(("q", trimmed)) }
+        if let cat, !cat.isEmpty { params.append(("category", cat)) }
+        if let near {
+            params.append(("lat", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lat)))
+            params.append(("lon", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lon)))
+        }
+        do {
+            let response: SearchResultsResponse = try await get(
+                "api/wayline/v1/search",
+                params,
+                unavailable: "Search is unavailable right now."
+            )
+            return (response.results ?? []).compactMap { $0.toPlace() }
+        } catch let error as WaylineError {
+            let fallbackQuery = trimmed.isEmpty ? (cat ?? "") : trimmed
+            if let near, !fallbackQuery.isEmpty { return try await geocode(fallbackQuery, near: near) }
+            throw error
+        }
     }
 
     /// The street address at a point, when one is within 80 metres.
@@ -416,6 +483,38 @@ extension GeocodeMatch {
             area: area,
             address: address == name ? nil : address,
             stopIds: type == "STOP" && !id.isEmpty ? [id] : []
+        )
+    }
+}
+
+extension SearchResultDto {
+    func toPlace() -> Place? {
+        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let lat, let lon, lat.isFinite, lon.isFinite
+        else { return nil }
+        let rawId = self.id ?? ""
+        let osmId: String? = rawId.hasPrefix("osm:")
+            ? String(rawId.dropFirst(4)).replacingOccurrences(of: ":", with: "/")
+            : nil
+        let resolvedKind: String
+        if let kind, !kind.isEmpty {
+            resolvedKind = kind
+        } else if type == "area" {
+            resolvedKind = "area"
+        } else if type == "address" {
+            resolvedKind = "address"
+        } else {
+            resolvedKind = "place"
+        }
+        let area = (areas ?? []).isEmpty ? nil : (areas ?? []).joined(separator: ", ")
+        return Place(
+            id: rawId.isEmpty ? "search:\(name):\(lon):\(lat)" : rawId,
+            name: name,
+            point: LonLat(lon, lat),
+            kind: resolvedKind,
+            area: area,
+            osmId: osmId,
+            foundWorldwide: found_in == "worldwide"
         )
     }
 }

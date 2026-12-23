@@ -4,6 +4,8 @@ import UIKit
 import WaylineCore
 
 private let routeSource = "wayline-route"
+private let resultsSource = "wayline-results"
+private let resultsLayer = "wayline-results"
 private let pinSource = "wayline-pin"
 private let pinImage = "wayline-pin"
 private let pinLayer = "wayline-pin"
@@ -33,6 +35,10 @@ final class MapController {
         return LonLat(view.centerCoordinate.longitude, view.centerCoordinate.latitude)
     }
 
+    var zoom: Double {
+        view?.zoomLevel ?? 13
+    }
+
     func followLocation() {
         guard let view, view.showsUserLocation else { return }
         // From far away, go straight there first, so following doesn't rush across the map.
@@ -57,6 +63,7 @@ struct WaylineMap: UIViewRepresentable {
     let region: Region
     let styleURL: URL?
     let selected: Place?
+    var searchResults: [Place] = []
     let journeys: [Journey]
     let selectedJourney: Int
     var guidance: GuidanceState? = nil
@@ -115,6 +122,7 @@ struct WaylineMap: UIViewRepresentable {
         private var framedPlaceId: String?
         private var framedRoute: (journeys: [Journey], selected: Int, insets: MapInsets)?
         private var drawnRoute: (journeys: [Journey], selected: Int)?
+        private var drawnResults: (places: [Place], selectedId: String?)?
         private var drawnGuidanceTrip: NavTrip?
         private var lastGuidanceCamera: (snapped: LonLat, bearing: Double, overview: Bool, trip: NavTrip, insets: MapInsets)?
 
@@ -134,6 +142,7 @@ struct WaylineMap: UIViewRepresentable {
             if view.compassViewMargins != margins { view.compassViewMargins = margins }
             guard let style else { return }
             updatePin(style)
+            updateResults(style)
             updateRoutes(style)
             frame(view)
         }
@@ -146,6 +155,7 @@ struct WaylineMap: UIViewRepresentable {
                 addWaylineLayers(style, dark: mapView.traitCollection.userInterfaceStyle == .dark)
                 self.style = style
                 drawnRoute = nil
+                drawnResults = nil
                 drawnGuidanceTrip = nil
                 update(mapView)
             }
@@ -195,7 +205,8 @@ struct WaylineMap: UIViewRepresentable {
             let point = recognizer.location(in: view)
             let slop: CGFloat = 12
             let rect = CGRect(x: point.x - slop, y: point.y - slop, width: slop * 2, height: slop * 2)
-            let hit = view.visibleFeatures(in: rect, styleLayerIdentifiers: tappableLabels).lazy.compactMap(placeFrom).first
+            let hitLayers = tappableLabels.union([resultsLayer])
+            let hit = view.visibleFeatures(in: rect, styleLayerIdentifiers: hitLayers).lazy.compactMap(placeFrom).first
             if let hit { map?.onLabelTap(hit) }
         }
 
@@ -248,6 +259,23 @@ struct WaylineMap: UIViewRepresentable {
             } else {
                 grow()
             }
+        }
+
+        private func updateResults(_ style: MLNStyle) {
+            guard let map, let source = style.source(withIdentifier: resultsSource) as? MLNShapeSource else { return }
+            let selectedId = map.selected?.id
+            if let drawn = drawnResults, drawn.places == map.searchResults, drawn.selectedId == selectedId { return }
+            drawnResults = (map.searchResults, selectedId)
+            let features: [MLNPointFeature] = map.searchResults
+                .filter { $0.id != selectedId }
+                .map { place in
+                    let feature = MLNPointFeature()
+                    feature.coordinate = CLLocationCoordinate2D(latitude: place.point.lat, longitude: place.point.lon)
+                    feature.identifier = place.id
+                    feature.attributes = ["name": place.name, "kind": place.kind]
+                    return feature
+                }
+            source.shape = MLNShapeCollectionFeature(shapes: features)
         }
 
         private func updateRoutes(_ style: MLNStyle) {
@@ -439,8 +467,10 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     style.setImage(parkingHatchImageFor(dark: dark), forName: parkingHatchImage)
     style.setImage(restroomImageFor(dark: dark), forName: restroomImage)
     let routes = MLNShapeSource(identifier: routeSource, shape: nil, options: nil)
+    let results = MLNShapeSource(identifier: resultsSource, shape: nil, options: nil)
     let pins = MLNShapeSource(identifier: pinSource, shape: nil, options: nil)
     style.addSource(routes)
+    style.addSource(results)
     style.addSource(pins)
 
     func line(_ id: String, selected: Bool) -> MLNLineStyleLayer {
@@ -467,6 +497,13 @@ private func addWaylineLayers(_ style: MLNStyle, dark: Bool) {
     for layer in [other, casing, route] {
         if let below { style.insertLayer(layer, below: below) } else { style.addLayer(layer) }
     }
+    // Search result pins draw above routes and below the selected place pin.
+    let resultPins = MLNCircleStyleLayer(identifier: resultsLayer, source: results)
+    resultPins.circleRadius = NSExpression(forConstantValue: 7)
+    resultPins.circleColor = NSExpression(forConstantValue: UIColor(hex: 0xD93025))
+    resultPins.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+    resultPins.circleStrokeWidth = NSExpression(forConstantValue: 2)
+    style.addLayer(resultPins)
     // The pin always shows, and map labels under it are hidden rather than drawn beneath it, as on the web map.
     let pin = MLNSymbolStyleLayer(identifier: pinLayer, source: pins)
     pin.iconImageName = NSExpression(forConstantValue: pinImage)

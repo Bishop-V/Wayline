@@ -19,6 +19,9 @@ data class Place(
     val cuisine: String? = null,
     val checkDate: String? = null,
     val practicalDetails: PracticalDetails? = null,
+    val rating: Double? = null,
+    val priceLevel: Int? = null,
+    val foundWorldwide: Boolean = false,
 ) {
     val isTransitStop: Boolean
         get() = kind in transitKinds || stopIds.isNotEmpty()

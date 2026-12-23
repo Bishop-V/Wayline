@@ -34,6 +34,7 @@ struct WaylineScreen: View {
         let directions = vm.directions
         let selected = vm.selected
         let home = vm.homeState
+        let filteredResults = vm.filteredSearchResults
         GeometryReader { proxy in
             let availableSheetHeight = max(240, proxy.size.height - 110)
             ZStack {
@@ -41,6 +42,7 @@ struct WaylineScreen: View {
                     region: vm.region,
                     styleURL: vm.style(dark: colorScheme == .dark),
                     selected: guidance?.destination ?? directions?.destination ?? selected,
+                    searchResults: (guidance == nil && directions == nil) ? filteredResults : [],
                     journeys: directions?.journeys ?? [],
                     selectedJourney: directions?.selected ?? 0,
                     guidance: guidance,
@@ -50,10 +52,16 @@ struct WaylineScreen: View {
                     onReady: { map in
                         controller = map
                         vm.cameraCenter = { [weak map] in map?.center ?? vm.region.center }
+                        vm.cameraZoom = { [weak map] in map?.zoom ?? 13 }
                     },
                     onLongPress: { point in if vm.directions == nil && vm.guidance == nil { vm.dropPin(point) } },
                     onLabelTap: { place in if vm.directions == nil && vm.guidance == nil { vm.selectMapPlace(place) } },
-                    onCameraIdle: { center in if vm.guidance == nil { vm.loadNearbyPlaces(near: center) } }
+                    onCameraIdle: { center in
+                        if vm.guidance == nil {
+                            vm.loadNearbyPlaces(near: center)
+                            vm.onMapViewportChanged(center: center, zoom: controller?.zoom)
+                        }
+                    }
                 )
                 .ignoresSafeArea()
 
@@ -61,11 +69,16 @@ struct WaylineScreen: View {
                     WaylineColors.surface
                         .ignoresSafeArea()
                     SearchResults(
+                        query: vm.query,
                         results: vm.results,
+                        recentSearches: vm.searchTarget == .place ? vm.recentSearches : [],
                         searching: vm.searching,
                         error: vm.searchError,
                         offerMyLocation: vm.searchTarget == .origin,
                         onChoose: { vm.choose($0) },
+                        onChooseRecent: { vm.chooseRecentSearch($0) },
+                        onRemoveRecent: { vm.removeRecentSearch($0) },
+                        onClearRecents: { vm.clearRecentSearches() },
                         onChooseMyLocation: {
                             vm.chooseMyLocationAsOrigin()
                             if !locationGranted { requestLocation(follow: false) }
@@ -79,7 +92,14 @@ struct WaylineScreen: View {
                         .reportHeight($topHeight)
                     Spacer(minLength: 0)
                     if !vm.searchOpen {
-                        bottom(guidance: guidance, directions: directions, selected: selected, home: home, availableSheetHeight: availableSheetHeight)
+                        bottom(
+                            guidance: guidance,
+                            directions: directions,
+                            selected: selected,
+                            home: home,
+                            filteredResults: filteredResults,
+                            availableSheetHeight: availableSheetHeight
+                        )
                     }
                 }
 
@@ -167,12 +187,15 @@ struct WaylineScreen: View {
                     onOpen: { vm.openSearch() },
                     onBack: { vm.handleBack() },
                     onClear: { vm.clearSearch() },
-                    onSubmit: { if let first = vm.results.first { vm.choose(first) } },
+                    onSubmit: { vm.submitSearch() },
                     onAccount: { vm.openAccount() }
                 )
                 .padding(.horizontal, 12)
                 if !vm.searchOpen {
                     CategoryChips(activeCategoryId: vm.activeCategoryId, onSelect: { vm.selectCategory($0) })
+                    if vm.showSearchThisArea && directions == nil && guidance == nil {
+                        SearchThisAreaButton { vm.searchThisArea() }
+                    }
                 }
             }
             .padding(.top, 8)
@@ -180,7 +203,14 @@ struct WaylineScreen: View {
     }
 
     @ViewBuilder
-    private func bottom(guidance: GuidanceState?, directions: Directions?, selected: Place?, home: HomeNavigationState, availableSheetHeight: CGFloat) -> some View {
+    private func bottom(
+        guidance: GuidanceState?,
+        directions: Directions?,
+        selected: Place?,
+        home: HomeNavigationState,
+        filteredResults: [Place],
+        availableSheetHeight: CGFloat
+    ) -> some View {
         VStack(spacing: 0) {
             if guidance == nil {
                 HStack(alignment: .bottom) {
@@ -262,6 +292,24 @@ struct WaylineScreen: View {
                             vm.startDirections(selected)
                         },
                         onClose: { vm.handleBack() }
+                    )
+                    .sheetBackground()
+                    .reportHeight($sheetHeight)
+                } else if home.hasSearchResults {
+                    SearchResultsSheet(
+                        title: vm.searchResultsTitle.isEmpty ? vm.query : vm.searchResultsTitle,
+                        allResults: vm.searchResultPlaces,
+                        filteredResults: filteredResults,
+                        filter: vm.searchFilter,
+                        loading: vm.searchResultsLoading,
+                        error: vm.searchResultsError,
+                        onToggleOpenNow: { vm.toggleOpenNowFilter() },
+                        onCycleRating: { vm.cycleRatingFilter() },
+                        onCyclePrice: { vm.cyclePriceFilter() },
+                        onToggleCategory: { vm.toggleCategoryFilter($0) },
+                        onClearFilters: { vm.clearSearchFilters() },
+                        onChoose: { vm.choose($0) },
+                        onClose: { vm.clearSearchResults() }
                     )
                     .sheetBackground()
                     .reportHeight($sheetHeight)
