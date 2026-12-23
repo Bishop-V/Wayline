@@ -50,12 +50,12 @@ Example: `GET /places/{id}/hours`, returning a place's opening hours for the nex
 
 1. **Generate the skeleton.** `cargo xtask new-endpoint places get /places/{id}/hours` adds a handler stub, `get_places_id_hours`, with its `#[utoipa::path]` description, registers it in the module's router and API description, and adds a test. The stub answers 404 until it's written, and the test says so; change both. Path parameters use `{name}` with letters, digits and `_`.
 2. **Add the types** in `wayline-model` (`PlaceHours`, `DayHours`), with doc comments, which become the spec's descriptions, and an example.
-3. **Write the service function** in `wayline-places/src/service.rs`. It takes the place ID and a clock, calls `wayline-core`'s opening-hours code, and returns `PlaceHours` or a module error.
+3. **Write the service function** in `wayline-places/src/service.rs`. It takes the place ID and a clock, works out the hours, and returns `PlaceHours` or a module error.
 4. **Fill in the handler**: parse the ID, call the service, return JSON with `Cache-Control` for an hour.
 5. **Test.** A unit test for the service with a fixed clock, and a test of the endpoint on fixture data.
 6. **Regenerate.** `cargo xtask spec` updates `openapi.json`, and `npm run api:types` at the root updates the TypeScript types.
 7. **Document** the endpoint in `wayline-places/README.md`.
-8. **Check.** `cargo xtask check` runs everything CI runs, including the breaking-change check (a new endpoint is additive, so it passes).
+8. **Check.** `cargo xtask check` runs the format, lint, test and boundary checks. CI also checks for breaking changes; a new endpoint is additive, so it passes.
 
 ## Add a module
 
@@ -101,13 +101,13 @@ Example: GraphHopper as a second routing engine.
 
 1. Add the category to the table in `wayline-search/src/categories.rs`, with its kinds and icon name, and keep the web app's lists in `src/places.ts` and `src/place-search.ts` the same.
 2. Add search quality cases for it in `server/crates/wayline-build/tests/fixtures/cities.json` in at least two countries.
-3. For a ranking signal, add it as a field computed in the `places` build stage and a weight in the ranking settings in `wayline-core`, then run `cargo test -p wayline-build --test search_quality` and include the before and after scores in the pull request.
+3. For a ranking signal, add it as a field computed in the `places` build stage and a weight in `wayline-search/src/index.rs`, then run `cargo test -p wayline-build --test search_quality` and include the before and after scores in the pull request.
 
 Once the shared core exists, one change will reach the server, phones and the web.
 
 ## Add an error
 
-Add a variant to the catalogue in `wayline-model/src/problems.rs` with its type name, status and a one-line description. Regenerate the spec and TypeScript types. Clients that don't know the new type fall back to the status code, so adding one is additive.
+Add a variant to the catalogue in `wayline-model/src/problem.rs` with its type name, status and a one-line description. Regenerate the spec and TypeScript types. Clients that don't know the new type fall back to the status code, so adding one is additive.
 
 ## Add a setting
 

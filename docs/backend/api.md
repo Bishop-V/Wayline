@@ -46,7 +46,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Server | `GET /meta` | Server and API versions, data release, enabled modules, limits, and the server document |
 | | `GET /.well-known/wayline-server` | The server document on its own, outside the versioned path: who runs the server, its kind (`region` or `overlay`), coverage, the modules it offers (each with its own coverage when smaller), access and privacy promise. [Federation](federation.md) explains how apps use many servers |
 | | `GET /openapi.json` | This API's OpenAPI description |
-| | `GET /coverage` (planned) | Areas and what each offers (search, routing modes, transit, live data, packs) as GeoJSON, with versions and source dates |
+| | `GET /coverage` | Areas and what each offers (search, routing modes, transit, live data, packs) as GeoJSON, with versions and source dates |
 | Search | `GET /search` | Text search (`q`) with optional focus point, `bbox`, category, filters (open now, cuisine, price) and `cursor` |
 | | `GET /search/suggest` | Search as you type: places, addresses, categories. Kept small and fast |
 | | `GET /search/categories` | Category list with icons and filter options, so every client shows the same chips |
@@ -67,13 +67,14 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | | `GET /transit/alerts` | Every service alert in force. Departure boards carry their own in `alerts` |
 | Live | `GET /live/vehicles` | Vehicle positions in a map view (snapshot) |
 | | `GET /live` (WebSocket) | Subscribe to a map view or a stop and receive updates |
-| Packs (planned) | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
+| Packs | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
 | | `GET /packs/{id}/manifest` | One pack's files with hashes, source dates and attribution |
 | Context | `GET /weather`, `GET /air-quality`, `POST /oauth/wikimedia/token` | Cached forecasts and readings for rounded positions, and the Wikimedia sign-in token exchange ([wayline-context](../../server/crates/wayline-context/README.md)) |
 | Accounts | `GET/POST/PATCH/DELETE /account`, `POST /account/sessions`, `DELETE /account/sessions/current`, `POST /account/password` | Create account, sign in, sign out, account settings |
 | | `POST /account/osm`, `DELETE /account/osm` | Finish OpenStreetMap sign-in, link or unlink |
 | | `POST /account/devices`, `GET /account/devices`, `DELETE /account/devices/{id}` | Tokens for native apps, one per device |
 | Sync | `GET /sync/changes?since=`, `POST /sync/changes` | Saved places and lists (and Recents only if the person turns sync on) as a change log of items encrypted on the device. Built for saved places and lists, with `GET /account/sync-key` for the key ([accounts](../accounts.md)) |
+| Sign-in helpers | `POST /oauth/wikimedia/token` | Finish the Wikimedia sign-in for photo uploads |
 | Operations | `GET /healthz`, `GET /readyz` | Liveness and readiness, outside the versioned path |
 
 The first version of each endpoint returns what today's clients already show. Later fields are additions. [The port plan](port-plan.md#every-feature-today-and-where-it-goes) maps each one to the code it replaces.
