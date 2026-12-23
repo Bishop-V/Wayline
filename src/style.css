@@ -1150,6 +1150,10 @@
 .map-scale-bar { display: flex; align-items: end; gap: 0.3rem; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; pointer-events: auto; cursor: pointer; }
 .map-scale-bar:is(:hover, :focus-visible) { color: var(--ink); }
 .map-scale-bar:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+@media (pointer: coarse) {
+  /* The credits are small, so a finger can also press just above them. */
+  .map-footer :is(.attribution a, .map-scale-bar) { margin-top: -0.875rem; padding-top: 0.875rem; }
+}
 .map-scale-line { display: block; height: 0.3rem; border: solid currentColor; border-width: 0 1px 2px; box-sizing: border-box; transition: none; }
 .explore-clear-filters { margin-inline-start: 0.45rem; font-size: 0.875rem; font-weight: 600; }
 .attribution { display: flex; flex-wrap: wrap; justify-content: flex-end; min-width: 0; gap: 0 0.25rem; overflow-wrap: anywhere; text-align: right; }
