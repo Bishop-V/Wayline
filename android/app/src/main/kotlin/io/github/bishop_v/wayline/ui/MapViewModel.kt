@@ -28,6 +28,9 @@ import io.github.bishop_v.wayline.core.SearchFilter
 import io.github.bishop_v.wayline.core.Service
 import io.github.bishop_v.wayline.core.SheetDetent
 import io.github.bishop_v.wayline.core.TravelMode
+import io.github.bishop_v.wayline.core.TripOptions
+import io.github.bishop_v.wayline.core.TripStop
+import io.github.bishop_v.wayline.core.TripTiming
 import io.github.bishop_v.wayline.core.WaylineException
 import io.github.bishop_v.wayline.core.approximateMeters
 import kotlinx.coroutines.CancellationException
@@ -54,13 +57,21 @@ data class Directions(
     val origin: Origin,
     val destination: Place,
     val mode: TravelMode,
+    /** Stops on the way, in order. */
+    val stops: List<Place> = emptyList(),
+    val timing: TripTiming = TripTiming.Now,
+    val options: TripOptions = TripOptions(),
     val journeys: List<Journey> = emptyList(),
+    /** The quickest time found for each travel mode, shown on the mode tabs. */
+    val modeTimes: Map<TravelMode, Double> = emptyMap(),
     val selected: Int = 0,
     val loading: Boolean = false,
     val error: String? = null,
+    /** A step picked in the step list, shown up close on the map. */
+    val focus: LonLat? = null,
 )
 
-enum class SearchTarget { PLACE, ORIGIN, DESTINATION }
+enum class SearchTarget { PLACE, ORIGIN, DESTINATION, STOP }
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as WaylineApplication
@@ -68,6 +79,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val serverBase: String = BuildConfig.WAYLINE_SERVER
     private val api = app.api
     private val osmApi = app.osmApi
+    private var editingStop: Int? = null
 
     var homeState by mutableStateOf(HomeNavigationState())
         private set
@@ -201,7 +213,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun openSearch(target: SearchTarget = SearchTarget.PLACE) {
         searchTarget = target
         searchOpen = true
-        if (target == SearchTarget.ORIGIN || target == SearchTarget.DESTINATION) updateQuery("")
+        if (target != SearchTarget.PLACE) updateQuery("")
         syncHomeOverlays()
     }
 
@@ -212,7 +224,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSearch() {
         searchOpen = false
         searchJob?.cancel()
-        if (searchTarget == SearchTarget.ORIGIN || searchTarget == SearchTarget.DESTINATION) {
+        if (searchTarget != SearchTarget.PLACE) {
             searchTarget = SearchTarget.PLACE
             query = selected?.name ?: ""
             results = emptyList()
@@ -369,7 +381,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isEmpty()) return
         searchOpen = false
         searchJob?.cancel()
-        if (searchTarget == SearchTarget.ORIGIN || searchTarget == SearchTarget.DESTINATION) {
+        if (searchTarget != SearchTarget.PLACE) {
             results.firstOrNull()?.let { choose(it) }
             return
         }
@@ -512,11 +524,29 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun choose(place: Place) {
         searchOpen = false
+        if (searchTarget == SearchTarget.STOP) {
+            searchTarget = SearchTarget.PLACE
+            query = selected?.name ?: ""
+            results = emptyList()
+            directions?.let { trip ->
+                val index = editingStop
+                val stops = if (index != null && index in trip.stops.indices) {
+                    trip.stops.toMutableList().also { it[index] = place }
+                } else {
+                    trip.stops + place
+                }
+                val mode = if (trip.mode == TravelMode.TRANSIT) TravelMode.CAR else trip.mode
+                planTrip(trip.copy(stops = stops, mode = mode), refreshTimes = true)
+            }
+            editingStop = null
+            syncHomeOverlays()
+            return
+        }
         if (searchTarget == SearchTarget.ORIGIN) {
             searchTarget = SearchTarget.PLACE
             query = selected?.name ?: ""
             results = emptyList()
-            directions?.let { planTrip(it.copy(origin = Origin.Chosen(place))) }
+            directions?.let { planTrip(it.copy(origin = Origin.Chosen(place)), refreshTimes = true) }
             syncHomeOverlays()
             return
         }
@@ -528,7 +558,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             selected = place
             recordRecentPlace(place)
             loadPlaceExtras(place)
-            startDirections(place)
+            val trip = directions
+            if (trip != null) planTrip(trip.copy(destination = place), refreshTimes = true) else startDirections(place)
             syncHomeOverlays()
             return
         }
@@ -545,7 +576,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         searchOpen = false
         searchTarget = SearchTarget.PLACE
         query = selected?.name ?: ""
-        directions?.let { planTrip(it.copy(origin = Origin.MyLocation)) }
+        directions?.let { planTrip(it.copy(origin = Origin.MyLocation), refreshTimes = true) }
         syncHomeOverlays()
     }
 
@@ -658,16 +689,77 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             syncHomeOverlays()
             return
         }
-        planTrip(start)
+        planTrip(start, refreshTimes = true)
         syncHomeOverlays()
     }
 
     fun setMode(mode: TravelMode) {
-        directions?.let { if (it.mode != mode) planTrip(it.copy(mode = mode)) }
+        val trip = directions ?: return
+        if (trip.mode == mode) return
+        if (mode == TravelMode.TRANSIT && trip.stops.isNotEmpty()) {
+            message = "Choose walking, biking, or driving for more than one stop."
+            return
+        }
+        planTrip(trip.copy(mode = mode), refreshTimes = false)
     }
 
     fun selectJourney(index: Int) {
-        directions = directions?.copy(selected = index)
+        val trip = directions ?: return
+        if (index !in trip.journeys.indices) return
+        directions = trip.copy(selected = index, focus = null)
+    }
+
+    /** Shows a step from the step list up close on the map; null frames the whole route again. */
+    fun previewStep(point: LonLat?) {
+        directions = directions?.copy(focus = point)
+    }
+
+    fun addStop() {
+        editingStop = null
+        openSearch(SearchTarget.STOP)
+    }
+
+    fun editStop(index: Int) {
+        editingStop = index
+        openSearch(SearchTarget.STOP)
+    }
+
+    fun removeStop(index: Int) {
+        val trip = directions ?: return
+        if (index !in trip.stops.indices) return
+        planTrip(trip.copy(stops = trip.stops.filterIndexed { i, _ -> i != index }), refreshTimes = true)
+    }
+
+    /** Moves a stop one place earlier on the way. */
+    fun moveStopUp(index: Int) {
+        val trip = directions ?: return
+        if (index <= 0 || index !in trip.stops.indices) return
+        val stops = trip.stops.toMutableList().also { java.util.Collections.swap(it, index, index - 1) }
+        planTrip(trip.copy(stops = stops), refreshTimes = true)
+    }
+
+    /** Turns the trip around: the destination becomes the start, and the stops run the other way. */
+    fun swapEnds() {
+        val trip = directions ?: return
+        val newDestination = when (val origin = trip.origin) {
+            is Origin.Chosen -> origin.place
+            Origin.MyLocation -> {
+                val here = currentLocation()
+                if (here == null) {
+                    message = "Turn on location or choose a starting point first."
+                    return
+                }
+                Place(id = "my-location", name = "Your location", point = here, kind = "Coordinates")
+            }
+        }
+        val newOrigin = if (trip.destination.id == "my-location") Origin.MyLocation else Origin.Chosen(trip.destination)
+        planTrip(trip.copy(origin = newOrigin, destination = newDestination, stops = trip.stops.reversed()), refreshTimes = true)
+    }
+
+    fun setTripOptions(timing: TripTiming, options: TripOptions) {
+        val trip = directions ?: return
+        if (trip.timing == timing && trip.options == options) return
+        planTrip(trip.copy(timing = timing, options = options), refreshTimes = true)
     }
 
     fun closeDirections() {
@@ -677,13 +769,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryDirections() {
-        directions?.let { planTrip(it) }
+        directions?.let { planTrip(it, refreshTimes = true) }
     }
 
     /** Location has its first fix, so a trip waiting for a start can go ahead. */
     private fun locationAvailable() {
         val current = directions ?: return
-        if (current.origin == Origin.MyLocation && current.journeys.isEmpty() && !current.loading) planTrip(current)
+        if (current.origin == Origin.MyLocation && current.journeys.isEmpty() && !current.loading) planTrip(current, refreshTimes = true)
     }
 
     fun messageShown() {
@@ -708,8 +800,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         guidanceLoading = true
         guidanceJob = viewModelScope.launch {
             try {
-                val routes = api.navigationRoutes(from, current.destination.point, current.mode)
-                val selectedRoute = routes.getOrNull(current.selected) ?: routes.first()
+                val selectedRoute = current.journeys.getOrNull(current.selected)?.navigationRoute
+                    ?: api.navigationRoutes(
+                        listOf(from) + current.stops.map { it.point } + current.destination.point,
+                        current.mode,
+                        options = current.options,
+                    ).first()
                 guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
                 syncHomeOverlays()
             } catch (cancelled: CancellationException) {
@@ -781,34 +877,60 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         spokenPrompt = null
     }
 
-    private fun planTrip(next: Directions) {
+    private fun planTrip(next: Directions, refreshTimes: Boolean) {
         routeJob?.cancel()
         val from = when (val origin = next.origin) {
             Origin.MyLocation -> currentLocation()
             is Origin.Chosen -> origin.place.point
         }
         if (from == null) {
-            directions = next.copy(journeys = emptyList(), loading = false, error = "Choose a starting point, or turn on location.")
+            directions = next.copy(journeys = emptyList(), loading = false, focus = null, error = "Choose a starting point, or turn on location.")
             return
         }
+        val points = listOf(from) + next.stops.map { it.point } + next.destination.point
         val transit = next.mode == TravelMode.TRANSIT
         val service = if (transit) Service.TRANSIT else Service.ROUTING
-        if (region.coverageAt(from, service) == null || region.coverageAt(next.destination.point, service) == null) {
+        if (points.any { region.coverageAt(it, service) == null }) {
             val what = if (transit) "Transit directions" else "Directions"
-            directions = next.copy(journeys = emptyList(), loading = false,
+            directions = next.copy(journeys = emptyList(), loading = false, focus = null,
                 error = "$what work within ${region.coverageNames(service)} for now.")
             return
         }
-        directions = next.copy(journeys = emptyList(), selected = 0, loading = true, error = null)
+        val stops = listOf(TripStop.at(next.origin.label, from)) +
+            next.stops.map { TripStop.at(it.name, it.point) } +
+            TripStop.at(next.destination.name, next.destination.point)
+        directions = next.copy(
+            journeys = emptyList(), selected = 0, loading = true, error = null, focus = null,
+            modeTimes = if (refreshTimes) emptyMap() else next.modeTimes,
+        )
         routeJob = viewModelScope.launch {
             try {
-                val journeys = api.plan(from, next.destination.point, next.mode)
-                directions = directions?.copy(journeys = journeys, loading = false,
-                    error = if (journeys.isEmpty()) "No ${next.mode.label.lowercase()} routes found." else null)
+                val journeys = api.planTrip(stops, next.mode, next.timing, next.options)
+                val best = journeys.minOfOrNull { it.duration }
+                directions = directions?.let { trip ->
+                    trip.copy(
+                        journeys = journeys, loading = false,
+                        error = if (journeys.isEmpty()) "No ${next.mode.label.lowercase()} routes found." else null,
+                        modeTimes = if (best != null) trip.modeTimes + (next.mode to best) else trip.modeTimes,
+                    )
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: WaylineException) {
                 directions = directions?.copy(loading = false, error = error.message)
+            }
+            if (!refreshTimes) return@launch
+            // The other modes' quickest times, for the mode tabs.
+            for (mode in TravelMode.entries) {
+                if (mode == next.mode || (mode == TravelMode.TRANSIT && stops.size > 2)) continue
+                val best = try {
+                    api.planTrip(stops, mode, next.timing, next.options).minOfOrNull { it.duration }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: WaylineException) {
+                    null
+                } ?: continue
+                directions = directions?.let { it.copy(modeTimes = it.modeTimes + (mode to best)) }
             }
         }
     }
