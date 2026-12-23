@@ -4,13 +4,14 @@ import { LngLat, LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'ma
 import { createScaleBar } from './map-scale';
 import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
 import { distanceUnits } from './map-measure';
-import type { ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
+import type { AddProtocolAction, ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapStyle, neighbourhoodFilter } from './map-style';
-import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
+import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
+import { sparseProtocol } from './sparse-basemap';
 import { loadRailLines } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
@@ -64,7 +65,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let navigationMarker: Marker | undefined;
   setWorkerUrl(workerUrl);
   const protocol = new Protocol();
-  addProtocol('pmtiles', protocol.tile);
+  addProtocol('pmtiles', onlineBasemap?.wrap ? sparseProtocol(protocol.tilev4 as AddProtocolAction, basemapArchive) : protocol.tile);
   const map = new Map({
     container: 'map',
     style: mapStyle(theme),

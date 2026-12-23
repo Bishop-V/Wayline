@@ -6,7 +6,7 @@ import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson'
 import type { Theme } from './map-palette';
 import { pinLayerIds } from './map-pin-layer';
 import {
-  aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink, streetPhotoTiles, wildfireTiles,
+  airGrid, aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink, streetPhotoTiles, wildfireTiles,
 } from './map-layers';
 import type { MapLayerState } from './map-layers';
 import { mainRoadsSource } from './map-style';
@@ -201,13 +201,13 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     airRequest?.abort();
     const controller = new AbortController();
     airRequest = controller;
-    const bounds = map.getBounds();
+    const view = map.getBounds();
+    const bounds = [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()] as const;
     const { clientWidth: width, clientHeight: height } = map.getCanvas();
-    const columns = Math.max(2, Math.min(7, Math.round(width / 180)));
-    const rows = Math.max(2, Math.min(6, Math.round(height / 180)));
+    const { columns, rows } = airGrid(bounds, width, height);
     const radius = Math.min(width / columns, height / rows) * 0.6;
     try {
-      const readings = await airQualityAt(sampleGrid([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], columns, rows), controller.signal);
+      const readings = await airQualityAt(sampleGrid(bounds, columns, rows), controller.signal);
       if (controller.signal.aborted) return;
       air = {
         type: 'FeatureCollection',

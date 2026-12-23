@@ -49,6 +49,13 @@ test('air quality samples cover the whole view, wherever it is', () => {
   assert.equal(layers.aqiBand(35, 'european').label, 'Fair');
 });
 
+test('air quality readings stay far enough apart to differ, down to one up close', () => {
+  assert.deepEqual(layers.airGrid([-130, 25, -60, 55], 1440, 900), { columns: 7, rows: 5 });
+  // About 45 by 28 km around Paris, then a few streets.
+  assert.deepEqual(layers.airGrid([2.05, 48.73, 2.66, 48.98], 1440, 900), { columns: 2, rows: 1 });
+  assert.deepEqual(layers.airGrid([2.34, 48.85, 2.36, 48.86], 1440, 900), { columns: 1, rows: 1 });
+});
+
 test('air quality asks this site\'s server and picks European AQI in Europe, US AQI elsewhere', async () => {
   const originalFetch = globalThis.fetch;
   const asked: URL[] = [];
