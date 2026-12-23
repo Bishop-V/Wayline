@@ -166,6 +166,8 @@ const areaWeatherCredit = creditButton(byId('area-weather-credit'), weatherCredi
 areaWeatherCredit.hidden = true;
 byId('area-weather-icon').parentElement?.append(areaWeatherCredit);
 const weatherPanel = byId('area-weather');
+/** About 600 km across on a laptop. Further out, the weather at the middle says little about the rest. */
+const weatherMinZoom = 7;
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
 const routeStatus = byId('route-status');
@@ -540,8 +542,7 @@ function syncSearchExtras() {
   liveSearch.hidden = !showDropdown || !draft || !liveSearchMatches.childElementCount;
   recentSearchPanel.hidden = !showDropdown || Boolean(draft) || !recentSearches.length;
   searchDropdown.hidden = liveSearch.hidden && recentSearchPanel.hidden;
-  weatherPanel.hidden = !visible;
-  if (!weatherPanel.hidden) refreshAreaWeather();
+  showAreaWeather();
   if (recentsWereHidden) focusRecentSearchInput();
 }
 
@@ -606,6 +607,11 @@ function renderRecentSearches() {
   recentSearchPanel.replaceChildren(...rows);
 }
 
+/** Shows the weather with the search extras, once the map is close enough for one forecast to fit all of it. */
+function showAreaWeather() {
+  weatherPanel.hidden = !mapView || !canShowSearchExtras() || mapView.browseViewport().zoom < weatherMinZoom;
+  refreshAreaWeather();
+}
 function refreshAreaWeather() {
   if (weatherPanel.hidden) return;
   const point = mapView?.browseViewport().center ?? biasPoint();
@@ -3273,7 +3279,8 @@ async function startMap() {
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
   mapView.onMoveEnd(() => searchPanel.refreshArea());
-  mapView.onMoveEnd(refreshAreaWeather);
+  mapView.onMoveEnd(showAreaWeather);
+  showAreaWeather();
   mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
   syncSearchArea();
