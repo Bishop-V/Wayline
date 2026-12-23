@@ -5,6 +5,7 @@ export { normalize, osmFeature, samePlace } from './place-index-fields';
 import { asset, photoAsset, serverData } from './region';
 import { openingStatusAt } from './place-hours';
 import type { ServerOpenState } from './place-hours';
+import { serverHolds } from './server-area';
 import { serverPlace, serverPlacesIn, thisSite } from './server-api';
 import type { PlaceSummary } from './server-api';
 import { serverPins } from './server-pins';
@@ -164,9 +165,9 @@ export function serverPlaceId(place: { id: string; osm?: string }) {
  * own time zone. Nothing when the place isn't from OpenStreetMap, the server doesn't have it or
  * can't be reached in 8 seconds, so a site without the places module just shows the hours.
  */
-export async function serverOpenState(place: { id: string; osm?: string }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<ServerOpenState | undefined> {
+export async function serverOpenState(place: { id: string; osm?: string; point?: Point }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<ServerOpenState | undefined> {
   const id = serverPlaceId(place);
-  if (!id) return;
+  if (!id || !await serverHolds(place.point, options.fetch)) return;
   const timeout = AbortSignal.timeout(8000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
@@ -213,8 +214,8 @@ export async function placeDetails(place: Place, includeDetails = true) {
   // Only tagged POI records enrich the caller's metadata. The lookup also
   // contains tile-derived records so their original share links resolve.
   if (!match && osm && includeDetails) {
-    // Outside the prepared catalog, ask this site's server, then OpenStreetMap itself.
-    const known = await serverDetails(osm);
+    // Outside the prepared catalog, ask this site's server where it holds the area, then OpenStreetMap itself.
+    const known = await serverHolds(place.point) ? await serverDetails(osm) : undefined;
     if (known) return { ...place, ...known, id: place.id };
     const { liveOsmDetails } = await import('./osm-details');
     return { ...place, osm, ...await liveOsmDetails(osm), id: place.id };
