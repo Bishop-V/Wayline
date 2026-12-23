@@ -1,0 +1,91 @@
+{
+  "stopTimes": [
+    {
+      "mode": "BUS",
+      "routeId": "carris:10",
+      "routeType": 3,
+      "routeShortName": "10",
+      "routeLongName": "Praça do Comércio",
+      "routeColor": "F7C600",
+      "routeTextColor": "000000",
+      "agencyName": "Carris",
+      "headsign": "Belém",
+      "realTime": false,
+      "tripId": "carris:trip-10",
+      "place": {
+        "stopId": "carris:stop-1",
+        "name": "Cais do Sodré",
+        "lat": 38.7058,
+        "lon": -9.1445,
+        "stopCode": "CS01",
+        "scheduledTrack": "Bay A",
+        "departure": "2026-12-10T10:15:00+00:00",
+        "tz": "Europe/Lisbon"
+      }
+    },
+    {
+      "mode": "BUS",
+      "routeId": "carris:2",
+      "routeType": 3,
+      "routeShortName": "2",
+      "routeLongName": "Avenida",
+      "agencyName": "Carris",
+      "headsign": "Marquês",
+      "realTime": false,
+      "tripId": "carris:trip-2",
+      "place": {
+        "stopId": "carris:stop-1",
+        "name": "Cais do Sodré",
+        "lat": 38.7058,
+        "lon": -9.1445,
+        "stopCode": "CS01",
+        "departure": "2026-12-10T10:05:00+00:00",
+        "tz": "Europe/Lisbon"
+      }
+    },
+    {
+      "mode": "FERRY",
+      "routeId": "transtejo:C",
+      "routeType": 4,
+      "routeShortName": "Cacilhas",
+      "routeColor": "007A87",
+      "routeTextColor": "FFFFFF",
+      "agencyName": "Transtejo",
+      "headsign": "Cacilhas",
+      "realTime": true,
+      "tripId": "transtejo:trip-1",
+      "place": {
+        "stopId": "carris:stop-1",
+        "name": "Cais do Sodré",
+        "lat": 38.7058,
+        "lon": -9.1445,
+        "track": "3",
+        "scheduledTrack": "2",
+        "departure": "2026-12-10T10:08:00+00:00",
+        "scheduledDeparture": "2026-12-10T10:06:00+00:00",
+        "tz": "Europe/Lisbon"
+      }
+    },
+    {
+      "mode": "METRO",
+      "routeId": "ml:verde",
+      "routeType": 1,
+      "routeShortName": "Verde",
+      "routeColor": "008542",
+      "routeTextColor": "FFFFFF",
+      "agencyName": "Metropolitano de Lisboa",
+      "headsign": "Telheiras",
+      "realTime": true,
+      "tripId": "ml:trip-1",
+      "place": {
+        "stopId": "carris:stop-1",
+        "name": "Cais do Sodré",
+        "lat": 38.7058,
+        "lon": -9.1445,
+        "track": "1",
+        "departure": "2026-12-10T10:02:00+00:00",
+        "tz": "Europe/Lisbon"
+      }
+    }
+  ]
+}

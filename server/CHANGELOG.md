@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Added
+
+- The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It keeps the Node gateway's rules for Transitous (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
+
 ### Fixed
 
 - A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.
