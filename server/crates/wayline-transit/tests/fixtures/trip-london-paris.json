@@ -1,0 +1,42 @@
+{
+  "duration": 8220,
+  "startTime": "2026-12-10T09:31:00+00:00",
+  "endTime": "2026-12-10T12:48:00+01:00",
+  "transfers": 0,
+  "legs": [
+    {
+      "mode": "HIGHSPEED_RAIL",
+      "duration": 8220,
+      "distance": 492000,
+      "startTime": "2026-12-10T09:31:00+00:00",
+      "endTime": "2026-12-10T12:48:00+01:00",
+      "from": {
+        "stopId": "eurostar:STP",
+        "name": "London St Pancras International",
+        "lat": 51.5319,
+        "lon": -0.1263,
+        "departure": "2026-12-10T09:31:00+00:00",
+        "tz": "Europe/London"
+      },
+      "to": {
+        "stopId": "eurostar:GDU",
+        "name": "Paris Gare du Nord",
+        "lat": 48.8809,
+        "lon": 2.3553,
+        "arrival": "2026-12-10T12:48:00+01:00",
+        "tz": "Europe/Paris"
+      },
+      "routeId": "eurostar:ES",
+      "routeType": 101,
+      "routeShortName": "ES 9014",
+      "agencyName": "Eurostar",
+      "tripId": "eurostar:9014",
+      "realTime": false,
+      "intermediateStops": [],
+      "legGeometry": {
+        "points": "",
+        "precision": 6
+      }
+    }
+  ]
+}

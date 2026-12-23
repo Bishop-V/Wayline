@@ -1,0 +1,24 @@
+{
+  "fetchedAt": 1765360800000,
+  "alerts": [
+    {
+      "title": "Minor delays on Green Line",
+      "description": "Signal inspection near downtown.",
+      "periods": [
+        { "start": 1, "end": 4102444800 }
+      ],
+      "entities": [
+        { "stopId": "carris:stop-1", "routeId": "ml:verde" }
+      ]
+    },
+    {
+      "title": "Expired maintenance alert",
+      "periods": [
+        { "start": 1, "end": 100 }
+      ],
+      "entities": [
+        { "stopId": "carris:stop-1" }
+      ]
+    }
+  ]
+}

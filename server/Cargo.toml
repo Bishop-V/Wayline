@@ -19,6 +19,7 @@ wayline-accounts = { path = "crates/wayline-accounts" }
 wayline-context = { path = "crates/wayline-context" }
 wayline-search = { path = "crates/wayline-search" }
 wayline-routing = { path = "crates/wayline-routing" }
+wayline-transit = { path = "crates/wayline-transit" }
 wayline-build = { path = "crates/wayline-build" }
 
 # Shared versions for outside crates. Crates refer to these with `workspace = true`.

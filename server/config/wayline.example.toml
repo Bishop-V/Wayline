@@ -234,6 +234,24 @@ fallback = []
 # mangrove_url = "https://api.mangrove.reviews/reviews"
 # cache_entries = 10000          # places whose photo lists, and review lists, are kept
 
+# The transit module: trip planning, stop pages, departure boards with lines grouped by kind of
+# service, trip details and active alerts. Local MOTIS is queried by default; set mode to
+# "hybrid" or "transitous" to use Transitous within its usage policy.
+# [modules.transit]
+# enabled = true
+# mode = "local"                 # local, hybrid, or transitous
+# motis_url = "http://127.0.0.1:8097"
+# transitous_url = "https://api.transitous.org"
+# # alerts_url = "http://127.0.0.1:8098/api/transit-alerts"
+# contact = "https://github.com/Bishop-V/Wayline"
+# transitous_daily_limit = 700
+# transitous_client_limit = 30
+# transitous_max_concurrent = 4
+# cache_entries = 500
+# [modules.transit.http]
+# timeout_ms = 20000
+# max_concurrent = 16
+
 [update]
 # Where `wayline update` installs releases: releases/<version>/ holds the program and the web
 # app, and current points at the one in use. Run the server as <folder>/current/wayline and set

@@ -249,6 +249,20 @@ Transitous is off by default, so trip plans stay on the server. When development
 
 Other settings are in [transit](transit.md#trip-planning).
 
+### Transit in the Rust server
+
+The Rust server now includes the `transit` module (`POST /api/wayline/v1/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}`, `/transit/alerts`) with the same Transitous rules as the Node gateway. It stays off until `[modules.transit]` is added to `wayline.toml`. The existing `/api/v6/*` routes and `scripts/transit-gateway.mjs` remain unchanged until clients move over:
+
+```toml
+[modules.transit]
+enabled = true
+mode = "local"                 # local, hybrid, or transitous
+motis_url = "http://127.0.0.1:8097"
+# transitous_daily_limit = 700
+# transitous_client_limit = 30
+# alerts_url = "http://127.0.0.1:8098/api/transit-alerts"
+```
+
 ## Adding accounts
 
 1. Check `node --version` prints 22.13 or newer.
