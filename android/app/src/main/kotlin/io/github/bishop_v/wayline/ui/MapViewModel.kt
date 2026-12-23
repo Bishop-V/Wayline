@@ -21,6 +21,10 @@ import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
+import io.github.bishop_v.wayline.core.RecentSearch
+import io.github.bishop_v.wayline.core.RecentSearches
+import io.github.bishop_v.wayline.core.SearchAreaPrompt
+import io.github.bishop_v.wayline.core.SearchFilter
 import io.github.bishop_v.wayline.core.Service
 import io.github.bishop_v.wayline.core.SheetDetent
 import io.github.bishop_v.wayline.core.TravelMode
@@ -120,7 +124,31 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     val departuresError: String?
         get() = if (extrasPlaceId == selected?.id) departuresErrorState else null
 
-    private var searchJob: Job? = null
+    private val recentSearchStore = RecentSearchStore(application)
+    var recentSearches by mutableStateOf(recentSearchStore.load())
+        private set
+    var searchResultPlaces by mutableStateOf<List<Place>>(emptyList())
+        private set
+    var searchResultsTitle by mutableStateOf("")
+        private set
+    var searchResultsLoading by mutableStateOf(false)
+        private set
+    var searchResultsError by mutableStateOf<String?>(null)
+        private set
+    var searchFilter by mutableStateOf(SearchFilter())
+        private set
+    private var searchAreaCenter: LonLat? = null
+    private var searchAreaZoom: Double? = null
+    private var searchAreaCategory: String? = null
+    var showSearchThisArea by mutableStateOf(false)
+        private set
+
+    val filteredSearchResults: List<Place>
+        get() = searchFilter.apply(searchResultPlaces, now = Instant.now()) { point -> hourZoneFor(point) }
+
+    var searchJob: Job? = null
+        private set
+    private var resultsJob: Job? = null
     private var routeJob: Job? = null
     private var guidanceJob: Job? = null
     private var addressJob: Job? = null
@@ -134,6 +162,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             hasPlace = selected != null,
             hasDirections = directions != null,
             hasGuidance = guidance != null,
+            hasSearchResults = searchResultPlaces.isNotEmpty() || searchResultsLoading,
         )
     }
 
@@ -215,6 +244,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             HomeBackAction.CLOSE_SEARCH -> closeSearch()
             HomeBackAction.CLOSE_DIRECTIONS -> closeDirections()
             HomeBackAction.DISMISS_PLACE -> dismissPlace()
+            HomeBackAction.CLEAR_SEARCH_RESULTS -> clearSearchResults()
             HomeBackAction.COLLAPSE_SHEET, HomeBackAction.RETURN_TO_EXPLORE -> homeState = result.state
             HomeBackAction.EXIT_APP -> return false
         }
@@ -250,35 +280,197 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    /** Set by the map: current zoom level for "Search this area" threshold calculation. */
+    var cameraZoom: () -> Double = { 13.0 }
+
+    fun onMapViewportChanged(center: LonLat, zoom: Double? = null) {
+        if (searchResultPlaces.isEmpty() && !searchResultsLoading) {
+            showSearchThisArea = false
+            return
+        }
+        showSearchThisArea = SearchAreaPrompt.shouldShow(
+            searchCenter = searchAreaCenter,
+            currentCenter = center,
+            searchZoom = searchAreaZoom,
+            currentZoom = zoom ?: cameraZoom(),
+        )
+    }
+
+    private fun recordRecentQuery(text: String, subtitle: String? = null) {
+        val item = RecentSearch(
+            id = "q:${text.trim().lowercase(java.util.Locale.ROOT)}",
+            query = text.trim(),
+            subtitle = subtitle,
+            timestampMs = System.currentTimeMillis(),
+        )
+        recentSearches = RecentSearches.add(recentSearches, item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    private fun recordRecentPlace(place: Place) {
+        val item = RecentSearch(
+            id = "p:${place.id}",
+            query = place.name,
+            subtitle = place.subtitle.ifBlank { null },
+            placeId = place.id,
+            lat = place.point.lat,
+            lon = place.point.lon,
+            kind = place.kind,
+            timestampMs = System.currentTimeMillis(),
+        )
+        recentSearches = RecentSearches.add(recentSearches, item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    fun removeRecentSearch(id: String) {
+        recentSearches = RecentSearches.remove(recentSearches, id)
+        recentSearchStore.save(recentSearches)
+    }
+
+    fun clearRecentSearches() {
+        recentSearches = RecentSearches.clear()
+        recentSearchStore.save(recentSearches)
+    }
+
+    fun chooseRecentSearch(recent: RecentSearch) {
+        val placeId = recent.placeId
+        val lat = recent.lat
+        val lon = recent.lon
+        if (placeId != null && lat != null && lon != null) {
+            val place = Place(
+                id = placeId,
+                name = recent.query,
+                point = LonLat(lon, lat),
+                kind = recent.kind ?: "place",
+            )
+            choose(place)
+        } else {
+            query = recent.query
+            submitSearch(recent.query)
+        }
+    }
+
     fun selectCategory(category: QuickCategory) {
         if (activeCategoryId == category.id) {
-            activeCategoryId = null
-            searchOpen = false
-            selected = null
-            updateQuery("")
-            syncHomeOverlays()
+            clearSearchResults()
             return
         }
         activeCategoryId = category.id
         searchTarget = SearchTarget.PLACE
-        searchOpen = true
+        searchOpen = false
         selected = null
         directions = null
         query = category.title
-        searchError = null
-        syncHomeOverlays()
+        runFullSearch(category.title, category = category.id, near = cameraCenter())
+    }
+
+    fun submitSearch(explicitQuery: String? = null) {
+        val text = (explicitQuery ?: query).trim()
+        if (text.isEmpty()) return
+        searchOpen = false
         searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            searching = true
+        if (searchTarget == SearchTarget.ORIGIN || searchTarget == SearchTarget.DESTINATION) {
+            results.firstOrNull()?.let { choose(it) }
+            return
+        }
+        query = text
+        selected = null
+        directions = null
+        recordRecentQuery(text)
+        runFullSearch(text, category = null, near = cameraCenter())
+    }
+
+    fun searchThisArea() {
+        val title = searchResultsTitle.ifBlank { query }.trim()
+        if (title.isEmpty() && searchAreaCategory.isNullOrBlank()) return
+        runFullSearch(
+            text = if (searchAreaCategory != null) "" else title,
+            category = searchAreaCategory,
+            near = cameraCenter(),
+            displayTitle = title,
+        )
+    }
+
+    private fun runFullSearch(
+        text: String,
+        category: String?,
+        near: LonLat,
+        displayTitle: String = text.ifBlank { category.orEmpty() },
+    ) {
+        resultsJob?.cancel()
+        searchResultsTitle = displayTitle
+        searchResultsLoading = true
+        searchResultsError = null
+        searchAreaCenter = near
+        searchAreaZoom = cameraZoom()
+        searchAreaCategory = category
+        showSearchThisArea = false
+        searchFilter = SearchFilter()
+        syncHomeOverlays()
+        resultsJob = viewModelScope.launch {
             try {
-                results = api.geocode(category.title, currentLocation() ?: cameraCenter())
-                if (results.isEmpty()) searchError = "No places match \"${category.title}\"."
+                val found = api.search(query = text, near = near, category = category)
+                searchResultPlaces = found
+                if (found.isEmpty()) searchResultsError = "No matching places found."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: WaylineException) {
-                searchError = error.message
+                searchResultsError = error.message
             } finally {
-                searching = false
+                searchResultsLoading = false
+                syncHomeOverlays()
             }
         }
+    }
+
+    fun clearSearchResults() {
+        resultsJob?.cancel()
+        activeCategoryId = null
+        searchResultPlaces = emptyList()
+        searchResultsTitle = ""
+        searchResultsLoading = false
+        searchResultsError = null
+        searchFilter = SearchFilter()
+        searchAreaCenter = null
+        searchAreaZoom = null
+        searchAreaCategory = null
+        showSearchThisArea = false
+        if (selected == null) query = ""
+        syncHomeOverlays()
+    }
+
+    fun toggleOpenNowFilter() {
+        searchFilter = searchFilter.copy(openNow = !searchFilter.openNow)
+    }
+
+    fun cycleRatingFilter() {
+        val options = SearchFilter.ratingOptions
+        val current = searchFilter.minRating
+        val next = when {
+            current == null -> options.first()
+            else -> options.firstOrNull { it > current }
+        }
+        searchFilter = searchFilter.copy(minRating = next)
+    }
+
+    fun cyclePriceFilter() {
+        val available = SearchFilter.availablePrices(searchResultPlaces)
+        if (available.isEmpty()) return
+        val current = searchFilter.maxPrice
+        val next = when {
+            current == null -> available.first()
+            else -> available.firstOrNull { it > current }
+        }
+        searchFilter = searchFilter.copy(maxPrice = next)
+    }
+
+    fun toggleCategoryFilter(kind: String) {
+        val next = if (searchFilter.category.equals(kind, ignoreCase = true)) null else kind
+        searchFilter = searchFilter.copy(category = next)
+    }
+
+    fun clearSearchFilters() {
+        searchFilter = searchFilter.clear()
     }
 
     fun updateQuery(text: String) {
@@ -294,11 +486,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         searchJob = viewModelScope.launch {
-            delay(250)
+            delay(200)
             searching = true
             try {
-                results = api.geocode(text.trim(), currentLocation() ?: cameraCenter())
+                results = api.suggest(text.trim(), currentLocation() ?: cameraCenter(), limit = 5)
                 if (results.isEmpty()) searchError = "No places match \"${text.trim()}\"."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: WaylineException) {
                 searchError = error.message
             } finally {
@@ -310,7 +504,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSearch() {
         activeCategoryId = null
         updateQuery("")
-        if (!searchOpen) dismissPlace()
+        if (!searchOpen) {
+            dismissPlace()
+            clearSearchResults()
+        }
     }
 
     fun choose(place: Place) {
@@ -329,6 +526,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             query = place.name
             results = emptyList()
             selected = place
+            recordRecentPlace(place)
             loadPlaceExtras(place)
             startDirections(place)
             syncHomeOverlays()
@@ -338,6 +536,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         query = place.name
         selected = place
         directions = null
+        recordRecentPlace(place)
         syncHomeOverlays()
         loadPlaceExtras(place)
     }

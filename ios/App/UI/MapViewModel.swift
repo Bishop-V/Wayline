@@ -71,7 +71,24 @@ final class MapViewModel {
     var departuresLoading: Bool { departuresLoadingState && extrasPlaceId == selected?.id }
     var departuresError: String? { extrasPlaceId == selected?.id ? departuresErrorState : nil }
 
+    @ObservationIgnored private let recentSearchStore = RecentSearchStore()
+    private(set) var recentSearches: [RecentSearch] = []
+    private(set) var searchResultPlaces: [Place] = []
+    private(set) var searchResultsTitle = ""
+    private(set) var searchResultsLoading = false
+    private(set) var searchResultsError: String?
+    private(set) var searchFilter = SearchFilter()
+    @ObservationIgnored private var searchAreaCenter: LonLat?
+    @ObservationIgnored private var searchAreaZoom: Double?
+    @ObservationIgnored private var searchAreaCategory: String?
+    private(set) var showSearchThisArea = false
+
+    var filteredSearchResults: [Place] {
+        searchFilter.apply(searchResultPlaces, now: Date()) { point in hourZone(for: point) }
+    }
+
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var resultsTask: Task<Void, Never>?
     @ObservationIgnored private var routeTask: Task<Void, Never>?
     @ObservationIgnored private var guidanceTask: Task<Void, Never>?
     @ObservationIgnored private var addressTask: Task<Void, Never>?
@@ -86,10 +103,12 @@ final class MapViewModel {
         homeState.hasPlace = selected != nil
         homeState.hasDirections = directions != nil
         homeState.hasGuidance = guidance != nil
+        homeState.hasSearchResults = !searchResultPlaces.isEmpty || searchResultsLoading
     }
 
     /// Set by the map: where the camera is, so search prefers nearby places.
     @ObservationIgnored var cameraCenter: () -> LonLat
+    @ObservationIgnored var cameraZoom: () -> Double = { 13 }
 
     /// The person's latest position, while location is on.
     private(set) var myLocation: LonLat?
@@ -99,6 +118,7 @@ final class MapViewModel {
         region = services.region
         let center = services.region.center
         cameraCenter = { center }
+        recentSearches = recentSearchStore.load()
         Task { archiveUrl = await services.api.mapArchiveUrl(fallbackArchive: services.region.config.archive) }
     }
 
@@ -178,6 +198,8 @@ final class MapViewModel {
             closeDirections()
         case .dismissPlace:
             dismissPlace()
+        case .clearSearchResults:
+            clearSearchResults()
         case .collapseSheet, .returnToExplore:
             homeState = result.state
         case .exitApp:
@@ -212,23 +234,185 @@ final class MapViewModel {
         return nil
     }
 
+    func onMapViewportChanged(center: LonLat, zoom: Double? = nil) {
+        guard !searchResultPlaces.isEmpty || searchResultsLoading else {
+            showSearchThisArea = false
+            return
+        }
+        showSearchThisArea = SearchAreaPrompt.shouldShow(
+            searchCenter: searchAreaCenter,
+            currentCenter: center,
+            searchZoom: searchAreaZoom,
+            currentZoom: zoom ?? cameraZoom()
+        )
+    }
+
+    private func recordRecentQuery(_ text: String, subtitle: String? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let item = RecentSearch(
+            id: "q:\(trimmed.lowercased())",
+            query: trimmed,
+            subtitle: subtitle,
+            timestampMs: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        recentSearches = RecentSearches.add(recentSearches, item: item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    private func recordRecentPlace(_ place: Place) {
+        let item = RecentSearch(
+            id: "p:\(place.id)",
+            query: place.name,
+            subtitle: place.subtitle.isEmpty ? nil : place.subtitle,
+            placeId: place.id,
+            lat: place.point.lat,
+            lon: place.point.lon,
+            kind: place.kind,
+            timestampMs: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        recentSearches = RecentSearches.add(recentSearches, item: item)
+        recentSearchStore.save(recentSearches)
+    }
+
+    func removeRecentSearch(_ id: String) {
+        recentSearches = RecentSearches.remove(recentSearches, id: id)
+        recentSearchStore.save(recentSearches)
+    }
+
+    func clearRecentSearches() {
+        recentSearches = RecentSearches.clear()
+        recentSearchStore.save(recentSearches)
+    }
+
+    func chooseRecentSearch(_ recent: RecentSearch) {
+        if let placeId = recent.placeId, let lat = recent.lat, let lon = recent.lon {
+            let place = Place(id: placeId, name: recent.query, point: LonLat(lon, lat), kind: recent.kind ?? "place")
+            choose(place)
+        } else {
+            query = recent.query
+            submitSearch(recent.query)
+        }
+    }
+
     func selectCategory(_ category: QuickCategory) {
         if activeCategoryId == category.id {
-            activeCategoryId = nil
-            searchOpen = false
-            selected = nil
-            updateQuery("")
-            syncHomeOverlays()
+            clearSearchResults()
             return
         }
         activeCategoryId = category.id
         searchTarget = .place
-        searchOpen = true
+        searchOpen = false
         selected = nil
         directions = nil
         query = category.title
+        runFullSearch(category.title, category: category.id, near: cameraCenter())
+    }
+
+    func submitSearch(_ explicitQuery: String? = nil) {
+        let text = (explicitQuery ?? query).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        searchOpen = false
+        searchTask?.cancel()
+        searching = false
+        if searchTarget == .origin || searchTarget == .destination {
+            if let first = results.first { choose(first) }
+            return
+        }
+        query = text
+        selected = nil
+        directions = nil
+        recordRecentQuery(text)
+        runFullSearch(text, category: nil, near: cameraCenter())
+    }
+
+    func searchThisArea() {
+        let title = (searchResultsTitle.isEmpty ? query : searchResultsTitle).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty || (searchAreaCategory != nil && !searchAreaCategory!.isEmpty) else { return }
+        runFullSearch(
+            searchAreaCategory != nil ? "" : title,
+            category: searchAreaCategory,
+            near: cameraCenter(),
+            displayTitle: title
+        )
+    }
+
+    private func runFullSearch(_ text: String, category: String?, near: LonLat, displayTitle: String? = nil) {
+        resultsTask?.cancel()
+        searchResultsTitle = displayTitle ?? (text.isEmpty ? (category ?? "") : text)
+        searchResultsLoading = true
+        searchResultsError = nil
+        searchAreaCenter = near
+        searchAreaZoom = cameraZoom()
+        searchAreaCategory = category
+        showSearchThisArea = false
+        searchFilter = SearchFilter()
         syncHomeOverlays()
-        runSearch(category.title, delay: false)
+        resultsTask = Task {
+            do {
+                let found = try await api.search(text, near: near, category: category)
+                if Task.isCancelled { return }
+                searchResultPlaces = found
+                if found.isEmpty { searchResultsError = "No matching places found." }
+            } catch let error as WaylineError {
+                if !Task.isCancelled { searchResultsError = error.message }
+            } catch {}
+            if !Task.isCancelled {
+                searchResultsLoading = false
+                syncHomeOverlays()
+            }
+        }
+    }
+
+    func clearSearchResults() {
+        resultsTask?.cancel()
+        activeCategoryId = nil
+        searchResultPlaces = []
+        searchResultsTitle = ""
+        searchResultsLoading = false
+        searchResultsError = nil
+        searchFilter = SearchFilter()
+        searchAreaCenter = nil
+        searchAreaZoom = nil
+        searchAreaCategory = nil
+        showSearchThisArea = false
+        if selected == nil { query = "" }
+        syncHomeOverlays()
+    }
+
+    func toggleOpenNowFilter() {
+        searchFilter.openNow.toggle()
+    }
+
+    func cycleRatingFilter() {
+        let options = SearchFilter.ratingOptions
+        if let current = searchFilter.minRating {
+            searchFilter.minRating = options.first { $0 > current }
+        } else {
+            searchFilter.minRating = options.first
+        }
+    }
+
+    func cyclePriceFilter() {
+        let available = SearchFilter.availablePrices(searchResultPlaces)
+        guard !available.isEmpty else { return }
+        if let current = searchFilter.maxPrice {
+            searchFilter.maxPrice = available.first { $0 > current }
+        } else {
+            searchFilter.maxPrice = available.first
+        }
+    }
+
+    func toggleCategoryFilter(_ kind: String) {
+        if searchFilter.category?.caseInsensitiveCompare(kind) == .orderedSame {
+            searchFilter.category = nil
+        } else {
+            searchFilter.category = kind
+        }
+    }
+
+    func clearSearchFilters() {
+        searchFilter = searchFilter.clear()
     }
 
     func updateQuery(_ text: String) {
@@ -256,13 +440,13 @@ final class MapViewModel {
         searching = false
         searchTask = Task {
             if delay {
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 if Task.isCancelled { return }
             }
             searching = true
             defer { if searchRun == run { searching = false } }
             do {
-                let found = try await api.geocode(text, near: near)
+                let found = try await api.suggest(text, near: near, limit: 5)
                 if Task.isCancelled { return }
                 results = found
                 if found.isEmpty { searchError = "No places match \"\(text)\"." }
@@ -275,7 +459,10 @@ final class MapViewModel {
     func clearSearch() {
         activeCategoryId = nil
         updateQuery("")
-        if !searchOpen { dismissPlace() }
+        if !searchOpen {
+            dismissPlace()
+            clearSearchResults()
+        }
     }
 
     func choose(_ place: Place) {
@@ -297,6 +484,7 @@ final class MapViewModel {
             query = place.name
             results = []
             selected = place
+            recordRecentPlace(place)
             loadPlaceExtras(place)
             startDirections(place)
             syncHomeOverlays()
@@ -306,6 +494,7 @@ final class MapViewModel {
         query = place.name
         selected = place
         directions = nil
+        recordRecentPlace(place)
         syncHomeOverlays()
         loadPlaceExtras(place)
     }
