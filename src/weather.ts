@@ -10,6 +10,9 @@ type Forecast = {
   };
 };
 
+/** What the info button beside a forecast is called. */
+export const weatherCreditLabel = 'Forecast source and licence';
+
 export function weatherCell([lon, lat]: Point) {
   const round = (value: number) => (Math.round(value * 20) / 20).toFixed(2);
   return new URLSearchParams({ lat: round(lat), lon: round(lon) }).toString();
