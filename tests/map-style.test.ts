@@ -280,3 +280,16 @@ test('lane lines, turn arrows and crosswalks draw on the road surface, under bri
   assert.equal(offset(1)(18, 'major'), -widthAt(roadWidth.major, 18) / 4);
   assert.ok(Math.abs(offset(3)(19, 'highway') - widthAt(roadWidth.highway, 19) / 4) < 0.01);
 });
+
+test('a map in another language is valid, draws its names and shortens only English street words', () => {
+  const style = mapStyle('light', { language: 'fr' });
+  assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);
+  const roads = style.layers.find((layer) => layer.id === 'roads_labels_minor') as { layout: { 'text-field': unknown } };
+  const parsed = createExpression(roads.layout['text-field'], { type: 'formatted', 'property-type': 'data-driven', expression: { parameters: ['zoom', 'feature'] } } as never);
+  assert.equal(parsed.result, 'success', JSON.stringify(parsed.value));
+  if (parsed.result !== 'success') return;
+  const label = (properties: Record<string, string>) => String(parsed.value.evaluate({ zoom: 16 }, { type: 'LineString', properties } as never)).trim();
+  assert.equal(label({ name: 'Rue Saint-Denis', 'name:fr': 'Rue Saint-Denis', 'name:en': 'Saint Denis Street' }), 'Rue Saint-Denis');
+  assert.equal(label({ name: '53 Street NW', 'name:en': '53 Street NW' }), '53 St NW');
+  assert.equal(label({ name: 'Place Street', 'name:fr': 'Rue de la Place Street' }), 'Rue de la Place Street');
+});

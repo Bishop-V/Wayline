@@ -53,3 +53,15 @@ To plan trips across North America without depending on the public Transitous AP
 ## Departures and live vehicles
 
 Station departure boards use the local MOTIS service. A station page groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and the board shows the platform from the feed's `platform_code` (MOTIS `track`) when there is one. The page asks for every departure in the next two hours (at least 24), so a line that runs once an hour still shows beside frequent buses, and each kind's tab lists its own next 24. A station with known stop ids gets every kind that serves those stops; a stop found only by position keeps to its own kind so neighbouring stops don't join its board. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform. Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+
+## Wayline server transit API
+
+The Rust server exposes the same transit planning and station board capabilities under `/api/wayline/v1/` (see `server/crates/wayline-transit/README.md`):
+
+- `POST /api/wayline/v1/trips` — plans trips with **Leave now**, **Depart at** or **Arrive by**, returning Wayline's trip model, the answering source (`local` or `transitous`), precision-6 polylines, and per-stop IANA time zones (trips crossing zones report both).
+- `GET /api/wayline/v1/transit/stops/{id}` — stop details with lines grouped by kind of service on the server.
+- `GET /api/wayline/v1/transit/stops/{id}/departures` — upcoming departures with live estimates, platform labels/changes and lines grouped by kind of service.
+- `GET /api/wayline/v1/transit/departures` — one board for a station with several stops, or for the stops around a position.
+- `GET /api/wayline/v1/transit/trips/{id}` — a single trip's legs, intermediate stops, times and time zones.
+
+The module enforces the same Transitous rules as `scripts/transit-gateway.mjs` (`local` / `hybrid` / `transitous` modes, contact `User-Agent`, daily limit defaulting to 700, per-visitor hourly limit, caching, max 4 concurrent requests, and never forwarding visitor IP or headers). The existing `/api/v6/*` routes and `scripts/transit-gateway.mjs` remain available until clients move over.
