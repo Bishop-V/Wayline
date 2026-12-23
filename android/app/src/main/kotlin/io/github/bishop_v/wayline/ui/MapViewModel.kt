@@ -219,6 +219,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var nearbyJob: Job? = null
     private var offlineEstimateJob: Job? = null
     private var offlineDownloadJob: Job? = null
+    private var offlineDownloadRun = 0
 
     private fun syncHomeOverlays() {
         homeState = homeState.copy(
@@ -250,6 +251,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 isOnline = onlineNow
                 if (onlineNow && archiveUrl == null) {
                     archiveUrl = runCatching { api.mapArchiveUrl(region.config.archive) }.getOrNull()
+                    archiveUrl?.let { offlineManager.lastArchiveUrl = it }
                 }
             }
         }
@@ -257,28 +259,26 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private val styles = mutableMapOf<String, String>()
 
+    /** The middle of the map when it last came to rest, so the style can change as the map moves to another area. */
+    private var viewCenter by mutableStateOf<LonLat?>(null)
+
     /**
-     * Online style when connected, or local file:// PMTiles/fonts/sprites style for a downloaded area
-     * when offline (airplane mode).
+     * The online map, or the downloaded area in view when there's no connection. Where no area reaches, the online
+     * map stays, since the phone still holds the parts of it seen lately. Null while the online map is being found.
      */
     fun style(dark: Boolean): String? {
-        val online = isOnline && archiveUrl != null
-        if (online) {
-            val archive = archiveUrl!!
+        val center = viewCenter ?: cameraCenter()
+        val here = if (isOnline) emptyList() else offlineAreas.filter { center in it.bounds && offlineManager.archiveFile(it).exists() }
+        val area = here.firstOrNull { it.id == activeOfflineAreaId } ?: here.firstOrNull()
+        if (area == null) {
+            val archive = archiveUrl ?: offlineManager.lastArchiveUrl.takeIf { !isOnline } ?: return null
             return styles.getOrPut("online:$dark:$archive") {
                 val file = if (dark) "styles/dark.json" else "styles/light.json"
                 val json = app.assets.open(file).bufferedReader().use { it.readText() }
                 NativeStyle.resolve(json, BuildConfig.WAYLINE_SERVER, archive)
             }
         }
-        val focusPoint = selected?.point ?: cameraCenter()
-        val area = offlineAreas.firstOrNull { it.id == activeOfflineAreaId && focusPoint in it.bounds }
-            ?: offlineAreas.firstOrNull { focusPoint in it.bounds }
-            ?: offlineAreas.firstOrNull { it.id == activeOfflineAreaId }
-            ?: offlineAreas.firstOrNull()
-            ?: return null
         val archiveFile = offlineManager.archiveFile(area)
-        if (!archiveFile.exists()) return null
         return styles.getOrPut("offline:$dark:${area.id}") {
             val file = if (dark) "styles/dark.json" else "styles/light.json"
             val json = app.assets.open(file).bufferedReader().use { it.readText() }
@@ -348,11 +348,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         offlineDownloading = true
         offlineProgress = 0L to 1L
         offlineError = null
+        // A cancelled download takes a moment to stop, and mustn't then clear the state of the one after it.
+        val run = ++offlineDownloadRun
         offlineDownloadJob = viewModelScope.launch {
             try {
                 val url = archiveUrl ?: api.mapArchiveUrl(region.config.archive).also { archiveUrl = it }
                 val area = offlineManager.downloadArea(url, areaName, bounds) { done, total ->
-                    offlineProgress = done to total
+                    if (run == offlineDownloadRun) offlineProgress = done to total
                 }
                 offlineAreas = offlineManager.listAreas()
                 activeOfflineAreaId = area.id
@@ -362,13 +364,16 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: WaylineException) {
                 offlineError = error.message
             } finally {
-                offlineDownloading = false
-                offlineProgress = null
+                if (run == offlineDownloadRun) {
+                    offlineDownloading = false
+                    offlineProgress = null
+                }
             }
         }
     }
 
     fun cancelOfflineDownload() {
+        offlineDownloadRun++
         offlineDownloadJob?.cancel()
         offlineDownloading = false
         offlineProgress = null
@@ -493,6 +498,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     var cameraZoom: () -> Double = { 13.0 }
 
     fun onMapViewportChanged(center: LonLat, zoom: Double? = null) {
+        viewCenter = center
         if (searchResultPlaces.isEmpty() && !searchResultsLoading) {
             showSearchThisArea = false
             return
