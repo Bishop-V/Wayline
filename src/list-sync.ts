@@ -334,6 +334,23 @@ export function createListSync(host: ListSyncHost) {
       holdKey(id, { key, wrapped: privacy.passkeys.map((passkey) => passkey.wrapped) });
       await run();
     },
+    /** How many passkeys can unlock private sync, as this device last saw. */
+    passkeyCount() {
+      return account === undefined ? 0 : heldKey(account)?.wrapped.length ?? 0;
+    },
+    /**
+     * Adds another passkey that can unlock private sync, such as one in another passkey manager, so losing one
+     * passkey doesn't lose the lists. Needs this device to hold the key.
+     */
+    async addPasskey(name: string) {
+      const id = signedInAccount();
+      const held = heldKey(id);
+      if (!held) throw new Error('Unlock private sync on this device first.');
+      const passkey = await newPasskey(name);
+      const copy = await wrapKey(held.key, passkey.id, passkey.secret);
+      const privacy = await call<Privacy>('account/sync-privacy/passkeys', copy);
+      holdKey(id, { key: held.key, wrapped: privacy.passkeys.map((each) => each.wrapped) });
+    },
     /**
      * Turns private sync off: the server holds the key again. A device that has the key hands it back, so the lists
      * don't need sending again; one that doesn't gives a new key and sends what it has.
