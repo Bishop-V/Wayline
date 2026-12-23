@@ -251,7 +251,7 @@ Other settings are in [transit](transit.md#trip-planning).
 
 ### Transit in the Rust server
 
-The Rust server now includes the `transit` module (`POST /api/wayline/v1/trips`, `/transit/stops/{id}`, `/transit/stops/{id}/departures`, `/transit/trips/{id}`, `/transit/alerts`) with the same Transitous rules as the Node gateway. It stays off until `[modules.transit]` is added to `wayline.toml`. The existing `/api/v6/*` routes and `scripts/transit-gateway.mjs` remain unchanged until clients move over:
+The Rust server's `transit` module answers trips, stop pages and departure boards from the MOTIS on the same host, with the same Transitous rules as the Node gateway. It stays off until you add this to `wayline.toml` (on NixOS, add `"transit"` to `services.wayline.roles`). Keep the `/api/v6/*` routes and the gateway until the apps have moved over:
 
 ```toml
 [modules.transit]
@@ -260,7 +260,6 @@ mode = "local"                 # local, hybrid, or transitous
 motis_url = "http://127.0.0.1:8097"
 # transitous_daily_limit = 700
 # transitous_client_limit = 30
-# alerts_url = "http://127.0.0.1:8098/api/transit-alerts"
 ```
 
 ## Adding accounts

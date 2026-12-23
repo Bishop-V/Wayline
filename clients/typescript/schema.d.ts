@@ -626,7 +626,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/wayline/v1/transit/alerts": {
+    "/api/wayline/v1/transit/departures": {
         parameters: {
             query?: never;
             header?: never;
@@ -634,10 +634,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get active service alerts
-         * @description Returns active service alerts, optionally filtered by stop, route or trip.
+         * Get one departure board for a station
+         * @description Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a
+         *     station with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.
          */
-        get: operations["get_alerts"];
+        get: operations["get_board"];
         put?: never;
         post?: never;
         delete?: never;
@@ -894,38 +895,6 @@ export interface components {
              */
             us_aqi?: number | null;
         };
-        /** @description A stop, route, trip or service kind affected by an alert. */
-        AlertEntity: {
-            /**
-             * Format: int32
-             * @description Affected direction ID.
-             */
-            direction_id?: number | null;
-            /** @description Affected route ID. */
-            route_id?: string | null;
-            /**
-             * Format: int32
-             * @description Affected GTFS `route_type`.
-             */
-            route_type?: number | null;
-            /** @description Affected stop ID. */
-            stop_id?: string | null;
-            /** @description Affected trip ID. */
-            trip_id?: string | null;
-        };
-        /** @description An active time window for a service alert (Unix seconds). */
-        AlertPeriod: {
-            /**
-             * Format: int64
-             * @description Window end in Unix seconds, when bounded.
-             */
-            end?: number | null;
-            /**
-             * Format: int64
-             * @description Window start in Unix seconds, when bounded.
-             */
-            start?: number | null;
-        };
         /** @description The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood. */
         AreaDetails: {
             /** @description Whose data this is, to credit beside it. */
@@ -1064,7 +1033,10 @@ export interface components {
             /** @description Display label such as `Platform 3` or `Bay A`. */
             label: string;
         };
-        /** @description The answer to `GET /api/wayline/v1/transit/stops/{id}/departures`. */
+        /**
+         * @description The answer to `GET /api/wayline/v1/transit/stops/{id}/departures` and
+         *     `GET /api/wayline/v1/transit/departures`.
+         */
         DeparturesResponse: {
             /** @description Upcoming departures, sorted by departure time. */
             departures: components["schemas"]["Departure"][];
@@ -1076,8 +1048,8 @@ export interface components {
             providers: components["schemas"]["Provider"][];
             /** @description The Wayline server that answered. */
             source: components["schemas"]["Source"];
-            /** @description The requested stop ID. */
-            stop_id: string;
+            /** @description The stop IDs asked for. Empty for a board around a position. */
+            stop_ids: string[];
             /** @description IANA time zone for the stop, when known. */
             time_zone?: string | null;
         };
@@ -1852,28 +1824,6 @@ export interface components {
          * @enum {string}
          */
         StreetMode: "drive" | "bike" | "walk";
-        /** @description A rider-facing service alert. */
-        TransitAlert: {
-            /** @description Optional longer description. */
-            description?: string | null;
-            /** @description Stops, routes or trips affected by the alert. */
-            entities?: components["schemas"]["AlertEntity"][];
-            /** @description Active periods for the alert. */
-            periods?: components["schemas"]["AlertPeriod"][];
-            /** @description Short summary title. */
-            title: string;
-        };
-        /** @description The answer to `GET /api/wayline/v1/transit/alerts`. */
-        TransitAlertsResponse: {
-            /** @description Matching active service alerts. */
-            alerts: components["schemas"]["TransitAlert"][];
-            /** @description When the underlying alerts feed was last fetched, in RFC 3339 format. */
-            fetched_at?: string | null;
-            /** @description Data sources and engines to credit. */
-            providers: components["schemas"]["Provider"][];
-            /** @description The Wayline server that answered. */
-            source: components["schemas"]["Source"];
-        };
         /** @description One transit line serving a stop. */
         TransitLine: {
             /** @description Agency name, when provided by the feed. */
@@ -2029,6 +1979,8 @@ export interface components {
             /** @description Intermediate stops between `from` and `to`. */
             intermediate_stops?: components["schemas"]["TripStop"][];
             kind?: components["schemas"]["TransitMode"] | null;
+            /** @description The line's name for people: its short name, else its display or long name. */
+            line_name?: string | null;
             /** @description Mode reported by the transit planner (for example `WALK`, `BUS`, `TRAM`, `RAIL`). */
             mode: string;
             /** @description Whether live timing data was used for this leg. */
@@ -3801,15 +3753,23 @@ export interface operations {
             };
         };
     };
-    get_alerts: {
+    get_board: {
         parameters: {
             query?: {
-                /** @description Filter by stop ID */
-                stop_id?: string;
-                /** @description Filter by route ID */
-                route_id?: string;
-                /** @description Filter by trip ID */
-                trip_id?: string;
+                /** @description Feed stop IDs, each in its own `stop` parameter */
+                stop?: string[];
+                /** @description Latitude to look around when no `stop` is given, with `lon` */
+                lat?: number;
+                /** @description Longitude to look around when no `stop` is given, with `lat` */
+                lon?: number;
+                /** @description Metres around the position (1–500, 100 when not given) */
+                radius?: number;
+                /** @description Only this kind of service */
+                kind?: components["schemas"]["TransitMode"];
+                /** @description Minimum number of departures from each stop (1–100) */
+                limit?: number;
+                /** @description Window ahead in seconds (60–86400) */
+                window?: number;
             };
             header?: never;
             path?: never;
@@ -3817,16 +3777,34 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Active service alerts */
+            /** @description Departure board with grouped lines */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransitAlertsResponse"];
+                    "application/json": components["schemas"]["DeparturesResponse"];
                 };
             };
-            /** @description The alerts feed didn't answer */
+            /** @description Invalid query parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such stop */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The transit planner didn't answer */
             503: {
                 headers: {
                     [name: string]: unknown;

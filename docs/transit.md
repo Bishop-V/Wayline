@@ -36,7 +36,7 @@ The Rust server exposes the same transit planning and station board capabilities
 - `POST /api/wayline/v1/trips` — plans trips with **Leave now**, **Depart at** or **Arrive by**, returning Wayline's trip model, the answering source (`local` or `transitous`), precision-6 polylines, and per-stop IANA time zones (trips crossing zones report both).
 - `GET /api/wayline/v1/transit/stops/{id}` — stop details with lines grouped by kind of service on the server.
 - `GET /api/wayline/v1/transit/stops/{id}/departures` — upcoming departures with live estimates, platform labels/changes and lines grouped by kind of service.
+- `GET /api/wayline/v1/transit/departures` — one board for a station with several stops, or for the stops around a position.
 - `GET /api/wayline/v1/transit/trips/{id}` — a single trip's legs, intermediate stops, times and time zones.
-- `GET /api/wayline/v1/transit/alerts` — active service alerts, optionally filtered by `stop_id`, `route_id` or `trip_id`.
 
 The module enforces the same Transitous rules as `scripts/transit-gateway.mjs` (`local` / `hybrid` / `transitous` modes, contact `User-Agent`, daily limit defaulting to 700, per-visitor hourly limit, caching, max 4 concurrent requests, and never forwarding visitor IP or headers). The existing `/api/v6/*` routes and `scripts/transit-gateway.mjs` remain available until clients move over.

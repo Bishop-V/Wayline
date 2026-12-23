@@ -5,7 +5,9 @@ use std::future::Future;
 use axum::http::header::{ACCEPT, HeaderValue, USER_AGENT};
 use serde::Deserialize;
 use wayline_kit::{ApiProblem, Readiness, Upstream, UpstreamError};
-use wayline_model::{Problem, ProblemKind, Provider};
+use wayline_model::{Problem, ProblemKind, Provider, TransitMode};
+
+use crate::lines::motis_modes;
 
 /// Typed MOTIS `/api/v6/plan` response.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -157,6 +159,8 @@ pub struct MotisPlace {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MotisStopTimesResponse {
+    /// The requested stop, known even when nothing leaves soon.
+    pub place: Option<MotisPlace>,
     /// Upcoming departures/arrivals at the requested stop.
     #[serde(default)]
     pub stop_times: Vec<MotisStopTime>,
@@ -207,57 +211,31 @@ pub struct MotisStopTime {
     pub place: MotisPlace,
 }
 
-/// Typed response from an alerts JSON endpoint (`{ fetchedAt, alerts }`).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MotisAlertsResponse {
-    /// Epoch milliseconds when the feed was last fetched.
-    pub fetched_at: Option<i64>,
-    /// Active alerts list.
-    #[serde(default)]
-    pub alerts: Vec<MotisAlert>,
+/// Which stops a departure board is for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BoardStops {
+    /// One stop or station by its feed id, with the platforms and stops MOTIS counts as part of it.
+    Id(String),
+    /// Every stop within `radius_m` metres of a `[longitude, latitude]` position.
+    Near {
+        /// The middle of the search.
+        point: [f64; 2],
+        /// Metres around it.
+        radius_m: u32,
+    },
 }
 
-/// One alert entry.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MotisAlert {
-    /// Alert title.
-    #[serde(default)]
-    pub title: String,
-    /// Optional alert description.
-    pub description: Option<String>,
-    /// Active periods in Unix seconds.
-    #[serde(default)]
-    pub periods: Vec<MotisAlertPeriod>,
-    /// Affected entities.
-    #[serde(default)]
-    pub entities: Vec<MotisAlertEntity>,
-}
-
-/// One alert active window.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct MotisAlertPeriod {
-    /// Start timestamp in Unix seconds.
-    pub start: Option<i64>,
-    /// End timestamp in Unix seconds.
-    pub end: Option<i64>,
-}
-
-/// One entity affected by an alert.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MotisAlertEntity {
-    /// Affected stop ID.
-    pub stop_id: Option<String>,
-    /// Affected route ID.
-    pub route_id: Option<String>,
-    /// Affected direction ID.
-    pub direction_id: Option<i32>,
-    /// Affected trip ID.
-    pub trip_id: Option<String>,
-    /// Affected GTFS `route_type`.
-    pub route_type: Option<i32>,
+/// One question about upcoming departures.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardQuery {
+    /// The stops to ask about.
+    pub stops: BoardStops,
+    /// The fewest departures to ask for.
+    pub count: u32,
+    /// How far ahead to look, in seconds.
+    pub window_s: u32,
+    /// Only this kind of service, or every kind.
+    pub kind: Option<TransitMode>,
 }
 
 /// What the `transit` module needs from a transit routing engine.
@@ -268,12 +246,10 @@ pub trait TransitEngine: Send + Sync + 'static {
         params: &[(String, String)],
     ) -> impl Future<Output = Result<MotisPlanResponse, ApiProblem>> + Send;
 
-    /// Fetches upcoming stop times / departures for a stop ID.
+    /// Fetches upcoming departures.
     fn stop_times(
         &self,
-        stop_id: &str,
-        n: u32,
-        window_s: u32,
+        query: &BoardQuery,
     ) -> impl Future<Output = Result<MotisStopTimesResponse, ApiProblem>> + Send;
 
     /// Fetches details for a single trip ID.
@@ -282,14 +258,16 @@ pub trait TransitEngine: Send + Sync + 'static {
         trip_id: &str,
     ) -> impl Future<Output = Result<MotisItinerary, ApiProblem>> + Send;
 
-    /// Fetches service alerts when an alerts source is configured.
-    fn alerts(&self) -> impl Future<Output = Result<MotisAlertsResponse, ApiProblem>> + Send;
-
     /// Whether the engine is reachable.
     fn ready(&self) -> impl Future<Output = Readiness> + Send;
 
     /// Providers to credit in responses from this engine.
     fn providers(&self) -> Vec<Provider>;
+}
+
+/// A `[longitude, latitude]` position the way MOTIS reads one.
+pub(crate) fn lat_lon([lon, lat]: [f64; 2]) -> String {
+    format!("{lat:.6},{lon:.6}")
 }
 
 /// A [MOTIS](https://github.com/motis-project/motis) HTTP adapter (used for both local MOTIS
@@ -298,21 +276,16 @@ pub trait TransitEngine: Send + Sync + 'static {
 pub struct Motis {
     upstream: Upstream,
     base_url: String,
-    alerts_url: Option<String>,
     user_agent: Option<HeaderValue>,
     transitous: bool,
 }
 
 impl Motis {
     /// Builds a local MOTIS adapter at `base_url`.
-    pub fn local(upstream: Upstream, base_url: &str, alerts_url: Option<&str>) -> Self {
+    pub fn local(upstream: Upstream, base_url: &str) -> Self {
         Self {
             upstream,
             base_url: base_url.trim_end_matches('/').to_owned(),
-            alerts_url: alerts_url
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned),
             user_agent: None,
             transitous: false,
         }
@@ -323,7 +296,6 @@ impl Motis {
         Self {
             upstream,
             base_url: base_url.trim_end_matches('/').to_owned(),
-            alerts_url: None,
             user_agent: HeaderValue::from_str(user_agent).ok(),
             transitous: true,
         }
@@ -351,7 +323,7 @@ impl Motis {
                 Problem::of(ProblemKind::NotFound).with_detail("No matching transit item found."),
             ));
         }
-        if status.as_u16() == 400 {
+        if matches!(status.as_u16(), 400 | 422) {
             return Err(ApiProblem(
                 Problem::of(ProblemKind::InvalidRequest)
                     .with_detail("The transit planner could not use these parameters."),
@@ -372,19 +344,23 @@ impl TransitEngine for Motis {
         self.get_json(&url, params).await
     }
 
-    async fn stop_times(
-        &self,
-        stop_id: &str,
-        n: u32,
-        window_s: u32,
-    ) -> Result<MotisStopTimesResponse, ApiProblem> {
+    async fn stop_times(&self, board: &BoardQuery) -> Result<MotisStopTimesResponse, ApiProblem> {
         let url = format!("{}/api/v6/stoptimes", self.base_url);
-        let query = vec![
-            ("stopId".to_owned(), stop_id.to_owned()),
-            ("radius".to_owned(), "0".to_owned()),
-            ("n".to_owned(), n.to_string()),
-            ("window".to_owned(), window_s.to_string()),
-        ];
+        let mut query = match &board.stops {
+            BoardStops::Id(id) => vec![
+                ("stopId".to_owned(), id.clone()),
+                ("radius".to_owned(), "0".to_owned()),
+            ],
+            BoardStops::Near { point, radius_m } => vec![
+                ("center".to_owned(), lat_lon(*point)),
+                ("radius".to_owned(), radius_m.to_string()),
+            ],
+        };
+        query.push(("n".to_owned(), board.count.to_string()));
+        query.push(("window".to_owned(), board.window_s.to_string()));
+        if let Some(kind) = board.kind {
+            query.push(("mode".to_owned(), motis_modes(kind).to_owned()));
+        }
         self.get_json(&url, &query).await
     }
 
@@ -394,17 +370,12 @@ impl TransitEngine for Motis {
         self.get_json(&url, &query).await
     }
 
-    async fn alerts(&self) -> Result<MotisAlertsResponse, ApiProblem> {
-        let Some(url) = &self.alerts_url else {
-            return Ok(MotisAlertsResponse::default());
-        };
-        self.get_json(url, &[]).await
-    }
-
     async fn ready(&self) -> Readiness {
-        let url = format!("{}/api/v1/geocode?text=a&numResults=1", self.base_url);
+        // Any answer will do: MOTIS says 400 here until each live feed was read once, and older
+        // versions have no health check.
+        let url = format!("{}/api/v1/health", self.base_url);
         match self.upstream.get(&url).send().await {
-            Ok(answer) if answer.status().is_success() => Readiness::Ready,
+            Ok(answer) if !answer.status().is_server_error() => Readiness::Ready,
             _ => Readiness::NotReady("the MOTIS transit server isn't answering".to_owned()),
         }
     }

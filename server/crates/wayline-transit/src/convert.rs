@@ -4,19 +4,16 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use wayline_model::{
-    AlertEntity, AlertPeriod, Departure, TransitAlert, TransitAlertsResponse, TransitMode, Trip,
-    TripLeg, TripPreference, TripStop,
-};
+use wayline_model::{Departure, TransitMode, Trip, TripLeg, TripPreference, TripStop};
 
 use crate::{
-    engine::{MotisAlertsResponse, MotisItinerary, MotisLeg, MotisPlace, MotisStopTime},
+    engine::{MotisItinerary, MotisLeg, MotisPlace, MotisStopTime},
     lines::{departure_platform, is_transit_mode, line_colors, line_name, service_kind},
     polyline,
 };
 
 /// Validates an IANA time zone name against `chrono-tz`.
-fn valid_time_zone(tz: Option<&str>) -> Option<String> {
+pub fn valid_time_zone(tz: Option<&str>) -> Option<String> {
     let raw = tz?.trim();
     if raw.is_empty() {
         return None;
@@ -68,6 +65,12 @@ pub fn convert_leg(leg: &MotisLeg) -> TripLeg {
         from: convert_place(&leg.from),
         to: convert_place(&leg.to),
         route_id: leg.route_id.clone().filter(|s| !s.is_empty()),
+        line_name: Some(line_name(
+            leg.route_short_name.as_deref().unwrap_or_default(),
+            leg.display_name.as_deref(),
+            leg.route_long_name.as_deref(),
+        ))
+        .filter(|name| !name.is_empty()),
         route_short_name: leg.route_short_name.clone().filter(|s| !s.is_empty()),
         route_long_name: leg.route_long_name.clone().filter(|s| !s.is_empty()),
         colors,
@@ -141,7 +144,9 @@ fn parse_timestamp(value: &str) -> Option<DateTime<Utc>> {
 }
 
 /// Converts MOTIS stop times into deduplicated, time-sorted Wayline departures.
-pub fn convert_departures(stop_times: &[MotisStopTime]) -> Vec<Departure> {
+pub fn convert_departures<'a>(
+    stop_times: impl IntoIterator<Item = &'a MotisStopTime>,
+) -> Vec<Departure> {
     let mut unique: BTreeMap<String, Departure> = BTreeMap::new();
     for st in stop_times {
         let Some(departure_time) = st.place.departure.as_deref().filter(|s| !s.is_empty()) else {
@@ -204,93 +209,4 @@ pub fn convert_departures(stop_times: &[MotisStopTime]) -> Vec<Departure> {
     let mut deps: Vec<Departure> = unique.into_values().collect();
     deps.sort_by_key(|a| parse_timestamp(&a.departure));
     deps
-}
-
-/// Filters and converts MOTIS alerts for optional stop, route or trip filters.
-pub fn convert_alerts(
-    raw: &MotisAlertsResponse,
-    now_s: i64,
-    stop_id: Option<&str>,
-    route_id: Option<&str>,
-    trip_id: Option<&str>,
-    source: wayline_model::Source,
-    providers: Vec<wayline_model::Provider>,
-) -> TransitAlertsResponse {
-    let fetched_at = raw
-        .fetched_at
-        .and_then(DateTime::from_timestamp_millis)
-        .map(|dt| dt.to_rfc3339());
-
-    let alerts =
-        raw.alerts
-            .iter()
-            .filter(|alert| {
-                if !alert.periods.is_empty()
-                    && !alert.periods.iter().any(|p| {
-                        p.start.is_none_or(|s| s <= now_s) && p.end.is_none_or(|e| now_s < e)
-                    })
-                {
-                    return false;
-                }
-                if stop_id.is_none() && route_id.is_none() && trip_id.is_none() {
-                    return true;
-                }
-                alert.entities.iter().any(|entity| {
-                    let stop_ok = stop_id.is_none_or(|want| {
-                        entity
-                            .stop_id
-                            .as_deref()
-                            .is_some_and(|got| ids_match(got, want))
-                    });
-                    let route_ok = route_id.is_none_or(|want| {
-                        entity
-                            .route_id
-                            .as_deref()
-                            .is_some_and(|got| ids_match(got, want))
-                    });
-                    let trip_ok = trip_id.is_none_or(|want| {
-                        entity
-                            .trip_id
-                            .as_deref()
-                            .is_some_and(|got| ids_match(got, want))
-                    });
-                    stop_ok && route_ok && trip_ok
-                })
-            })
-            .map(|alert| TransitAlert {
-                title: alert.title.clone(),
-                description: alert.description.clone().filter(|s| !s.is_empty()),
-                periods: alert
-                    .periods
-                    .iter()
-                    .map(|p| AlertPeriod {
-                        start: p.start,
-                        end: p.end,
-                    })
-                    .collect(),
-                entities: alert
-                    .entities
-                    .iter()
-                    .map(|e| AlertEntity {
-                        stop_id: e.stop_id.clone(),
-                        route_id: e.route_id.clone(),
-                        direction_id: e.direction_id,
-                        trip_id: e.trip_id.clone(),
-                        route_type: e.route_type,
-                    })
-                    .collect(),
-            })
-            .collect();
-
-    TransitAlertsResponse {
-        source,
-        providers,
-        fetched_at,
-        alerts,
-    }
-}
-
-/// Matches either exact IDs or feed-prefixed IDs (`feed_123` vs `123`).
-fn ids_match(got: &str, want: &str) -> bool {
-    got == want || got.ends_with(&format!("_{want}")) || got.ends_with(&format!(":{want}"))
 }

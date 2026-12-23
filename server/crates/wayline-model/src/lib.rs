@@ -39,8 +39,7 @@ pub use server::{
     is_server_id,
 };
 pub use transit::{
-    AlertEntity, AlertPeriod, Departure, DeparturePlatform, DeparturesResponse, TransitAlert,
-    TransitAlertsResponse, TransitLine, TransitLineColors, TransitLineGroup, TransitMode,
-    TransitSource, TransitStopResponse, TransitTiming, TransitTripResponse, Trip, TripLeg,
-    TripPreference, TripRequest, TripStop, TripsResponse,
+    Departure, DeparturePlatform, DeparturesResponse, TransitLine, TransitLineColors,
+    TransitLineGroup, TransitMode, TransitSource, TransitStopResponse, TransitTiming,
+    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStop, TripsResponse,
 };

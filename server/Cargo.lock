@@ -3707,12 +3707,13 @@ dependencies = [
 
 [[package]]
 name = "wayline-transit"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
  "chrono",
  "chrono-tz",
+ "futures-util",
  "serde",
  "serde_json",
  "tokio",

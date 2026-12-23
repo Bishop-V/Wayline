@@ -13,7 +13,7 @@ use wayline_kit::{ApiProblem, Readiness};
 use wayline_model::{Problem, ProblemKind, Provider, TransitSource};
 use wayline_transit::{
     Config, TransitEngine, TransitGateway, TransitRoutingMode, TransitousBudget,
-    engine::{MotisAlertsResponse, MotisItinerary, MotisPlanResponse, MotisStopTimesResponse},
+    engine::{BoardQuery, MotisItinerary, MotisPlanResponse, MotisStopTimesResponse},
 };
 
 const VISITOR_A: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
@@ -89,21 +89,12 @@ impl TransitEngine for FakeEngine {
             .map_err(|k| ApiProblem(Problem::of(k)))
     }
 
-    async fn stop_times(
-        &self,
-        _stop_id: &str,
-        _n: u32,
-        _window_s: u32,
-    ) -> Result<MotisStopTimesResponse, ApiProblem> {
+    async fn stop_times(&self, _query: &BoardQuery) -> Result<MotisStopTimesResponse, ApiProblem> {
         Ok(MotisStopTimesResponse::default())
     }
 
     async fn trip(&self, _trip_id: &str) -> Result<MotisItinerary, ApiProblem> {
         Err(ApiProblem(Problem::of(ProblemKind::NotFound)))
-    }
-
-    async fn alerts(&self) -> Result<MotisAlertsResponse, ApiProblem> {
-        Ok(MotisAlertsResponse::default())
     }
 
     async fn ready(&self) -> Readiness {
@@ -159,27 +150,36 @@ async fn hybrid_asks_transitous_when_local_finds_nothing_and_caches_it() {
 }
 
 #[tokio::test]
-async fn street_routes_never_go_to_transitous() {
-    let local = FakeEngine::ok("local", MotisPlanResponse::default());
-    let remote = FakeEngine::ok("transitous", sample_trip());
-    let remote_calls = Arc::clone(&remote.calls);
-    let gw = TransitGateway::new(
+async fn visitors_asking_for_one_trip_at_once_share_a_plan() {
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let remote = FakeEngine {
+        name: "transitous",
+        calls: Arc::new(AtomicUsize::new(0)),
+        response: Ok(sample_trip()),
+        gate: Some((Arc::clone(&entered), Arc::clone(&release))),
+    };
+    let calls = Arc::clone(&remote.calls);
+    let gw = Arc::new(TransitGateway::new(
         TransitRoutingMode::Transitous,
-        local,
+        FakeEngine::empty("local"),
         remote,
         TransitousBudget::new(700, 30, 4),
         500,
-    );
-
-    let params = vec![
-        ("fromPlace".to_owned(), "51.5,-0.1".to_owned()),
-        ("toPlace".to_owned(), "51.51,-0.12".to_owned()),
-        ("transitModes".to_owned(), String::new()),
-        ("directModes".to_owned(), "WALK".to_owned()),
-    ];
-    let res = gw.plan(&params, VISITOR_A).await.expect("ok");
-    assert_eq!(res.answered_by, TransitSource::Local);
-    assert_eq!(remote_calls.load(Ordering::SeqCst), 0);
+    ));
+    let ask = |visitor| {
+        let gw = Arc::clone(&gw);
+        let params = transit_params(&[("time", "2026-12-10T20:00:00Z")]);
+        tokio::spawn(async move { gw.plan(&params, visitor).await })
+    };
+    let first = ask(VISITOR_A);
+    entered.notified().await;
+    let second = ask(VISITOR_B);
+    tokio::task::yield_now().await;
+    release.notify_one();
+    assert!(first.await.expect("join").is_ok());
+    assert!(second.await.expect("join").is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

@@ -2043,56 +2043,123 @@
         }
       }
     },
-    "/api/wayline/v1/transit/alerts": {
+    "/api/wayline/v1/transit/departures": {
       "get": {
         "tags": [
           "transit"
         ],
-        "summary": "Get active service alerts",
-        "description": "Returns active service alerts, optionally filtered by stop, route or trip.",
-        "operationId": "get_alerts",
+        "summary": "Get one departure board for a station",
+        "description": "Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a\nstation with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.",
+        "operationId": "get_board",
         "parameters": [
           {
-            "name": "stop_id",
+            "name": "stop",
             "in": "query",
-            "description": "Filter by stop ID",
+            "description": "Feed stop IDs, each in its own `stop` parameter",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {
-            "name": "route_id",
+            "name": "lat",
             "in": "query",
-            "description": "Filter by route ID",
+            "description": "Latitude to look around when no `stop` is given, with `lon`",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "number",
+              "format": "double"
             }
           },
           {
-            "name": "trip_id",
+            "name": "lon",
             "in": "query",
-            "description": "Filter by trip ID",
+            "description": "Longitude to look around when no `stop` is given, with `lat`",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "radius",
+            "in": "query",
+            "description": "Metres around the position (1–500, 100 when not given)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only this kind of service",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TransitMode"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Minimum number of departures from each stop (1–100)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "description": "Window ahead in seconds (60–86400)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Active service alerts",
+            "description": "Departure board with grouped lines",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TransitAlertsResponse"
+                  "$ref": "#/components/schemas/DeparturesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such stop",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
           },
           "503": {
-            "description": "The alerts feed didn't answer",
+            "description": "The transit planner didn't answer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2695,71 +2762,6 @@
           }
         }
       },
-      "AlertEntity": {
-        "type": "object",
-        "description": "A stop, route, trip or service kind affected by an alert.",
-        "properties": {
-          "direction_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Affected direction ID."
-          },
-          "route_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Affected route ID."
-          },
-          "route_type": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Affected GTFS `route_type`."
-          },
-          "stop_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Affected stop ID."
-          },
-          "trip_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Affected trip ID."
-          }
-        }
-      },
-      "AlertPeriod": {
-        "type": "object",
-        "description": "An active time window for a service alert (Unix seconds).",
-        "properties": {
-          "end": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Window end in Unix seconds, when bounded."
-          },
-          "start": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Window start in Unix seconds, when bounded."
-          }
-        }
-      },
       "AreaDetails": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood.",
@@ -3141,11 +3143,11 @@
       },
       "DeparturesResponse": {
         "type": "object",
-        "description": "The answer to `GET /api/wayline/v1/transit/stops/{id}/departures`.",
+        "description": "The answer to `GET /api/wayline/v1/transit/stops/{id}/departures` and\n`GET /api/wayline/v1/transit/departures`.",
         "required": [
           "source",
           "providers",
-          "stop_id",
+          "stop_ids",
           "has_real_time",
           "line_groups",
           "departures"
@@ -3180,9 +3182,12 @@
             "$ref": "#/components/schemas/Source",
             "description": "The Wayline server that answered."
           },
-          "stop_id": {
-            "type": "string",
-            "description": "The requested stop ID."
+          "stop_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The stop IDs asked for. Empty for a board around a position."
           },
           "time_zone": {
             "type": [
@@ -4946,76 +4951,6 @@
           "walk"
         ]
       },
-      "TransitAlert": {
-        "type": "object",
-        "description": "A rider-facing service alert.",
-        "required": [
-          "title"
-        ],
-        "properties": {
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional longer description."
-          },
-          "entities": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AlertEntity"
-            },
-            "description": "Stops, routes or trips affected by the alert."
-          },
-          "periods": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AlertPeriod"
-            },
-            "description": "Active periods for the alert."
-          },
-          "title": {
-            "type": "string",
-            "description": "Short summary title."
-          }
-        }
-      },
-      "TransitAlertsResponse": {
-        "type": "object",
-        "description": "The answer to `GET /api/wayline/v1/transit/alerts`.",
-        "required": [
-          "source",
-          "providers",
-          "alerts"
-        ],
-        "properties": {
-          "alerts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TransitAlert"
-            },
-            "description": "Matching active service alerts."
-          },
-          "fetched_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "When the underlying alerts feed was last fetched, in RFC 3339 format."
-          },
-          "providers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Provider"
-            },
-            "description": "Data sources and engines to credit."
-          },
-          "source": {
-            "$ref": "#/components/schemas/Source",
-            "description": "The Wayline server that answered."
-          }
-        }
-      },
       "TransitLine": {
         "type": "object",
         "description": "One transit line serving a stop.",
@@ -5480,6 +5415,13 @@
               }
             ]
           },
+          "line_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The line's name for people: its short name, else its display or long name."
+          },
           "mode": {
             "type": "string",
             "description": "Mode reported by the transit planner (for example `WALK`, `BUS`, `TRAM`, `RAIL`)."
@@ -5838,7 +5780,7 @@
     },
     {
       "name": "transit",
-      "description": "Transit trip planning, stops, departure boards, trip details and alerts"
+      "description": "Transit trip planning, stops, departure boards and trip details"
     }
   ]
 }

@@ -28,6 +28,13 @@ pub struct PlannedTrips {
     pub plan: MotisPlanResponse,
 }
 
+/// Why Transitous gave no plan: this server's own limits (`refused`), or a failed call.
+#[derive(Debug, Clone)]
+struct NoAnswer {
+    problem: ApiProblem,
+    refused: bool,
+}
+
 /// Coordinates local MOTIS, optional Transitous fallback, caching and budgets.
 #[derive(Debug)]
 pub struct TransitGateway<L, R> {
@@ -35,7 +42,7 @@ pub struct TransitGateway<L, R> {
     local: L,
     transitous: R,
     budget: TransitousBudget,
-    cache: Cache<String, MotisPlanResponse, ApiProblem>,
+    cache: Cache<String, MotisPlanResponse, NoAnswer>,
 }
 
 impl<L: TransitEngine, R: TransitEngine> TransitGateway<L, R> {
@@ -56,7 +63,12 @@ impl<L: TransitEngine, R: TransitEngine> TransitGateway<L, R> {
         }
     }
 
-    /// Reference to the local MOTIS engine for stop, departure, trip and alert queries.
+    /// Which planner answers trips.
+    pub fn mode(&self) -> TransitRoutingMode {
+        self.mode
+    }
+
+    /// Reference to the local MOTIS engine for stop, departure and trip queries.
     pub fn local(&self) -> &L {
         &self.local
     }
@@ -92,23 +104,6 @@ impl<L: TransitEngine, R: TransitEngine> TransitGateway<L, R> {
         params: &[(String, String)],
         visitor: IpAddr,
     ) -> Result<PlannedTrips, ApiProblem> {
-        let is_transit = params
-            .iter()
-            .any(|(k, v)| k == "transitModes" && !v.is_empty())
-            && !params
-                .iter()
-                .any(|(k, v)| k == "directModes" && !v.is_empty());
-
-        // Street-only requests always stay on the local MOTIS server.
-        if !is_transit {
-            let plan = self.local.plan(params).await?;
-            return Ok(PlannedTrips {
-                answered_by: TransitSource::Local,
-                providers: self.local.providers(),
-                plan,
-            });
-        }
-
         let mut local_result: Option<Result<MotisPlanResponse, ApiProblem>> = None;
         if self.mode != TransitRoutingMode::Transitous {
             let result = self.local.plan(params).await;
@@ -132,7 +127,10 @@ impl<L: TransitEngine, R: TransitEngine> TransitGateway<L, R> {
                 providers: self.transitous.providers(),
                 plan,
             }),
-            Err((remote_err, refused)) => {
+            Err(NoAnswer {
+                problem: remote_err,
+                refused,
+            }) => {
                 // Prefer the local answer, even an empty one, when Transitous fails (not refused).
                 if !refused && let Some(Ok(plan)) = local_result {
                     return Ok(PlannedTrips {
@@ -156,32 +154,35 @@ impl<L: TransitEngine, R: TransitEngine> TransitGateway<L, R> {
         &self,
         params: &[(String, String)],
         visitor: IpAddr,
-    ) -> Result<MotisPlanResponse, (ApiProblem, bool)> {
+    ) -> Result<MotisPlanResponse, NoAnswer> {
         let has_time = params.iter().any(|(k, _)| k == "time");
         let key = Self::cache_key(params, has_time);
-
-        if let Some((cached, _)) = self.cache.get(&key) {
-            return Ok(cached);
-        }
-
-        let _guard = self.budget.acquire(visitor).map_err(|refusal| {
-            (
-                ApiProblem(Problem::of(ProblemKind::RateLimited).with_detail(refusal.message())),
-                true,
-            )
-        })?;
-
-        match self.transitous.plan(params).await {
-            Ok(plan) => {
-                let ttl = if has_time {
+        // Visitors who ask for the same trip at the same moment share one plan.
+        let (plan, _) = self
+            .cache
+            .get_or_fetch(key, || async {
+                let _slot = self.budget.acquire(visitor).map_err(|refusal| NoAnswer {
+                    problem: ApiProblem(
+                        Problem::of(ProblemKind::RateLimited).with_detail(refusal.message()),
+                    ),
+                    refused: true,
+                })?;
+                let plan = self
+                    .transitous
+                    .plan(params)
+                    .await
+                    .map_err(|problem| NoAnswer {
+                        problem,
+                        refused: false,
+                    })?;
+                let fresh_for = if has_time {
                     SCHEDULED_TTL
                 } else {
                     LEAVE_NOW_TTL
                 };
-                self.cache.insert(key, plan.clone(), ttl);
-                Ok(plan)
-            }
-            Err(err) => Err((err, false)),
-        }
+                Ok((plan, fresh_for))
+            })
+            .await?;
+        Ok(plan)
     }
 }

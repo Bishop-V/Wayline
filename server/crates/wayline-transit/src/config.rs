@@ -1,5 +1,6 @@
 //! Configuration for the `transit` module.
 
+use axum::http::HeaderValue;
 use serde::Deserialize;
 use wayline_kit::{UpstreamSettings, Validate};
 
@@ -41,12 +42,8 @@ pub struct Config {
     pub motis_url: String,
     /// Transitous (or compatible MOTIS) server origin.
     pub transitous_url: String,
-    /// Optional URL returning service alerts JSON (`{ fetchedAt, alerts }`).
-    pub alerts_url: Option<String>,
     /// Contact URL or `mailto:` address sent in the Transitous `User-Agent`.
     pub contact: String,
-    /// Version string sent in the Transitous `User-Agent`.
-    pub version: String,
     /// Maximum Transitous trip plans per UTC day across the whole server.
     pub transitous_daily_limit: u32,
     /// Maximum Transitous trip plans per visitor per hour.
@@ -65,9 +62,7 @@ impl Default for Config {
             mode: TransitRoutingMode::Local,
             motis_url: "http://127.0.0.1:8097".to_owned(),
             transitous_url: "https://api.transitous.org".to_owned(),
-            alerts_url: None,
             contact: DEFAULT_CONTACT.to_owned(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
             transitous_daily_limit: DEFAULT_TRANSITOUS_DAILY_LIMIT,
             transitous_client_limit: DEFAULT_TRANSITOUS_CLIENT_LIMIT,
             transitous_max_concurrent: DEFAULT_TRANSITOUS_MAX_CONCURRENT,
@@ -84,17 +79,12 @@ impl Default for Config {
 impl Config {
     /// Builds the `User-Agent` header sent to Transitous: `Wayline/<version> (+<contact>)`.
     pub fn transitous_user_agent(&self) -> String {
-        let version = if self.version.trim().is_empty() {
-            "dev"
-        } else {
-            self.version.trim()
-        };
         let contact = if self.contact.trim().is_empty() {
             DEFAULT_CONTACT
         } else {
             self.contact.trim()
         };
-        format!("Wayline/{version} (+{contact})")
+        format!("Wayline/{} (+{contact})", env!("CARGO_PKG_VERSION"))
     }
 }
 
@@ -106,11 +96,8 @@ impl Validate for Config {
         if !is_http_url(&self.transitous_url) {
             return Err("`transitous_url` must be an http:// or https:// address".to_owned());
         }
-        if let Some(url) = &self.alerts_url
-            && !url.is_empty()
-            && !is_http_url(url)
-        {
-            return Err("`alerts_url` must be an http:// or https:// address".to_owned());
+        if HeaderValue::from_str(&self.transitous_user_agent()).is_err() {
+            return Err("`contact` must be a plain web or mailto: address".to_owned());
         }
         if self.transitous_max_concurrent == 0 {
             return Err("`transitous_max_concurrent` must be at least 1".to_owned());

@@ -155,6 +155,9 @@ pub struct TripLeg {
     /// Route ID from the feed, when available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_id: Option<String>,
+    /// The line's name for people: its short name, else its display or long name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_name: Option<String>,
     /// Short line name, such as `201` or `RE1`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_short_name: Option<String>,
@@ -377,15 +380,16 @@ pub struct TransitStopResponse {
     pub line_groups: Vec<TransitLineGroup>,
 }
 
-/// The answer to `GET /api/wayline/v1/transit/stops/{id}/departures`.
+/// The answer to `GET /api/wayline/v1/transit/stops/{id}/departures` and
+/// `GET /api/wayline/v1/transit/departures`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct DeparturesResponse {
     /// The Wayline server that answered.
     pub source: Source,
     /// Data sources and engines to credit.
     pub providers: Vec<Provider>,
-    /// The requested stop ID.
-    pub stop_id: String,
+    /// The stop IDs asked for. Empty for a board around a position.
+    pub stop_ids: Vec<String>,
     /// IANA time zone for the stop, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
@@ -420,65 +424,4 @@ pub struct TransitTripResponse {
     pub end_time_zone: Option<String>,
     /// Legs making up the trip.
     pub legs: Vec<TripLeg>,
-}
-
-/// An active time window for a service alert (Unix seconds).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct AlertPeriod {
-    /// Window start in Unix seconds, when bounded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<i64>,
-    /// Window end in Unix seconds, when bounded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end: Option<i64>,
-}
-
-/// A stop, route, trip or service kind affected by an alert.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct AlertEntity {
-    /// Affected stop ID.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stop_id: Option<String>,
-    /// Affected route ID.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub route_id: Option<String>,
-    /// Affected direction ID.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub direction_id: Option<i32>,
-    /// Affected trip ID.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trip_id: Option<String>,
-    /// Affected GTFS `route_type`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub route_type: Option<i32>,
-}
-
-/// A rider-facing service alert.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct TransitAlert {
-    /// Short summary title.
-    pub title: String,
-    /// Optional longer description.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// Active periods for the alert.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub periods: Vec<AlertPeriod>,
-    /// Stops, routes or trips affected by the alert.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub entities: Vec<AlertEntity>,
-}
-
-/// The answer to `GET /api/wayline/v1/transit/alerts`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct TransitAlertsResponse {
-    /// The Wayline server that answered.
-    pub source: Source,
-    /// Data sources and engines to credit.
-    pub providers: Vec<Provider>,
-    /// When the underlying alerts feed was last fetched, in RFC 3339 format.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fetched_at: Option<String>,
-    /// Matching active service alerts.
-    pub alerts: Vec<TransitAlert>,
 }

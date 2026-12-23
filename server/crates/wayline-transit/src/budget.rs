@@ -13,6 +13,8 @@ use chrono::Utc;
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Visitors whose hour is over are forgotten once more than this many are counted.
+const PRUNE_ABOVE: usize = 4_096;
 
 /// Why a Transitous request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +121,11 @@ impl TransitousBudget {
             return Err(BudgetRefusal::Busy);
         }
 
+        if state.clients.len() >= PRUNE_ABOVE {
+            state
+                .clients
+                .retain(|_, (since, _)| now.duration_since(*since) < HOUR);
+        }
         let key = state.hasher.hash_one(visitor_key(visitor));
         let entry = state.clients.entry(key).or_insert((now, 0));
         if now.duration_since(entry.0) >= HOUR {

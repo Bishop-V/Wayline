@@ -51,6 +51,47 @@ pub fn service_kind(mode: &str, route_type: Option<i32>) -> TransitMode {
     }
 }
 
+/// The MOTIS modes that make up a kind of service, for asking about that kind alone.
+pub const fn motis_modes(kind: TransitMode) -> &'static str {
+    match kind {
+        TransitMode::Rail => {
+            "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,REGIONAL_FAST_RAIL,SUBURBAN"
+        }
+        TransitMode::Metro => "SUBWAY",
+        TransitMode::LightRail => "TRAM",
+        TransitMode::Bus => "BUS,COACH",
+        TransitMode::Ferry => "FERRY",
+        TransitMode::Cable => "FUNICULAR,AERIAL_LIFT",
+        TransitMode::Air => "AIRPLANE",
+        TransitMode::Other => "OTHER",
+    }
+}
+
+/// Whether a trip request may name this MOTIS mode: transit only, so a plan never turns into a
+/// street route.
+pub fn is_requestable_mode(mode: &str) -> bool {
+    matches!(
+        mode,
+        "TRANSIT"
+            | "TRAM"
+            | "SUBWAY"
+            | "FERRY"
+            | "AIRPLANE"
+            | "BUS"
+            | "COACH"
+            | "RAIL"
+            | "HIGHSPEED_RAIL"
+            | "LONG_DISTANCE"
+            | "NIGHT_RAIL"
+            | "REGIONAL_FAST_RAIL"
+            | "REGIONAL_RAIL"
+            | "SUBURBAN"
+            | "FUNICULAR"
+            | "AERIAL_LIFT"
+            | "OTHER"
+    )
+}
+
 /// Maps a basic or extended GTFS `route_type` to a [`TransitMode`].
 fn route_type_kind(route_type: i32) -> Option<TransitMode> {
     match route_type {
@@ -75,7 +116,17 @@ fn route_type_kind(route_type: i32) -> Option<TransitMode> {
 pub fn is_transit_mode(mode: &str) -> bool {
     !matches!(
         mode.to_ascii_uppercase().as_str(),
-        "WALK" | "BIKE" | "CAR" | "CAR_PARKING" | "ODM" | "FLEX" | "RENTAL"
+        "WALK"
+            | "BIKE"
+            | "BIKE_RENTAL"
+            | "CAR"
+            | "CAR_DROPOFF"
+            | "CAR_PARKING"
+            | "FLEX"
+            | "HGV"
+            | "ODM"
+            | "RENTAL"
+            | "RIDE_SHARING"
     )
 }
 
