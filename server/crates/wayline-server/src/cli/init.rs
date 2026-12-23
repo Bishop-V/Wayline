@@ -418,7 +418,13 @@ pub(crate) fn render(answers: &Answers) -> String {
          #\n\
          # [modules.places]\n\
          # enabled = true\n\
-         # store = {places_store}\n",
+         # store = {places_store}\n\
+         #\n\
+         # [modules.context]\n\
+         # enabled = true\n\
+         # This site's own Wikimedia app, for uploading photos without leaving it. Empty sends people\n\
+         # to Wikimedia Commons' own upload page; see \"Register your apps\" in server/RUNNING.md.\n\
+         # wikimedia_client_id = \"\"\n",
         listen = quoted(&answers.listen.to_string()),
         id = quoted(&answers.id),
         name = quoted(&answers.name),

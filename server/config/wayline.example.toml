@@ -162,6 +162,7 @@ fallback = []
 # osm_website = "https://www.openstreetmap.org"
 # osm_api = "https://api.openstreetmap.org"
 # # This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser.
+# # See "Register your apps" in server/RUNNING.md.
 # osm_client_id = ""
 # The public path the site is served under, such as "/wayline/" behind a proxy. The sign-in
 # cookie is limited to it.
@@ -189,7 +190,9 @@ fallback = []
 # weather_url = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 # air_quality_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
 # wikimedia_token_url = "https://meta.wikimedia.org/w/rest.php/oauth2/access_token"
-# wikimedia_client_id = ""       # this site's Wikimedia app; the sign-in route is off without it
+# # This site's Wikimedia app; the sign-in route is off without it. See "Register your apps" in
+# # server/RUNNING.md.
+# wikimedia_client_id = ""
 # cache_entries = 10000          # grid points kept in each cache
 #
 # The search module: /search, /search/suggest and /reverse read the search index the data
