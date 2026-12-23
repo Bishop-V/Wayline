@@ -74,6 +74,9 @@ struct WaylineMap: UIViewRepresentable {
     let onLongPress: (LonLat) -> Void
     let onLabelTap: (Place) -> Void
     var onCameraIdle: (LonLat) -> Void = { _ in }
+    /// A point to show up close, such as a step picked in the step list.
+    var focus: LonLat? = nil
+    var onRouteTap: (Int) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(region: region) }
 
@@ -120,6 +123,7 @@ struct WaylineMap: UIViewRepresentable {
         private var pinStyle: MLNStyle?
         private var pinAnimation: PinAnimation?
         private var framedPlaceId: String?
+        private var shownFocus: LonLat?
         private var framedRoute: (journeys: [Journey], selected: Int, insets: MapInsets)?
         private var drawnRoute: (journeys: [Journey], selected: Int)?
         private var drawnResults: (places: [Place], selectedId: String?)?
@@ -205,6 +209,11 @@ struct WaylineMap: UIViewRepresentable {
             let point = recognizer.location(in: view)
             let slop: CGFloat = 12
             let rect = CGRect(x: point.x - slop, y: point.y - slop, width: slop * 2, height: slop * 2)
+            if let route = view.visibleFeatures(in: rect, styleLayerIdentifiers: ["wayline-route-other"]).first,
+               let index = route.attribute(forKey: "journey") as? Int {
+                map?.onRouteTap(index)
+                return
+            }
             let hitLayers = tappableLabels.union([resultsLayer])
             let hit = view.visibleFeatures(in: rect, styleLayerIdentifiers: hitLayers).lazy.compactMap(placeFrom).first
             if let hit { map?.onLabelTap(hit) }
@@ -295,6 +304,14 @@ struct WaylineMap: UIViewRepresentable {
 
         private func frame(_ view: MLNMapView) {
             guard let map else { return }
+            if let focus = map.focus {
+                if focus != shownFocus {
+                    shownFocus = focus
+                    view.setCenter(CLLocationCoordinate2D(latitude: focus.lat, longitude: focus.lon), zoomLevel: max(view.zoomLevel, 16), animated: true)
+                }
+                return
+            }
+            shownFocus = nil
             if let active = map.guidance {
                 if let last = lastGuidanceCamera,
                    last.snapped == active.progress.snapped,
@@ -405,7 +422,7 @@ private func routeFeatures(_ journeys: [Journey], selected: Int) -> MLNShapeColl
             guard line.count >= 2 else { continue }
             var coordinates = line.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
             let feature = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
-            feature.attributes = ["selected": index == selected, "color": colorHex(routeColor(leg.mode, leg.routeColor))]
+            feature.attributes = ["selected": index == selected, "journey": index, "color": colorHex(routeColor(leg.mode, leg.routeColor))]
             features.append(feature)
         }
     }

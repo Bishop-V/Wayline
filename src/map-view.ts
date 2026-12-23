@@ -14,9 +14,9 @@ import { asset, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './re
 import { loadRailLines } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
-import { browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
+import { arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
 import type { Journey } from './motis';
-import type { MapClick, MapPlaceHover, MapView, MeasureEdit, Vehicles } from './map-renderer';
+import type { MapClick, MapPlaceHover, MapView, MeasureEdit, RouteChoiceBadge, Vehicles } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
@@ -113,7 +113,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   const start = new Marker({ color: '#285744', scale: 0.7 });
   const finish = new Marker({ color: '#bd593b', scale: 0.7 });
   let stopMarkers: Marker[] = [];
-  let routeBadges: Marker[] = [];
+  let routeBadges: (RouteChoiceBadge & { marker: Marker })[] = [];
+  const arrangeBadges = () => arrangeRouteBadges(routeBadges, (point) => map.project(point), (index, point) => routeBadges[index].marker.setLngLat(point));
+  map.on('moveend', arrangeBadges);
   let routeData = routeLines();
   let otherRoutes = otherRouteLines([]);
   let routeChoices: Journey[] = [];
@@ -897,11 +899,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       finish.remove();
       stopMarkers.forEach((stop) => stop.remove());
       stopMarkers = [];
-      const focusedBadge = routeBadges.findIndex((badge) => badge.getElement() === document.activeElement);
-      routeBadges.forEach((badge) => badge.remove());
+      const focusedBadge = routeBadges.find(({ button }) => button === document.activeElement)?.button.getAttribute('aria-label');
+      routeBadges.forEach(({ marker }) => marker.remove());
       routeBadges = routeChoiceBadges(choices, journey, select)
-        .map(({ point, button }) => new Marker({ element: button }).setLngLat(point).addTo(map));
-      if (focusedBadge >= 0 && routeBadges[focusedBadge]) routeBadges[focusedBadge].getElement().focus({ preventScroll: true });
+        .map((badge) => ({ ...badge, marker: new Marker({ element: badge.button }).setLngLat(badge.points[0]).addTo(map) }));
+      arrangeBadges();
+      if (focusedBadge) routeBadges.find(({ button }) => button.getAttribute('aria-label') === focusedBadge)?.button.focus({ preventScroll: true });
       if (!routeData.features.length) return;
       setArea();
       setTitle();

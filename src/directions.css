@@ -358,7 +358,7 @@
 .route-timeline-point {
   position: relative;
   display: grid;
-  grid-template-columns: 3.8rem 1fr;
+  grid-template-columns: 4.6rem 1fr;
   align-items: baseline;
   gap: 0.75rem;
   padding: 0.55rem 0;
@@ -367,7 +367,7 @@
 .route-timeline-point::before {
   content: '';
   position: absolute;
-  inset-inline-start: 3.67rem;
+  inset-inline-start: 4.47rem;
   top: 0.8rem;
   width: 0.65rem;
   height: 0.65rem;
@@ -383,7 +383,7 @@
 }
 .route-timeline-point strong { grid-column: 2; }
 .route-leg {
-  margin-inline-start: 3.97rem;
+  margin-inline-start: 4.77rem;
   padding: 0.4rem 0 0.5rem 0.55rem;
   border-inline-start: 2px dotted var(--detail-icon);
 }
@@ -458,8 +458,9 @@
 .journey-export:hover { background: var(--soft); color: var(--accent); }
 
 .route-along {
+  margin-top: 0.75rem;
   padding: 0.7rem 1rem 0.75rem;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 .route-along-header {
   display: flex;
