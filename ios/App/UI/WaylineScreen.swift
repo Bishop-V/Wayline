@@ -29,6 +29,7 @@ struct WaylineScreen: View {
     @State private var announcer = VoiceAnnouncer()
     @State private var shownMessage: String?
     @State private var tripOptionsShown = false
+    @State private var layersShown = false
 
     var body: some View {
         let guidance = vm.guidance
@@ -59,13 +60,20 @@ struct WaylineScreen: View {
                     onLongPress: { point in if vm.directions == nil && vm.guidance == nil { vm.dropPin(point) } },
                     onLabelTap: { place in if vm.directions == nil && vm.guidance == nil { vm.selectMapPlace(place) } },
                     onCameraIdle: { center in
+                        loadAirQuality()
                         if vm.guidance == nil {
                             vm.loadNearbyPlaces(near: center)
                             vm.onMapViewportChanged(center: center, zoom: controller?.zoom)
                         }
                     },
                     focus: directions?.focus,
-                    onRouteTap: { vm.selectJourney($0) }
+                    onRouteTap: { vm.selectJourney($0) },
+                    catalog: vm.layerCatalog,
+                    layers: vm.shownLayers,
+                    air: vm.airMap,
+                    onStreetPhoto: { id in
+                        if let link = vm.layerCatalog.streetPhotoLink(id), let url = URL(string: link) { openURL(url) }
+                    }
                 )
                 .ignoresSafeArea()
 
@@ -160,6 +168,19 @@ struct WaylineScreen: View {
                 onClose: { vm.handleBack() }
             )
         }
+        .sheet(isPresented: $layersShown) {
+            LayersSheet(
+                catalog: vm.layerCatalog,
+                state: vm.shownLayers,
+                online: vm.isOnline,
+                aqiScale: vm.layerCatalog.aqiScale(vm.cameraCenter()),
+                onType: { vm.chooseMapType($0) },
+                onDetail: { vm.toggleMapDetail($0) }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .onChange(of: vm.shownLayers.details) { _, _ in loadAirQuality() }
         .sheet(isPresented: $tripOptionsShown) {
             if let directions = vm.directions {
                 TripOptionsSheet(mode: directions.mode, timing: directions.timing, options: directions.options) { timing, options in
@@ -200,6 +221,11 @@ struct WaylineScreen: View {
                 followAfterGrant = false
             }
         }
+    }
+
+    private func loadAirQuality() {
+        guard let controller, let bounds = controller.visibleBounds, controller.size.width > 0, controller.size.height > 0 else { return }
+        vm.loadAirQuality(view: bounds, width: Double(controller.size.width), height: Double(controller.size.height))
     }
 
     @ViewBuilder
@@ -244,8 +270,15 @@ struct WaylineScreen: View {
                 .padding(.horizontal, 12)
                 if !vm.searchOpen {
                     CategoryChips(activeCategoryId: vm.activeCategoryId, onSelect: { vm.selectCategory($0) })
-                    if vm.showSearchThisArea && directions == nil && guidance == nil {
-                        SearchThisAreaButton { vm.searchThisArea() }
+                    ZStack {
+                        if vm.showSearchThisArea && directions == nil && guidance == nil {
+                            SearchThisAreaButton { vm.searchThisArea() }
+                        }
+                        HStack {
+                            Spacer()
+                            LayersButton { layersShown = true }
+                        }
+                        .padding(.horizontal, 12)
                     }
                 }
             }
@@ -265,13 +298,8 @@ struct WaylineScreen: View {
         VStack(spacing: 0) {
             if guidance == nil {
                 HStack(alignment: .bottom) {
-                    Button("© OpenStreetMap") {
-                        if let url = URL(string: "https://www.openstreetmap.org/copyright") { openURL(url) }
-                    }
-                    .font(.caption2)
-                    .underline()
-                    .foregroundStyle(WaylineColors.onSurfaceVariant)
-                    .padding(.bottom, 4)
+                    MapCredits(layers: vm.layerCatalog.shown(vm.shownLayers))
+                        .padding(.bottom, 4)
                     Spacer()
                     VStack(spacing: 10) {
                         Button {

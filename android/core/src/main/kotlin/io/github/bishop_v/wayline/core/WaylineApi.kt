@@ -80,6 +80,13 @@ internal data class SearchResultsResponse(
     val results: List<SearchResultDto> = emptyList(),
 )
 
+/** The air quality at one position on both scales. */
+@Serializable
+data class AirIndexes(val european_aqi: Int? = null, val us_aqi: Int? = null)
+
+@Serializable
+internal data class AirQualityResponse(val readings: List<AirIndexes> = emptyList())
+
 /**
  * Talks to a Wayline server: the same endpoints the web app uses, relative to the site's address
  * (for example https://example.org/wayline/). See config/Caddyfile in the repository.
@@ -253,6 +260,13 @@ class WaylineApi(
         }
         val seen = HashSet<String>()
         return rawPlaces.filter { seen.add(it.name.trim().lowercase(java.util.Locale.ROOT)) }.take(clampedLimit)
+    }
+
+    /** The air quality at each point, in the same order. The server rounds positions before it asks its provider. */
+    suspend fun airQuality(points: List<LonLat>): List<AirIndexes> {
+        fun list(value: (LonLat) -> Double) = points.joinToString(",") { String.format(java.util.Locale.ROOT, "%.3f", value(it)) }
+        val params = mapOf("lat" to list { it.lat }, "lon" to list { it.lon })
+        return get<AirQualityResponse>("api/wayline/v1/air-quality", params, "Air quality is unavailable right now.").readings
     }
 
     /** Up to six ways to make the trip. Transit uses timetables; the other modes are street routes. */

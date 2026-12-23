@@ -61,6 +61,21 @@ struct SearchResultsResponse: Decodable {
     var results: [SearchResultDto]?
 }
 
+/// The air quality at one position on both scales.
+public struct AirIndexes: Equatable, Sendable, Decodable {
+    public var european_aqi: Int?
+    public var us_aqi: Int?
+
+    public init(european_aqi: Int? = nil, us_aqi: Int? = nil) {
+        self.european_aqi = european_aqi
+        self.us_aqi = us_aqi
+    }
+}
+
+struct AirQualityResponse: Decodable {
+    var readings: [AirIndexes]?
+}
+
 /// Talks to a Wayline server: the same endpoints the web and Android apps use, relative to the site's address
 /// (for example https://example.org/wayline/). Every endpoint the app calls is in this file, so moving to the
 /// server's own API is a change here alone.
@@ -187,6 +202,18 @@ public final class WaylineApi: @unchecked Sendable {
               let lat = match.lat, let lon = match.lon
         else { return nil }
         return approximateMeters(point, LonLat(lon, lat)) <= 80 ? "\(number) \(street)" : nil
+    }
+
+    /// The air quality at each point, in the same order. The server rounds positions before it asks its provider.
+    public func airQuality(_ points: [LonLat]) async throws -> [AirIndexes] {
+        func list(_ value: (LonLat) -> Double) -> String {
+            points.map { String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value($0)) }.joined(separator: ",")
+        }
+        let response: AirQualityResponse = try await get(
+            "api/wayline/v1/air-quality", [("lat", list(\.lat)), ("lon", list(\.lon))],
+            unavailable: "Air quality is unavailable right now."
+        )
+        return response.readings ?? []
     }
 
     /// Notable places near `near` from open data. Tries `api/wayline/v1/places` first and falls back to

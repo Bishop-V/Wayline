@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bishop_v.wayline.core.Format
@@ -72,6 +71,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     var sheetHeight by remember { mutableIntStateOf(0) }
     var followAfterGrant by remember { mutableStateOf(false) }
     var tripOptionsShown by remember { mutableStateOf(false) }
+    var layersShown by remember { mutableStateOf(false) }
 
     val guidance = vm.guidance
     val guidanceActive = guidance != null
@@ -144,6 +144,14 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
         }
     }
 
+    fun loadAirQuality() {
+        val map = controller ?: return
+        val (width, height) = map.size
+        if (width > 0 && height > 0) vm.loadAirQuality(map.visibleBounds, width, height)
+    }
+    val shownLayers = vm.shownLayers
+    LaunchedEffect(shownLayers.details, controller) { loadAirQuality() }
+
     val directions = vm.directions
     val selected = vm.selected
     val home = vm.homeState
@@ -176,6 +184,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             onLongPress = { point -> if (directions == null && guidance == null) { focus.clearFocus(); vm.dropPin(point) } },
             onLabelTap = { place -> if (directions == null && guidance == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
             onCameraIdle = { center ->
+                loadAirQuality()
                 if (guidance == null) {
                     vm.loadNearbyPlaces(center)
                     vm.onMapViewportChanged(center, controller?.zoom)
@@ -183,6 +192,10 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             },
             focus = directions?.focus,
             onRouteTap = vm::selectJourney,
+            catalog = vm.layerCatalog,
+            layers = shownLayers,
+            air = vm.airMap,
+            onStreetPhoto = { id -> vm.layerCatalog.streetPhotoLink(id)?.let(uriHandler::openUri) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -268,9 +281,11 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 vm.selectCategory(category)
                             },
                         )
-                        if (vm.showSearchThisArea && directions == null && guidance == null) {
-                            Spacer(Modifier.height(8.dp))
-                            SearchThisAreaButton(onClick = vm::searchThisArea)
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            if (vm.showSearchThisArea && directions == null && guidance == null) {
+                                SearchThisAreaButton(onClick = vm::searchThisArea, modifier = Modifier.align(Alignment.Center))
+                            }
+                            LayersButton(onClick = { focus.clearFocus(); layersShown = true }, modifier = Modifier.align(Alignment.CenterEnd))
                         }
                     } else {
                         Spacer(Modifier.height(8.dp))
@@ -284,15 +299,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 if (guidance == null) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(
-                            "© OpenStreetMap",
-                            style = MaterialTheme.typography.labelSmall,
-                            textDecoration = TextDecoration.Underline,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.BottomStart)
-                                .padding(bottom = 4.dp)
-                                .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
-                        )
+                        MapCredits(vm.layerCatalog.shown(shownLayers), Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp))
                         Column(
                             modifier = Modifier.align(Alignment.BottomEnd),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -433,6 +440,18 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        if (layersShown) {
+            LayersSheet(
+                catalog = vm.layerCatalog,
+                state = shownLayers,
+                online = vm.isOnline,
+                aqiScale = vm.layerCatalog.aqiScale(vm.cameraCenter()),
+                onType = vm::chooseMapType,
+                onDetail = vm::toggleMapDetail,
+                onClose = { layersShown = false },
+            )
         }
 
         val trip = directions

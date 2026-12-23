@@ -69,6 +69,16 @@ final class MapViewModel {
     private(set) var message: String?
     private(set) var archiveUrl: String?
 
+    var layerCatalog: LayerCatalog { services.layerCatalog }
+    /// What the layers sheet is set to.
+    private(set) var mapLayers = MapLayerState()
+    /// What the map can draw of that right now. Guidance keeps to the default map, which is the clearest to follow.
+    var shownLayers: MapLayerState { guidance != nil ? MapLayerState() : layerCatalog.usable(mapLayers, online: isOnline) }
+    private(set) var airMap = AirMap()
+    @ObservationIgnored private var airTask: Task<Void, Never>?
+    @ObservationIgnored private var airFailureShown = false
+    private static let layersKey = "map_layers"
+
     private(set) var offlineAreas: [OfflineArea] = []
     private(set) var allowMobileData = false
     var offlineScreenOpen: Bool { homeState.offlineAreasOpen }
@@ -157,6 +167,7 @@ final class MapViewModel {
         recentSearches = recentSearchStore.load()
         offlineAreas = services.offlineManager.listAreas()
         allowMobileData = services.offlineManager.allowMobileData
+        mapLayers = services.layerCatalog.read(UserDefaults.standard.string(forKey: Self.layersKey))
         isOnline = services.offlineManager.isOnline()
         services.offlineManager.setOnlineChangeHandler { [weak self] onlineNow in
             Task { @MainActor [weak self] in
@@ -171,6 +182,41 @@ final class MapViewModel {
             if self.isOnline {
                 archiveUrl = await services.api.mapArchiveUrl(fallbackArchive: services.region.config.archive)
             }
+        }
+    }
+
+    func chooseMapType(_ type: String) { keepLayers(mapLayers.choose(type)) }
+
+    func toggleMapDetail(_ detail: String) {
+        airFailureShown = false
+        keepLayers(mapLayers.toggle(detail))
+    }
+
+    private func keepLayers(_ next: MapLayerState) {
+        mapLayers = next
+        UserDefaults.standard.set(next.saved, forKey: Self.layersKey)
+    }
+
+    /// Reads the air quality over the map view, a `width` by `height` point rectangle, while that layer is on.
+    func loadAirQuality(view: Bounds, width: Double, height: Double) {
+        airTask?.cancel()
+        guard shownLayers.details.contains(LayerCatalog.airQualityId) else {
+            if airMap != AirMap() { airMap = AirMap() }
+            return
+        }
+        airTask = Task {
+            let grid = LayerCatalog.airGrid(view, width: width, height: height)
+            do {
+                let indexes = try await api.airQuality(grid.points)
+                if Task.isCancelled { return }
+                airMap = AirMap(readings: layerCatalog.readings(grid.points, indexes: indexes), radius: grid.radius)
+            } catch let error as WaylineError {
+                // Once is enough: the map asks again every time it moves.
+                if !Task.isCancelled && !airFailureShown {
+                    message = error.message
+                    airFailureShown = true
+                }
+            } catch {}
         }
     }
 
