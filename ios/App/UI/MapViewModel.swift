@@ -80,6 +80,8 @@ final class MapViewModel {
     private(set) var offlineError: String?
     private(set) var isOnline = true
     private(set) var activeOfflineAreaId: String?
+    /// The middle of the map when it last came to rest, so the style can change as the map moves to another area.
+    private var viewCenter: LonLat?
     @ObservationIgnored private var offlineTargetBounds: Bounds?
 
     private var extrasPlaceId: String?
@@ -131,6 +133,7 @@ final class MapViewModel {
     @ObservationIgnored private var nearbyTask: Task<Void, Never>?
     @ObservationIgnored private var offlineEstimateTask: Task<Void, Never>?
     @ObservationIgnored private var offlineDownloadTask: Task<Void, Never>?
+    @ObservationIgnored private var offlineDownloadRun = 0
     @ObservationIgnored private var styles: [String: URL] = [:]
     @ObservationIgnored private var searchRun = 0
 
@@ -164,12 +167,8 @@ final class MapViewModel {
                 self.isOnline = onlineNow
                 if onlineNow && self.archiveUrl == nil {
                     self.archiveUrl = await self.services.api.mapArchiveUrl(fallbackArchive: self.services.region.config.archive)
+                    self.offlineManager.lastArchiveURL = self.archiveUrl
                 }
-            }
-        }
-        Task {
-            if self.isOnline {
-                archiveUrl = await services.api.mapArchiveUrl(fallbackArchive: services.region.config.archive)
             }
         }
     }
@@ -180,10 +179,15 @@ final class MapViewModel {
         if first { locationAvailable() }
     }
 
-    /// Online map style when connected, or local file:// PMTiles/fonts/sprites style for a downloaded area when offline.
+    /// The online map, or the downloaded area in view when there's no connection. Where no area reaches, the online
+    /// map stays, since the phone still holds the parts of it seen lately. Nil while the online map is being found.
     func style(dark: Bool) -> URL? {
         let name = dark ? "dark" : "light"
-        if isOnline, let archive = archiveUrl {
+        let here = isOnline ? [] : offlineAreas.filter {
+            $0.bounds.contains(viewCenter ?? cameraCenter()) && FileManager.default.fileExists(atPath: offlineManager.archiveFile(for: $0).path)
+        }
+        guard let area = here.first(where: { $0.id == activeOfflineAreaId }) ?? here.first else {
+            guard let archive = archiveUrl ?? (isOnline ? nil : offlineManager.lastArchiveURL) else { return nil }
             let key = "online|\(name)|\(archive)"
             if let url = styles[key] { return url }
             guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
@@ -195,14 +199,7 @@ final class MapViewModel {
             styles[key] = file
             return file
         }
-        let focusPoint = selected?.point ?? cameraCenter()
-        guard let area = offlineAreas.first(where: { $0.id == activeOfflineAreaId && $0.bounds.contains(focusPoint) })
-            ?? offlineAreas.first(where: { $0.bounds.contains(focusPoint) })
-            ?? offlineAreas.first(where: { $0.id == activeOfflineAreaId })
-            ?? offlineAreas.first
-        else { return nil }
         let archiveURL = offlineManager.archiveFile(for: area)
-        guard FileManager.default.fileExists(atPath: archiveURL.path) else { return nil }
         let key = "offline|\(name)|\(area.id)"
         if let url = styles[key] { return url }
         guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
@@ -293,10 +290,15 @@ final class MapViewModel {
         offlineDownloading = true
         offlineProgress = (done: 0, total: 1)
         offlineError = nil
+        // A cancelled download takes a moment to stop, and mustn't then clear the state of the one after it.
+        offlineDownloadRun += 1
+        let run = offlineDownloadRun
         offlineDownloadTask = Task {
             defer {
-                offlineDownloading = false
-                offlineProgress = nil
+                if run == offlineDownloadRun {
+                    offlineDownloading = false
+                    offlineProgress = nil
+                }
             }
             do {
                 let resolvedString: String
@@ -313,7 +315,8 @@ final class MapViewModel {
                 }
                 let area = try await offlineManager.downloadArea(archiveURL: url, name: areaName, bounds: bounds) { done, total in
                     Task { @MainActor [weak self] in
-                        self?.offlineProgress = (done: done, total: total)
+                        guard let self, run == self.offlineDownloadRun, self.offlineDownloading else { return }
+                        self.offlineProgress = (done: done, total: total)
                     }
                 }
                 if Task.isCancelled { return }
@@ -327,6 +330,7 @@ final class MapViewModel {
     }
 
     func cancelOfflineDownload() {
+        offlineDownloadRun += 1
         offlineDownloadTask?.cancel()
         offlineDownloading = false
         offlineProgress = nil
@@ -424,7 +428,7 @@ final class MapViewModel {
         nearbyTask = Task {
             defer { if !Task.isCancelled { nearbyLoading = false } }
             if !offlineManager.isOnline() {
-                let hits = offlineManager.nearbyOffline(center: center, limit: 10)
+                let hits = await offlineManager.nearbyOffline(center: center, limit: 10)
                 if Task.isCancelled { return }
                 nearbyPlaces = hits
                 if hits.isEmpty {
@@ -440,7 +444,7 @@ final class MapViewModel {
                 nearbyPlaces = list
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
-                let fallback = offlineAreas.isEmpty ? [] : offlineManager.nearbyOffline(center: center, limit: 10)
+                let fallback = offlineAreas.isEmpty ? [] : await offlineManager.nearbyOffline(center: center, limit: 10)
                 if !fallback.isEmpty {
                     nearbyPlaces = fallback
                 } else {
@@ -457,6 +461,7 @@ final class MapViewModel {
     }
 
     func onMapViewportChanged(center: LonLat, zoom: Double? = nil) {
+        viewCenter = center
         guard !searchResultPlaces.isEmpty || searchResultsLoading else {
             showSearchThisArea = false
             return
@@ -579,7 +584,7 @@ final class MapViewModel {
                 }
             }
             if !offlineManager.isOnline() {
-                let hits = offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
+                let hits = await offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
                 if Task.isCancelled { return }
                 searchResultPlaces = hits
                 if hits.isEmpty {
@@ -595,13 +600,13 @@ final class MapViewModel {
                 if !found.isEmpty {
                     searchResultPlaces = found
                 } else {
-                    let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
+                    let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
                     searchResultPlaces = localHits
                     if localHits.isEmpty { searchResultsError = "No matching places found." }
                 }
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
-                let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
+                let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
                 if !localHits.isEmpty {
                     searchResultPlaces = localHits
                 } else {
@@ -693,7 +698,7 @@ final class MapViewModel {
             searching = true
             defer { if searchRun == run { searching = false } }
             if !offlineManager.isOnline() {
-                let hits = offlineManager.searchOffline(query: text, near: near, limit: 5)
+                let hits = await offlineManager.searchOffline(query: text, near: near, limit: 5)
                 if Task.isCancelled { return }
                 results = hits
                 if hits.isEmpty {
@@ -709,13 +714,13 @@ final class MapViewModel {
                 if !remote.isEmpty {
                     results = remote
                 } else {
-                    let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: text, near: near, limit: 5)
+                    let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: text, near: near, limit: 5)
                     results = localHits
                     if localHits.isEmpty { searchError = "No places match \"\(text)\"." }
                 }
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
-                let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: text, near: near, limit: 5)
+                let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: text, near: near, limit: 5)
                 if !localHits.isEmpty {
                     results = localHits
                 } else {

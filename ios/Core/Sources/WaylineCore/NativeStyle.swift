@@ -20,12 +20,10 @@ public enum NativeStyle {
 
     /// Rewrites a style JSON to read only local files (no network calls offline).
     public static func resolveOffline(_ styleJson: String, localArchivePath: String, localAssetsRootPath: String) -> String {
-        let archiveUri = toFileUri(localArchivePath).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let normalizedArchive = toFileUri(localArchivePath)
         let archiveEscaped = normalizedArchive.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let rawAssets = toFileUri(localAssetsRootPath)
         let assetsUri = rawAssets.hasSuffix("/") ? rawAssets : rawAssets + "/"
-        _ = archiveUri
 
         var text = styleJson
         let archivePattern = "\"pmtiles://" + NSRegularExpression.escapedPattern(for: placeholderBase) + "[^\"]*\""

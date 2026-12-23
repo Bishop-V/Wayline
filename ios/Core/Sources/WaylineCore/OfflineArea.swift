@@ -74,6 +74,25 @@ public struct OfflinePlaceRecord: Codable, Equatable, Sendable {
     }
 }
 
+/// The files of the map's fonts and icons that a downloaded area draws with, as paths on the server.
+public enum OfflineMapAssets {
+    static let font = "Noto Sans Regular"
+    static let devanagariFont = "Noto Sans Devanagari Regular v1"
+
+    /// Digits, Latin letters and punctuation, which any map needs.
+    private static let always: Set<Int> = [0x0, 0x100, 0x2000]
+
+    /// The files for names written with these blocks of 256 code points.
+    public static func paths(glyphRanges: Set<Int>, devanagari: Bool) -> [String] {
+        let icons = ["light", "dark"].flatMap { theme in
+            ["", "@2x"].flatMap { scale in ["json", "png"].map { "maps/sprites/\(theme)\(scale).\($0)" } }
+        }
+        let fonts = devanagari ? [font, devanagariFont] : [font]
+        let ranges = always.union(glyphRanges).sorted()
+        return icons + fonts.flatMap { font in ranges.map { "maps/fonts/\(font)/\($0)-\($0 + 255).pbf" } }
+    }
+}
+
 public enum OfflineAreaStore {
     public static func encodeAreas(_ areas: [OfflineArea]) -> String {
         guard let data = try? JSONEncoder().encode(areas),
@@ -87,6 +106,12 @@ public enum OfflineAreaStore {
               let decoded = try? JSONDecoder().decode([OfflineArea].self, from: data)
         else { return [] }
         return decoded
+    }
+
+    /// Files in the areas folder that no saved area uses, such as those of a download the phone cut short.
+    public static func leftovers(files: [String], areas: [OfflineArea]) -> [String] {
+        let used = Set(areas.flatMap { [$0.archiveFile, $0.placesFile] })
+        return files.filter { !used.contains($0) }
     }
 
     public static func encodePlaces(_ places: [Place]) -> String {

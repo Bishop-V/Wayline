@@ -22,6 +22,16 @@ final class MvtPlaceExtractorTests: XCTestCase {
         XCTAssertLessThan(abs(place.point.lat), 0.001)
     }
 
+    func testABrokenTileDoesNotStopTheApp() {
+        // A layer that says it is longer than any number of bytes, and one cut off halfway.
+        let huge = Data([0x1A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x0A])
+        XCTAssertTrue(MvtPlaceExtractor.decodeTile(huge, z: 10, tileX: 1, tileY: 1).isEmpty)
+        let good = MvtPlaceExtractor.encodeSinglePointTile(layerName: "pois", name: "Cafe", kind: "cafe", px: 1, py: 1)
+        for length in 0..<good.count {
+            _ = MvtPlaceExtractor.decodeTile(Data(good.prefix(length)), z: 10, tileX: 1, tileY: 1)
+        }
+    }
+
     func testIgnoresUnknownVectorLayers() {
         let rawTile = MvtPlaceExtractor.encodeSinglePointTile(
             layerName: "roads",

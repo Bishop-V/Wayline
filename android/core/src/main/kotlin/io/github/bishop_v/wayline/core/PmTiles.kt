@@ -251,7 +251,7 @@ object PmTiles {
             }
         }
 
-        val count = readVarint().toInt()
+        val count = readVarint().let { if (it in 0..data.size.toLong()) it.toInt() else throw WaylineException("Malformed PMTiles directory.") }
         if (count == 0) return emptyList()
         val tileIds = LongArray(count)
         val runLengths = IntArray(count)
@@ -528,8 +528,21 @@ class PmTilesClient(
     private val client: OkHttpClient,
     private val userAgent: String,
 ) {
-    private suspend fun fetchRange(url: String, start: Long, length: Long): ByteArray {
-        if (length <= 0L) return ByteArray(0)
+    /** Reads parts of one version of an archive, and stops if the server swaps the file on the way. */
+    private inner class ArchiveReader(private val url: String) {
+        private var version: String? = null
+
+        suspend fun read(start: Long, length: Long): ByteArray {
+            if (length <= 0L) return ByteArray(0)
+            val (bytes, seen) = fetchRange(url, start, length)
+            val first = version ?: seen.also { version = it }
+            if (seen != first) throw WaylineException("The map changed while it was downloading. Try again.")
+            return bytes
+        }
+    }
+
+    /** The bytes, and what tells this version of the file apart from the next. */
+    private suspend fun fetchRange(url: String, start: Long, length: Long): Pair<ByteArray, String> {
         val end = start + length - 1L
         val req = Request.Builder()
             .url(url)
@@ -538,18 +551,15 @@ class PmTilesClient(
             .build()
         return try {
             client.newCall(req).awaitPmResponse().use { response ->
-                if (!response.isSuccessful && response.code != 206) {
-                    throw WaylineException("Could not download map data (${response.code}).")
-                }
+                // A whole archive can be many gigabytes, so an answer that isn't the part asked for is never read.
+                if (response.code == 200) throw WaylineException("This server can't send part of its map.")
+                if (response.code != 206) throw WaylineException("Could not download map data (${response.code}).")
                 val body = response.body?.bytes() ?: throw WaylineException("Empty response from map server.")
-                if (response.code == 200) {
-                    // Server ignored Range header and sent from byte 0.
-                    val from = start.toInt().coerceIn(0, body.size)
-                    val to = minOf(body.size, from + length.toInt())
-                    body.copyOfRange(from, to)
-                } else {
-                    if (body.size > length.toInt()) body.copyOfRange(0, length.toInt()) else body
-                }
+                val version = listOf(
+                    response.header("ETag") ?: response.header("Last-Modified").orEmpty(),
+                    response.header("Content-Range").orEmpty().substringAfter('/', ""),
+                ).joinToString(" ")
+                (if (body.size > length.toInt()) body.copyOfRange(0, length.toInt()) else body) to version
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -561,11 +571,11 @@ class PmTilesClient(
     }
 
     private suspend fun resolvePlan(
-        archiveUrl: String,
+        archive: ArchiveReader,
         bounds: Bounds,
         maxZoom: Int,
     ): ResolvedExtractPlan {
-        val headChunk = fetchRange(archiveUrl, 0L, 16_384L)
+        val headChunk = archive.read(0L, 16_384L)
         val header = PmTiles.parseHeader(headChunk)
         val effectiveMin = header.minZoom
         val effectiveMax = minOf(header.maxZoom, maxOf(header.minZoom, maxZoom))
@@ -576,7 +586,7 @@ class PmTilesClient(
             if (end <= headChunk.size) {
                 return headChunk.copyOfRange(offset.toInt(), end.toInt())
             }
-            return fetchRange(archiveUrl, offset, length.toLong())
+            return archive.read(offset, length.toLong())
         }
 
         val rootRaw = readArchiveSlice(header.rootDirOffset, header.rootDirLength.toInt())
@@ -616,9 +626,9 @@ class PmTilesClient(
     suspend fun estimate(
         archiveUrl: String,
         bounds: Bounds,
-        maxZoom: Int = 14,
+        maxZoom: Int,
     ): PmTilesEstimate {
-        val plan = resolvePlan(archiveUrl, bounds, maxZoom)
+        val plan = resolvePlan(ArchiveReader(archiveUrl), bounds, maxZoom)
         return PmTilesEstimate(
             tileCount = plan.matchedTiles.size,
             tileBytes = plan.estimatedBytes,
@@ -631,12 +641,13 @@ class PmTilesClient(
         archiveUrl: String,
         bounds: Bounds,
         outFile: File,
-        maxZoom: Int = 14,
+        maxZoom: Int,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): PmTilesExtractResult {
-        val plan = resolvePlan(archiveUrl, bounds, maxZoom)
+        val archive = ArchiveReader(archiveUrl)
+        val plan = resolvePlan(archive, bounds, maxZoom)
         val metadata = if (plan.header.jsonMetadataLength > 0L) {
-            fetchRange(archiveUrl, plan.header.jsonMetadataOffset, plan.header.jsonMetadataLength)
+            archive.read(plan.header.jsonMetadataOffset, plan.header.jsonMetadataLength)
         } else {
             ByteArray(0)
         }
@@ -655,7 +666,7 @@ class PmTilesClient(
                 for (batch in batches) {
                     val fetchStart = plan.header.tileDataOffset + batch.start
                     val fetchLen = batch.endInclusive - batch.start + 1L
-                    val batchBytes = fetchRange(archiveUrl, fetchStart, fetchLen)
+                    val batchBytes = archive.read(fetchStart, fetchLen)
                     for (chunk in batch.chunks) {
                         val relStart = (chunk.startOffset - batch.start).toInt()
                         val relEnd = relStart + chunk.length
