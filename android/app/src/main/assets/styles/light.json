@@ -14231,6 +14231,21 @@
       "kind"
      ],
      "building"
+    ],
+    [
+     "any",
+     [
+      "has",
+      "name"
+     ],
+     [
+      "!=",
+      [
+       "get",
+       "kind"
+      ],
+      "bench"
+     ]
     ]
    ],
    "layout": {

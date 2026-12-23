@@ -10,6 +10,7 @@ import type { Place, PlacePhoto } from './places';
 import { serverPlacePhotos, thisSite } from './server-api';
 import type { PlacePhotos } from './server-api';
 import { apiHeaders, commonsUrl, wikidataApi } from './wikimedia-auth';
+import { visitorLanguage } from './language';
 
 type Claim = { mainsnak?: { datavalue?: { value?: unknown } } };
 type Page = { title?: string; imageinfo?: Parameters<typeof commonsPhoto>[0][] };
@@ -19,7 +20,7 @@ const imageProperties = {
   iiprop: 'url|extmetadata',
   iiurlwidth: '960',
   iiextmetadatafilter: 'LicenseShortName|LicenseUrl|Artist|Attribution|DateTimeOriginal',
-  iiextmetadatalanguage: 'en',
+  iiextmetadatalanguage: visitorLanguage(),
 };
 const photoFile = /\.(?:jpe?g|png|webp)$/i;
 const requestOptions = { credentials: 'omit', referrerPolicy: 'no-referrer', headers: apiHeaders() } as const;
