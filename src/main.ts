@@ -84,6 +84,8 @@ import type { AccountReviewKey, WaylineAccount } from './account-api';
 import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
 import { createJourneyCard, formatDistance, renderCyclingElevation, renderJourneyDetail, transitCredit } from './route-presentation';
+import { createRouteStops, maxDestinations } from './route-stops';
+import type { Endpoint } from './route-stops';
 import { canNavigate, startNavigation, stopNavigation } from './navigation';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, externalLink, icon, iconAction, initializeIcons, message, setControlLabel, websiteUrl } from './ui';
@@ -147,8 +149,6 @@ function storeLocal(key: string, value: unknown) {
   catch { return false; }
 }
 type View = 'explore' | 'route' | 'saved' | 'recents';
-type Destination = 'to' | `stop-${number}`;
-type Endpoint = 'from' | Destination;
 type RecentSearch = { query: string } | { place: Place };
 const views: View[] = ['explore', 'route', 'saved', 'recents'];
 const searchInput = byId<HTMLInputElement>('search-input');
@@ -235,11 +235,6 @@ const searchDock = byId('search-form').parentElement!;
 const sidebar = byId('map-sidebar');
 const sidebarSwitch = byId<HTMLInputElement>('show-sidebar');
 const routeInputs: Record<Endpoint, HTMLInputElement> = { from: byId('route-from'), to: byId('route-to') };
-const routeDestinations = byId('route-destinations');
-const routeAddStop = byId<HTMLButtonElement>('route-add-stop');
-const routeTransit = routeForm.querySelector<HTMLInputElement>('input[value="TRANSIT"]')!;
-const routeStops: Destination[] = ['to'];
-const maxDestinations = 9;
 const routeDate = byId<HTMLInputElement>('route-date');
 const routeTiming = byId<HTMLSelectElement>('route-timing');
 const routeSuggestions = byId('route-suggestions');
@@ -848,7 +843,7 @@ function share(place: Place, button?: HTMLButtonElement) {
 }
 /** A link that opens these directions again: the same stops, mode, trip time and route options. */
 function directionsLink() {
-  const sides = routeSides();
+  const sides = routeStops.sides();
   if (!sides.every((side) => endpoints[side])) return;
   const stops: LinkStop[] = sides.map((side) => {
     const place = endpoints[side]!;
@@ -874,7 +869,7 @@ function shareDirections(button: HTMLButtonElement) {
   const link = directionsLink();
   if (!link) return;
   const fromName = routeInputs.from.value.trim() || endpoints.from?.name || 'Start';
-  const toSide = routeStops.at(-1)!;
+  const toSide = routeStops.list.at(-1)!;
   const toName = routeInputs[toSide].value.trim() || endpoints[toSide]?.name || 'Destination';
   openShareDialog({
     title: 'Share directions',
@@ -1005,22 +1000,16 @@ const mapLayers = setupMapLayers({
   stopMeasuring: () => measure.stop(),
 });
 
-function clearRouteStops() {
-  for (const side of routeSides()) {
-    delete endpoints[side];
-    routeInputs[side].value = '';
-  }
-}
 /** Google's "Directions from here": this spot becomes the start, and any destination already chosen stays. */
 function directionsFrom(place: Place) {
   pendingRouteOrigin = undefined;
-  if (view !== 'route') clearRouteStops();
+  if (view !== 'route') routeStops.clear();
   resetRoute();
   routeStatus.textContent = '';
   switchView('route');
   setEndpoint('from', place);
   if (planSelectedEndpoints()) return;
-  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  const next = routeStops.sides().find((side) => !routeInputs[side].value.trim());
   routeInputs[next ?? 'from'].focus();
 }
 /**
@@ -1039,10 +1028,10 @@ function directionsThrough(places: Place[]) {
   resetRoute();
   routeStatus.textContent = '';
   switchView('route');
-  setRouteStopCount(stops.length);
+  routeStops.setCount(stops.length);
   setEndpoint('from', start);
-  stops.forEach((place, index) => setEndpoint(routeStops[index], place));
-  editRouteStops();
+  stops.forEach((place, index) => setEndpoint(routeStops.list[index], place));
+  routeStops.edit();
   planSelectedEndpoints();
 }
 /** Google's "Directions to here": with directions already open, the start stays; otherwise it starts where you are. */
@@ -1053,9 +1042,9 @@ function directionsToHere(place: Place) {
   }
   resetRoute();
   routeStatus.textContent = '';
-  setEndpoint(routeStops.at(-1)!, place);
+  setEndpoint(routeStops.list.at(-1)!, place);
   if (planSelectedEndpoints()) return;
-  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  const next = routeStops.sides().find((side) => !routeInputs[side].value.trim());
   if (next) routeInputs[next].focus();
 }
 
@@ -2129,17 +2118,17 @@ async function openSharedRoute() {
     switchView('route');
     // Leaving another view cancels pending place requests, so the route waits on its own count from here.
     const planRequest = shareRequest;
-    setRouteStopCount(places.length - 1);
-    updateRouteStops();
+    routeStops.setCount(places.length - 1);
+    routeStops.update();
     const preference = routeForm.querySelector<HTMLInputElement>('input[name="route-preference"][value="' + (link.preference ?? 'recommended') + '"]:not(:disabled)');
     if (preference) preference.checked = true;
     routeTiming.value = link.timing?.kind ?? 'now';
     if (link.timing) routeDate.value = link.timing.at;
     syncRouteTiming();
-    routeSides().forEach((side, index) => {
+    routeStops.sides().forEach((side, index) => {
       const place = places[index];
       if (place) setEndpoint(side, place);
-      else writeRouteField(side, { text: '', place: undefined });
+      else routeStops.writeField(side, { text: '', place: undefined });
     });
     const points = places.filter((place): place is Place => Boolean(place)).map((place) => place.point);
     // Frame the trip first: trip times are read in the time zone of the map's view.
@@ -2147,7 +2136,7 @@ async function openSharedRoute() {
     if (planRequest !== shareRequest || view !== 'route') return true;
     // A trip that ends at "here" ends at the reader's own location, once the browser may tell it.
     if (link.stops.length > 1 && link.stops.at(-1)!.here) {
-      const destination = routeSides().at(-1)!;
+      const destination = routeStops.sides().at(-1)!;
       const point = devicePoint ?? ((await locationPermission)?.state === 'granted' ? await deviceLocation() : undefined);
       if (planRequest !== shareRequest || view !== 'route') return true;
       if (point) setEndpoint(destination, pin(point, deviceLocationLabel));
@@ -2460,7 +2449,7 @@ function chooseRoutePlace(side: Endpoint, place: Place) {
   setEndpoint(side, place);
   rememberRoutePlace(place);
   if (!isDeviceEndpoint(place)) mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place);
-  const next = routeSides().find((endpoint) => !routeInputs[endpoint].value.trim());
+  const next = routeStops.sides().find((endpoint) => !routeInputs[endpoint].value.trim());
   routeStatus.textContent = '';
   if (next) routeInputs[next].focus();
   else if (!planSelectedEndpoints()) byId('route-submit').focus({ preventScroll: true });
@@ -2469,18 +2458,18 @@ function chooseRoutePlace(side: Endpoint, place: Place) {
 function showRouteSuggestions(side: Endpoint) {
   closeRouteSuggestions();
   routeSuggestionSide = side;
-  if (routeStops.length === 1) byId('route-endpoints').append(routeSuggestions);
-  else routeRow(side).after(routeSuggestions);
+  if (routeStops.list.length === 1) byId('route-endpoints').append(routeSuggestions);
+  else routeStops.row(side).after(routeSuggestions);
   routeSuggestions.hidden = false;
   document.documentElement.classList.add('picking');
   const query = endpoints[side] ? '' : routeInputs[side].value.trim();
-  routeLocation.hidden = routeSides().some((endpoint) => endpoint !== side && isDeviceEndpoint(endpoints[endpoint]));
+  routeLocation.hidden = routeStops.sides().some((endpoint) => endpoint !== side && isDeviceEndpoint(endpoints[endpoint]));
   routeLocation.disabled = false;
   routeSuggestionStatus.textContent = '';
   const controller = new AbortController();
   currentRouteSuggestions = controller;
   const { signal } = controller;
-  const sides = routeSides();
+  const sides = routeStops.sides();
   const index = sides.indexOf(side);
   const other = endpoints[sides[index - 1]] ?? endpoints[sides[index + 1]];
   const center = other?.point ?? biasPoint();
@@ -3015,190 +3004,19 @@ async function runExplore(submit = false, frame = false, searchArea = false, par
 }
 
 const mode = () => new FormData(routeForm).get('mode') as Mode;
-const routeSides = (): Endpoint[] => ['from', ...routeStops];
-const routeRow = (side: Endpoint) => routeInputs[side].closest<HTMLDivElement>('.route-row')!;
-const routeWaypointName = (side: Endpoint) => side === 'from' ? 'starting point' :
-  side === routeStops.at(-1) ? 'destination' : 'stop ' + (routeStops.indexOf(side) + 1);
-
-function updateRouteStops() {
-  const multiple = routeStops.length > 1;
-  const swap = byId('swap-route');
-  setControlLabel(swap, multiple ? 'Reverse order of destinations' : 'Reverse starting point and destination');
-  routeTransit.disabled = multiple;
-  routeTransit.closest('label')!.title = multiple ? 'Transit supports one destination' : 'Transit';
-  routeAddStop.disabled = mode() === 'TRANSIT' || routeStops.length >= maxDestinations;
-  const hint = byId('route-stop-hint');
-  hint.textContent = mode() === 'TRANSIT' ? 'Multiple stops are available for walking, biking, and driving.'
-    : routeStops.length >= maxDestinations ? 'You can add up to nine destinations.' : '';
-  hint.hidden = !hint.textContent;
-  routeStops.forEach((side, index) => {
-    const row = routeRow(side);
-    const destination = index === routeStops.length - 1;
-    const label = routeWaypointName(side);
-    row.classList.toggle('route-intermediate', !destination);
-    row.querySelector<HTMLElement>('.route-waypoint')!.dataset.number = String(index + 1);
-    row.querySelector('label')!.textContent = destination && !multiple ? 'To' : label;
-    routeInputs[side].placeholder = 'Choose ' + label + ', or click on the map…';
-    row.querySelector('.route-search')!.setAttribute('aria-label', 'Search for ' + label);
-    const reorder = row.querySelector<HTMLButtonElement>('.route-reorder')!;
-    reorder.setAttribute('aria-label', 'Reorder ' + label);
-    const remove = row.querySelector<HTMLButtonElement>('.route-remove')!;
-    setControlLabel(remove, 'Remove this destination');
-    remove.hidden = !multiple;
-  });
-  const currentMode = mode();
-  byId('route-transit-options').hidden = currentMode !== 'TRANSIT';
-  const avoidGroup = byId('route-drive-avoid');
-  avoidGroup.hidden = currentMode !== 'CAR';
-  for (const input of avoidGroup.querySelectorAll<HTMLInputElement>('input')) {
-    input.disabled = avoidGroup.hidden;
-  }
-  const preferenceModes: [string, Mode[]][] = [
-    ['transit', ['TRANSIT']], ['accessible', ['TRANSIT', 'WALK']], ['bike', cyclingElevation ? ['BIKE'] : []], ['drive', ['CAR']],
-  ];
-  for (const [preference, modes] of preferenceModes) {
-    for (const label of routeForm.querySelectorAll<HTMLLabelElement>('[data-' + preference + '-preference]')) {
-      label.hidden = !modes.includes(currentMode);
-      label.querySelector('input')!.disabled = label.hidden;
-    }
-  }
-  if (!routeForm.querySelector('[name="route-preference"]:checked:not(:disabled)')) {
-    routeForm.querySelector<HTMLInputElement>('[name="route-preference"][value="recommended"]')!.checked = true;
-  }
-}
-
-function routeFieldValue(side: Endpoint) {
-  return { text: routeInputs[side].value, place: endpoints[side] };
-}
-
-function writeRouteField(side: Endpoint, { text, place }: ReturnType<typeof routeFieldValue>) {
-  routeInputs[side].value = text;
-  if (place) endpoints[side] = place;
-  else delete endpoints[side];
-}
-
-function editRouteStops() {
-  closeRouteSuggestions();
-  resetRoute();
-  routeStatus.textContent = '';
-  updateRouteStops();
-}
-
-function moveRouteStop(from: number, to: number) {
-  const sides = routeSides();
-  if (from === to || to < 0 || to >= sides.length) return;
-  const values = sides.map(routeFieldValue);
-  const [moved] = values.splice(from, 1);
-  values.splice(to, 0, moved);
-  sides.forEach((side, index) => writeRouteField(side, values[index]));
-  editRouteStops();
-  routeRow(sides[to]).querySelector<HTMLButtonElement>('.route-reorder')!.focus({ preventScroll: true });
-  byId('route-stop-status').textContent = (moved.text || 'Stop') + ' moved to position ' + (to + 1) + '.';
-  planSelectedEndpoints();
-}
-
-function removeRouteStop(side: Destination) {
-  if (routeStops.length === 1) return;
-  const index = routeStops.indexOf(side);
-  const values = routeStops.slice(index + 1).map(routeFieldValue);
-  routeStops.slice(index).forEach((endpoint, offset) => {
-    if (values[offset]) writeRouteField(endpoint, values[offset]);
-  });
-  const last = routeStops.pop()!;
-  routeRow(last).remove();
-  delete routeInputs[last];
-  delete endpoints[last];
-  editRouteStops();
-  const remaining = routeStops[Math.min(index, routeStops.length - 1)];
-  if (routeStops.length > 1) routeRow(remaining).querySelector<HTMLButtonElement>('.route-remove')!.focus();
-  else routeAddStop.focus();
-  byId('route-stop-status').textContent = 'Stop removed.';
-  planSelectedEndpoints();
-}
-
-function bindRouteStop(side: Endpoint) {
-  const row = routeRow(side);
-  const handle = row.querySelector<HTMLButtonElement>('.route-reorder')!;
-  if (side !== 'from') row.querySelector('.route-remove')!.addEventListener('click', () => removeRouteStop(side));
-  handle.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-    event.preventDefault();
-    const index = routeSides().indexOf(side);
-    moveRouteStop(index, index + (event.key === 'ArrowUp' ? -1 : 1));
-  });
-  const rowAt = (event: PointerEvent) => document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-route-stop]');
-  let dropTarget: Element | null | undefined;
-  const showTarget = (target?: Element | null) => {
-    dropTarget?.classList.remove('route-drop-target');
-    dropTarget = target === row ? undefined : target;
-    dropTarget?.classList.add('route-drop-target');
-  };
-  handle.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    closeRouteSuggestions();
-    handle.setPointerCapture(event.pointerId);
-  });
-  handle.addEventListener('pointermove', (event) => {
-    if (handle.hasPointerCapture(event.pointerId)) showTarget(rowAt(event));
-  });
-  handle.addEventListener('pointerup', (event) => {
-    if (!handle.hasPointerCapture(event.pointerId)) return;
-    const target = rowAt(event);
-    const sides = routeSides();
-    const index = sides.findIndex((endpoint) => routeRow(endpoint) === target);
-    moveRouteStop(sides.indexOf(side), index);
-  });
-  handle.addEventListener('lostpointercapture', () => showTarget());
-}
-
-function addRouteStop() {
-  if (routeAddStop.disabled) return;
-  appendRouteStop();
-  editRouteStops();
-  routeInputs[routeStops.at(-1)!].focus();
-}
-function insertRouteStop(place: Place, insertAt: number) {
-  if (mode() === 'TRANSIT' || routeStops.length >= maxDestinations) return;
-  appendRouteStop();
-  const sides = routeSides();
-  const values = sides.map(routeFieldValue);
-  values.pop();
-  const index = Math.max(1, Math.min(values.length, insertAt));
-  values.splice(index, 0, { text: '', place });
-  sides.forEach((side, position) => {
-    const entry = values[position];
-    if (position === index && entry.place) setEndpoint(side, entry.place);
-    else writeRouteField(side, entry);
-  });
-  rememberRoutePlace(place);
-  editRouteStops();
-  byId('route-stop-status').textContent = place.name + ' added as a stop.';
-  planSelectedEndpoints();
-}
-function appendRouteStop() {
-  const side: Destination = `stop-${routeStops.length}`;
-  const row = routeRow('to').cloneNode(true) as HTMLElement;
-  const input = row.querySelector('input')!;
-  input.id = 'route-' + side;
-  input.value = '';
-  row.querySelector('label')!.htmlFor = input.id;
-  routeDestinations.append(row);
-  routeStops.push(side);
-  routeInputs[side] = input;
-  bindRouteInput(side);
-  bindRouteStop(side);
-}
-/** Clears the directions form down to, or up to, this many destinations. */
-function setRouteStopCount(count: number) {
-  clearRouteStops();
-  while (routeStops.length > Math.max(1, count)) {
-    const last = routeStops.pop()!;
-    routeRow(last).remove();
-    delete routeInputs[last];
-    delete endpoints[last];
-  }
-  while (routeStops.length < Math.min(count, maxDestinations)) appendRouteStop();
-}
+const routeStops = createRouteStops(routeForm, {
+  inputs: routeInputs,
+  endpoints,
+  mode,
+  cyclingElevation: () => cyclingElevation,
+  closeSuggestions: () => closeRouteSuggestions(),
+  resetRoute: () => resetRoute(),
+  clearStatus: () => { routeStatus.textContent = ''; },
+  planSelectedEndpoints: () => { planSelectedEndpoints(); },
+  bindInput: (side) => bindRouteInput(side),
+  setEndpoint: (side, place) => setEndpoint(side, place),
+  rememberPlace: (place) => rememberRoutePlace(place),
+});
 
 // Trip times use the clock where the trip starts (see trip-clock.ts).
 const tripClock = createTripClock((point) => timeZoneAt(point) ?? deviceTimeZone(), [region.center[0], region.center[1]], () => clock24h);
@@ -3244,8 +3062,8 @@ const routeAlongPanel = createRouteSearchPanel(routeAlong, {
   },
   mapPlaces: () => mapView?.namedPlacesNearby?.() ?? [],
   mode: () => mode(),
-  canAddStop: () => mode() !== 'TRANSIT' && routeStops.length < maxDestinations,
-  addStop: (match) => insertRouteStop(match.place, match.legIndex + 1),
+  canAddStop: () => routeStops.canAdd(),
+  addStop: (match) => routeStops.insert(match.place, match.legIndex + 1),
   onResults(places) {
     routeAlongPins = places;
     syncResultPins();
@@ -3263,7 +3081,7 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
   routeAlternatives = journeys;
   if (currentMode === 'BIKE') {
     cyclingElevation = journeys.some(hasRouteElevation);
-    updateRouteStops();
+    routeStops.update();
   }
   const list = element('ul', 'journeys');
   list.setAttribute('aria-label', 'Route choices');
@@ -3291,7 +3109,7 @@ function renderJourneys(journeys: Journey[], currentMode: Mode, scheduled: boole
     renderJourneyDetail(detail, journey, {
       currentMode, scheduled, routeTime,
       origin: routeInputs.from.value,
-      destination: routeInputs[routeStops.at(-1)!].value,
+      destination: routeInputs[routeStops.list.at(-1)!].value,
       back: () => returnToJourneys?.(),
       download: () => saveJourney(journey, currentMode, region.transit?.credit),
       share: (button) => void shareDirections(button),
@@ -3353,7 +3171,7 @@ async function resolveEndpoint(side: Endpoint, signal: AbortSignal) {
   const matches = await geocode(field, center, signal).catch(() => []);
   signal.throwIfAborted();
   const [match] = await searchPlaces(field, center, matches, 1);
-  if (!match) throw new Error('Could not find the ' + routeWaypointName(side) + '. Try an address or a map point.');
+  if (!match) throw new Error('Could not find the ' + routeStops.waypointName(side) + '. Try an address or a map point.');
   return match;
 }
 function resetRoute() {
@@ -3376,7 +3194,7 @@ function resetRoute() {
   byId('route-results').replaceChildren();
 }
 function planSelectedEndpoints() {
-  if (view !== 'route' || !routeForm.checkValidity() || !routeSides().every((side) => endpoints[side])) return false;
+  if (view !== 'route' || !routeForm.checkValidity() || !routeStops.sides().every((side) => endpoints[side])) return false;
   void runDirections();
   return true;
 }
@@ -3395,7 +3213,7 @@ function routeOptionsFor(travelMode: Mode, preference: RouteOptions['preference'
 
 /** Identifies the trip on the mode tabs: its stops, its time and the options every mode shares. */
 function tripKey() {
-  const points = routeSides().map((side) => endpoints[side]?.point);
+  const points = routeStops.sides().map((side) => endpoints[side]?.point);
   if (points.some((point) => !point)) return;
   const options = routeOptionsFor('CAR');
   return JSON.stringify([
@@ -3443,7 +3261,7 @@ async function runDirections() {
     const timing = routeTiming.value;
     const schedule = timing === 'depart' || timing === 'arrive'
       ? { kind: timing, time: tripClock.instant(routeDate.value) } as const : { kind: 'now' } as const;
-    const sides = routeSides();
+    const sides = routeStops.sides();
     const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
     if (controller.signal.aborted) return;
     tripClock.useZoneAt(places[0].point);
@@ -3531,10 +3349,10 @@ async function openDirections(destination?: Place) {
     closeRouteSuggestions();
     showRouteOptions(false, false);
     routeStatus.textContent = '';
-    if (routeStops.length > 1) setRouteStopCount(1);
+    if (routeStops.list.length > 1) routeStops.setCount(1);
     delete endpoints.from;
     routeInputs.from.value = '';
-    setEndpoint(routeStops.at(-1)!, destination);
+    setEndpoint(routeStops.list.at(-1)!, destination);
   }
   switchView('route');
   if (!byId('route-details').hidden) {
@@ -3567,7 +3385,7 @@ async function openDirections(destination?: Place) {
 
   setEndpoint('from', pin(point, deviceLocationLabel));
   if (planSelectedEndpoints()) return;
-  const next = routeSides().find((side) => !routeInputs[side].value.trim());
+  const next = routeStops.sides().find((side) => !routeInputs[side].value.trim());
   if (next) routeInputs[next].focus();
 }
 byId('tab-route').addEventListener('click', () => openView('route'));
@@ -4020,7 +3838,7 @@ routeForm.addEventListener('change', (event) => {
     );
   }
   if (event.target === routeTiming) syncRouteTiming();
-  if (modeChanged) updateRouteStops();
+  if (modeChanged) routeStops.update();
   if (planSelectedEndpoints()) return;
   resetRoute();
   routeStatus.textContent = '';
@@ -4042,7 +3860,7 @@ function bindRouteInput(side: Endpoint) {
   input.addEventListener('click', () => {
     if (routeSuggestionSide !== side) showRouteSuggestions(side);
   });
-  routeRow(side).querySelector('.route-search')!.addEventListener('click', () => {
+  routeStops.row(side).querySelector('.route-search')!.addEventListener('click', () => {
     input.focus();
     if (routeSuggestionSide !== side) showRouteSuggestions(side);
   });
@@ -4062,9 +3880,6 @@ function bindRouteInput(side: Endpoint) {
 }
 bindRouteInput('from');
 bindRouteInput('to');
-bindRouteStop('from');
-bindRouteStop('to');
-routeAddStop.addEventListener('click', addRouteStop);
 routeLocation.addEventListener('click', async () => {
   const side = routeSuggestionSide;
   const signal = currentRouteSuggestions?.signal;
@@ -4078,13 +3893,6 @@ routeLocation.addEventListener('click', async () => {
   } finally {
     if (!signal.aborted) routeLocation.disabled = false;
   }
-});
-byId('swap-route').addEventListener('click', () => {
-  const sides = routeSides();
-  const values = sides.map(routeFieldValue).reverse();
-  sides.forEach((side, index) => writeRouteField(side, values[index]));
-  editRouteStops();
-  planSelectedEndpoints();
 });
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
@@ -4279,7 +4087,7 @@ window.addEventListener('keydown', (event) => {
       break;
     }
     case 'directions':
-      if (view === 'route' && !resultsPanel.hidden) addRouteStop();
+      if (view === 'route' && !resultsPanel.hidden) routeStops.add();
       else void openDirections(selected && !byId('place-detail').hidden ? selected : undefined);
       break;
     case 'layer-satellite':
@@ -4436,7 +4244,7 @@ const rememberedAvoid = new Set(readDriveAvoid());
 for (const input of routeForm.querySelectorAll<HTMLInputElement>('input[name="drive-avoid"]')) {
   input.checked = rememberedAvoid.has(input.value as DriveAvoidOption);
 }
-updateRouteStops();
+routeStops.update();
 setPanelOpen(true);
 if ('ResizeObserver' in window) {
   const app = byId('app');
