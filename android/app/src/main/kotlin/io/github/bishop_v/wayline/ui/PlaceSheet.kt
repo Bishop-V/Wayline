@@ -59,6 +59,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import io.github.bishop_v.wayline.core.Place
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import io.github.bishop_v.wayline.core.PlacePhoto
+import io.github.bishop_v.wayline.core.PlaceReviews
+import io.github.bishop_v.wayline.core.departureGroups
+import io.github.bishop_v.wayline.core.osmLinks
+import io.github.bishop_v.wayline.core.serverPlaceId
 
 /** The handle at the top of a bottom sheet, as on Android's own sheets. */
 @Composable
@@ -71,6 +90,12 @@ fun SheetHandle() {
     }
 }
 
+private enum class PlaceTab(val label: String) { OVERVIEW("Overview"), REVIEWS("Reviews"), ABOUT("About") }
+
+/**
+ * A place's sheet, laid out like the web place page: Overview, Reviews and About tabs, with the main actions docked
+ * at the bottom while the sheet scrolls.
+ */
 @Composable
 fun PlaceSheet(
     place: Place,
@@ -78,9 +103,14 @@ fun PlaceSheet(
     departures: List<io.github.bishop_v.wayline.core.Departure> = emptyList(),
     departuresLoading: Boolean = false,
     departuresError: String? = null,
+    photos: List<PlacePhoto> = emptyList(),
+    reviews: PlaceReviews? = null,
+    reviewsError: String? = null,
     hourZone: java.time.ZoneId? = null,
     use24Hour: Boolean = false,
+    canStart: Boolean = false,
     onDirections: () -> Unit,
+    onStart: () -> Unit = {},
     onShare: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -100,49 +130,268 @@ fun PlaceSheet(
         }
     }
     var hoursExpanded by remember(place.id) { mutableStateOf(false) }
+    var tab by remember(place.id) { mutableStateOf(PlaceTab.OVERVIEW) }
+    val open = { uri: String ->
+        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))) }
+        Unit
+    }
+    val dial = place.phone?.split(';')?.firstOrNull()?.filter { it.isDigit() || it == '+' }?.takeIf { it.isNotEmpty() }
 
     Column(
         Modifier
             .fillMaxWidth()
             .heightIn(max = (screenHeightDp * 0.62f).dp)
             .padding(horizontal = 20.dp)
-            .padding(bottom = 16.dp),
+            .padding(bottom = 12.dp),
     ) {
         SheetHandle()
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = 4.dp)) {
-                Text(place.name, style = MaterialTheme.typography.headlineSmall)
-                if (place.subtitle.isNotBlank() || wheelchairBadge) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (place.subtitle.isNotBlank()) {
-                            Text(
-                                place.subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            photos.firstOrNull()?.let { PhotoTile(it, 150.dp, Modifier.fillMaxWidth(), open) }
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f).padding(top = 4.dp)) {
+                    Text(place.name, style = MaterialTheme.typography.headlineSmall)
+                    if (place.subtitle.isNotBlank() || wheelchairBadge) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (place.subtitle.isNotBlank()) {
+                                Text(
+                                    place.subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            if (wheelchairBadge) {
+                                if (place.subtitle.isNotBlank()) Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    Icons.Filled.Accessible,
+                                    contentDescription = wheelchairLabel,
+                                    modifier = Modifier.size(16.dp).clickable { tab = PlaceTab.ABOUT },
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        if (wheelchairBadge) {
-                            if (place.subtitle.isNotBlank()) Spacer(Modifier.width(6.dp))
-                            Icon(
-                                Icons.Filled.Accessible,
-                                contentDescription = wheelchairLabel,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    }
+                    val summary = reviews?.summary
+                    val average = summary?.average
+                    if (summary != null && average != null && summary.count > 0) {
+                        Text(
+                            String.format(java.util.Locale.getDefault(), "%.1f ★ · %d review%s", average, summary.count, if (summary.count == 1) "" else "s"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") }
+            }
+            TabRow(selectedTabIndex = tab.ordinal) {
+                PlaceTab.entries.forEach { item ->
+                    Tab(selected = tab == item, onClick = { tab = item }, text = { Text(item.label) })
+                }
+            }
+            if (detailsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            when (tab) {
+                PlaceTab.OVERVIEW -> {
+                    val hasContact = place.address != null || place.openingHours != null || place.website != null || place.phone != null
+                    if (hasContact) {
+                        Card {
+                            place.address?.let { PlaceDetailRow(icon = Icons.Filled.Place, label = it, contentDescription = "Address") }
+                            if (evaluatedHours != null) {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { hoursExpanded = !hoursExpanded }
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Filled.Schedule,
+                                            contentDescription = "Hours",
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        val statusColor = if (evaluatedHours.open) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        }
+                                        Text(
+                                            text = if (evaluatedHours.open) "Open" else "Closed",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            color = statusColor,
+                                        )
+                                        if (evaluatedHours.transition.isNotBlank()) {
+                                            Text(
+                                                text = " · ${evaluatedHours.transition}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                        Icon(
+                                            if (hoursExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = if (hoursExpanded) "Hide hours" else "Show all hours",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (hoursExpanded) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Column(
+                                            Modifier.padding(start = 32.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            evaluatedHours.schedule.forEach { dayRow ->
+                                                val weight = if (dayRow.current) {
+                                                    androidx.compose.ui.text.font.FontWeight.SemiBold
+                                                } else {
+                                                    androidx.compose.ui.text.font.FontWeight.Normal
+                                                }
+                                                Row(Modifier.fillMaxWidth()) {
+                                                    Text(
+                                                        dayRow.day,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = weight,
+                                                        modifier = Modifier.width(108.dp),
+                                                    )
+                                                    Text(
+                                                        dayRow.hours,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = weight,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (!place.openingHours.isNullOrBlank()) {
+                                PlaceDetailRow(
+                                    icon = Icons.Filled.Schedule,
+                                    label = place.openingHours!!,
+                                    contentDescription = "Hours",
+                                )
+                            }
+                            place.website?.let { website ->
+                                val uriText = if (website.startsWith("http://", ignoreCase = true) ||
+                                    website.startsWith("https://", ignoreCase = true)
+                                ) {
+                                    website
+                                } else {
+                                    "https://$website"
+                                }
+                                PlaceDetailRow(
+                                    icon = Icons.Filled.Language,
+                                    label = website.removePrefix("https://").removePrefix("http://").trimEnd('/'),
+                                    contentDescription = "Website",
+                                    isLink = true,
+                                    onClick = { open(uriText) },
+                                )
+                            }
+                            place.phone?.let { phone ->
+                                PlaceDetailRow(
+                                    icon = Icons.Filled.Phone,
+                                    label = phone,
+                                    contentDescription = "Phone",
+                                    isLink = dial != null,
+                                    onClick = dial?.let { number -> { dialNumber(context, number) } },
+                                )
+                            }
+                        }
+                    }
+                    if (facts.isNotEmpty()) {
+                        Card {
+                            Text("Good to know", style = MaterialTheme.typography.titleSmall)
+                            facts.forEach { fact ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        goodToKnowIcon(fact.icon),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(fact.text, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (photos.size > 1) {
+                        Text("Photos", style = MaterialTheme.typography.titleSmall)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            photos.drop(1).forEach { PhotoTile(it, 120.dp, Modifier.width(160.dp), open) }
+                        }
+                    }
+                    if (place.isTransitStop) {
+                        Card {
+                            DeparturesSection(
+                                place = place,
+                                departures = departures,
+                                loading = departuresLoading,
+                                error = departuresError,
+                                zone = hourZone,
+                                use24Hour = use24Hour,
                             )
                         }
                     }
                 }
+                PlaceTab.REVIEWS -> ReviewsTab(reviews, reviewsError, serverPlaceId(place) != null, open)
+                PlaceTab.ABOUT -> {
+                    val (viewLink, reportLink) = osmLinks(place)
+                    Card {
+                        if (place.address == null) {
+                            PlaceDetailRow(
+                                icon = Icons.Filled.Place,
+                                label = String.format(java.util.Locale.ROOT, "%.6f, %.6f", place.point.lat, place.point.lon),
+                                contentDescription = "Coordinates",
+                            )
+                        }
+                        place.operator?.takeIf { it.isNotBlank() && it != place.network }?.let {
+                            PlaceDetailRow(icon = Icons.Filled.Info, label = "Operated by $it", contentDescription = "Operator")
+                        }
+                        place.cuisine?.split(';')
+                            ?.joinToString(", ") { it.trim().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } }
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { PlaceDetailRow(icon = Icons.Filled.Info, label = it, contentDescription = "Cuisine") }
+                        wheelchairLabel?.let {
+                            PlaceDetailRow(icon = Icons.Filled.Accessible, label = it, contentDescription = "Accessibility")
+                        }
+                    }
+                    TextButton(onClick = { open(viewLink) }) { Text("View or edit in OpenStreetMap") }
+                    TextButton(onClick = { open(reportLink) }) { Text("Report a map issue") }
+                }
             }
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") }
         }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider()
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(onClick = onDirections) {
                 Icon(Icons.Filled.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Directions")
+            }
+            if (canStart) {
+                OutlinedButton(onClick = onStart) {
+                    Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Start")
+                }
+            }
+            if (dial != null) {
+                OutlinedButton(onClick = { dialNumber(context, dial) }) {
+                    Icon(Icons.Filled.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Call")
+                }
             }
             OutlinedButton(onClick = onShare) {
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -150,222 +399,98 @@ fun PlaceSheet(
                 Text("Share")
             }
         }
+    }
+}
 
-        val hasDetails = evaluatedHours != null ||
-            place.openingHours != null ||
-            wheelchairLabel != null ||
-            place.phone != null ||
-            place.website != null ||
-            place.cuisine != null ||
-            place.operator != null ||
-            facts.isNotEmpty() ||
-            place.isTransitStop
+private fun dialNumber(context: android.content.Context, number: String) {
+    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number"))) }
+}
 
-        if (detailsLoading && !hasDetails) {
-            Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
+/** Fields grouped on a card, as on the web place page. */
+@Composable
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
 
-        if (hasDetails) {
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (detailsLoading) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
+/** A photo with its credit; tapping it opens the photo's page on Wikimedia Commons. */
+@Composable
+private fun PhotoTile(photo: PlacePhoto, height: Dp, modifier: Modifier, open: (String) -> Unit) {
+    Box(modifier.height(height).clip(RoundedCornerShape(12.dp)).clickable { open(photo.page) }) {
+        RemoteImage(photo.url, "Photo by ${photo.credit}", Modifier.fillMaxSize())
+        Text(
+            photo.credit,
+            style = MaterialTheme.typography.labelSmall,
+            color = androidx.compose.ui.graphics.Color.White,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+        )
+    }
+}
 
-                // Opening hours
-                if (evaluatedHours != null) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { hoursExpanded = !hoursExpanded }
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.Schedule,
-                                contentDescription = "Hours",
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            val statusColor = if (evaluatedHours.open) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            }
-                            Text(
-                                text = if (evaluatedHours.open) "Open" else "Closed",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                color = statusColor,
-                            )
-                            if (evaluatedHours.transition.isNotBlank()) {
-                                Text(
-                                    text = " · ${evaluatedHours.transition}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                            Icon(
-                                if (hoursExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (hoursExpanded) "Hide hours" else "Show all hours",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (hoursExpanded) {
-                            Spacer(Modifier.height(8.dp))
-                            Column(
-                                Modifier.padding(start = 32.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                evaluatedHours.schedule.forEach { dayRow ->
-                                    val weight = if (dayRow.current) {
-                                        androidx.compose.ui.text.font.FontWeight.SemiBold
-                                    } else {
-                                        androidx.compose.ui.text.font.FontWeight.Normal
-                                    }
-                                    Row(Modifier.fillMaxWidth()) {
-                                        Text(
-                                            dayRow.day,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = weight,
-                                            modifier = Modifier.width(108.dp),
-                                        )
-                                        Text(
-                                            dayRow.hours,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = weight,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+/** Reviews from Mangrove, the open review service, with each review's credit. */
+@Composable
+private fun ReviewsTab(reviews: PlaceReviews?, error: String?, available: Boolean, open: (String) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when {
+            error != null -> Text(error, style = MaterialTheme.typography.bodyMedium, color = muted)
+            reviews == null -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            else -> {
+                val average = reviews.summary.average
+                if (average != null && reviews.summary.count > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(String.format(java.util.Locale.getDefault(), "%.1f", average), style = MaterialTheme.typography.headlineMedium)
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            StarRow(kotlin.math.round(average).toInt())
+                            Text("${reviews.summary.count} rating" + if (reviews.summary.count == 1) "" else "s",
+                                style = MaterialTheme.typography.bodySmall, color = muted)
                         }
                     }
-                } else if (!place.openingHours.isNullOrBlank()) {
-                    PlaceDetailRow(
-                        icon = Icons.Filled.Schedule,
-                        label = place.openingHours!!,
-                        contentDescription = "Hours",
-                    )
                 }
-
-                // Explicit accessibility row
-                if (wheelchairLabel != null) {
-                    PlaceDetailRow(
-                        icon = Icons.Filled.Accessible,
-                        label = wheelchairLabel,
-                        contentDescription = "Accessibility",
-                    )
+                if (reviews.reviews.isEmpty()) {
+                    Text(if (available) "No reviews yet." else "Reviews show for places from the map's data.",
+                        style = MaterialTheme.typography.bodyMedium, color = muted)
                 }
-
-                // Phone
-                place.phone?.let { phone ->
-                    PlaceDetailRow(
-                        icon = Icons.Filled.Phone,
-                        label = phone,
-                        contentDescription = "Phone",
-                        isLink = true,
-                        onClick = {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_DIAL,
-                                android.net.Uri.parse("tel:${android.net.Uri.encode(phone)}"),
-                            )
-                            runCatching { context.startActivity(intent) }
-                        },
-                    )
-                }
-
-                // Website
-                place.website?.let { website ->
-                    val uriText = if (website.startsWith("http://", ignoreCase = true) ||
-                        website.startsWith("https://", ignoreCase = true)
-                    ) {
-                        website
-                    } else {
-                        "https://$website"
+                reviews.reviews.forEach { review ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(review.nickname?.takeIf { it.isNotBlank() } ?: "Someone", style = MaterialTheme.typography.titleSmall)
+                            review.stars?.let { StarRow(it) }
+                            review.issued?.let { issued ->
+                                runCatching {
+                                    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                                        .format(java.time.Instant.parse(issued).atZone(java.time.ZoneId.systemDefault()))
+                                }.getOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+                            }
+                        }
+                        review.opinion?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        Text(review.license, style = MaterialTheme.typography.labelSmall, color = muted)
                     }
-                    PlaceDetailRow(
-                        icon = Icons.Filled.Language,
-                        label = website.removePrefix("https://").removePrefix("http://").trimEnd('/'),
-                        contentDescription = "Website",
-                        isLink = true,
-                        onClick = {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(uriText),
-                            )
-                            runCatching { context.startActivity(intent) }
-                        },
-                    )
-                }
-
-                // Cuisine / operator
-                val metaParts = listOfNotNull(
-                    place.cuisine?.split(';')
-                        ?.joinToString(", ") { it.trim().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } }
-                        ?.takeIf { it.isNotBlank() },
-                    place.operator?.takeIf { it.isNotBlank() && !it.equals(place.name, ignoreCase = true) },
-                    place.network?.takeIf { it.isNotBlank() && !it.equals(place.operator, ignoreCase = true) },
-                )
-                if (metaParts.isNotEmpty()) {
-                    PlaceDetailRow(
-                        icon = Icons.Filled.Info,
-                        label = metaParts.joinToString(" · "),
-                        contentDescription = "Details",
-                    )
-                }
-
-                // Good to know (>= 2 facts)
-                if (facts.isNotEmpty()) {
                     HorizontalDivider()
-                    Text(
-                        "Good to know",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        facts.forEach { fact ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    goodToKnowIcon(fact.icon),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(fact.text, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
                 }
-
-                // Transit departures
-                if (place.isTransitStop) {
-                    HorizontalDivider()
-                    DeparturesSection(
-                        place = place,
-                        departures = departures,
-                        loading = departuresLoading,
-                        error = departuresError,
-                        zone = hourZone,
-                        use24Hour = use24Hour,
-                    )
+                if (reviews.reviews.isNotEmpty()) {
+                    TextButton(onClick = { open("https://mangrove.reviews/") }) { Text("Reviews from Mangrove") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StarRow(stars: Int) {
+    Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$stars out of 5 stars" }) {
+        for (value in 1..5) {
+            Icon(
+                if (value <= stars) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -460,8 +585,12 @@ private fun DeparturesSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                departures.take(12).forEach { dep ->
-                    DepartureRow(dep, zone, use24Hour)
+                val groups = departureGroups(departures.take(24))
+                groups.forEach { (kind, rows) ->
+                    if (groups.size > 1) {
+                        Text(kind.group, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    rows.take(8).forEach { dep -> DepartureRow(dep, zone, use24Hour) }
                 }
             }
         }

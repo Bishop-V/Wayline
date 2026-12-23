@@ -362,12 +362,17 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 departures = vm.departures,
                                 departuresLoading = vm.departuresLoading,
                                 departuresError = vm.departuresError,
+                                photos = vm.photos,
+                                reviews = vm.reviews,
+                                reviewsError = vm.reviewsError,
                                 hourZone = vm.hourZoneFor(selected.point),
                                 use24Hour = DateFormat.is24HourFormat(context),
+                                canStart = locationGranted && vm.canStartGuidance(selected),
                                 onDirections = {
                                     if (!locationGranted) requestLocation(follow = false)
                                     vm.startDirections(selected)
                                 },
+                                onStart = { vm.startGuidance(selected) },
                                 onShare = { share(context, selected) },
                                 onClose = { vm.handleBack() },
                             )

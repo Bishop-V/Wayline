@@ -54,3 +54,24 @@ final class TripsTests: XCTestCase {
         XCTAssertEqual("Continue", stepInstruction(direction: nil, street: ""))
     }
 }
+
+final class PlaceMediaTests: XCTestCase {
+    private func place(_ id: String, osmId: String? = nil) -> Place {
+        Place(id: id, name: "Cafe", point: LonLat(1, 2), kind: "cafe", osmId: osmId)
+    }
+
+    func testServerIdsComeFromTheOpenStreetMapObject() {
+        XCTAssertEqual("osm:node:7", serverPlaceId(place("osm:node:7")))
+        XCTAssertEqual("osm:way:45", serverPlaceId(place("map:x", osmId: "way/45")))
+        XCTAssertNil(serverPlaceId(place("map:x")))
+        XCTAssertNil(serverPlaceId(place("map:x", osmId: "area/1")))
+    }
+
+    func testServiceKindsFollowTheWebOrder() {
+        XCTAssertEqual(.rail, ServiceKind.of(mode: "REGIONAL_RAIL"))
+        XCTAssertEqual(.lightRail, ServiceKind.of(mode: "TRAM"))
+        XCTAssertEqual(.bus, ServiceKind.of(mode: "COACH"))
+        XCTAssertEqual(.other, ServiceKind.of(mode: "SOMETHING"))
+        XCTAssertEqual(ServiceKind.allCases.first, .rail)
+    }
+}
