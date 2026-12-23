@@ -151,3 +151,19 @@ test('two devices converge after editing offline, and the server sees only ciphe
   assert.equal(laptop.state.lists[0].name, 'Best');
   for (const data of shared.seen) assert.ok(!Buffer.from(data, 'base64url').toString('latin1').includes('Place'));
 });
+
+test('a new device that signs in takes the account’s lists and adds what only it has', async () => {
+  const shared = fakeServer();
+  const laptop = device(shared);
+  laptop.state = lists.editList(lists.togglePlace(laptop.state, 'favourites', place(1), 2000), 'favourites', { name: 'Best' });
+  await laptop.run();
+  const phone = device(shared);
+  // The phone saved a place before signing in.
+  phone.state = lists.togglePlace(start(), 'want-to-go', place(9), 2500);
+  await phone.run();
+  await laptop.run();
+  assert.equal(phone.state.lists[0].name, 'Best');
+  assert.deepEqual(names(phone.state), ['Place 1']);
+  assert.deepEqual(names(laptop.state, 'want-to-go'), ['Place 9']);
+  assert.deepEqual(laptop.state, phone.state);
+});

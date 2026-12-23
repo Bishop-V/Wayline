@@ -188,6 +188,9 @@ export function createListSync(host: ListSyncHost) {
       since = page.latest;
       if (!page.more) break;
     }
+    // The first sync for this account on this device: where the server already has an item, its copy wins, so a
+    // new device's untouched starter lists don't undo changes made elsewhere. Items only here are sent.
+    if (!saved) for (const key of remote.keys()) if (local.has(key)) known.set(key, JSON.stringify(local.get(key)));
     const { next, push } = mergeRecords(local, known, remote);
     const before = JSON.stringify(host.current());
     const merged = listsFromRecords(next);
