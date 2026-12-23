@@ -323,8 +323,7 @@ struct WaylineMap: UIViewRepresentable {
                 }
                 lastGuidanceCamera = (active.progress.snapped, active.progress.bearing, active.overview, active.trip, map.insets)
                 if active.overview, let bounds = active.trip.bounds {
-                    let camera = view.cameraThatFitsCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets)
-                    view.setCamera(camera, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                    view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true, completionHandler: nil)
                 } else {
                     let coordinate = CLLocationCoordinate2D(latitude: active.progress.snapped.lat, longitude: active.progress.snapped.lon)
                     let camera = MLNMapCamera(
@@ -342,8 +341,7 @@ struct WaylineMap: UIViewRepresentable {
             if let bounds = map.journeys.indices.contains(map.selectedJourney) ? map.journeys[map.selectedJourney].bounds : nil {
                 if let framed = framedRoute, framed.journeys == map.journeys, framed.selected == map.selectedJourney, framed.insets == map.insets { return }
                 framedRoute = (map.journeys, map.selectedJourney, map.insets)
-                let camera = view.cameraThatFitsCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets)
-                view.setCamera(camera, withDuration: 0.6, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+                view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true, completionHandler: nil)
                 return
             }
             framedRoute = nil
