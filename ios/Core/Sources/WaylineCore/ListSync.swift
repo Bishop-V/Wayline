@@ -12,6 +12,8 @@ public struct SyncChange: Codable, Equatable, Sendable {
     public var seq: Int64
     public var data: String?
 
+    private enum CodingKeys: String, CodingKey { case item, seq, data }
+
     public init(item: String, seq: Int64 = 0, data: String?) {
         self.item = item
         self.seq = seq
