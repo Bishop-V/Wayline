@@ -2043,6 +2043,387 @@
         }
       }
     },
+    "/api/wayline/v1/transit/departures": {
+      "get": {
+        "tags": [
+          "transit"
+        ],
+        "summary": "Get one departure board for a station",
+        "description": "Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a\nstation with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.",
+        "operationId": "get_board",
+        "parameters": [
+          {
+            "name": "stop",
+            "in": "query",
+            "description": "Feed stop IDs, each in its own `stop` parameter",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "Latitude to look around when no `stop` is given, with `lon`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "Longitude to look around when no `stop` is given, with `lat`",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "radius",
+            "in": "query",
+            "description": "Metres around the position (1–500, 100 when not given)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only this kind of service",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TransitMode"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Minimum number of departures from each stop (1–100)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "description": "Window ahead in seconds (60–86400)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Departure board with grouped lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeparturesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such stop",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The transit planner didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/transit/stops/{id}": {
+      "get": {
+        "tags": [
+          "transit"
+        ],
+        "summary": "Get a transit stop",
+        "description": "Returns stop metadata and the lines serving the stop grouped by kind of service.",
+        "operationId": "get_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Feed stop ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stop details and grouped lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransitStopResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such stop",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The transit planner didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/transit/stops/{id}/departures": {
+      "get": {
+        "tags": [
+          "transit"
+        ],
+        "summary": "Get upcoming departures for a stop",
+        "description": "Returns upcoming departures and lines grouped by kind of service on the server.",
+        "operationId": "get_departures",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Feed stop ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Minimum number of departures (1–100)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "description": "Window ahead in seconds (60–86400)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Departure board with grouped lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeparturesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such stop",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The transit planner didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/transit/trips/{id}": {
+      "get": {
+        "tags": [
+          "transit"
+        ],
+        "summary": "Get details for a single transit trip",
+        "description": "Returns the trip's legs, intermediate stops, times and time zones.",
+        "operationId": "get_trip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Feed trip ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trip details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransitTripResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The transit planner didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/trips": {
+      "post": {
+        "tags": [
+          "transit"
+        ],
+        "summary": "Plan transit trips",
+        "description": "Plans transit trips with Leave now, Depart at or Arrive by, returning Wayline's trip model,\nwhich source answered (`local` or `transitous`), and per-stop time zones.",
+        "operationId": "plan_trips",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Planned transit trips",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid trip request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Transitous daily, hourly or concurrency limit reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The transit planner didn't answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/weather": {
       "get": {
         "tags": [
@@ -2581,6 +2962,239 @@
               "null"
             ],
             "description": "The current password, required for accounts that have a password."
+          }
+        }
+      },
+      "Departure": {
+        "type": "object",
+        "description": "One upcoming departure from a stop.",
+        "required": [
+          "kind",
+          "mode",
+          "route_short_name",
+          "line_name",
+          "headsign",
+          "real_time",
+          "stop_name",
+          "departure"
+        ],
+        "properties": {
+          "agency_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Agency name, when available."
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "Whether this stop call is cancelled."
+          },
+          "colors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitLineColors",
+                "description": "Contrast-checked badge colours, when available."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "departure": {
+            "type": "string",
+            "description": "Departure time in RFC 3339 format with offset."
+          },
+          "direction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Direction ID from the feed."
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name from the feed when there is no short name."
+          },
+          "headsign": {
+            "type": "string",
+            "description": "Destination sign displayed on the vehicle."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransitMode",
+            "description": "Normalised kind of service."
+          },
+          "line_name": {
+            "type": "string",
+            "description": "Resolved line name for display."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Mode reported by the planner."
+          },
+          "platform": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeparturePlatform",
+                "description": "Platform or track information, when available."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "real_time": {
+            "type": "boolean",
+            "description": "Whether this departure includes live estimates."
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Route ID from the feed."
+          },
+          "route_long_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full line name from the feed."
+          },
+          "route_short_name": {
+            "type": "string",
+            "description": "Short line name from the feed."
+          },
+          "route_type": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "GTFS `route_type`, basic or extended."
+          },
+          "scheduled_departure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Timetabled departure time in RFC 3339 format with offset."
+          },
+          "stop_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rider-facing stop code."
+          },
+          "stop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stop ID for this departure."
+          },
+          "stop_name": {
+            "type": "string",
+            "description": "Stop name."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone for this departure stop, when known."
+          },
+          "trip_cancelled": {
+            "type": "boolean",
+            "description": "Whether the entire trip is cancelled."
+          },
+          "trip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed trip ID, when available."
+          }
+        }
+      },
+      "DeparturePlatform": {
+        "type": "object",
+        "description": "Formatted platform information for a departure.",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "changed_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Previous timetabled platform when live data changed it."
+          },
+          "label": {
+            "type": "string",
+            "description": "Display label such as `Platform 3` or `Bay A`."
+          }
+        }
+      },
+      "DeparturesResponse": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/transit/stops/{id}/departures` and\n`GET /api/wayline/v1/transit/departures`.",
+        "required": [
+          "source",
+          "providers",
+          "stop_ids",
+          "has_real_time",
+          "line_groups",
+          "departures"
+        ],
+        "properties": {
+          "departures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Departure"
+            },
+            "description": "Upcoming departures, sorted by departure time."
+          },
+          "has_real_time": {
+            "type": "boolean",
+            "description": "True if at least one departure carries live estimates."
+          },
+          "line_groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransitLineGroup"
+            },
+            "description": "Lines serving this stop, grouped by kind of service."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Data sources and engines to credit."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The Wayline server that answered."
+          },
+          "stop_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The stop IDs asked for. Empty for a board around a position."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone for the stop, when known."
           }
         }
       },
@@ -4341,6 +4955,720 @@
           "walk"
         ]
       },
+      "TransitLine": {
+        "type": "object",
+        "description": "One transit line serving a stop.",
+        "required": [
+          "key",
+          "name"
+        ],
+        "properties": {
+          "agency_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Agency name, when provided by the feed."
+          },
+          "colors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitLineColors",
+                "description": "Contrast-checked badge colours, when the feed sets a route colour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": "string",
+            "description": "Stable deduplication key combining agency and route id/name."
+          },
+          "long_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full line name, when provided by the feed."
+          },
+          "name": {
+            "type": "string",
+            "description": "Short line name for display."
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed route ID, when available."
+          }
+        }
+      },
+      "TransitLineColors": {
+        "type": "object",
+        "description": "Contrast-checked badge colours for a transit line.",
+        "required": [
+          "background",
+          "text"
+        ],
+        "properties": {
+          "background": {
+            "type": "string",
+            "description": "Background colour as `#rrggbb`."
+          },
+          "text": {
+            "type": "string",
+            "description": "Foreground text colour as `#rrggbb`, meeting WCAG AA (4.5:1) contrast."
+          }
+        }
+      },
+      "TransitLineGroup": {
+        "type": "object",
+        "description": "A group of lines sharing the same kind of service at a stop.",
+        "required": [
+          "kind",
+          "label",
+          "tab_label",
+          "icon",
+          "lines"
+        ],
+        "properties": {
+          "icon": {
+            "type": "string",
+            "description": "Lucide icon name."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransitMode",
+            "description": "Kind of service."
+          },
+          "label": {
+            "type": "string",
+            "description": "Heading label for the group (for example `Trains`, `Buses`)."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransitLine"
+            },
+            "description": "Lines in this group, sorted naturally by name."
+          },
+          "tab_label": {
+            "type": "string",
+            "description": "Short label for tabs (for example `Train`, `Bus`)."
+          }
+        }
+      },
+      "TransitMode": {
+        "type": "string",
+        "description": "The kind of transit service, in the order station pages list them.",
+        "enum": [
+          "rail",
+          "metro",
+          "light-rail",
+          "bus",
+          "ferry",
+          "cable",
+          "air",
+          "other"
+        ]
+      },
+      "TransitSource": {
+        "type": "string",
+        "description": "Which transit planner answered a trip request.",
+        "enum": [
+          "local",
+          "transitous"
+        ]
+      },
+      "TransitStopResponse": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/transit/stops/{id}`.",
+        "required": [
+          "source",
+          "providers",
+          "id",
+          "line_groups"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The requested stop ID."
+          },
+          "line_groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransitLineGroup"
+            },
+            "description": "Lines serving this stop, grouped by kind of service."
+          },
+          "location": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Stop position as `[longitude, latitude]`, when known."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stop name, when known."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Data sources and engines to credit."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The Wayline server that answered."
+          },
+          "stop_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rider-facing stop code, when known."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone for the stop, when known."
+          }
+        }
+      },
+      "TransitTiming": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Leave as soon as possible.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "now"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Depart at or after `time` (RFC 3339).",
+            "required": [
+              "time",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "depart"
+                ]
+              },
+              "time": {
+                "type": "string",
+                "description": "Departure time in RFC 3339 format."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Arrive by `time` (RFC 3339).",
+            "required": [
+              "time",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "arrive"
+                ]
+              },
+              "time": {
+                "type": "string",
+                "description": "Arrival time in RFC 3339 format."
+              }
+            }
+          }
+        ],
+        "description": "When a transit trip should start or arrive."
+      },
+      "TransitTripResponse": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/transit/trips/{id}`.",
+        "required": [
+          "source",
+          "providers",
+          "trip_id",
+          "duration_s",
+          "start_time",
+          "end_time",
+          "legs"
+        ],
+        "properties": {
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Total duration in seconds."
+          },
+          "end_time": {
+            "type": "string",
+            "description": "End time in RFC 3339 format with offset."
+          },
+          "end_time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone of the last stop, when known."
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripLeg"
+            },
+            "description": "Legs making up the trip."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Data sources and engines to credit."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The Wayline server that answered."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Start time in RFC 3339 format with offset."
+          },
+          "start_time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone of the first stop, when known."
+          },
+          "trip_id": {
+            "type": "string",
+            "description": "The requested trip ID."
+          }
+        }
+      },
+      "Trip": {
+        "type": "object",
+        "description": "One complete transit trip from origin to destination.",
+        "required": [
+          "duration_s",
+          "start_time",
+          "end_time",
+          "transfers",
+          "legs"
+        ],
+        "properties": {
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Total duration in seconds."
+          },
+          "end_time": {
+            "type": "string",
+            "description": "End time in RFC 3339 format with offset."
+          },
+          "end_time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone of the arrival point, when known."
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripLeg"
+            },
+            "description": "Ordered legs making up the trip."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Start time in RFC 3339 format with offset."
+          },
+          "start_time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone of the departure point, when known."
+          },
+          "transfers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of transfers between transit legs.",
+            "minimum": 0
+          }
+        }
+      },
+      "TripLeg": {
+        "type": "object",
+        "description": "One leg of a transit trip (walking, cycling or riding a single transit service).",
+        "required": [
+          "mode",
+          "duration_s",
+          "start_time",
+          "end_time",
+          "from",
+          "to",
+          "shape"
+        ],
+        "properties": {
+          "agency_fare_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transit agency fares URL."
+          },
+          "agency_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transit agency name."
+          },
+          "agency_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transit agency website URL."
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "Whether this leg is cancelled."
+          },
+          "colors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitLineColors",
+                "description": "Line background and text colours with readable contrast."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distance_m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Distance of the leg in metres, when reported."
+          },
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Duration of the leg in seconds."
+          },
+          "end_time": {
+            "type": "string",
+            "description": "End time in RFC 3339 format with offset."
+          },
+          "from": {
+            "$ref": "#/components/schemas/TripStop",
+            "description": "Where the leg starts."
+          },
+          "headsign": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Destination sign displayed on the vehicle."
+          },
+          "intermediate_stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripStop"
+            },
+            "description": "Intermediate stops between `from` and `to`."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitMode",
+                "description": "Normalised kind of transit service for transit legs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "line_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The line's name for people: its short name, else its display or long name."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Mode reported by the transit planner (for example `WALK`, `BUS`, `TRAM`, `RAIL`)."
+          },
+          "real_time": {
+            "type": "boolean",
+            "description": "Whether live timing data was used for this leg."
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Route ID from the feed, when available."
+          },
+          "route_long_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full line name, when provided by the feed."
+          },
+          "route_short_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short line name, such as `201` or `RE1`."
+          },
+          "shape": {
+            "type": "string",
+            "description": "Leg path as an encoded polyline with precision 6."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Start time in RFC 3339 format with offset."
+          },
+          "to": {
+            "$ref": "#/components/schemas/TripStop",
+            "description": "Where the leg ends."
+          },
+          "trip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trip ID from the feed, when available."
+          }
+        }
+      },
+      "TripPreference": {
+        "type": "string",
+        "description": "How transit itineraries are ordered or constrained.",
+        "enum": [
+          "recommended",
+          "transfers",
+          "walking",
+          "accessible"
+        ]
+      },
+      "TripRequest": {
+        "type": "object",
+        "description": "The body of `POST /api/wayline/v1/trips`.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Starting position as `[longitude, latitude]`."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Maximum number of trips to return (1 to 12, default 6).",
+            "minimum": 0
+          },
+          "max_transfers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Maximum number of transfers allowed, when set.",
+            "minimum": 0
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Transit modes to allow (for example `BUS`, `TRAM`, `RAIL`, `SUBWAY`, `FERRY`, `TRANSIT`).\nEmpty defaults to `TRANSIT`."
+          },
+          "preference": {
+            "$ref": "#/components/schemas/TripPreference",
+            "description": "Ordering or accessibility preference."
+          },
+          "timing": {
+            "$ref": "#/components/schemas/TransitTiming",
+            "description": "Leave now, depart at, or arrive by. Defaults to `now`."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Destination position as `[longitude, latitude]`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TripStop": {
+        "type": "object",
+        "description": "A stop or endpoint within a trip leg.",
+        "required": [
+          "name",
+          "location"
+        ],
+        "properties": {
+          "arrival": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Arrival time in RFC 3339 format with offset."
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "Whether the stop call is cancelled."
+          },
+          "departure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Departure time in RFC 3339 format with offset."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Feed stop ID, when available."
+          },
+          "location": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Position as `[longitude, latitude]`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Stop name."
+          },
+          "scheduled_arrival": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Timetabled arrival time in RFC 3339 format with offset."
+          },
+          "scheduled_departure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Timetabled departure time in RFC 3339 format with offset."
+          },
+          "scheduled_track": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Timetabled platform/track."
+          },
+          "stop_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rider-facing stop code, when available."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone for this stop, when known."
+          },
+          "track": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Live or assigned platform/track."
+          }
+        }
+      },
+      "TripsResponse": {
+        "type": "object",
+        "description": "The answer to `POST /api/wayline/v1/trips`.",
+        "required": [
+          "source",
+          "answered_by",
+          "providers",
+          "trips"
+        ],
+        "properties": {
+          "answered_by": {
+            "$ref": "#/components/schemas/TransitSource",
+            "description": "Whether the trip came from the local MOTIS server or Transitous."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            },
+            "description": "Data sources and engines to credit."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The Wayline server that answered."
+          },
+          "trips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Trip"
+            },
+            "description": "Planned trips, ordered according to the request's timing and preference."
+          }
+        }
+      },
       "Weather": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/weather`: the forecast for the next hour near a place.\n\nThe position is rounded to a grid of 0.05 degrees (about 5 km) before the provider is asked,\nand the answer is for that grid point, so nearby places share one answer.",
@@ -4453,6 +5781,10 @@
     {
       "name": "accounts",
       "description": "Wayline accounts, sessions and OpenStreetMap linking"
+    },
+    {
+      "name": "transit",
+      "description": "Transit trip planning, stops, departure boards and trip details"
     }
   ]
 }

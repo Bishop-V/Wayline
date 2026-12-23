@@ -11,6 +11,7 @@ mod problem;
 mod routing;
 mod search;
 mod server;
+mod transit;
 
 pub use accounts::{
     Account, AccountOsm, AccountPicture, AccountState, AddReviewKeyRequest, ChangePasswordRequest,
@@ -36,4 +37,9 @@ pub use search::{
 pub use server::{
     Access, Coverage, CoverageType, FloorRange, Privacy, ServerDocument, ServerKind, Source,
     is_server_id,
+};
+pub use transit::{
+    Departure, DeparturePlatform, DeparturesResponse, TransitLine, TransitLineColors,
+    TransitLineGroup, TransitMode, TransitSource, TransitStopResponse, TransitTiming,
+    TransitTripResponse, Trip, TripLeg, TripPreference, TripRequest, TripStop, TripsResponse,
 };

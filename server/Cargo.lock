@@ -3702,6 +3702,26 @@ dependencies = [
  "wayline-places",
  "wayline-routing",
  "wayline-search",
+ "wayline-transit",
+]
+
+[[package]]
+name = "wayline-transit"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "chrono-tz",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "url",
+ "utoipa",
+ "wayline-kit",
+ "wayline-model",
 ]
 
 [[package]]
