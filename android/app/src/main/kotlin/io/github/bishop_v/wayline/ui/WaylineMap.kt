@@ -46,6 +46,8 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import io.github.bishop_v.wayline.core.SavedListRules
+import io.github.bishop_v.wayline.core.SavedPin
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -59,6 +61,8 @@ import org.maplibre.geojson.Point
 private const val ROUTE_SOURCE = "wayline-route"
 private const val RESULTS_SOURCE = "wayline-results"
 private const val RESULTS_LAYER = "wayline-results"
+private const val SAVED_SOURCE = "wayline-saved"
+private const val SAVED_LAYER = "wayline-saved"
 private const val PIN_SOURCE = "wayline-pin"
 private const val PIN_IMAGE = "wayline-pin"
 private const val PIN_LAYER = "wayline-pin"
@@ -121,6 +125,8 @@ fun WaylineMap(
     styleJson: String?,
     selected: Place?,
     searchResults: List<Place> = emptyList(),
+    /** Places on lists shown on the map, in their list's colour. */
+    savedPins: List<SavedPin> = emptyList(),
     journeys: List<Journey>,
     selectedJourney: Int,
     guidance: GuidanceState? = null,
@@ -203,7 +209,7 @@ fun WaylineMap(
                     routeTap(route)
                     return@addOnMapClickListener true
                 }
-                val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, *TAPPABLE_LABELS)
+                val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, SAVED_LAYER, *TAPPABLE_LABELS)
                     .firstNotNullOfOrNull { it.toPlace() }
                 if (hit != null) labelTap(hit)
                 hit != null
@@ -272,6 +278,24 @@ fun WaylineMap(
             }
         }
         layer.setProperties(PropertyFactory.iconSize(1f), PropertyFactory.iconOpacity(1f))
+    }
+
+    LaunchedEffect(style, savedPins, selected?.id) {
+        val source = style?.getSourceAs<GeoJsonSource>(SAVED_SOURCE) ?: return@LaunchedEffect
+        val features = savedPins
+            .filter { it.place.id != selected?.id }
+            .map { pin ->
+                Feature.fromGeometry(pin.place.point.toGeoPoint()).apply {
+                    addStringProperty("placeId", pin.place.id)
+                    addStringProperty("name", pin.place.name)
+                    addStringProperty("kind", pin.place.kind)
+                    pin.place.osmId?.let { addStringProperty("osm", it) }
+                    pin.place.address?.let { addStringProperty("address", it) }
+                    pin.place.area?.let { addStringProperty("area", it) }
+                    addStringProperty("color", pin.color)
+                }
+            }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
     LaunchedEffect(style, searchResults, selected?.id) {
@@ -397,6 +421,19 @@ private fun effectiveBounds(base: Bounds, extras: List<Bounds>): Bounds {
 }
 
 private fun Feature.toPlace(): Place? {
+    // A saved place keeps its own id and details, so it opens as it was saved.
+    if (hasProperty("placeId")) {
+        val point = geometry() as? Point ?: return null
+        return Place(
+            id = getStringProperty("placeId"),
+            name = getStringProperty("name"),
+            point = LonLat(point.longitude(), point.latitude()),
+            kind = getStringProperty("kind"),
+            osmId = if (hasProperty("osm")) getStringProperty("osm") else null,
+            address = if (hasProperty("address")) getStringProperty("address") else null,
+            area = if (hasProperty("area")) getStringProperty("area") else null,
+        )
+    }
     val name = (if (hasProperty("name:en")) getStringProperty("name:en") else null)
         ?: (if (hasProperty("name")) getStringProperty("name") else null)
         ?: return null
@@ -483,6 +520,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
     style.addImage(PARKING_HATCH_IMAGE, parkingHatchBitmap(context, dark))
     style.addImage(RESTROOM_IMAGE, restroomBitmap(context, dark))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
+    style.addSource(GeoJsonSource(SAVED_SOURCE))
     style.addSource(GeoJsonSource(RESULTS_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
     val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
@@ -504,6 +542,16 @@ private fun addWaylineLayers(context: Context, style: Style) {
     // Routes draw under the labels, so street names stay readable.
     val below = firstLabelLayer(style)
     for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    // Saved places show in their list's colour from the zoom where other place pins start, as on the web map, and
+    // below search results.
+    style.addLayer(
+        CircleLayer(SAVED_LAYER, SAVED_SOURCE).withProperties(
+            PropertyFactory.circleRadius(7f),
+            PropertyFactory.circleColor(Expression.get("color")),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeWidth(2f),
+        ).apply { minZoom = SavedListRules.PIN_MIN_ZOOM.toFloat() },
+    )
     // Search result pins draw above routes and below the selected place pin.
     style.addLayer(
         CircleLayer(RESULTS_LAYER, RESULTS_SOURCE).withProperties(

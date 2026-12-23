@@ -106,6 +106,8 @@ fun DraggableHomeSheet(
     onRetryNearby: () -> Unit,
     availableHeight: Dp,
     modifier: Modifier = Modifier,
+    /** The You tab's lists and recent places. */
+    youContent: @Composable () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val availablePx = with(density) { availableHeight.toPx().coerceAtLeast(1f) }
@@ -190,10 +192,7 @@ fun DraggableHomeSheet(
                     onSelectPlace = onSelectPlace,
                     onRetryNearby = onRetryNearby,
                 )
-                HomeTab.YOU -> EmptyTabContent(
-                    title = "You",
-                    body = "Saved lists and recent places will appear here.",
-                )
+                HomeTab.YOU -> youContent()
                 HomeTab.CONTRIBUTE -> EmptyTabContent(
                     title = "Contribute",
                     body = "Suggest place edits and add missing places to OpenStreetMap here.",

@@ -52,7 +52,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bishop_v.wayline.core.Format
+import io.github.bishop_v.wayline.core.HomeTab
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.SavedListRules
+import io.github.bishop_v.wayline.core.SheetDetent
+import io.github.bishop_v.wayline.core.recentPlaces
 import io.github.bishop_v.wayline.navigation.NavigationService
 import java.time.Instant
 import java.util.Locale
@@ -160,7 +164,12 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             region = vm.region,
             styleJson = vm.style(dark),
             selected = guidance?.destination ?: directions?.destination ?: selected,
-            searchResults = if (guidance == null && directions == null) filteredResults else emptyList(),
+            searchResults = when {
+                guidance != null || directions != null -> emptyList()
+                home.showsTabSheet && home.tab == HomeTab.YOU -> vm.openList?.let { SavedListRules.places(it) }.orEmpty()
+                else -> filteredResults
+            },
+            savedPins = if (guidance == null) SavedListRules.shownPins(vm.savedLists) else emptyList(),
             journeys = directions?.journeys.orEmpty(),
             selectedJourney = directions?.selected ?: 0,
             guidance = guidance,
@@ -375,8 +384,19 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 },
                                 onStart = { vm.startGuidance(selected) },
                                 onShare = { share(context, selected) },
+                                savedIn = vm.savedListNames(selected),
+                                onSave = vm::openSavePicker,
                                 onClose = { vm.handleBack() },
                             )
+                            if (vm.savePickerOpen) {
+                                SavePickerDialog(
+                                    place = selected,
+                                    lists = vm.savedLists,
+                                    onToggle = vm::toggleSaved,
+                                    onNewList = vm::newList,
+                                    onDismiss = vm::closeSavePicker,
+                                )
+                            }
                         }
                     }
                     home.hasSearchResults -> Surface(
@@ -422,6 +442,26 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                             },
                             onRetryNearby = { vm.loadNearbyPlaces(vm.cameraCenter(), force = true) },
                             availableHeight = (screenHeight - 110.dp).coerceAtLeast(240.dp),
+                            youContent = {
+                                YouTabContent(
+                                    lists = vm.savedLists,
+                                    openList = vm.openList,
+                                    recentPlaces = recentPlaces(vm.recentSearches),
+                                    expanded = home.detent != SheetDetent.SMALL,
+                                    onOpenList = { id ->
+                                        vm.openSavedList(id)
+                                        val places = id?.let { SavedListRules.listById(vm.savedLists, it) }?.let { SavedListRules.places(it) }.orEmpty()
+                                        placesBounds(places)?.let { bounds -> controller?.jumpTo(bounds) }
+                                    },
+                                    onNewList = vm::newList,
+                                    onSetShown = vm::setListShown,
+                                    onDeleteList = vm::deleteSavedList,
+                                    onRemovePlace = vm::removeSavedPlace,
+                                    onSelectPlace = { place -> focus.clearFocus(); vm.choose(place) },
+                                    onChooseRecent = { recent -> focus.clearFocus(); vm.chooseRecentSearch(recent) },
+                                    onClearRecents = vm::clearRecentSearches,
+                                )
+                            },
                         )
                         HomeBottomBar(
                             selected = home.tab,
@@ -509,4 +549,16 @@ private fun share(context: android.content.Context, place: Place) {
     val text = listOfNotNull(place.name, place.address, link).joinToString("\n")
     val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     context.startActivity(Intent.createChooser(intent, "Share place"))
+}
+
+/** The area that holds these places, with a little room round a single one. */
+private fun placesBounds(places: List<io.github.bishop_v.wayline.core.Place>): io.github.bishop_v.wayline.core.Bounds? {
+    if (places.isEmpty()) return null
+    val pad = 0.005
+    return io.github.bishop_v.wayline.core.Bounds(
+        west = places.minOf { it.point.lon } - pad,
+        south = places.minOf { it.point.lat } - pad,
+        east = places.maxOf { it.point.lon } + pad,
+        north = places.maxOf { it.point.lat } + pad,
+    )
 }

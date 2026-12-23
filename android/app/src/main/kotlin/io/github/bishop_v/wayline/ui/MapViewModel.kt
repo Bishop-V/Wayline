@@ -27,6 +27,8 @@ import io.github.bishop_v.wayline.core.PmTilesEstimate
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
 import io.github.bishop_v.wayline.core.RecentSearch
+import io.github.bishop_v.wayline.core.SavedListRules
+import io.github.bishop_v.wayline.core.SavedLists
 import io.github.bishop_v.wayline.core.RecentSearches
 import io.github.bishop_v.wayline.core.SearchAreaPrompt
 import io.github.bishop_v.wayline.core.SearchFilter
@@ -185,6 +187,47 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         get() = if (mediaPlaceId == selected?.id) reviewsState else null
     val reviewsError: String?
         get() = if (mediaPlaceId == selected?.id) reviewsErrorState else null
+
+    private val savedListStore = SavedListStore(application)
+    /** The person's saved lists, kept on this device only. */
+    var savedLists by mutableStateOf(savedListStore.load())
+        private set
+    /** The list open in the You tab, whose places the map shows. */
+    var openListId by mutableStateOf<String?>(null)
+        private set
+    val openList get() = openListId?.let { SavedListRules.listById(savedLists, it) }
+    /** Whether the Save picker is open for the selected place. */
+    var savePickerOpen by mutableStateOf(false)
+        private set
+
+    private fun changeLists(next: SavedLists) {
+        savedLists = next
+        savedListStore.save(next)
+    }
+
+    fun openSavePicker() { savePickerOpen = selected != null }
+    fun closeSavePicker() { savePickerOpen = false }
+
+    fun toggleSaved(listId: String) {
+        val place = selected ?: return
+        changeLists(SavedListRules.togglePlace(savedLists, listId, place))
+    }
+
+    /** Makes a new list, and saves the selected place on it when the Save picker is open. */
+    fun newList(name: String) {
+        val (next, list) = SavedListRules.createList(savedLists, name) ?: return
+        val place = selected
+        changeLists(if (savePickerOpen && place != null) SavedListRules.togglePlace(next, list.id, place) else next)
+    }
+
+    fun openSavedList(id: String?) { openListId = id }
+    fun setListShown(id: String, shown: Boolean) = changeLists(SavedListRules.setShown(savedLists, id, shown))
+    fun deleteSavedList(id: String) {
+        changeLists(SavedListRules.deleteList(savedLists, id))
+        if (openListId == id && SavedListRules.listById(savedLists, id) == null) openListId = null
+    }
+    fun removeSavedPlace(listId: String, place: Place) = changeLists(SavedListRules.removePlace(savedLists, listId, place))
+    fun savedListNames(place: Place) = SavedListRules.listsWith(savedLists, place).map { it.name }
 
     private val recentSearchStore = RecentSearchStore(application)
     var recentSearches by mutableStateOf(recentSearchStore.load())
