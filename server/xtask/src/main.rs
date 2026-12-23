@@ -10,6 +10,8 @@
 //! - `release-notes <version>`: checks a tag's version and prints its changelog section.
 //! - `bench [--places N]`: times search, places in view and place pages on made-up data; see
 //!   docs/backend/benchmarks.md.
+//! - `compare search`: asks the server's search and the web app's own ranking the same things and
+//!   prints where they put a different place first. Needs Node and `npm ci`.
 //!
 //! The other commands in docs/backend/agent-workflow.md arrive with the steps that need them.
 
@@ -24,8 +26,9 @@ mod generate;
 mod release;
 
 use std::{
+    io::Write as _,
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::{Command, ExitCode, Stdio},
 };
 
 fn main() -> ExitCode {
@@ -42,9 +45,10 @@ fn main() -> ExitCode {
         Some("release") => release::prepare(&workspace_root(), rest),
         Some("release-notes") => release::notes(&workspace_root(), rest),
         Some("bench") => bench(rest),
+        Some("compare") => compare(rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>|release <version>|release-notes <version>|bench [--places N]>"
+                "usage: cargo xtask <check|boundaries|spec|new-module <name>|new-endpoint <module> <method> <path>|release <version>|release-notes <version>|bench [--places N]|compare search>"
             );
             return ExitCode::from(2);
         }
@@ -80,6 +84,51 @@ fn bench(rest: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("the benchmark failed ({status})"))
+    }
+}
+
+/// Compares a new endpoint with the path it replaces.
+fn compare(rest: &[String]) -> Result<(), String> {
+    if rest != ["search"] {
+        return Err("only `compare search` exists so far".to_owned());
+    }
+    let root = workspace_root();
+    let server = Command::new(cargo())
+        .current_dir(&root)
+        .args([
+            "run",
+            "--quiet",
+            "--locked",
+            "-p",
+            "wayline-build",
+            "--example",
+            "compare_search",
+        ])
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| format!("can't run cargo: {error}"))?;
+    if !server.status.success() {
+        return Err("asking the server's search failed".to_owned());
+    }
+    let mut web = Command::new("node")
+        .current_dir(root.parent().unwrap_or(&root))
+        .arg("scripts/compare-search.mjs")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("can't run node: {error}"))?;
+    // Dropped after writing, which tells the script that this was all.
+    web.stdin
+        .take()
+        .ok_or("the script has no input")?
+        .write_all(&server.stdout)
+        .map_err(|error| format!("handing the server's answers over: {error}"))?;
+    let status = web
+        .wait()
+        .map_err(|error| format!("waiting for the script: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("asking the web app's ranking failed (is `npm ci` done?)".to_owned())
     }
 }
 

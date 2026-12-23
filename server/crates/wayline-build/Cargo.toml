@@ -33,7 +33,10 @@ wayline-places.workspace = true
 wayline-search.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 tokio.workspace = true
+tower.workspace = true
+wayline-kit.workspace = true
 
 [lints]
 workspace = true

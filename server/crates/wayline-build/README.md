@@ -128,7 +128,7 @@ For this the stage keeps a record of 24 bytes for each numbered house, and each 
 The `search-index` stage writes the index that [wayline-search](../wayline-search/README.md) defines and reads. Each place, area and address carries the names of the areas it's in, found with the same outline test as the place store. An area and a place with the same Wikidata item, such as a city's boundary and its town node, are one thing to someone searching, so only the area is kept; the log counts the places left out. Importance, which raises a result above others that match as well:
 
 - **Areas:** from 0.4 to 0.9 by level, the largest highest, and 0.1 more with a Wikidata item.
-- **Places:** 0.1 for most, up to 0.9 for a country node, 0.6 for a city and less for towns and villages; up to 0.2 more for size, about 0.1 for a square kilometre; and 0.1 more with a Wikidata item.
+- **Places:** 0.1 for most, 0.05 for stops and car parks, which are often named after what they serve, up to 0.9 for a country node, 0.6 for a city and less for towns and villages; up to 0.2 more for size, about 0.1 for a square kilometre; and 0.1 more with a Wikidata item.
 - **Addresses:** none.
 
 The folder is written as `search.part` and swapped into place when finished.

@@ -5,6 +5,8 @@
 
 #![allow(dead_code, unreachable_pub)]
 
+pub mod cities;
+
 use std::path::Path;
 
 /// One object to write.
@@ -13,50 +15,52 @@ pub enum Object {
         id: i64,
         lon: f64,
         lat: f64,
-        tags: Vec<(&'static str, &'static str)>,
+        tags: Vec<(String, String)>,
     },
     Way {
         id: i64,
         refs: Vec<i64>,
-        tags: Vec<(&'static str, &'static str)>,
+        tags: Vec<(String, String)>,
     },
     Relation {
         id: i64,
         members: Vec<(i64, &'static str)>,
-        tags: Vec<(&'static str, &'static str)>,
+        tags: Vec<(String, String)>,
     },
 }
 
 /// A node.
-pub fn node(id: i64, lon: f64, lat: f64, tags: &[(&'static str, &'static str)]) -> Object {
+pub fn node(id: i64, lon: f64, lat: f64, tags: &[(&str, &str)]) -> Object {
     Object::Node {
         id,
         lon,
         lat,
-        tags: tags.to_vec(),
+        tags: owned(tags),
     }
 }
 
 /// A way through the given nodes.
-pub fn way(id: i64, refs: &[i64], tags: &[(&'static str, &'static str)]) -> Object {
+pub fn way(id: i64, refs: &[i64], tags: &[(&str, &str)]) -> Object {
     Object::Way {
         id,
         refs: refs.to_vec(),
-        tags: tags.to_vec(),
+        tags: owned(tags),
     }
 }
 
 /// A relation whose members are ways, each with a role.
-pub fn relation(
-    id: i64,
-    members: &[(i64, &'static str)],
-    tags: &[(&'static str, &'static str)],
-) -> Object {
+pub fn relation(id: i64, members: &[(i64, &'static str)], tags: &[(&str, &str)]) -> Object {
     Object::Relation {
         id,
         members: members.to_vec(),
-        tags: tags.to_vec(),
+        tags: owned(tags),
     }
+}
+
+fn owned(tags: &[(&str, &str)]) -> Vec<(String, String)> {
+    tags.iter()
+        .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+        .collect()
 }
 
 /// 16 December 2025, in seconds: every object's timestamp.
@@ -137,7 +141,11 @@ pub fn write(path: &Path, objects: &[Object]) {
     std::fs::write(path, file).expect("writing the test extract");
 }
 
-fn tag_fields(message: &mut Vec<u8>, tags: &[(&str, &str)], index: &mut impl FnMut(&str) -> u64) {
+fn tag_fields(
+    message: &mut Vec<u8>,
+    tags: &[(String, String)],
+    index: &mut impl FnMut(&str) -> u64,
+) {
     let keys: Vec<u64> = tags.iter().map(|(key, _)| index(key)).collect();
     let values: Vec<u64> = tags.iter().map(|(_, value)| index(value)).collect();
     packed(message, 2, &keys);
