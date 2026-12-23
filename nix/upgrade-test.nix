@@ -51,11 +51,15 @@ in
       motis = pkgs.writeShellScript "motis" ''
         exec ${pkgs.python3}/bin/python3 -m http.server 8097 --bind 127.0.0.1 --directory ${motisAnswers}
       '';
+      # The last release's server, built from its tag, as hosts that are moving run it.
+      lastPackage = pkgs.callPackage "${lastRelease}/nix/package.nix" { };
       # What the host's configuration has whatever the version.
       common = {
         services.wayline = {
           enable = true;
-          inherit package webApp;
+          # Above the module's own default, below a plain setting.
+          package = lib.mkOverride 900 lastPackage;
+          inherit webApp;
           roles = [ "accounts" ];
           routing.enable = true;
           transit.enable = true;
@@ -70,6 +74,7 @@ in
       upgraded = {
         disabledModules = [ lastModule ];
         imports = [ module ];
+        services.wayline.package = package;
         services.wayline.roles = [
           "transit"
           "live"
