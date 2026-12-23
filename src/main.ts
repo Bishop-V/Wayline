@@ -83,6 +83,7 @@ import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
 import { formatDistance, renderCyclingElevation } from './route-presentation';
 import { createDirectionsPanel } from './directions-panel';
+import { createSearchPanel } from './search-panel';
 import { createRouteStops, maxDestinations } from './route-stops';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
@@ -159,7 +160,6 @@ const searchDropdown = byId('search-dropdown');
 const liveSearch = byId('live-search');
 const liveSearchMatches = byId('live-search-matches');
 const liveSearchCredit = byId('live-search-credit');
-const liveMatchLimit = 5;
 const weatherPanel = byId('area-weather');
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
@@ -170,7 +170,6 @@ const panelContent = byId('panel-content');
 const resultsScroll = byId('results-scroll');
 const resultsList = byId('place-list');
 const resultsBackToTop = byId<HTMLButtonElement>('results-back-to-top');
-const resultsPageSize = 12;
 const wideBrowsePane = matchMedia('(min-width: 1200px)');
 const sidebarFits = matchMedia('(min-width: 900px)');
 const searchDetailBack = byId<HTMLButtonElement>('search-detail-back');
@@ -273,14 +272,7 @@ let refreshOnMove = readLocal<boolean>('refresh-search-on-move', false) === true
 let browseLocation: { point: Point; name?: string; radius?: number } | undefined;
 let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
-let categoryViewport: ReturnType<MapView['browseViewport']> | undefined;
-let categoryOrigin: Point | undefined;
-let categoryFrame: symbol | undefined;
-let explorePins: Place[] = [];
 let routeAlongPins: Place[] = [];
-let rankedResults: Place[] = [];
-let resultsComplete = false;
-let scrollbarTimer: number | undefined;
 let mapView: MapView | undefined;
 const savedLists = savedListsView({
   read: () => ({ stored: readLocal<unknown>('saved-lists', null), legacy: readLocal<unknown>('saved', []) }),
@@ -420,15 +412,15 @@ searchDetailBack.addEventListener('click', () => {
 });
 resultsList.addEventListener('scroll', () => {
   if (hasSeparatePlacePane() && visiblePlaceDetail()) resultsScrollBeforeDetail = resultsList.scrollTop;
-  showResultsScrollbar();
-  updateResultsScroll(true);
+  searchPanel.showScrollbar();
+  searchPanel.updateScroll(true);
 }, { passive: true });
 resultsScroll.addEventListener('pointermove', (event) => {
   if (event.pointerType === 'touch' || !resultsList.contains(event.target as Node) || !hasFullResults()) return;
   const { left, right } = resultsList.getBoundingClientRect();
   const scrollbarStart = Math.min(left + resultsList.clientWidth, right - 8);
   resultsList.toggleAttribute('data-scrollbar-track', event.clientX >= scrollbarStart);
-  showResultsScrollbar();
+  searchPanel.showScrollbar();
 }, { passive: true });
 resultsScroll.addEventListener('pointerleave', () => {
   resultsList.removeAttribute('data-scrollbar-track');
@@ -438,7 +430,7 @@ resultsBackToTop.addEventListener('click', () => {
   resultsList.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 });
 if (typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(() => updateResultsScroll()).observe(resultsList);
+  new ResizeObserver(() => searchPanel.updateScroll()).observe(resultsList);
 }
 wideBrowsePane.addEventListener('change', ({ matches }) => {
   if (!matches && hasResultsBehindDetail()) {
@@ -452,7 +444,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? explorePins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : routeAlongPins;
+  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -516,7 +508,7 @@ function openDirectMatch(place: Place, query: string) {
   recentSearches = recentSearches.filter((item) => !('query' in item) || 'query:' + normalize(item.query) !== typed);
   submittedSearch = undefined;
   syncResultsMode();
-  displayPlaces('', []);
+  searchPanel.displayPlaces('', []);
   exploreStatus.textContent = '';
   searchInput.value = place.name;
   selectSearchResult(place);
@@ -919,7 +911,7 @@ function showDroppedPin(place: Place, fly: boolean) {
   if (view !== 'explore') switchView('explore', !isPanelCollapsed());
   selected = undefined;
   byId('place-detail').hidden = true;
-  syncBrowseSelection();
+  searchPanel.syncSelection();
   if (!hasFullResults() && !isPanelCollapsed()) closeSearchPanel();
   else syncSearchPanelToggle();
   droppedPin.show(place, fly);
@@ -1870,7 +1862,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
   cancelPlaceSelection();
   // Picking one of a list of results, from the list or its pin, leaves the map where it is and only moves the red
   // pin, as on Google Maps. The map pans just enough to show the pin if it is out of view, and never zooms.
-  const pickedResult = fly && view === 'explore' && hasFullResults() && explorePins.some((item) => samePlace(item, place));
+  const pickedResult = fly && view === 'explore' && hasFullResults() && searchPanel.pins.some((item) => samePlace(item, place));
   // A city or area picked from its name on the map takes the selected style at once, as on Google Maps, while its
   // boundary and details load.
   if (isNameOnly(place) && !area && place.source === 'map') mapView?.selectTitle(place);
@@ -1938,7 +1930,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     if (!isPanelCollapsed()) setPanelOpen(true);
     else syncSearchPanelToggle();
     syncSearchExtras();
-    syncBrowseSelection();
+    searchPanel.syncSelection();
     panelContent.scrollTop = 0;
     detail.scrollTop = 0;
     if (focusDetail && !resultsPanel.hidden && restoreFocus) detail.querySelector('h2')?.focus({ preventScroll: true });
@@ -2244,9 +2236,7 @@ function updateBrowse(active?: BrowseQuery) {
   activeBrowse = active;
   submittedSearch = undefined;
   setBrowseLocation();
-  categoryViewport = undefined;
-  categoryFrame = undefined;
-  categoryOrigin = undefined;
+  searchPanel.resetCategory();
   syncResultsMode();
   byId('browse-filter-bar').hidden = !active;
   browseType.replaceChildren(new Option('All types', ''), ...(active?.kind ? [new Option(kindLabel({ kind: active.kind }), active.kind)] : []));
@@ -2277,7 +2267,7 @@ function searchNearPlace(place: Place, search: BrowseQuery | string, radius?: nu
   syncResultsMode();
   syncSearchPanelToggle();
   (text ? searchInput : browseCategory).focus({ preventScroll: true });
-  void runExplore(false, true);
+  void searchPanel.run(false, true);
 }
 
 async function renderNearbySuggestions() {
@@ -2474,7 +2464,7 @@ function showRouteSuggestions(side: Endpoint) {
       if (!matches.some((item) => samePlace(item, place))) matches.push(place);
     }
     const suggestions = matches.slice(0, 8);
-    renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
+    searchPanel.renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
     routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
   };
   if (!query) {
@@ -2502,497 +2492,59 @@ function showRouteSuggestions(side: Endpoint) {
   }, 140);
 }
 
-function renderBrowseRows(places: Place[], append = false) {
-  const list = resultsList;
-  const now = new Date();
-  const rowOffset = append ? list.children.length : 0;
-  const active = document.activeElement;
-  const restoreId = active instanceof HTMLButtonElement && list.contains(active) ? active.dataset.placeId : undefined;
-  let restoreFocus: HTMLButtonElement | undefined;
-  const rows = places.map((place, index) => {
-    const card = element('li', 'browse-card');
-    const button = element('button', 'browse-place');
-    button.type = 'button';
-    button.dataset.placeId = place.id;
-    if (place.id === restoreId) restoreFocus = button;
-    const highlight = () => mapView?.highlightPlace?.(place);
-    const clearHighlight = () => mapView?.highlightPlace?.();
-    // Resting the pointer on a row also shows the place's card at its pin, as Google Maps does, without moving the map.
-    card.addEventListener('pointerenter', (event) => {
-      highlight();
-      if (event.pointerType !== 'touch') hoverPreview?.row(place, card, () => mapView?.pinAnchor?.(place));
-    });
-    card.addEventListener('pointerleave', () => {
-      clearHighlight();
-      hoverPreview?.leave(card);
-    });
-    button.addEventListener('focus', highlight);
-    button.addEventListener('blur', clearHighlight);
-    button.addEventListener('click', () => { clearHighlight(); hoverPreview?.hide(); selectSearchResult(place); });
-    card.addEventListener('click', (event) => {
-      if (event.target instanceof Element && !event.target.closest('button, a')) button.click();
-    });
-    const summary = element('span', 'browse-summary');
-    const metadata = element('span', 'browse-meta');
-    const nearby = categoryOrigin ? formatDistance(111_195 * Math.hypot(
-      (place.point[0] - categoryOrigin[0]) * Math.cos(categoryOrigin[1] * Math.PI / 180), place.point[1] - categoryOrigin[1],
-    )) : '';
-    const rating = element('span', 'browse-rating');
-    rating.hidden = true;
-    const availability = element('span', 'browse-meta');
-    availability.hidden = true;
-    const baseMetadata = [kindLabel(place), place.priceLevel && '$'.repeat(place.priceLevel), nearby];
-    setMetadataParts(metadata, baseMetadata);
-    summary.append(element('strong', '', place.name), rating, metadata, availability);
-    button.append(summary);
-    const actions = element('div', 'browse-actions');
-    actions.append(action('Directions', 'corner-up-right', () => directionsTo(place)));
-    card.append(button, actions);
-    void placeDetails(place).catch(() => place).then((record) => {
-      if (!card.isConnected) return;
-      setMetadataParts(metadata, [...baseMetadata, wheelchairBadge(record.wheelchair), record.address]);
-      const hours = record.openingHours?.trim();
-      if (hours) {
-        void browseHoursLabel(hours, record, rowOffset + index, now, clock24h).then((label) => {
-          if (!label || !card.isConnected) return;
-          if (availability.hasChildNodes()) availability.prepend(' · ');
-          availability.prepend(label);
-          availability.hidden = false;
-        });
-      }
-      const phone = record.phone ? phoneNumbers(record.phone).next().value?.number : undefined;
-      if (phone) availability.append(availability.hasChildNodes() ? ' · ' + phone : phone);
-      availability.hidden = !availability.hasChildNodes();
-      const url = websiteUrl(record.website);
-      if (url) {
-        const website = externalLink('Website', url.href);
-        website.prepend(icon('globe'));
-        actions.prepend(website);
-      }
-    });
-    void placeRating(place).then((summary) => {
-      if (!summary || !card.isConnected) return;
-      const { score, count } = summary;
-      rating.setAttribute('role', 'img');
-      rating.setAttribute('aria-label', `${score} out of 5 from ${count} ${count === 1 ? 'review' : 'reviews'}`);
-      const stars = element('span', 'browse-stars', '★★★★★');
-      const filled = element('span', 'browse-stars-fill', '★★★★★');
-      filled.style.width = `${Number(score) * 20}%`;
-      stars.append(filled);
-      rating.append(score, stars, `(${count.toLocaleString()})`);
-      rating.hidden = false;
-    });
-    return card;
-  });
-  if (append) list.append(...rows);
-  else list.replaceChildren(...rows);
-  restoreFocus?.focus({ preventScroll: true });
-  syncBrowseSelection();
-}
-
-function syncBrowseSelection() {
-  const open = !byId('place-detail').hidden;
-  for (const button of byId('place-list').querySelectorAll<HTMLButtonElement>('.browse-place')) {
-    if (open && button.dataset.placeId === selected?.id) button.setAttribute('aria-current', 'true');
-    else button.removeAttribute('aria-current');
-  }
-}
-
-function frameBrowseResults(places: Place[]) {
-  const renderer = mapView;
-  if (!renderer) return;
-  const frame = Symbol();
-  categoryFrame = frame;
-  const points = nearbySearchArea?.bounds
-    ?? places.slice(0, resultsPageSize).map(({ point }) => point).filter(onMap);
-  renderer.fitPoints(points, () => {
-    if (categoryFrame !== frame) return;
-    categoryFrame = undefined;
-    categoryViewport = renderer.browseViewport();
-  });
-}
-
-function showResultsScrollbar() {
-  if (!hasFullResults() || resultsList.scrollHeight <= resultsList.clientHeight) return;
-  resultsList.setAttribute('data-scrollbar', '');
-  window.clearTimeout(scrollbarTimer);
-  scrollbarTimer = window.setTimeout(() => resultsList.removeAttribute('data-scrollbar'), 1000);
-}
-
-function updateResultsEnd() {
-  if (resultsComplete && rankedResults.length && explorePins.length === rankedResults.length
-    && !resultsList.querySelector('.results-end')) {
-    const end = element('li', 'results-end', "You've reached the end of the list.");
-    if (rankedResults.some((place) => place.source === 'world')) {
-      const credit = element('small', 'results-credit');
-      credit.append('Places beyond this area from ', externalLink('Photon', 'https://photon.komoot.io/'), '.');
-      end.append(credit);
-    }
-    resultsList.append(end);
-  }
-}
-
-function updateResultsScroll(nearEnd = false) {
-  if (!hasFullResults() || !resultsList.clientHeight) return;
-  const viewport = resultsList.clientHeight;
-  const previousCount = explorePins.length;
-  let threshold = nearEnd ? 96 : 0;
-  while (explorePins.length < rankedResults.length && resultsList.scrollHeight - viewport - resultsList.scrollTop <= threshold) {
-    const next = rankedResults.slice(explorePins.length, explorePins.length + resultsPageSize);
-    explorePins = explorePins.concat(next);
-    renderBrowseRows(next, true);
-    threshold = 0;
-  }
-  if (explorePins.length !== previousCount) {
-    updateResultsEnd();
-    if (view === 'explore') syncResultPins();
-  }
-  const scrollable = resultsList.scrollHeight > viewport;
-  resultsList.tabIndex = scrollable ? 0 : -1;
-  if (!scrollable) {
-    resultsList.removeAttribute('data-scrollbar');
-    resultsList.removeAttribute('data-scrollbar-track');
-  }
-  resultsBackToTop.hidden = !scrollable || resultsList.scrollTop < Math.max(240, viewport * 0.8);
-}
-
-function displayBrowseResults(places: Place[], complete = true, preservePages = false) {
-  byId(submittedSearch ? 'search-result-count' : 'browse-count').textContent = `${places.length} ${places.length === 1 ? 'place' : 'places'}`;
-  rankedResults = places;
-  resultsComplete = complete;
-  explorePins = places.slice(0, preservePages ? Math.max(resultsPageSize, explorePins.length) : resultsPageSize);
-  if (!preservePages) resultsList.scrollTop = 0;
-  renderBrowseRows(explorePins);
-  updateResultsEnd();
-  updateResultsScroll();
-  if (view === 'explore') syncResultPins();
-}
-function displayPlaces(heading: string, result: Place[]) {
-  const title = byId('place-heading');
-  title.textContent = heading;
-  title.hidden = !heading;
-  explorePins = searchInput.value.trim() ? result : [];
-  rankedResults = [];
-  resultsComplete = false;
-  resultsBackToTop.hidden = true;
-  resultsList.removeAttribute('tabindex');
-  renderRows(resultsList, result, selectSearchResult);
-  if (view === 'explore') syncResultPins();
-}
-
-function renderSuggestions(list: HTMLElement, places: Place[], choose: (place: Place) => void, origin: Point) {
-  const counts = new Map<string, number>();
-  for (const place of places) {
-    const key = normalize(place.name);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const isDuplicate = (place: Place) => (counts.get(normalize(place.name)) ?? 0) > 1;
-  renderRows(list, places, choose, (place) =>
-    suggestionSubtitle(place, origin, { disambiguate: isDuplicate(place) }));
-  const buttons = [...list.querySelectorAll<HTMLButtonElement>('.result-row')];
-  places.forEach((place, index) => {
-    const button = buttons[index];
-    if (!button || place.kind === 'Coordinates') return;
-    // The street needs the place's own tags, which outside the catalog means a live OpenStreetMap request,
-    // so only fetch it for names that repeat in the list. The area comes from local data.
-    const needsStreet = isDuplicate(place) && !(place.address || place.street);
-    const needsArea = !place.area;
-    if (!needsStreet && !needsArea) return;
-    void Promise.all([
-      needsArea ? areaAt(place.point).catch(() => undefined) : Promise.resolve(undefined),
-      needsStreet ? placeDetails(place).catch(() => undefined) : Promise.resolve(undefined),
-    ]).then(([area, detail]) => {
-      if (!button.isConnected) return;
-      const next = suggestionSubtitle(place, origin, {
-        address: detail?.address,
-        area: area?.properties.place.name ?? detail?.area,
-        disambiguate: isDuplicate(place),
-      });
-      const label = button.querySelector('.result-label');
-      if (!label) return;
-      let small = label.querySelector('small');
-      if (next) {
-        if (!small) { small = element('small'); label.append(small); }
-        small.textContent = next;
-      }
-    });
-  });
-}
-
-function displayLiveMatches(result: Place[]) {
-  renderSuggestions(liveSearchMatches, result, selectSearchResult, biasPoint());
-  liveSearchCredit.hidden = !result.some((place) => place.source === 'world');
-  syncSearchExtras();
-}
-async function loadSearchSuggestions(query: string) {
-  const controller = new AbortController();
-  currentSearch = controller;
-  const coordinates = parseCoordinates(query);
-  const bias = biasPoint();
-  const server = coordinates ? undefined : await worldSuggestions(query, bias, liveMatchLimit, controller.signal);
-  if (controller.signal.aborted) return;
-  const result = coordinates ? (onMap(coordinates.point) ? [coordinates] : [])
-    : server?.length ? server : await searchPlaces(query, bias, [], liveMatchLimit).catch(() => []);
-  if (controller.signal.aborted || !draftingSearch) return;
-  displayLiveMatches(result);
-  // Then look beyond the region's own index, once typing pauses, unless a place nearby already has exactly that name.
-  if (coordinates || query.length < 3 || directMatch(query, bias, result)) return;
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  if (controller.signal.aborted) return;
-  const world = await placesWorldwide(query, bias);
-  if (!world.length || controller.signal.aborted || !draftingSearch) return;
-  const merged = await searchPlaces(query, bias, [...result, ...world], liveMatchLimit).catch(() => result);
-  if (!controller.signal.aborted && draftingSearch) displayLiveMatches(merged);
-}
-/** How far beyond an empty view the nearest matches may be; past the area the data covers, the nearest known ones can be in another province. */
-const nearestReachMetres = 50_000;
-function refreshBrowseArea() {
-  const collapsed = isPanelCollapsed();
-  if (draftingSearch || view !== 'explore' || (resultsPanel.hidden && !collapsed) || !hasFullResults()
-    || !categoryViewport || !mapView || categoryFrame) return;
-  if (!refreshSearch.checked) return;
-  if (!collapsed && !wideBrowsePane.matches && !byId('place-detail').hidden) return;
-  const { bounds: [[west, south], [east, north]] } = mapView.browseViewport();
-  const [[previousWest, previousSouth], [previousEast, previousNorth]] = categoryViewport.bounds;
-  const moved = Math.max(Math.abs(west - previousWest), Math.abs(east - previousEast)) > (previousEast - previousWest) * 0.01
-    || Math.max(Math.abs(south - previousSouth), Math.abs(north - previousNorth)) > (previousNorth - previousSouth) * 0.01;
-  if (moved) {
-    setBrowseLocation();
-    if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
-    syncNearbySearchControl();
-    void runExplore(false, false, true);
-  }
-}
-async function runExplore(submit = false, frame = false, searchArea = false, parseInput = false) {
-  cancelInitialLocationCentering();
-  currentSearch?.abort();
-  const controller = new AbortController();
-  currentSearch = controller;
-  const finish = beginSearchLoading(controller.signal);
-  const query = parseInput ? searchInput.value.trim() : submittedSearch ?? (searchBeforePlace ?? searchInput.value).trim();
-  exploreStatus.textContent = (submit || (searchArea && submittedSearch)) && query ? 'Searching…' : '';
-  try {
-    if (parseInput && submit && query && !parseCoordinates(query)) {
-      const parsed = parseBrowseQuery(query, await loadBrowseTerms());
-      if (controller.signal.aborted || view !== 'explore') return;
-      if (!activeBrowse && parsed) updateBrowse(parsed);
-      if (activeBrowse && parsed?.near) activeBrowse = { ...activeBrowse, near: parsed.near };
-      if (!activeBrowse) {
-        submittedSearch = query;
-        syncResultsMode();
-      }
-      frame = hasFullResults();
-      syncSearchPanelToggle();
-    }
-    const textSearch = submittedSearch;
-    if (activeBrowse) {
-      const browse = activeBrowse;
-      const requestedViewport = mapView?.browseViewport();
-      if (submit && browse.nearMe) {
-        const location = await deviceLocation();
-        if (controller.signal.aborted) return;
-        setBrowseLocation(location ? { point: location } : undefined);
-      }
-      if (browse.near && !browseLocation && !searchArea) {
-        const bias = biasPoint();
-        const [local] = await searchPlaces(browse.near, bias, [], 1);
-        if (controller.signal.aborted) return;
-        const anchor = local ?? (submit
-          ? (await searchPlaces(browse.near, bias, await geocodeEverywhere(browse.near, bias, controller.signal).all, 1))[0]
-          : undefined);
-        if (controller.signal.aborted) return;
-        if (!anchor || !onMap(anchor.point)) {
-          byId('place-heading').hidden = true;
-          displayBrowseResults([]);
-          exploreStatus.textContent = 'Could not find ' + browse.near + ' on the map.';
-          return;
-        }
-        setBrowseLocation({ point: anchor.point, name: anchor.name });
-        syncNearbySearchControl();
-      }
-      const center = browseLocation?.point ?? (frame ? biasPoint() : requestedViewport?.center ?? biasPoint());
-      // With no location to search around, search what the map shows, never the whole place catalog ranked
-      // from the map's centre: on a wide view that listed places in another city as "nearby". A new search
-      // counts the whole map, including what sits behind the side panel, since its results are then framed
-      // beside the panel; moving the map and searching again counts only the part left in view.
-      const viewBounds = frame ? requestedViewport?.mapBounds : requestedViewport?.bounds;
-      const bounds = !browseLocation ? viewBounds : undefined;
-      const options = {
-        spread: !browse.nearMe && !browseLocation?.name && (frame || Boolean(bounds)),
-        kind: browseType.value || undefined,
-        bounds,
-        area: nearbySearchArea,
-      };
-      const candidates = await browseCandidates(browse, center, options);
-      const ratings = browse.minRating ? await placeRatings() : undefined;
-      if (controller.signal.aborted) return;
-      const rating = ratings && ((place: Place) => ratings(place)?.score);
-      const result = rankBrowsePlaces(browse, center, candidates, { ...options, rating }, candidates.length);
-      // Nothing matches in view: list the nearest matches beyond it, as Google Maps does, without moving the map.
-      const nearest = !result.length && bounds ? await nearestBeyond(bounds, async (area) => controller.signal.aborted ? [] : rankBrowsePlaces(browse, center,
-        await browseCandidates(browse, center, { ...options, bounds: area, area: undefined }), { ...options, spread: false, bounds: area, rating }, Infinity),
-      resultsPageSize, nearestReachMetres) : [];
-      if (controller.signal.aborted) return;
-      const shown = result.length ? result : nearest;
-      const priceLevels = new Set((result.length ? candidates : nearest).flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));
-      browsePrice.disabled = !browse.priceLevel && !priceLevels.size;
-      browsePrice.options[0].text = browsePrice.disabled ? 'No price data' : 'Any price';
-      if (browsePrice.parentElement) browsePrice.parentElement.hidden = browsePrice.disabled;
-      for (const option of Array.from(browsePrice.options).slice(1)) {
-        option.disabled = !priceLevels.has(Number(option.value) as PriceLevel) && option.value !== browsePrice.value;
-      }
-      const category = browse.category ? categories[browse.category].title : browse.kind ? kindLabel({ kind: browse.kind }) : 'Places';
-      const title = byId('place-heading');
-      const near = browseLocation?.name ? 'near ' + browseLocation.name : browseLocation ? 'nearby' : nearest.length ? 'near this area' : 'in this area';
-      const scope = browse.openNow ? (browseLocation?.name ? near + ' · Open now' : 'open now') : near;
-      title.textContent = (browse.cuisine ? browseCuisineLabel(browse.cuisine) : category) + ' ' + scope;
-      title.hidden = false;
-      // Places beyond the view show how far they are from the middle of the map, unless there's a better place to measure from.
-      const [[west, south], [east, north]] = bounds ?? [[0, 0], [0, 0]];
-      categoryOrigin = distanceOrigin() ?? (nearest.length ? [(west + east) / 2, (south + north) / 2] : undefined);
-      if (!browseType.value) {
-        const types = new Map(shown.map((place) => [place.kind, kindLabel(place)]));
-        browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
-      }
-      if (!browse.cuisine) {
-        const cuisines = extractCuisineOptions(shown);
-        browseCuisine.replaceChildren(
-          new Option('Any cuisine', ''),
-          ...cuisines.map(({ value, label }) => new Option(label, value)),
-        );
-        browseCuisine.value = '';
-        if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = cuisines.length < 2;
-      } else {
-        if (![...browseCuisine.options].some((option) => option.value === browse.cuisine)) {
-          browseCuisine.append(new Option(browseCuisineLabel(browse.cuisine), browse.cuisine));
-        }
-        browseCuisine.value = browse.cuisine;
-        if (browseCuisine.parentElement) browseCuisine.parentElement.hidden = false;
-      }
-      displayBrowseResults(shown);
-      if (submit && parseInput) recents.rememberSearch(query, browse.cuisine ? browseCuisineLabel(browse.cuisine) : category);
-      categoryViewport = frame ? mapView?.browseViewport() : requestedViewport;
-      if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
-        && (result.length || nearbySearchArea)) frameBrowseResults(result);
-      const statusText = [browse.nearMe && (browseLocation ? 'Near your location' : 'Location unavailable, showing this area'),
-        !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
-          : bounds ? 'No matching places found.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
-      const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
-      if (!shown.length && hasActiveFilters) {
-        const clear = element('button', 'text-button explore-clear-filters', 'Clear filters');
-        clear.type = 'button';
-        clear.addEventListener('click', () => {
-          activeBrowse = {
-            category: activeBrowse?.category,
-            nearMe: activeBrowse?.nearMe,
-            near: activeBrowse?.near,
-          };
-          browseType.value = '';
-          syncBrowseFilters();
-          void runExplore();
-        });
-        exploreStatus.replaceChildren(document.createTextNode(statusText), clear);
-      } else {
-        exploreStatus.textContent = statusText;
-      }
-      return;
-    }
-    if (!query) {
-      displayPlaces('', []);
-      return;
-    }
-    const coordinates = parseCoordinates(query);
-    if (coordinates) {
-      if (!submit) {
-        displayLiveMatches(onMap(coordinates.point) ? [coordinates] : []);
-        return;
-      }
-      if (!onMap(coordinates.point)) {
-        displayPlaces('Search results', []);
-        exploreStatus.textContent = 'These coordinates are outside the map.';
-        return;
-      }
-      displayPlaces('Search results', [coordinates]);
-      exploreStatus.textContent = '';
-      selectPlace(coordinates);
-      return;
-    }
-    const viewport = mapView?.browseViewport();
-    const center = browseLocation?.point ?? (searchArea ? viewport?.center ?? biasPoint() : biasPoint());
-    const bounds = nearbySearchArea ?? (searchArea ? viewport?.bounds : undefined);
-    const remote = submit || textSearch ? geocodeEverywhere(query, center, controller.signal) : undefined;
-    const present = (result: Place[], complete: boolean, preservePages = false) => {
-      if (textSearch) {
-        const title = byId('place-heading');
-        title.textContent = browseLocation?.name ? 'Search results near ' + browseLocation.name : 'Search results';
-        title.hidden = false;
-        categoryOrigin = distanceOrigin();
-        displayBrowseResults(result, complete, preservePages);
-      } else displayLiveMatches(result);
-    };
-    const limit = textSearch ? Infinity : liveMatchLimit;
-    // Where the place index doesn't reach, search the named places on the map around the view instead.
-    const onMapNearby = coverageAt(center, 'search') ? [] : mapView?.namedPlacesNearby?.() ?? [];
-    const local = await searchPlaces(query, center, onMapNearby, limit, bounds);
-    if (controller.signal.aborted) return;
-    // Only a search that was just typed and sent opens a place by itself, never a search of an area or near a place.
-    const opensDirectly = submit && textSearch && !searchArea && !browseLocation;
-    const indexed = coverageAt(center, 'search');
-    const direct = opensDirectly && indexed ? directMatch(query, center, local) : undefined;
-    if (direct) {
-      controller.abort();
-      openDirectMatch(direct, query);
-      return;
-    }
-    present(local, !remote);
-    if (!remote) {
-      exploreStatus.textContent = '';
-      return;
-    }
-    // The region's own answers show first; the worldwide ones join them when they come.
-    const regional = await remote.local;
-    if (controller.signal.aborted) return;
-    if (regional.length) {
-      const partial = await searchPlaces(query, center, [...regional, ...onMapNearby], limit, bounds);
-      if (controller.signal.aborted) return;
-      const regionalDirect = opensDirectly ? directMatch(query, center, partial) : undefined;
-      if (regionalDirect) {
-        controller.abort();
-        openDirectMatch(regionalDirect, query);
-        return;
-      }
-      present(partial, false, true);
-    }
-    const matches = await remote.all;
-    if (controller.signal.aborted) return;
-    const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
-    if (controller.signal.aborted) return;
-    const remoteDirect = opensDirectly ? directMatch(query, center, result) : undefined;
-    if (remoteDirect) {
-      controller.abort();
-      openDirectMatch(remoteDirect, query);
-      return;
-    }
-    if (matches.length) present(result, true, true);
-    else if (textSearch) {
-      resultsComplete = true;
-      updateResultsEnd();
-      updateResultsScroll();
-    }
-    // A search that listed places is kept in Recents, so it can be run again from there.
-    if (opensDirectly && result.length) recents.rememberSearch(query);
-    if (textSearch) {
-      categoryViewport = viewport;
-      if (frame && view === 'explore' && !resultsPanel.hidden && byId('place-detail').hidden && !finishPlaceLoading
-        && (result.length || nearbySearchArea)) frameBrowseResults(result);
-    }
-    exploreStatus.textContent = result.length ? '' : bounds ? 'No matching places in this area.' : 'No matching places or addresses.';
-  } catch (error) {
-    if (!controller.signal.aborted) exploreStatus.textContent = message(error);
-  } finally {
-    finish();
-  }
-}
+const searchPanel = createSearchPanel(byId('view-explore'), {
+  resultsPanel,
+  searchInput,
+  liveSearchMatches,
+  liveSearchCredit,
+  browsePrice,
+  browseCuisine,
+  browseType,
+  wideBrowsePane: () => wideBrowsePane.matches,
+  map: () => mapView,
+  hoverPreview: () => hoverPreview,
+  isExploreView: () => view === 'explore',
+  isPanelCollapsed,
+  hasFullResults,
+  draftingSearch: () => draftingSearch,
+  submittedSearch: () => submittedSearch,
+  setSubmittedSearch: (query) => { submittedSearch = query; },
+  searchBeforePlace: () => searchBeforePlace,
+  finishPlaceLoading: () => finishPlaceLoading,
+  clock24h: () => clock24h,
+  activeBrowse: () => activeBrowse,
+  setActiveBrowse: (query) => { activeBrowse = query; },
+  browseLocation: () => browseLocation,
+  setBrowseLocation: (location) => { browseLocation = location; },
+  nearbySearchArea: () => nearbySearchArea,
+  currentSearch: () => currentSearch,
+  setCurrentSearch: (controller) => { currentSearch = controller; },
+  biasPoint,
+  distanceOrigin,
+  onMap,
+  coverageAt: (point, feature) => Boolean(coverageAt(point, feature)),
+  deviceLocation,
+  cancelInitialLocationCentering,
+  beginSearchLoading,
+  selectedPlace: () => selected,
+  syncResultPins,
+  syncResultsMode,
+  syncSearchPanelToggle,
+  syncSearchExtras,
+  syncNearbySearchControl,
+  syncBrowseFilters,
+  updateBrowse,
+  browseCuisineLabel,
+  selectSearchResult,
+  selectPlace,
+  openDirectMatch,
+  directionsTo: (place) => void directionsTo(place),
+  rememberSearch: (query, label) => recents.rememberSearch(query, label),
+  areaAt,
+  firstPhoneNumber: (value) => phoneNumbers(value).next().value?.number,
+  placesWorldwide,
+  geocodeEverywhere,
+});
 
 const mode = () => new FormData(routeForm).get('mode') as Mode;
 const routeStops = createRouteStops(routeForm, {
@@ -3190,7 +2742,7 @@ function closeSearchPanel(keepDraft = false) {
     if (!keepDraft) searchInput.value = '';
     byId('place-detail').hidden = true;
     exploreStatus.textContent = '';
-    displayPlaces('', []);
+    searchPanel.displayPlaces('', []);
   }
   setPanelOpen(false);
 }
@@ -3221,7 +2773,7 @@ function closePlaceDetail(animate = true, focusSearch = false) {
   syncSearchPanelToggle();
   syncSearchExtras();
   if (view === 'explore' && hasFullResults()) {
-    syncBrowseSelection();
+    searchPanel.syncSelection();
     if (slideOut) {
       void Promise.allSettled(detail.getAnimations().map((animation) => animation.finished)).then(() => {
         if (detail.hidden) detail.removeAttribute('data-sliding-out');
@@ -3460,7 +3012,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-categor
       searchBeforePlace = undefined;
       searchInput.value = '';
       syncSearchPanelToggle();
-      void runExplore();
+      void searchPanel.run();
       return;
     }
     // A chip types its word into the search box and searches, exactly as if the person had typed it.
@@ -3472,19 +3024,19 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-categor
 }
 browseType.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, kind: browseType.value || undefined };
-  void runExplore();
+  void searchPanel.run();
 });
 searchResultArea.addEventListener('click', () => {
   setBrowseLocation();
   if (activeBrowse?.near) activeBrowse = { ...activeBrowse, near: undefined };
   syncNearbySearchControl();
-  void runExplore(false, false, true);
+  void searchPanel.run(false, false, true);
 });
 refreshSearch.addEventListener('change', () => {
   refreshOnMove = refreshSearch.checked;
   storeLocal('refresh-search-on-move', refreshOnMove);
   syncResultsMode();
-  refreshBrowseArea();
+  searchPanel.refreshArea();
 });
 browseCategory.addEventListener('change', () => {
   const category = (browseCategory.value || undefined) as Category | undefined;
@@ -3493,24 +3045,24 @@ browseCategory.addEventListener('change', () => {
   browseCuisine.value = activeBrowse.cuisine ?? '';
   searchInput.value = browseText(activeBrowse);
   syncBrowseFilters();
-  void runExplore();
+  void searchPanel.run();
 });
 browseOpen.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, openNow: browseOpen.checked };
-  void runExplore();
+  void searchPanel.run();
 });
 browseRating.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, minRating: Number(browseRating.value) || undefined };
-  void runExplore();
+  void searchPanel.run();
 });
 browsePrice.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, priceLevel: (Number(browsePrice.value) || undefined) as PriceLevel | undefined };
-  void runExplore();
+  void searchPanel.run();
 });
 browseCuisine.addEventListener('change', () => {
   activeBrowse = { ...activeBrowse, cuisine: browseCuisine.value || undefined };
   syncBrowseFilters();
-  void runExplore();
+  void searchPanel.run();
 });
 photoViewer.addEventListener('close', () => {
   if (photoViewer.open || clipboardToast.parentElement !== photoViewer) return;
@@ -3534,7 +3086,7 @@ searchInput.addEventListener('input', () => {
   showSearchExtras();
   clearTimeout(searchTimer);
   const query = searchInput.value.trim();
-  if (query) searchTimer = setTimeout(() => { void loadSearchSuggestions(query); }, 90);
+  if (query) searchTimer = setTimeout(() => { void searchPanel.loadSuggestions(query); }, 90);
 });
 searchInput.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowDown') return;
@@ -3606,7 +3158,7 @@ byId('search-form').addEventListener('submit', (event) => {
   syncSearchPanelToggle();
   const query = searchInput.value.trim();
   if (query) rememberSearch({ query });
-  void runExplore(true, hasFullResults(), false, true);
+  void searchPanel.run(true, hasFullResults(), false, true);
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void directions.run(); });
 routeForm.addEventListener('change', (event) => {
@@ -3730,7 +3282,7 @@ onDistanceUnitsChange((_units, preference) => {
   syncDistanceUnitControls(preference);
   if (measure.active) measure.redraw();
   if (view === 'route' && activeJourney) directions.choose(activeJourney, !byId('route-details').hidden);
-  if (rankedResults.length && view === 'explore' && !resultsPanel.hidden) displayBrowseResults(rankedResults);
+  if (searchPanel.ranked.length && view === 'explore' && !resultsPanel.hidden) searchPanel.displayBrowse(searchPanel.ranked);
 });
 clockSwitch.checked = clock24h;
 clockSwitch.addEventListener('change', () => {
@@ -3986,7 +3538,7 @@ async function startMap() {
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
-  mapView.onMoveEnd(refreshBrowseArea);
+  mapView.onMoveEnd(() => searchPanel.refreshArea());
   mapView.onMoveEnd(refreshAreaWeather);
   mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
@@ -4017,9 +3569,9 @@ async function startMap() {
     scheduleAddressSync();
     mapReadyForLocation = true;
     centerOnInitialLocation();
-    if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || categoryViewport) return;
-    if (activeBrowse) void runExplore(false, true);
-    if (submittedSearch && explorePins.length) frameBrowseResults(explorePins);
+    if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
+    if (activeBrowse) void searchPanel.run(false, true);
+    if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
   });
 }
 setupTooltips(byId('control-tooltip'));
