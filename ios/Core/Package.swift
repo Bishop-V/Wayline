@@ -9,7 +9,7 @@ let package = Package(
         .library(name: "WaylineCore", targets: ["WaylineCore"]),
     ],
     targets: [
-        .target(name: "WaylineCore"),
+        .target(name: "WaylineCore", linkerSettings: [.linkedLibrary("z")]),
         .testTarget(name: "WaylineCoreTests", dependencies: ["WaylineCore"]),
     ]
 )
