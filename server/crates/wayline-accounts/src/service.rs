@@ -400,6 +400,16 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         Ok(())
     }
 
+    /// The first live session among the cookie values a browser sent, if any.
+    pub(crate) async fn session_from(&self, tokens: &[String]) -> Result<Option<Session>, Refusal> {
+        for token in tokens {
+            if let Some(session) = self.session(Some(token)).await? {
+                return Ok(Some(session));
+            }
+        }
+        Ok(None)
+    }
+
     /// The live session for a cookie value, if any.
     pub(crate) async fn session(&self, token: Option<&str>) -> Result<Option<Session>, Refusal> {
         let Some(token) = token else {
