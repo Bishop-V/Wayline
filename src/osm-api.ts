@@ -13,9 +13,9 @@ export type TagDifference = { key: string; from?: string; to?: string };
 export type LoadedElement = { feature: string; element: Element; tags: Record<string, string>; version: number };
 type Session = { token: string; user: OsmUser; server: string };
 type PendingLogin = {
-  state: string; verifier: string; returnTo: string; popup: boolean; server: string; expires: number; link?: boolean;
+  state: string; verifier: string; returnTo: string; popup: boolean; server: string; expires: number; link?: boolean; account?: boolean;
 };
-export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?: string };
+export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?: string; accountUnavailable?: boolean };
 
 const env = import.meta.env as Record<string, string | undefined>;
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
@@ -125,13 +125,13 @@ async function codeChallenge(verifier: string) {
  * Starts sign-in. Call it straight from a click so the browser allows the sign-in window.
  * With link, the OpenStreetMap account is also linked to the Wayline account that is signed in.
  */
-export function signIn(returnTo = location.href, { link = false } = {}) {
+export function signIn(returnTo = location.href, { link = false, account = false } = {}) {
   if (!loginAvailable) throw new Error('OpenStreetMap sign-in is not set up on this server.');
   const popup = window.open('', 'wayline-osm-login', 'popup,width=560,height=720');
   const state = base64Url(crypto.getRandomValues(new Uint8Array(16)));
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const pending: PendingLogin = {
-    state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000, link,
+    state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000, link, account,
   };
   localStorage.setItem(pendingKey, JSON.stringify(pending));
   return codeChallenge(verifier).then((challenge) => {
@@ -190,8 +190,9 @@ export async function completeSignIn(url = new URL(location.href)) {
     const { user } = await details.json() as { user: { id: number; display_name: string } };
     const session: Session = { token, user: { id: user.id, name: user.display_name }, server: osmApi };
     localStorage.setItem(sessionKey, JSON.stringify(session));
-    broadcast({ type: 'signed-in' });
-    return { ok: true as const, user: session.user, popup: pending.popup, returnTo: pending.returnTo };
+    const accountUnavailable = Boolean(pending.account || pending.link);
+    broadcast({ type: 'signed-in', accountUnavailable });
+    return { ok: true as const, user: session.user, popup: pending.popup, returnTo: pending.returnTo, accountUnavailable };
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'The sign-in could not be completed.');
   }
@@ -208,6 +209,7 @@ async function accountSignIn(code: string, pending: PendingLogin): Promise<Accou
   try {
     response = await fetch(new URL('api/account/osm', base), {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, verifier: pending.verifier, redirectUri, server: osmApi, link: pending.link === true }),
     });

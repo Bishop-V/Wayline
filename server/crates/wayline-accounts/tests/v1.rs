@@ -364,6 +364,59 @@ async fn cookies_are_limited_to_the_configured_path() {
 }
 
 #[tokio::test]
+async fn stale_session_cookie_does_not_shadow_a_live_v1_session() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "Robin", "password": "a long enough password" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let first = cookie_pair(&resp).expect("first session cookie");
+
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sessions",
+        None,
+        Some(json!({ "username": "Robin", "password": "a long enough password" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let second = cookie_pair(&resp).expect("second session cookie");
+
+    let stale = "wayline_session=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let combined = format!("{stale}; {first}");
+    let (status, _, _, body) =
+        json_body(send(&router, Method::GET, "/account", Some(&combined), None).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["account"]["username"], "Robin");
+
+    let both = format!("{stale}; {first}; {second}");
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account/sessions/current",
+        Some(&both),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (_, _, _, first_after) =
+        json_body(send(&router, Method::GET, "/account", Some(&first), None).await).await;
+    let (_, _, _, second_after) =
+        json_body(send(&router, Method::GET, "/account", Some(&second), None).await).await;
+    assert_eq!(first_after["account"], Value::Null);
+    assert_eq!(second_after["account"], Value::Null);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn v1_osm_sign_in_credentials_link_and_unlink() {
     let (router, osm, dir) = setup().await;
     osm.allow("code-1", "tok-1", 42, "Mapper One");

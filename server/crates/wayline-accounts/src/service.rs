@@ -427,6 +427,23 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         }))
     }
 
+    /// The first live session matching any of the given cookie values.
+    ///
+    /// Browsers that previously received a cookie scoped to `/api/account/` send both that older
+    /// cookie and a newer `Path=/wayline/` (or `/`) cookie, with the longer path first (RFC 6265
+    /// §5.4). Checking every candidate keeps a stale cookie from shadowing a live session.
+    pub(crate) async fn session_from_cookies(
+        &self,
+        tokens: &[String],
+    ) -> Result<Option<Session>, Refusal> {
+        for token in tokens {
+            if let Some(session) = self.session(Some(token.as_str())).await? {
+                return Ok(Some(session));
+            }
+        }
+        Ok(None)
+    }
+
     /// Slides a session in use forward, a day at a time.
     pub(crate) async fn extend(&self, session: &Session) -> Result<CookieChange, Refusal> {
         let now = now_ms();
@@ -462,6 +479,17 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
     async fn end_session(&self, session: Option<&Session>) -> Result<(), Refusal> {
         if let Some(session) = session {
             self.store.end_session(&session.hash).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends every live session matching the given cookie values, so signing out leaves no older
+    /// path-scoped session active.
+    pub(crate) async fn end_all_sessions(&self, tokens: &[String]) -> Result<(), Refusal> {
+        for token in tokens {
+            if let Some(session) = self.session(Some(token.as_str())).await? {
+                self.store.end_session(&session.hash).await?;
+            }
         }
         Ok(())
     }
@@ -767,7 +795,12 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
                             "Your OpenStreetMap profile has no picture yet. Add one there, then try again.",
                         ));
                     }
-                    Err(_) => {
+                    Err(failure) => {
+                        tracing::warn!(
+                            target: "wayline::accounts",
+                            ?failure,
+                            "could not fetch OpenStreetMap profile picture"
+                        );
                         return Err(Refusal::new(
                             502,
                             "OpenStreetMap couldn’t send your picture. Try again later.",

@@ -59,7 +59,10 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   /** Signed in: the small menu, or the account settings. */
   let view: 'menu' | 'settings' = 'menu';
 
-  const setStatus = (text = '') => { status.textContent = text; };
+  const setStatus = (text = '') => {
+    status.textContent = text;
+    if (text) status.scrollIntoView?.({ block: 'nearest' });
+  };
 
   function form(fields: Field[], submit: string, run: (values: Record<string, string>) => Promise<WaylineAccount | null>,
     after?: (result: WaylineAccount | null) => void) {
@@ -103,7 +106,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
 
   function osmButton(text: string, link: boolean, className = 'primary-button') {
     const control = button(text, () => {
-      signInToOsm(location.href, { link }).catch((error: unknown) => setStatus(message(error)));
+      signInToOsm(location.href, { link, account: true }).catch((error: unknown) => setStatus(message(error)));
       setStatus('Finish signing in in the OpenStreetMap window.');
     }, className);
     control.prepend(osmButtonLogo());
@@ -466,7 +469,11 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   onSessionChange((note) => {
     if (note.type === 'failed') setStatus(note.error ?? 'Sign-in did not finish.');
     else if (note.type === 'signed-in') {
-      setStatus(note.error ? `OpenStreetMap wasn’t linked: ${note.error}` : '');
+      if (note.accountUnavailable) {
+        setStatus('Signed in to OpenStreetMap for editing, but OpenStreetMap sign-in for Wayline accounts isn’t set up on this server.');
+      } else {
+        setStatus(note.error ? `OpenStreetMap wasn’t linked: ${note.error}` : '');
+      }
       void refresh();
     }
   });

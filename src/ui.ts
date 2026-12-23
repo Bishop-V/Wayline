@@ -6,7 +6,7 @@ import {
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, Ruler, Tag, ZoomIn, ZoomOut, CircleUser,
   Building2, Earth, Flame, Fuel, Mountain, PersonStanding, PlugZap, Satellite, Timer, Toilet, TrafficCone, Trash2, Wind,
-  ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
+  ArrowLeftRight, CloudUpload, LogIn, LogOut, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
   Banknote, CalendarCheck, Cigarette, CigaretteOff, CircleParking, CreditCard, Package, PawPrint, ShoppingBag, Umbrella, Wifi, WifiOff,
   CableCar, Plane, Ship, TrainFrontTunnel, ArrowDown, Eye, EyeOff,
 } from 'lucide';
@@ -24,7 +24,7 @@ const icons = {
   ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, Flag, Merge, Navigation, Undo2, Volume2, VolumeX,
   MapPinPlus, Ruler, Tag, ZoomIn, ZoomOut, CircleUser,
   Building2, Earth, Flame, Fuel, Mountain, PersonStanding, PlugZap, Satellite, Timer, Toilet, TrafficCone, Trash2, Wind,
-  ArrowLeftRight, CloudUpload, LogIn, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
+  ArrowLeftRight, CloudUpload, LogIn, LogOut, Pentagon, Redo2, Scissors, Spline, Tags, TriangleAlert,
   Banknote, CalendarCheck, Cigarette, CigaretteOff, CircleParking, CreditCard, Package, PawPrint, ShoppingBag, Umbrella, Wifi, WifiOff,
   CableCar, Plane, Ship, TrainFrontTunnel, ArrowDown, Eye, EyeOff,
 };

@@ -372,6 +372,54 @@ async fn legacy_cookies_are_limited_to_the_configured_path() {
 }
 
 #[tokio::test]
+async fn stale_session_cookie_does_not_shadow_a_live_session() {
+    let site = Site::new().await;
+    let mut first = site.browser();
+    assert_eq!(first.post("osm", osm("code-bo")).await.status, 200);
+    let first_cookie = first.cookie.clone();
+    let stale_cookie = "wayline_session=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    // RFC 6265 §5.4 sends longer-path cookies first (e.g. an older cookie scoped to
+    // /api/account/ before a newer Path=/wayline/ cookie).
+    let mut shadowed = site.browser();
+    shadowed.cookie = format!("{stale_cookie}; {first_cookie}");
+
+    let me = shadowed.get("me").await;
+    assert_eq!(me.status, 200);
+    assert_eq!(me.body["account"]["osm"]["id"], 202);
+
+    let picture = shadowed.post("picture", json!({ "picture": "osm" })).await;
+    assert_eq!(picture.status, 200);
+    assert_eq!(picture.body["account"]["picture"], "osm");
+
+    let request = Request::builder()
+        .method("GET")
+        .uri("/api/account/picture/image")
+        .header(header::COOKIE, &shadowed.cookie)
+        .body(Body::empty())
+        .expect("a request");
+    let response = shadowed
+        .router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("an answer");
+    assert_eq!(response.status().as_u16(), 200);
+
+    // Signing out with a second valid session cookie ends all matching live sessions.
+    let mut second = site.browser();
+    assert_eq!(second.post("osm", osm("code-bo")).await.status, 200);
+    let second_cookie = second.cookie.clone();
+
+    let mut both = site.browser();
+    both.cookie = format!("{stale_cookie}; {first_cookie}; {second_cookie}");
+    assert_eq!(both.post("sign-out", json!({})).await.status, 200);
+
+    assert_eq!(first.get("me").await.body["account"], Value::Null);
+    assert_eq!(second.get("me").await.body["account"], Value::Null);
+}
+
+#[tokio::test]
 async fn requests_from_other_sites_are_refused() {
     let site = Site::new().await;
     let mut call = site.browser();

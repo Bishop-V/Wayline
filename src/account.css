@@ -143,9 +143,11 @@
 .account-card-handle { color: var(--muted); font-size: 0.875rem; }
 .account-manage {
   display: flex;
+  align-items: center;
   justify-content: center;
   width: 100%;
   min-height: var(--control-height);
+  padding: 0 1rem;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;

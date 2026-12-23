@@ -81,16 +81,17 @@ pub(crate) fn router<S: AccountStore, O: OsmServer>(service: Arc<Service<S, O>>)
         .with_state(service)
 }
 
-fn read_cookie(headers: &HeaderMap) -> Option<String> {
+fn read_cookies(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|part| {
+        .filter_map(|part| {
             let (key, value) = part.trim().split_once('=')?;
             (key == COOKIE_NAME).then(|| value.to_owned())
         })
+        .collect()
 }
 
 fn cookie_header(change: &CookieChange, secure: bool, cookie_path: &str) -> Option<HeaderValue> {
@@ -323,7 +324,7 @@ pub(crate) async fn get_account<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let extended = match session.as_ref() {
@@ -372,7 +373,7 @@ pub(crate) async fn create_account<S: AccountStore, O: OsmServer>(
     let req: RegisterAccountRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -421,7 +422,7 @@ pub(crate) async fn update_account<S: AccountStore, O: OsmServer>(
     let req: SetCredentialsRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -476,7 +477,7 @@ pub(crate) async fn delete_account<S: AccountStore, O: OsmServer>(
     let req: DeleteAccountRequest = read_optional_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([("password", Value::String(req.password.unwrap_or_default()))]);
@@ -523,7 +524,7 @@ pub(crate) async fn create_session<S: AccountStore, O: OsmServer>(
     let req: SignInRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -564,14 +565,12 @@ pub(crate) async fn delete_current_session<S: AccountStore, O: OsmServer>(
 ) -> Result<Response, ApiProblem> {
     reject_cross_site(&headers)?;
     service.sweep().await.map_err(problem_from_refusal)?;
-    let session = service
-        .session(read_cookie(&headers).as_deref())
+    let tokens = read_cookies(&headers);
+    service
+        .end_all_sessions(&tokens)
         .await
         .map_err(problem_from_refusal)?;
-    let answer = service
-        .sign_out(session.as_ref())
-        .await
-        .map_err(problem_from_refusal)?;
+    let answer = service.sign_out(None).await.map_err(problem_from_refusal)?;
     let state = map_account_state(&answer.body)?;
     send_json(
         StatusCode::OK,
@@ -611,7 +610,7 @@ pub(crate) async fn change_password<S: AccountStore, O: OsmServer>(
     let req: ChangePasswordRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -659,7 +658,7 @@ pub(crate) async fn osm_sign_in<S: AccountStore, O: OsmServer>(
     let req: OsmSignInRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let fields = json_map([
@@ -706,7 +705,7 @@ pub(crate) async fn unlink_osm<S: AccountStore, O: OsmServer>(
     reject_cross_site(&headers)?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -752,7 +751,7 @@ pub(crate) async fn set_picture<S: AccountStore, O: OsmServer>(
     let req: SetPictureRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let picture = match req.picture {
@@ -796,7 +795,7 @@ pub(crate) async fn get_picture_image<S: AccountStore, O: OsmServer>(
     headers: HeaderMap,
 ) -> Result<Response, ApiProblem> {
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     match service
@@ -847,7 +846,7 @@ pub(crate) async fn upload_picture<S: AccountStore, O: OsmServer>(
         })?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -902,7 +901,7 @@ pub(crate) async fn get_review_keys<S: AccountStore, O: OsmServer>(
     headers: HeaderMap,
 ) -> Result<Response, ApiProblem> {
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
@@ -940,7 +939,7 @@ pub(crate) async fn add_review_key<S: AccountStore, O: OsmServer>(
     let req: AddReviewKeyRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let key = serde_json::to_value(&req.key)
@@ -979,7 +978,7 @@ pub(crate) async fn use_review_key<S: AccountStore, O: OsmServer>(
     let req: AddReviewKeyRequest = read_json(&headers, body).await?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let key = serde_json::to_value(&req.key)
@@ -1012,7 +1011,7 @@ pub(crate) async fn retire_review_key<S: AccountStore, O: OsmServer>(
     reject_cross_site(&headers)?;
     service.sweep().await.map_err(problem_from_refusal)?;
     let session = service
-        .session(read_cookie(&headers).as_deref())
+        .session_from_cookies(&read_cookies(&headers))
         .await
         .map_err(problem_from_refusal)?;
     let answer = service
