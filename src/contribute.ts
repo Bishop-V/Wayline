@@ -15,6 +15,7 @@ import {
 import { isBusiness, osmFeature } from './places';
 import type { Place } from './places';
 import { osmButtonLogo } from './osm-logo';
+import { refreshPlace } from './place-refresh';
 import { action, element, externalLink, icon, iconAction } from './ui';
 import type * as PhoneModule from './phone';
 
@@ -151,8 +152,12 @@ function renderQuestion(line: HTMLElement, place: Place, feature: string, openDi
       loadElement(feature).then((loaded) => {
         if (onlyIfMissing && loaded.tags[onlyIfMissing]) return { changed: false as const };
         return saveTags(loaded, changes, comment, true);
-      }).then((result) => finish(result.changed ? 'Thanks. Your answer is on OpenStreetMap.' : 'Someone already added this. Thanks!',
-        result.changed ? ['View change', result.url] : undefined))
+      }).then((result) => {
+        finish(result.changed ? 'Thanks. Your answer is on OpenStreetMap.' : 'Someone already added this. Thanks!',
+          result.changed ? ['View change', result.url] : undefined);
+        // Without showing the page again, which would take the thanks away.
+        if (result.changed) void refreshPlace(feature);
+      })
         .catch((error: unknown) => fail(error, save));
     });
   };
@@ -565,7 +570,11 @@ export function openContribution(place: Place, view: 'home' | 'edit' | 'note' = 
       setStatus('Saving to OpenStreetMap…');
       saveTags(loaded, changes, comment, false).then((result) => {
         rememberAnswer(feature!, 'answered');
-        body.replaceChildren(element('p', '', 'Saved. OpenStreetMap has your change now, and Wayline shows it after its next map update.'));
+        const saved = element('p', '', 'Saved. OpenStreetMap has your change now, and Wayline shows it after its next map update.');
+        body.replaceChildren(saved);
+        if (result.changed) void refreshPlace(feature!, { show: true }).then((shown) => {
+          if (shown) saved.textContent = `Saved. Your change is on OpenStreetMap and on ${place.name}’s page here.`;
+        });
         setStatus('', result.changed ? ['View your change', result.url] : undefined);
       }, (error: unknown) => {
         save.disabled = false;

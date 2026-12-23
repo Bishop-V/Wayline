@@ -55,7 +55,7 @@ releases/2027-01-08-planet-3f2a/
 Start with full rebuilds, as [the architecture doc](../architecture.md#worldwide-architecture) says, and measure before adding minutely OpenStreetMap updates. Two things keep the app fresh between rebuilds:
 
 - **Place pages read OpenStreetMap live** when opened, as the web app already does outside the region, and cache the answer briefly. A fresh edit shows on its place page without a rebuild.
-- **Edits made in Wayline** go straight from the person's device to OpenStreetMap, so the server can't see them. After a save, the client calls `POST /places/{id}/refresh`, which drops that place from the server's cache so the next read fetches it again. The endpoint needs no account, is rate limited, and only ever causes a fresh read from OpenStreetMap.
+- **Edits made in Wayline** go straight from the person's device to OpenStreetMap, so the server can't see them. After a save, the client calls `POST /places/{id}/refresh`, which reads that place again from OpenStreetMap and answers with the new details until a data build has them. The endpoint needs no account, is rate limited, and only ever causes a fresh read from OpenStreetMap.
 
 ## Worldwide coverage
 
