@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileDescriptionPage } from '../src/commons-file.ts';
+import { commonsUploadPage, fileDescriptionPage } from '../src/commons-file.ts';
 
 const details = {
   description: 'The front entrance',
@@ -25,4 +25,21 @@ test('the file page still links the place on Wikidata and gives its location', (
 test('a place with no Wikidata item gets no Place line', () => {
   const page = fileDescriptionPage({ ...details, place: { ...details.place, wikidata: undefined } });
   assert.doesNotMatch(page, /Place:/);
+});
+
+test("Commons' own upload page opens with the place's name, address, Wikidata item and category", () => {
+  const place = { name: 'Café & Bar 東京', address: '1 + 2 Rue de l’Été', point: [139.7, 35.6] as [number, number], wikidata: 'Q42' };
+  const href = commonsUploadPage(place, 'Category:Cafés in Tokyo');
+  assert.ok(href.startsWith('https://commons.wikimedia.org/wiki/Special:UploadWizard?caption=Caf%C3%A9+%26+Bar+%E6%9D%B1%E4%BA%AC&'), href);
+  const url = new URL(href);
+  assert.deepEqual([...url.searchParams], [
+    ['caption', 'Café & Bar 東京'],
+    ['description', 'Café & Bar 東京, 1 + 2 Rue de l’Été\n\nPlace: [[d:Q42|Q42]]'],
+    ['categories', 'Cafés in Tokyo'],
+  ]);
+});
+
+test("a place without a Wikidata item or category fills in only its name on Commons' upload page", () => {
+  const url = new URL(commonsUploadPage({ name: 'Kiosk {{Delete}} [[x|y]]', point: [36.8, -1.3], wikidata: 'not an item' }));
+  assert.deepEqual([...url.searchParams], [['caption', 'Kiosk Delete x y'], ['description', 'Kiosk Delete x y']]);
 });

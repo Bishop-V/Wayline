@@ -1,17 +1,22 @@
 import { planRoute as planMotisRoute } from './motis';
+import { planTransit } from './transit';
 import type { Journey, Mode, RouteOptions, RouteTiming } from './motis';
 import type { Place } from './places';
 import { planValhallaRoute, valhallaServes } from './valhalla';
 
 /**
  * Street routes come from Valhalla when the server runs it, because it returns the spoken and
- * banner instructions that turn-by-turn guidance needs. Transit, and any street mode Valhalla
- * cannot serve, uses MOTIS.
+ * banner instructions that turn-by-turn guidance needs; a street mode Valhalla cannot serve uses
+ * MOTIS. Transit trips come from the Wayline server.
  */
 export async function planRoute(places: readonly Place[], mode: Mode, timing: RouteTiming, signal: AbortSignal,
   options?: RouteOptions): Promise<Journey[]> {
+  if (mode === 'TRANSIT') {
+    if (places.length !== 2) throw new Error('Choose walking, biking, or driving for multiple stops.');
+    return planTransit(places[0].point, places[1].point, timing, signal, options);
+  }
   let valhallaError: unknown;
-  if (mode !== 'TRANSIT' && await valhallaServes(mode)) {
+  if (await valhallaServes(mode)) {
     signal.throwIfAborted();
     try {
       return await planValhallaRoute(places, mode, timing, signal, options);

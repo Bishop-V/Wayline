@@ -32,7 +32,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Reviews are public with the writer's name; no anonymous reviews. Edit or delete from Contribute > View your profile > See all reviews. Removed reviews don't come back. | [Reviews help (Android)][hc-reviews-android] | **Won't match:** reviews and photos live in open services instead of a Wayline account. Reviews from Mangrove. Photos go to Wikimedia Commons under the visitor's own account. |
+| Reviews are public with the writer's name; no anonymous reviews. Edit or delete from Contribute > View your profile > See all reviews. Removed reviews don't come back. | [Reviews help (Android)][hc-reviews-android] | **Won't match:** reviews and photos live in open services instead of a Wayline account. Reviews from Mangrove. Photos go to Wikimedia Commons under the visitor's own account, from Wayline or on Commons' own upload page. |
 | Banned content includes fake or paid reviews, harassment, hate, personal information, explicit material, ads and off-topic rants. Breaking the rules can lead to removal or suspension, and there is an appeal process. | [Contribution policy][hc-policy] | **Won't match:** Mangrove, Commons and OpenStreetMap each have their own rules. |
 
 ## Seeing your edits

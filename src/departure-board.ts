@@ -1,12 +1,12 @@
-import { departureAlerts, departures } from './motis';
-import type { Departure } from './motis';
-import { departureKinds, departurePlatform, groupStationLines, lineColors, lineName, serviceKind, serviceKindLabels } from './transit-lines';
-import type { ServiceKind } from './transit-lines';
+import { departureAlerts, departures } from './transit';
+import type { Departure, DepartureBoard, ServiceKind } from './server-api';
+import { departureKinds, serviceKindLabels } from './transit-lines';
 import { kindLabel } from './places';
 import type { Place } from './places';
 import { element, externalLink, icon, message } from './ui';
 import region from '../config/region.json';
 import { timeZoneAt } from './region-time';
+import type { RenderTime } from './trip-clock';
 
 // The region's own transit agency, from config/region.json. Stations elsewhere get a plain board.
 type TransitSettings = {
@@ -19,19 +19,19 @@ const lightRail = transit.lightRail;
 
 // A line chip in the line's own colour from the feed. The region's named light rail colours are only a
 // fallback for feeds that set none.
-function transitRouteBadge(row: Departure) {
-  const name = lineName(row);
+function transitRouteBadge({ name, longName, colors, kind }: {
+  name: string; longName?: string | null; colors?: Departure['colors']; kind: ServiceKind;
+}) {
   const badge = element('span', 'transit-route-badge', name);
-  const colors = lineColors(row.routeColor, row.routeTextColor);
   if (colors) {
     badge.classList.add('transit-route-colored');
     badge.style.backgroundColor = colors.background;
-    badge.style.color = colors.color;
+    badge.style.color = colors.text;
   } else {
-    const line = row.mode === 'TRAM' ? lightRail?.lines?.[row.routeShortName] : undefined;
+    const line = kind === 'light-rail' ? lightRail?.lines?.[name] : undefined;
     if (line === 'red' || line === 'blue') badge.classList.add('transit-' + line + '-line');
   }
-  if (row.routeLongName && row.routeLongName !== name) badge.title = row.routeLongName;
+  if (longName && longName !== name) badge.title = longName;
   return badge;
 }
 
@@ -39,7 +39,7 @@ let boardCount = 0;
 
 export function stationDepartures(
   place: Place,
-  routeTime: (start: string, end?: string, className?: string) => HTMLTimeElement,
+  routeTime: RenderTime,
   beginLoading: () => () => void,
 ) {
   const stopCodes = element('p', 'station-stop-codes');
@@ -86,34 +86,34 @@ export function stationDepartures(
   };
   links.hidden = updates.hidden = true;
   if (isRegional) showLinks();
-  let request: Promise<Departure[]> | undefined;
+  let request: Promise<DepartureBoard> | undefined;
   let boardRequest = 0;
 
   function load() {
-    request ??= departures(place).then((rows) => {
-      if (!summary.isConnected) return rows;
-      const regionalRows = isRegional || rows.some((row) => row.agencyName === transit.agency);
-      const groups = groupStationLines(rows);
-      if (groups.length) {
-        service.replaceChildren(...groups.map(({ kind, lines }) => {
+    request ??= departures(place).then((board) => {
+      if (!summary.isConnected) return board;
+      const rows = board.departures;
+      const regionalRows = isRegional || rows.some((row) => row.agency_name === transit.agency);
+      if (board.line_groups.length) {
+        service.replaceChildren(...board.line_groups.map(({ kind, lines }) => {
           const row = element('div', 'station-service');
           const info = element('div');
           const label = kind === 'light-rail' && regionalRows && lightRail ? lightRail.label : serviceKindLabels[kind].group;
           const chips = element('div', 'station-routes');
-          chips.append(...lines.map(({ sample }) => transitRouteBadge(sample)));
+          chips.append(...lines.map(({ name, long_name: longName, colors }) => transitRouteBadge({ name, longName, colors, kind })));
           info.append(element('strong', '', label), chips);
           row.append(icon(serviceKindLabels[kind].icon), info);
           return row;
         }));
       }
-      const codes = [...new Set(rows.flatMap(({ place }) => place.stopCode ? [place.stopCode] : []))]
+      const codes = [...new Set(rows.flatMap((row) => row.stop_code ? [row.stop_code] : []))]
         .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
       if (codes.length) {
         stopCodes.textContent = `Stop ${codes.length === 1 ? 'ID' : 'IDs'} ${codes.join(', ')}`;
         stopCodes.hidden = false;
       }
       if (regionalRows) showLinks();
-      return rows;
+      return board;
     }).finally(() => { request = undefined; });
     return request;
   }
@@ -127,14 +127,14 @@ export function stationDepartures(
     list.replaceChildren();
     kindTabs.hidden = true;
     try {
-      const rows = await load();
+      const { departures: rows, has_real_time: live } = await load();
       if (opened !== boardRequest || !panel.isConnected || panel.hidden) return;
       const clock = timeZoneAt(place.point) === region.timeZone ? region.name + ' time · ' : '';
       status.textContent = !rows.length ? 'No upcoming departures for this stop.'
-        : clock + (rows.some((row) => row.realTime) ? 'Includes live estimates' : 'Scheduled departures');
+        : clock + (live ? 'Includes live estimates' : 'Scheduled departures');
       boardRows = rows;
       renderKinds();
-      if (isRegional || rows.some((row) => row.agencyName === transit.agency)) {
+      if (isRegional || rows.some((row) => row.agency_name === transit.agency)) {
         void departureAlerts(place, rows).then((notices) => {
           if (!notices.length || opened !== boardRequest || !panel.isConnected || panel.hidden) return;
           alerts.replaceChildren(...notices.map(({ title, description }) => {
@@ -159,27 +159,27 @@ export function stationDepartures(
   function departureRow(row: Departure) {
     const item = element('li', 'departure-row');
     const service = element('div', 'departure-service');
-    service.append(icon(serviceKindLabels[serviceKind(row)].icon));
-    if (lineName(row)) service.append(transitRouteBadge(row));
+    service.append(icon(serviceKindLabels[row.kind].icon));
+    if (row.line_name) service.append(transitRouteBadge({ name: row.line_name, longName: row.route_long_name, colors: row.colors, kind: row.kind }));
     const heading = element('div', 'departure-heading');
-    heading.append(element('span', 'departure-destination', row.headsign || row.routeLongName || row.place.name));
-    const platform = departurePlatform(row);
+    heading.append(element('span', 'departure-destination', row.headsign || row.route_long_name || row.stop_name));
+    const { platform } = row;
     if (platform) {
       const label = element('small', 'departure-platform', platform.label);
-      if (platform.changedFrom) {
+      if (platform.changed_from) {
         label.classList.add('departure-platform-changed');
-        label.append(element('span', 'sr-only', ', changed from ' + platform.changedFrom));
-        label.title = 'Changed from ' + platform.changedFrom;
+        label.append(element('span', 'sr-only', ', changed from ' + platform.changed_from));
+        label.title = 'Changed from ' + platform.changed_from;
       }
       heading.append(label);
     }
     service.append(heading);
-    const cancelled = row.cancelled || row.tripCancelled;
-    const date = cancelled ? row.place.scheduledDeparture || row.place.departure : row.place.departure;
-    const departureTime = routeTime(date, undefined, 'departure-time');
+    const cancelled = row.cancelled || row.trip_cancelled;
+    const date = cancelled ? row.scheduled_departure || row.departure : row.departure;
+    const departureTime = routeTime(date, undefined, 'departure-time', [row.time_zone]);
     const timing = element('div', 'departure-timing');
     timing.append(departureTime);
-    if (cancelled || row.realTime) timing.append(element('small', cancelled ? 'hours-closed' : 'hours-open', cancelled ? 'Cancelled' : 'Live'));
+    if (cancelled || row.real_time) timing.append(element('small', cancelled ? 'hours-closed' : 'hours-open', cancelled ? 'Cancelled' : 'Live'));
     item.append(service, timing);
     return item;
   }
@@ -214,7 +214,7 @@ export function stationDepartures(
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
     }
-    const shown = kindTabs.hidden ? boardRows : boardRows.filter((row) => serviceKind(row) === selectedKind);
+    const shown = kindTabs.hidden ? boardRows : boardRows.filter((row) => row.kind === selectedKind);
     list.replaceChildren(...shown.slice(0, boardLength).map(departureRow));
   }
 
