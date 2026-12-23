@@ -33,6 +33,14 @@ final class ScreenshotTour: XCTestCase {
     }
 
     func testWalkThroughTheMainScreens() {
+        // The system asks about location the first time the app wants it: allow it, as a person would.
+        addUIInterruptionMonitor(withDescription: "Location") { alert in
+            for label in ["Allow While Using App", "Allow Once"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                return true
+            }
+            return false
+        }
         for theme in ["light", "dark"] {
             XCUIDevice.shared.appearance = theme == "dark" ? .dark : .light
             let app = XCUIApplication()
@@ -54,6 +62,8 @@ final class ScreenshotTour: XCTestCase {
             screenshot("ios-\(theme)-3-place")
 
             directions.tap()
+            sleep(2)
+            app.swipeDown() // any touch lets the location question above be answered
             waitFor(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "15 min")).firstMatch, in: app, timeout: 45)
             sleep(3)
             screenshot("ios-\(theme)-4-directions")
