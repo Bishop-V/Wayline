@@ -1463,6 +1463,8 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
     }
     & .place-sheet-handle { display: block; }
     & .map-footer { bottom: var(--place-sheet-height); }
+    /* The sheet's edge is right below the small credits here, so a finger can also press just above them. */
+    & .map-footer :is(.attribution a, .map-scale-bar) { margin-top: -0.875rem; padding-top: 0.875rem; }
     /* At full height the sheet covers the map, so its buttons don't peek out above it. */
     &[data-place-sheet="full"]:not([data-place-sheet-dragging]) .map-shell { visibility: hidden; }
   }

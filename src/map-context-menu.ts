@@ -92,6 +92,8 @@ export function createContextMenu(host: HTMLElement, onClose?: (restoreFocus: bo
     const list = items();
     const index = list.indexOf(document.activeElement as HTMLButtonElement);
     const move = (next: number) => { event.preventDefault(); list[(next + list.length) % list.length]?.focus(); };
+    // From here on it's used by keyboard, however it was opened, so the outline shows which item is next.
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) menu.dataset.keyboard = 'true';
     if (event.key === 'ArrowDown') move(index + 1);
     else if (event.key === 'ArrowUp') move(index < 0 ? -1 : index - 1);
     else if (event.key === 'Home') move(0);

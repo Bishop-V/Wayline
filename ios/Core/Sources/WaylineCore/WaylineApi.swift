@@ -462,6 +462,21 @@ public final class WaylineApi: @unchecked Sendable {
         return resolve(base, listed ?? "maps/\(fallbackArchive)").absoluteString
     }
 
+    /// Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none.
+    public func placePhotos(_ place: Place) async -> [PlacePhoto] {
+        guard let id = serverPlaceId(place) else { return [] }
+        let response: PlacePhotosResponse? = try? await get(
+            "api/wayline/v1/places/\(id)/photos", [], unavailable: "Photos are unavailable right now."
+        )
+        return response?.photos ?? []
+    }
+
+    /// Reviews of a place from Mangrove, newest first, with the ratings summed up.
+    public func placeReviews(_ place: Place) async throws -> PlaceReviews {
+        guard let id = serverPlaceId(place) else { return PlaceReviews() }
+        return try await get("api/wayline/v1/places/\(id)/reviews", [], unavailable: "Reviews are unavailable right now.")
+    }
+
     /// Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first.
     public func departures(_ place: Place) async throws -> [Departure] {
         var params: [(String, String)]

@@ -78,6 +78,15 @@ final class MapViewModel {
     var departures: [Departure] { extrasPlaceId == selected?.id ? departuresState : [] }
     var departuresLoading: Bool { departuresLoadingState && extrasPlaceId == selected?.id }
     var departuresError: String? { extrasPlaceId == selected?.id ? departuresErrorState : nil }
+    private var photosState: [PlacePhoto] = []
+    private var reviewsState: PlaceReviews?
+    private var reviewsErrorState: String?
+    private var mediaPlaceId: String?
+    var photos: [PlacePhoto] { mediaPlaceId == selected?.id ? photosState : [] }
+    /// nil while the reviews are loading or the place has none to look up.
+    var reviews: PlaceReviews? { mediaPlaceId == selected?.id ? reviewsState : nil }
+    var reviewsError: String? { mediaPlaceId == selected?.id ? reviewsErrorState : nil }
+    @ObservationIgnored private var mediaTask: Task<Void, Never>?
 
     @ObservationIgnored private let recentSearchStore = RecentSearchStore()
     private(set) var recentSearches: [RecentSearch] = []
@@ -607,9 +616,70 @@ final class MapViewModel {
                 let updated = current.mergeDetails(details)
                 selected = updated
                 if !place.isTransitStop && updated.isTransitStop { loadDepartures(for: updated) }
+                if serverPlaceId(place) == nil && serverPlaceId(updated) != nil { loadMedia(for: updated) }
             }
         }
         if place.isTransitStop { loadDepartures(for: place) }
+        loadMedia(for: place)
+    }
+
+    /// Photos and reviews, from the server's Wikimedia Commons and Mangrove lookups, as on the web place page.
+    private func loadMedia(for place: Place) {
+        mediaTask?.cancel()
+        let requestId = place.id
+        mediaPlaceId = requestId
+        photosState = []
+        reviewsState = nil
+        reviewsErrorState = nil
+        guard serverPlaceId(place) != nil else {
+            reviewsState = PlaceReviews()
+            return
+        }
+        let api = api
+        mediaTask = Task {
+            async let photos = api.placePhotos(place)
+            do {
+                let found = try await api.placeReviews(place)
+                if Task.isCancelled || selected?.id != requestId { return }
+                reviewsState = found
+            } catch let error as WaylineError {
+                if Task.isCancelled || selected?.id != requestId { return }
+                reviewsErrorState = error.message
+                reviewsState = PlaceReviews()
+            } catch {}
+            let list = await photos
+            if Task.isCancelled || selected?.id != requestId { return }
+            photosState = list
+        }
+    }
+
+    /// Whether Start can begin guidance to a place straight away: location is on and it's in the routing area.
+    func canStartGuidance(to place: Place) -> Bool {
+        guard let here = myLocation else { return false }
+        return region.coverageAt(here, .routing) != nil && region.coverageAt(place.point, .routing) != nil
+    }
+
+    /// Starts driving guidance to a place from the place sheet, without stopping at the route list.
+    func startGuidance(to place: Place) {
+        guard let here = myLocation else {
+            message = "Turn on location first."
+            return
+        }
+        guidanceTask?.cancel()
+        guidanceLoading = true
+        let api = api
+        guidanceTask = Task {
+            defer { guidanceLoading = false }
+            do {
+                let routes = try await api.navigationRoutes(stops: [here, place.point], mode: .car)
+                if Task.isCancelled { return }
+                guidanceStops = []
+                guidance = guidanceSession.start(route: routes[0], destination: place, mode: .car)
+                syncHomeOverlays()
+            } catch let error as WaylineError {
+                if !Task.isCancelled { message = error.message }
+            } catch {}
+        }
     }
 
     private func loadDepartures(for place: Place) {
