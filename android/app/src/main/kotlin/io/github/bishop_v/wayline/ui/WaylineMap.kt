@@ -116,6 +116,9 @@ fun WaylineMap(
     onLongPress: (LonLat) -> Unit,
     onLabelTap: (Place) -> Unit,
     onCameraIdle: (LonLat) -> Unit = {},
+    /** A point to show up close, such as a step picked in the step list. */
+    focus: LonLat? = null,
+    onRouteTap: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -131,6 +134,7 @@ fun WaylineMap(
     val labelTap by rememberUpdatedState(onLabelTap)
     val ready by rememberUpdatedState(onReady)
     val cameraIdle by rememberUpdatedState(onCameraIdle)
+    val routeTap by rememberUpdatedState(onRouteTap)
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -177,6 +181,12 @@ fun WaylineMap(
                 val screen = loaded.projection.toScreenLocation(point)
                 val slop = 12 * context.resources.displayMetrics.density
                 val hitRect = RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop)
+                val route = loaded.queryRenderedFeatures(hitRect, "wayline-route-other").firstOrNull()
+                    ?.getNumberProperty("journey")?.toInt()
+                if (route != null) {
+                    routeTap(route)
+                    return@addOnMapClickListener true
+                }
                 val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, *TAPPABLE_LABELS)
                     .firstNotNullOfOrNull { it.toPlace() }
                 if (hit != null) labelTap(hit)
@@ -264,6 +274,14 @@ fun WaylineMap(
         } else {
             source.setGeoJson(routeFeatures(journeys, selectedJourney))
         }
+    }
+
+    LaunchedEffect(map, focus) {
+        val loaded = map ?: return@LaunchedEffect
+        val point = focus ?: return@LaunchedEffect
+        loaded.animateCamera(
+            CameraUpdateFactory.newLatLngZoom(LatLng(point.lat, point.lon), maxOf(loaded.cameraPosition.zoom, 16.0)),
+        )
     }
 
     LaunchedEffect(map, insets) {
@@ -372,6 +390,7 @@ private fun routeFeatures(journeys: List<Journey>, selected: Int): FeatureCollec
             val line = runCatching { leg.line }.getOrNull()?.takeIf { it.size >= 2 } ?: return@mapNotNull null
             Feature.fromGeometry(LineString.fromLngLats(line.map { it.toGeoPoint() })).apply {
                 addBooleanProperty("selected", index == selected)
+                addNumberProperty("journey", index)
                 addStringProperty("color", colorHex(routeColor(leg.mode, leg.routeColor)))
             }
         }

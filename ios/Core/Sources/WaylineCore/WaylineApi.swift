@@ -1,6 +1,8 @@
 import Foundation
 
 /// A message that can be shown to the person as it is.
+let noRouteMessage = "No route found between these points."
+
 public struct WaylineError: Error, LocalizedError, Equatable {
     public let message: String
 
@@ -288,6 +290,11 @@ public final class WaylineApi: @unchecked Sendable {
 
     /// Up to six ways to make the trip. Transit uses timetables; the other modes are street routes.
     public func plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Date? = nil) async throws -> [Journey] {
+        try await plan(from: from, to: to, mode: mode, timing: departAt.map { .departAt($0) } ?? .now)
+    }
+
+    /// Up to six ways to make the trip from the timetable planner, leaving or arriving at a time, step-free if asked.
+    public func plan(from: LonLat, to: LonLat, mode: TravelMode, timing: TripTiming, options: TripOptions = TripOptions()) async throws -> [Journey] {
         let transit = mode == .transit
         var params: [(String, String)] = [
             ("fromPlace", from.toLatLonParam()),
@@ -296,12 +303,22 @@ public final class WaylineApi: @unchecked Sendable {
             ("directModes", transit ? "" : mode.motisMode),
         ]
         if !transit { params.append(("maxDirectTime", "14400")) }
-        if let departAt {
-            params.append(("time", formatInstant(departAt)))
+        if options.wheelchair && mode != .car && mode != .bike { params.append(("pedestrianProfile", "WHEELCHAIR")) }
+        switch timing {
+        case .now: break
+        case .departAt(let time):
+            params.append(("time", formatInstant(time)))
             params.append(("arriveBy", "false"))
+        case .arriveBy(let time):
+            params.append(("time", formatInstant(time)))
+            params.append(("arriveBy", "true"))
         }
         let result: PlanResponse = try await get("api/v6/plan", params, unavailable: "Directions are unavailable right now.")
-        return Array((transit ? result.itineraries : result.direct).prefix(6))
+        var journeys = transit ? result.itineraries : result.direct
+        if transit, case .arriveBy = timing {
+            journeys.sort { (parseInstant($0.startTime) ?? .distantPast) > (parseInstant($1.startTime) ?? .distantPast) }
+        }
+        return Array(journeys.prefix(6))
     }
 
     private func postData(_ url: URL, body: Data, unavailable: String) async throws -> (Int, Data) {
@@ -337,6 +354,19 @@ public final class WaylineApi: @unchecked Sendable {
         units: String = "metric",
         language: String = "en"
     ) async throws -> [OsrmRoute] {
+        try await navigationRoutes(stops: [from, to], mode: mode, heading: heading, units: units, language: language)
+    }
+
+    /// Street routes through every stop in order, with alternatives when asked for and there are just two stops.
+    public func navigationRoutes(
+        stops: [LonLat],
+        mode: TravelMode,
+        heading: Double? = nil,
+        options: TripOptions = TripOptions(),
+        alternatives: Bool = false,
+        units: String = "metric",
+        language: String = "en"
+    ) async throws -> [OsrmRoute] {
         let serverMode: String
         let costing: String
         switch mode {
@@ -353,9 +383,11 @@ public final class WaylineApi: @unchecked Sendable {
             throw WaylineError("Turn-by-turn guidance is available for driving, cycling, and walking.")
         }
         let unavailable = "Turn-by-turn routing is unavailable right now."
+        let avoid = mode == .car ? RouteAvoid.allCases.filter { options.avoid.contains($0) }.map(\.rawValue) : []
+        let accessible = mode == .walk && options.wheelchair
         var serverPayload: [String: Any] = [
             "mode": serverMode,
-            "stops": [[from.lon, from.lat], [to.lon, to.lat]],
+            "stops": stops.map { [$0.lon, $0.lat] },
             "units": units,
             "language": language,
         ]
@@ -363,6 +395,9 @@ public final class WaylineApi: @unchecked Sendable {
             let normalized = ((Int(heading.rounded()) % 360) + 360) % 360
             serverPayload["heading"] = normalized
         }
+        if !avoid.isEmpty { serverPayload["avoid"] = avoid }
+        if accessible { serverPayload["preference"] = "accessible" }
+        if alternatives && stops.count == 2 { serverPayload["alternatives"] = true }
         let serverBody = try JSONSerialization.data(withJSONObject: serverPayload)
         let (status, data) = try await postData(
             resolve(base, "api/wayline/v1/routes/navigation", []),
@@ -374,23 +409,35 @@ public final class WaylineApi: @unchecked Sendable {
                let routes = decoded.routes, !routes.isEmpty {
                 return routes
             }
-            throw WaylineError("No route found between these points.")
+            throw WaylineError(noRouteMessage)
         }
         if status == 429 { throw WaylineError("The server is busy. Try again in a moment.") }
+        if status == 422 { throw WaylineError(noRouteMessage) }
         if status != 404 && status != 501 {
             throw WaylineError(unavailable)
         }
 
         // Fall back to the legacy Valhalla proxy when the routing module isn't running.
-        var startLocation: [String: Any] = ["lat": from.lat, "lon": from.lon, "type": "break"]
-        if let heading, heading.isFinite {
-            startLocation["heading"] = ((Int(heading.rounded()) % 360) + 360) % 360
-            startLocation["heading_tolerance"] = 45
+        let locations: [[String: Any]] = stops.enumerated().map { index, stop in
+            var location: [String: Any] = ["lat": stop.lat, "lon": stop.lon, "type": "break"]
+            if index == 0, let heading, heading.isFinite {
+                location["heading"] = ((Int(heading.rounded()) % 360) + 360) % 360
+                location["heading_tolerance"] = 45
+            }
+            return location
         }
-        let valhallaPayload: [String: Any] = [
-            "locations": [startLocation, ["lat": to.lat, "lon": to.lon, "type": "break"]],
+        var costingOptions: [String: Any] = [:]
+        if mode == .car {
+            if options.avoid.contains(.tolls) { costingOptions["use_tolls"] = 0 }
+            if options.avoid.contains(.highways) { costingOptions["use_highways"] = 0 }
+            if options.avoid.contains(.ferries) { costingOptions["use_ferry"] = 0 }
+        }
+        if accessible { costingOptions["type"] = "wheelchair" }
+        var valhallaPayload: [String: Any] = [
+            "locations": locations,
             "costing": costing,
             "format": "osrm",
+            "shape_format": "polyline6",
             "banner_instructions": true,
             "voice_instructions": true,
             "directions_options": [
@@ -398,6 +445,8 @@ public final class WaylineApi: @unchecked Sendable {
                 "language": language,
             ],
         ]
+        if !costingOptions.isEmpty { valhallaPayload["costing_options"] = [costing: costingOptions] }
+        if alternatives && stops.count == 2 { valhallaPayload["alternates"] = 2 }
         let valhallaBody = try JSONSerialization.data(withJSONObject: valhallaPayload)
         let (fallbackStatus, fallbackData) = try await postData(
             resolve(base, "api/valhalla/route", []),
@@ -409,8 +458,35 @@ public final class WaylineApi: @unchecked Sendable {
         }
         guard let decoded = try? JSONDecoder().decode(OsrmRoutesResponse.self, from: fallbackData),
               let routes = decoded.routes, !routes.isEmpty
-        else { throw WaylineError("No route found between these points.") }
+        else { throw WaylineError(noRouteMessage) }
         return routes
+    }
+
+    /// Routes for the directions screen: up to three street routes through every stop, or up to six transit trips,
+    /// as the web app plans them (src/motis.ts and src/valhalla.ts).
+    public func planTrip(stops: [TripStop], mode: TravelMode, timing: TripTiming = .now, options: TripOptions = TripOptions()) async throws -> [Journey] {
+        guard stops.count >= 2 else { return [] }
+        for index in 1..<stops.count where stops[index - 1].point == stops[index].point {
+            throw WaylineError("Choose different places for consecutive stops.")
+        }
+        if mode == .transit {
+            guard stops.count == 2 else { throw WaylineError("Choose walking, biking, or driving for more than one stop.") }
+            return try await plan(from: stops[0].point, to: stops[1].point, mode: mode, timing: timing, options: options)
+        }
+        do {
+            let routes = try await navigationRoutes(stops: stops.map(\.point), mode: mode, options: options, alternatives: true)
+            return Array(routes.prefix(3).map { routeToJourney($0, stops: stops, mode: mode, timing: timing) })
+        } catch let error as WaylineError where error.message != noRouteMessage {
+            // The street router isn't available here: plan each part with the timetable planner instead.
+            var segments: [Journey] = []
+            for index in 1..<stops.count {
+                let found = try await plan(from: stops[index - 1].point, to: stops[index].point, mode: mode, timing: timing, options: options)
+                if stops.count == 2 { return found }
+                guard let best = found.first else { throw WaylineError(noRouteMessage) }
+                segments.append(best)
+            }
+            return joinSegments(segments, timing: timing).map { [$0] } ?? []
+        }
     }
 
     /// The address of the basemap archive. The web build names it after its contents
@@ -422,6 +498,21 @@ public final class WaylineApi: @unchecked Sendable {
     }
 
     /// Upcoming transit departures at a stop or within 100 m of its coordinates.
+    /// Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none.
+    public func placePhotos(_ place: Place) async -> [PlacePhoto] {
+        guard let id = serverPlaceId(place) else { return [] }
+        let response: PlacePhotosResponse? = try? await get(
+            "api/wayline/v1/places/\(id)/photos", [], unavailable: "Photos are unavailable right now."
+        )
+        return response?.photos ?? []
+    }
+
+    /// Reviews of a place from Mangrove, newest first, with the ratings summed up.
+    public func placeReviews(_ place: Place) async throws -> PlaceReviews {
+        guard let id = serverPlaceId(place) else { return PlaceReviews() }
+        return try await get("api/wayline/v1/places/\(id)/reviews", [], unavailable: "Reviews are unavailable right now.")
+    }
+
     public func departures(_ place: Place, mode: String? = nil) async throws -> [Departure] {
         let unavailable = "Transit departures are unavailable right now."
         let modeParam: [(String, String)] = mode.map { $0.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [("mode", $0)] } ?? []

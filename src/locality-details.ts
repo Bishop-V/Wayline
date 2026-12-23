@@ -2,10 +2,11 @@ import { isNeighbourhood, loadAreas } from './areas';
 import { setPlacePhoto } from './place-photos';
 import { browseCandidates, kindLabel, nearbyAreaAt, nearbyPlaces, placeDetails, rankBrowsePlaces } from './places';
 import { coverPhotos } from './commons-live';
+import { creditButton } from './credit-button';
 import type { Place } from './places';
 import { poiIcon } from './poi-symbols';
 import { element, externalLink, icon } from './ui';
-import { areaForecast, weatherCell } from './weather';
+import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 const localityBrowseRadius = 15_000;
 
@@ -15,15 +16,15 @@ export function renderLocalityWeather(heading: HTMLElement, place: Place, time: 
   heading.append(weather);
   void areaForecast(weatherCell(place.point)).then(({ icon: glyph, label, temperature }) => {
     if (!weather.isConnected) return;
-    const credit = element('small');
-    credit.append(externalLink('MET Norway', 'https://www.met.no/en'), ' · ', externalLink('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'));
+    const credit = element('p');
+    credit.append('Forecast from ', externalLink('MET Norway', 'https://www.met.no/en'), ' · ', externalLink('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'));
     const stamp = element('time');
     stamp.dateTime = new Date().toISOString();
     stamp.dataset.localityTime = '';
     stamp.textContent = time(stamp.dateTime);
     const conditions = element('span');
     conditions.append(icon(glyph), label + ' · ' + temperature + '°C');
-    weather.append(conditions, stamp, credit);
+    weather.append(conditions, stamp, creditButton(credit, weatherCreditLabel), credit);
     weather.hidden = false;
   }).catch(() => {});
 }

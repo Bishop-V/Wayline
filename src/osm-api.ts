@@ -14,8 +14,14 @@ export type LoadedElement = { feature: string; element: Element; tags: Record<st
 type Session = { token: string; user: OsmUser; server: string };
 type PendingLogin = {
   state: string; verifier: string; returnTo: string; popup: boolean; server: string; expires: number; link?: boolean;
+  /** Started from the account dialog, to sign in to Wayline rather than only to edit OpenStreetMap. */
+  account?: boolean;
 };
-export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?: string };
+/** note says why a sign-in for a Wayline account ended as an OpenStreetMap sign-in for editing only. */
+export type LoginMessage = { type: 'signed-in' | 'signed-out' | 'failed'; error?: string; note?: string };
+
+/** Said when this server can't sign in to Wayline accounts with OpenStreetMap, so the sign-in was for editing only. */
+export const editingOnlyNote = 'This Wayline server can’t sign in to accounts with OpenStreetMap yet, so you’re only signed in to OpenStreetMap, for editing.';
 
 const env = import.meta.env as Record<string, string | undefined>;
 const base = new URL(import.meta.env.BASE_URL, document.baseURI);
@@ -123,15 +129,16 @@ async function codeChallenge(verifier: string) {
 
 /**
  * Starts sign-in. Call it straight from a click so the browser allows the sign-in window.
- * With link, the OpenStreetMap account is also linked to the Wayline account that is signed in.
+ * With link, the OpenStreetMap account is also linked to the Wayline account that is signed in. With account, the
+ * sign-in is meant for a Wayline account, so the person hears if the server can only sign them in for editing.
  */
-export function signIn(returnTo = location.href, { link = false } = {}) {
+export function signIn(returnTo = location.href, { link = false, account = false } = {}) {
   if (!loginAvailable) throw new Error('OpenStreetMap sign-in is not set up on this server.');
   const popup = window.open('', 'wayline-osm-login', 'popup,width=560,height=720');
   const state = base64Url(crypto.getRandomValues(new Uint8Array(16)));
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const pending: PendingLogin = {
-    state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000, link,
+    state, verifier, returnTo, popup: Boolean(popup), server: osmApi, expires: Date.now() + 15 * 60_000, link, account,
   };
   localStorage.setItem(pendingKey, JSON.stringify(pending));
   return codeChallenge(verifier).then((challenge) => {
@@ -167,7 +174,7 @@ export async function completeSignIn(url = new URL(location.href)) {
   try {
     const viaAccounts = testServer ? undefined : await accountSignIn(code, pending);
     if (viaAccounts && 'error' in viaAccounts) return fail(viaAccounts.error);
-    if (viaAccounts) {
+    if (viaAccounts && !('fallback' in viaAccounts)) {
       const session: Session = { token: viaAccounts.token, user: viaAccounts.user, server: osmApi };
       localStorage.setItem(sessionKey, JSON.stringify(session));
       broadcast({ type: 'signed-in', error: viaAccounts.linkError });
@@ -190,18 +197,21 @@ export async function completeSignIn(url = new URL(location.href)) {
     const { user } = await details.json() as { user: { id: number; display_name: string } };
     const session: Session = { token, user: { id: user.id, name: user.display_name }, server: osmApi };
     localStorage.setItem(sessionKey, JSON.stringify(session));
-    broadcast({ type: 'signed-in' });
-    return { ok: true as const, user: session.user, popup: pending.popup, returnTo: pending.returnTo };
+    // The person asked for a Wayline account and the server answered that it can't give one this way.
+    const note = viaAccounts && (pending.account || pending.link) ? editingOnlyNote : undefined;
+    broadcast({ type: 'signed-in', note });
+    return { ok: true as const, user: session.user, popup: pending.popup, returnTo: pending.returnTo, note };
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'The sign-in could not be completed.');
   }
 }
 
-type AccountSignIn = { token: string; user: OsmUser; account: WaylineAccount | null; linkError?: string } | { error: string };
+type AccountSignIn = { token: string; user: OsmUser; account: WaylineAccount | null; linkError?: string } | { error: string } | { fallback: true };
 
 /**
  * Hands the one-time code to Wayline's accounts service, which finishes the sign-in with OpenStreetMap and signs the
- * person in to Wayline. Returns undefined when this server has no accounts, so the browser finishes it alone.
+ * person in to Wayline. Returns undefined when this server has no accounts, and { fallback } when its accounts can't
+ * sign in with OpenStreetMap; either way the browser finishes the sign-in alone.
  */
 async function accountSignIn(code: string, pending: PendingLogin): Promise<AccountSignIn | undefined> {
   let response: Response;
@@ -214,7 +224,7 @@ async function accountSignIn(code: string, pending: PendingLogin): Promise<Accou
   } catch { return; }
   if (!response.headers.get('X-Wayline-Accounts')) return;
   const body = await response.json().catch(() => ({})) as Partial<AccountSignIn> & { error?: string; fallback?: boolean };
-  if (body.fallback) return;
+  if (body.fallback) return { fallback: true };
   if (!response.ok || !('token' in body) || !body.token || !body.user) return { error: body.error || 'The sign-in could not be completed.' };
   return { token: body.token, user: body.user, account: body.account ?? null, linkError: body.linkError };
 }

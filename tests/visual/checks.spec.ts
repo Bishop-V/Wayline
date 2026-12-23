@@ -1,36 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { cafe, openCafe, openTown } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
-
-const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'));
-// Harbour Light Cafe, in the middle of the made-up town.
-const cafe = { lat: 0.0006, lon: 0.001 };
-
-/** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
-async function openTown(page: Page) {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
-    json: {
-      source: { server: 'demo.wayline.test', name: 'Wayline demo' },
-      id: 'osm:node:2',
-      photos: [{
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Wayline_demo_cafe.jpg/960px-Wayline_demo_cafe.jpg',
-        page: 'https://commons.wikimedia.org/wiki/File:Wayline_demo_cafe.jpg',
-        author: 'Wayline demo',
-        license: 'CC0',
-      }],
-      attribution: [],
-    },
-  }));
-  await page.route(/^https:\/\/(upload|thumb)\.wikimedia\.org\//, (route) => route.fulfill({ body: photo, contentType: 'image/png' }));
-  await page.route((url) => url.hostname !== '127.0.0.1' && !/wikimedia\.org$/.test(url.hostname), (route) => route.abort());
-  await page.goto(`./#map=17/${cafe.lat}/${cafe.lon}`);
-  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
-  await page.evaluate(() => window.__waylineReady?.());
-}
 
 /** Asserts that the whole of the element is on screen. */
 async function onScreen(page: Page, locator: Locator) {
@@ -44,16 +16,6 @@ async function onScreen(page: Page, locator: Locator) {
   expect(box.y, 'top edge on screen').toBeGreaterThanOrEqual(-1);
   expect(box.x + box.width, 'right edge on screen').toBeLessThanOrEqual(viewport.width + 1);
   expect(box.y + box.height, 'bottom edge on screen').toBeLessThanOrEqual(viewport.height + 1);
-}
-
-/** Searches for the café and opens its place page. */
-async function openCafe(page: Page) {
-  await page.locator('#search-input').fill('Harbour Light');
-  const suggestion = page.locator('#live-search-matches li', { hasText: 'Harbour Light Cafe' }).first();
-  await suggestion.click();
-  const detail = page.locator('#place-detail');
-  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
-  return detail;
 }
 
 test('search suggestions open on screen', async ({ page }) => {
@@ -72,6 +34,84 @@ test('a place page shows its photo at the top', async ({ page }) => {
   const title = detail.getByRole('heading', { name: 'Harbour Light Cafe' });
   const [photoBox, titleBox] = await Promise.all([image.boundingBox(), title.boundingBox()]);
   expect(photoBox && titleBox && photoBox.y + photoBox.height <= titleBox.y + 1, 'the photo sits above the name').toBe(true);
+});
+
+test('reviews show a picture, stars and the date, with their source behind an info button', async ({ page }, testInfo) => {
+  const by = { license: 'CC-BY-4.0', issued: '2026-12-15T12:00:00Z' };
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/reviews(\?|$)/, (route) => route.fulfill({
+    json: {
+      reviews: [
+        { ...by, signature: 'one', nickname: 'Ash', rating: 100, opinion: 'Been going here for years, lovely place.' },
+        { ...by, signature: 'two', rating: 70, opinion: 'Good coffee, small room.\nCome early at weekends.' },
+        { ...by, signature: 'three', nickname: '李小龙', rating: 40 },
+        { ...by, signature: 'four', nickname: 'Someone with quite a long name for a narrow panel', opinion: 'No rating from me.', issued: undefined },
+      ],
+    },
+  }));
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('tab', { name: 'Reviews' }).click();
+  const reviews = detail.locator('.detail-review-list > li');
+  await expect(reviews).toHaveCount(4);
+  const first = reviews.filter({ hasText: 'lovely place' });
+  await expect(first.locator('.detail-review-picture')).toHaveText('A');
+  await expect(first.getByRole('img', { name: '5 out of 5 stars' })).toBeVisible();
+  // Stars once had no icon behind them and drew nothing, so look for the shape itself.
+  await expect(detail.locator('.detail-review-summary .detail-review-stars path')).toHaveCount(5);
+  const person = reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user');
+  await expect(person.locator('path')).toBeVisible();
+  await expect(person, 'the person stands out from its circle').toHaveCSS('color', 'rgb(255, 255, 255)');
+  const panel = (await detail.boundingBox())!;
+  for (const review of await reviews.all()) {
+    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
+      .map((part) => review.locator(part).first().boundingBox()));
+    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
+    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
+    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
+    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+  }
+  const source = first.getByRole('link', { name: 'Original on Mangrove' });
+  await expect(source).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('reviews-light.png') });
+  await first.getByRole('button', { name: /^Source and licence/ }).click();
+  await expect(source).toBeVisible();
+  await expect(first.getByRole('link', { name: 'CC BY 4.0' })).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.screenshot({ path: testInfo.outputPath('reviews-dark-source-open.png') });
+});
+
+test('weather keeps its source behind an info button, on a town page and in This area', async ({ page }, testInfo) => {
+  await page.route(/\/api\/wayline\/v1\/weather(\?|$)/, (route) => route.fulfill({
+    json: { temperature_c: -4.6, symbol: 'partlycloudy_day', attribution: [] },
+  }));
+  await openTown(page);
+  await page.locator('#search-input').click();
+  const area = page.locator('#area-weather');
+  await expect(area).toBeVisible();
+  await expect(area.locator('#area-weather-temperature')).toHaveText('-5°C');
+  await expect(area.getByRole('link', { name: 'MET Norway' })).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('this-area.png') });
+  await area.getByRole('button', { name: 'Forecast source and licence' }).click();
+  await expect(area.getByRole('link', { name: 'MET Norway' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('this-area-source-open.png') });
+
+  await page.route(/\/api\/wayline\/v1\/search\/suggest\?/, (route) => route.fulfill({
+    json: {
+      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 0, lon: 0, areas: [], found_in: 'index', score: 1 }],
+      attribution: [],
+    },
+  }));
+  await page.locator('#search-input').fill('Fernhollow');
+  await page.locator('#live-search-matches li', { hasText: 'Fernhollow' }).first().click();
+  const detail = page.locator('#place-detail');
+  await expect(detail.getByRole('heading', { name: 'Fernhollow', exact: true })).toBeVisible();
+  const weather = detail.locator('.locality-weather');
+  await expect(weather).toContainText('-5°C');
+  await expect(weather.getByRole('link', { name: 'MET Norway' })).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('town-weather.png') });
+  await weather.getByRole('button', { name: 'Forecast source and licence' }).click();
+  await expect(weather.getByRole('link', { name: 'CC BY 4.0' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('town-weather-source-open.png') });
 });
 
 test('right-click opens the menu for the spot that was clicked', async ({ page, isMobile }) => {

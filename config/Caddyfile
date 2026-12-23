@@ -26,34 +26,11 @@ http://127.0.0.1:8088 {
 		file_server
 	}
 
-	# The Wayline server (wayline serve). The app asks it first for weather, air quality and the
-	# Wikimedia sign-in, and falls back to the older routes below while it isn't running.
-	@wayline path /api/wayline/* /.well-known/wayline-server
+	# The Wayline server (wayline serve): the API, accounts and the older worldwide search path. The
+	# Wikimedia sign-in falls back to the route below when the server has no Wikimedia app set.
+	@wayline path /api/wayline/* /api/account/* /api/geocode /.well-known/wayline-server
 	handle @wayline {
 		reverse_proxy 127.0.0.1:8100
-	}
-
-	handle /api/weather {
-		rewrite * /weatherapi/locationforecast/2.0/compact?lat={query.lat}&lon={query.lon}
-		reverse_proxy https://api.met.no {
-			header_up -*
-			header_up Host {upstream_hostport}
-			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
-			header_up Accept application/json
-		}
-	}
-
-	# Finding places by name beyond the configured region, from a self-hosted Photon on this machine.
-	# The query goes upstream as sent, and the visitor's address and headers stay here. Caddy has no cache
-	# or rate limit, so don't point this at Photon's public server: the npm start and preview servers do
-	# that politely, with a cache, rounded positions and at most one request a second (scripts/geocoder.mjs).
-	handle /api/geocode {
-		rewrite * /api/?{query}
-		reverse_proxy 127.0.0.1:2322 {
-			header_up -*
-			header_up Host {upstream_hostport}
-			header_up Accept application/json
-		}
 	}
 
 	# Valhalla street routing for turn-by-turn guidance and the Travel time map tool. Only these endpoints are exposed.
@@ -92,15 +69,6 @@ http://127.0.0.1:8088 {
 			header_up Accept application/json
 			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
 			header_down -Set-Cookie
-		}
-	}
-
-	# Wayline accounts (npm run accounts). Without the service, the app hides accounts and
-	# OpenStreetMap sign-in works in the browser alone, as before.
-	handle /api/account/* {
-		header Cache-Control "no-store"
-		reverse_proxy 127.0.0.1:8099 {
-			header_down -Access-Control-Allow-Origin
 		}
 	}
 

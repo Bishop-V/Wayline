@@ -211,7 +211,8 @@ export function setupMapLayers(options: MapLayersOptions) {
     // The button shows the other map type, which a click switches to.
     const next: MapType = state.type === 'satellite' ? 'default' : 'satellite';
     toggle.dataset.shows = next;
-    toggle.setAttribute('aria-label', coarse.matches ? 'Layers' : next === 'satellite' ? 'Show satellite map' : 'Show default map');
+    // Starts with the words on the button, so voice control finds it by them.
+    toggle.setAttribute('aria-label', coarse.matches ? 'Layers' : next === 'satellite' ? 'Layers: show satellite map' : 'Map: show default map');
     toggle.querySelector('.map-layers-name span')!.textContent = state.type === 'satellite' ? 'Map' : 'Layers';
     refreshPreview();
     labels.checked = state.labels;
