@@ -97,6 +97,15 @@ test('reviews show a picture, stars and the date, with their source behind an in
   // Stars once had no icon behind them and drew nothing, so look for the shape itself.
   await expect(detail.locator('.detail-review-summary .detail-review-stars path')).toHaveCount(5);
   await expect(reviews.filter({ hasText: 'Good coffee' }).locator('.detail-review-picture .lucide-user path')).toBeVisible();
+  const panel = (await detail.boundingBox())!;
+  for (const review of await reviews.all()) {
+    const [picture, name, info] = await Promise.all(['.detail-review-picture', 'strong', '.credit-button']
+      .map((part) => review.locator(part).first().boundingBox()));
+    expect(picture!.width, 'the picture is a circle').toBeCloseTo(picture!.height, 0);
+    expect(picture!.x + picture!.width, 'the name sits beside the picture').toBeLessThan(name!.x);
+    expect(name!.x + name!.width, 'the name stays clear of the info button').toBeLessThanOrEqual(info!.x + 1);
+    expect(info!.x + info!.width, 'the info button stays in the panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+  }
   const source = first.getByRole('link', { name: 'Original on Mangrove' });
   await expect(source).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('reviews-light.png') });
