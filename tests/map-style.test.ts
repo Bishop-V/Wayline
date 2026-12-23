@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import { createExpression, featureFilter, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
 // The app skips MapLibre's own style validation at runtime, so check the generated style here.
 let server: ViteDevServer;
@@ -172,6 +172,16 @@ test('streets stand out from the land, with a darker edge, as on Google Maps', (
   // Parks and water stay clearly apart from the land.
   assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
   assert.ok(contrast(palette.water, palette.background) >= 1.4);
+});
+
+test('benches get an icon only when they have a name', () => {
+  const pois = mapStyle('light').layers.find(({ id }) => id === 'pois') as { filter: unknown };
+  const { filter } = featureFilter(pois.filter as never, 'layers.pois.filter');
+  const shows = (properties: Record<string, unknown>) =>
+    filter({ zoom: 18 } as never, { type: 1, properties: { min_zoom: 15, ...properties } } as never);
+  assert.equal(shows({ kind: 'bench' }), false);
+  assert.equal(shows({ kind: 'bench', name: 'Memorial Bench' }), true);
+  assert.equal(shows({ kind: 'drinking_water' }), true);
 });
 
 test('buildings first show at the zoom Google Maps shows them, and main roads stay wider than local streets', () => {
