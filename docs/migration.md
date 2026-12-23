@@ -8,7 +8,7 @@ This guide is for a server that already runs Wayline 0.2.0 or later. Each sectio
 | --- | --- |
 | 0.3.0 | [`wayline data sync`](#building-the-data-with-wayline-data-sync) builds the data in place of `wayline-build`. Optional: [accounts](#accounts-in-the-rust-server), [the site](#serving-the-site-from-the-wayline-server-optional), and [routing and transit](#routing-and-transit-from-the-data-release-030) from the Wayline server. |
 | 0.4.0 | On NixOS, [updates come through Nix again](#back-to-updates-through-nix-040). |
-| After 0.4.0 | [transit](#transit-in-the-rust-server) comes from the Wayline server only, so its `transit` module has to be on. |
+| After 0.4.0 | [Transit](#transit-in-the-rust-server) comes from the Wayline server only, so its `transit` module has to be on. |
 
 Steps for a server older than 0.2.0, or one that still serves the site with Node, are in [older moves](migrations-old.md).
 
