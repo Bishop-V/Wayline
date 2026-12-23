@@ -28,7 +28,8 @@ import { createDroppedPin } from './dropped-pin';
 import { saveJourney } from './route-gpx';
 import { createTripClock } from './trip-clock';
 import { setupPlaceSheet } from './place-sheet';
-import { addDetailRow, createPlaceRows, descriptionPreview, phoneNumbers } from './place-rows';
+import { addDetailRow, createPlaceRows, phoneNumbers } from './place-rows';
+import { createPlaceCover } from './place-cover';
 import { onDistanceUnitsChange, parseDistanceUnitPreference, readDistanceUnitPreference, saveDistanceUnitPreference } from './distance-units';
 import { extractCuisineOptions, formatCuisineLabel } from './cuisine-filter';
 import type { Theme } from './map-style';
@@ -48,7 +49,6 @@ import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { browseHoursLabel, renderHoursStatus } from './browse-hours';
-import { setPlacePhoto } from './place-photos';
 import { renderPlaceMedia } from './place-media';
 import { localitySubtitle, placeRating, renderGoodToKnow, setMetadataParts, wheelchairBadge, wheelchairLabels } from './place-presentation';
 import { renderRows, resultRow, suggestionSubtitle } from './place-results';
@@ -57,7 +57,7 @@ import { shownSavedPlaces } from './saved-lists';
 import { directMatch, loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import { worldSearch, worldSuggestions } from './world-search';
 import {
-  browseCandidates, categories, findPlaceByReference, isBusiness, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
+  browseCandidates, categories, findPlaceByReference, kindLabel, nearbyAreaAt, nearestBeyond, normalize, osmFeature,
   parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, rankBrowsePlaces, samePlace, serverOpenState,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
@@ -1160,72 +1160,7 @@ const { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHou
 /** How long a place page waits for a Commons photo before it opens without one; a later photo still becomes the cover. */
 const coverPhotoWaitMs = 1200;
 
-function renderPlaceCover(heading: HTMLElement, place: Place, photos: PlacePhoto[]) {
-  // A photo found after the page opened takes the place of the placeholder.
-  if (photos.length) heading.parentElement?.querySelector(':scope > .detail-cover-placeholder')?.remove();
-  function showPlaceholder() {
-    if (isBusiness(place)) {
-      const placeholder = element('div', 'detail-cover-placeholder');
-      placeholder.setAttribute('aria-hidden', 'true');
-      // The cover shows the same sign as the place's pin and category line.
-      placeholder.append(poiIcon(place));
-      heading.before(placeholder);
-    }
-  }
-  if (!photos.length) {
-    showPlaceholder();
-    return;
-  }
-  const image = new Image();
-  image.alt = place.name;
-  image.decoding = 'async';
-  setPlacePhoto(image, photos[0]);
-  const preview = element('button', 'detail-photo');
-  preview.type = 'button';
-  preview.disabled = true;
-  preview.addEventListener('click', () => gallery.open(place, photos, preview));
-  preview.setAttribute('aria-label', 'See photos of ' + place.name);
-  preview.setAttribute('aria-haspopup', 'dialog');
-  preview.setAttribute('aria-controls', 'photo-viewer');
-  const prompt = element('span', 'detail-photo-prompt');
-  prompt.append(icon('images'), 'See photos');
-  preview.append(image, prompt);
-  heading.before(preview);
-  void image.decode().then(() => {
-    image.dataset.loaded = '';
-    preview.disabled = false;
-  }, () => {
-    preview.remove();
-    showPlaceholder();
-  });
-}
-
-function renderPlaceDescription(preview: HTMLElement, full: HTMLElement, place: Place, overview: PlaceOverview | undefined, readMore: () => void) {
-  let description = place.description?.trim();
-  let credit: HTMLElement | undefined;
-  if (!description) {
-    if (!overview) return;
-    const url = websiteUrl(overview.url);
-    const hosts = { Wikidata: 'www.wikidata.org', Wikipedia: 'en.wikipedia.org', Wikivoyage: 'en.wikivoyage.org' };
-    if (url?.protocol !== 'https:' || url.hostname !== hosts[overview.project] || !url.pathname.startsWith('/wiki/')) return;
-    const structuredData = overview.project === 'Wikidata';
-    const license = structuredData
-      ? externalLink('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
-      : externalLink('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/');
-    credit = element('p', 'detail-description-credit');
-    credit.append(structuredData ? 'From ' : 'Excerpt from ', externalLink(overview.project, url.href), ' · ', license);
-    description = overview.text?.trim();
-  }
-  if (!description) return;
-  full.append(element('p', 'detail-description-text', description));
-  if (credit) full.append(credit);
-  full.hidden = false;
-  const button = action('', 'chevron-right', readMore, 'detail-read-more');
-  button.setAttribute('aria-label', 'Read more');
-  button.setAttribute('aria-controls', full.id);
-  preview.append(element('p', '', descriptionPreview(description)), button);
-  preview.hidden = false;
-}
+const { renderPlaceCover, renderPlaceDescription } = createPlaceCover({ openPhotos: (place, photos, from) => gallery.open(place, photos, from) });
 
 const detailTabLabels = { overview: 'Overview', reviews: 'Reviews', about: 'About' } as const;
 type DetailTab = keyof typeof detailTabLabels;
