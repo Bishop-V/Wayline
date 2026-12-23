@@ -5,6 +5,7 @@
 
 mod accounts;
 mod context;
+mod live;
 mod meta;
 mod places;
 mod problem;
@@ -21,6 +22,10 @@ pub use accounts::{
     SetPictureRequest, SignInRequest,
 };
 pub use context::{AirQuality, AirReading, Provider, Weather, WikimediaToken};
+pub use live::{
+    ActivePeriod, AlertScope, AlertsResponse, LiveFeed, LiveMessage, LiveRequest, LiveVehicle,
+    ServiceAlert, VehiclesInView, VehiclesResponse,
+};
 pub use meta::{Limits, Meta, NotReady, ReadyReport};
 pub use places::{
     AreaDetails, AreaName, Contact, OpenState, OpenStatus, PlaceDetails, PlacePhoto, PlacePhotos,

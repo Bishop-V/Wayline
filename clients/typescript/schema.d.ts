@@ -339,6 +339,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow live vehicles and departures
+         * @description Upgrades to a WebSocket. The client sends `LiveRequest` messages and gets `LiveMessage`
+         *     messages, both as JSON text. The server pings every 30 seconds and closes a connection that
+         *     has been silent for 75.
+         */
+        get: operations["connect"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/live/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the live vehicles in a map view
+         * @description Vehicles with a recent position inside the box, and how fresh each feed is. A stale feed is
+         *     listed without its vehicles. Apps that can hold a connection open should use `GET /live`,
+         *     which sends each new report as it arrives.
+         */
+        get: operations["get_vehicles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/meta": {
         parameters: {
             query?: never;
@@ -668,6 +712,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/transit/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the service alerts in force
+         * @description Every alert in force now from this server's alert feeds. Departure boards already carry the
+         *     alerts about their own stop and lines.
+         */
+        get: operations["get_alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/transit/departures": {
         parameters: {
             query?: never;
@@ -915,6 +980,13 @@ export interface components {
              */
             device_token?: string | null;
         };
+        /** @description When an alert is in force. Either end may be open. */
+        ActivePeriod: {
+            /** @description End in RFC 3339 format. */
+            end?: string | null;
+            /** @description Start in RFC 3339 format. */
+            start?: string | null;
+        };
         /** @description Request body for giving the account its first review key. */
         AddReviewKeyRequest: {
             /**
@@ -959,6 +1031,31 @@ export interface components {
              *     reading here.
              */
             us_aqi?: number | null;
+        };
+        /** @description One thing an alert is about. Every field that is set must match. */
+        AlertScope: {
+            /** @description Direction ID on the route. */
+            direction_id?: string | null;
+            /** @description Feed route ID. */
+            route_id?: string | null;
+            /**
+             * Format: int32
+             * @description GTFS `route_type`, for alerts about a whole kind of service.
+             */
+            route_type?: number | null;
+            /** @description Feed stop ID. */
+            stop_id?: string | null;
+            /** @description Feed trip ID. */
+            trip_id?: string | null;
+        };
+        /** @description The answer to `GET /api/wayline/v1/transit/alerts`. */
+        AlertsResponse: {
+            /** @description Alerts in force now, in the order the feeds list them. */
+            alerts: components["schemas"]["ServiceAlert"][];
+            /** @description Who to credit for the alerts. */
+            providers: components["schemas"]["Provider"][];
+            /** @description The Wayline server that answered. */
+            source: components["schemas"]["Source"];
         };
         /** @description The answer to `GET /api/wayline/v1/areas/{id}`: a country, region, city or neighbourhood. */
         AreaDetails: {
@@ -1103,6 +1200,11 @@ export interface components {
          *     `GET /api/wayline/v1/transit/departures`.
          */
         DeparturesResponse: {
+            /**
+             * @description Service alerts in force for this stop or for the departures below, when the server reads
+             *     the agency's alerts.
+             */
+            alerts?: components["schemas"]["ServiceAlert"][];
             /** @description Upcoming departures, sorted by departure time. */
             departures: components["schemas"]["Departure"][];
             /** @description True if at least one departure carries live estimates. */
@@ -1182,6 +1284,85 @@ export interface components {
              * @description Requests a visitor may make in a minute.
              */
             requests_per_minute: number;
+        };
+        /** @description One live feed and how fresh it is. */
+        LiveFeed: {
+            /** @description The feed's id on this server, which also starts the stop, route and trip IDs from it. */
+            id: string;
+            /** @description Who publishes the feed, to credit beside its vehicles. */
+            name: string;
+            /**
+             * @description True when the feed's last report is too old to show as live, or none has arrived. Its
+             *     vehicles are then left out.
+             */
+            stale: boolean;
+            /** @description When the feed says it was made, in RFC 3339 format. Missing until the first report. */
+            updated_at?: string | null;
+            /** @description The publisher's page about the data, for the credit's link. */
+            website?: string | null;
+        };
+        /**
+         * @description What the server sends over the `/live` WebSocket, as JSON text. Each message is complete: it
+         *     replaces what the one before it with the same `id` said.
+         */
+        LiveMessage: (components["schemas"]["VehiclesInView"] & {
+            /** @description The subscription's name. */
+            id: string;
+        } & {
+            /** @enum {string} */
+            type: "vehicles";
+        }) | {
+            /** @description The board, as `GET /transit/departures` answers it. */
+            board: components["schemas"]["DeparturesResponse"];
+            /** @description The subscription's name. */
+            id: string;
+            /** @enum {string} */
+            type: "departures";
+        } | {
+            /** @description The subscription's name, when the request had one. */
+            id?: string | null;
+            /** @description What went wrong. */
+            problem: components["schemas"]["Problem"];
+            /** @enum {string} */
+            type: "error";
+        };
+        /** @description What a client sends over the `/live` WebSocket, as JSON text. */
+        LiveRequest: {
+            /** @description A name the client picks, repeated in every message about this subscription. */
+            id: string;
+            /** @description Send the departure board of these feed stop IDs. */
+            stops?: string[];
+            /** @enum {string} */
+            type: "subscribe";
+            /** @description Send the vehicles inside `[west, south, east, north]`, in degrees. */
+            view?: number[] | null;
+        } | {
+            /** @description The subscription's name. */
+            id: string;
+            /** @enum {string} */
+            type: "unsubscribe";
+        };
+        /** @description One vehicle and where it last was. */
+        LiveVehicle: {
+            /**
+             * Format: float
+             * @description Direction of travel in degrees clockwise from north, when the feed has it.
+             */
+            bearing?: number | null;
+            /** @description The [`LiveFeed`] it comes from. */
+            feed: string;
+            /** @description Stable while the feed keeps the vehicle's ID. */
+            id: string;
+            /** @description The line's name, when the feed's route IDs hold one. */
+            line_name?: string | null;
+            /** @description Position as `[longitude, latitude]`. */
+            location: number[];
+            /** @description When the position was measured, in RFC 3339 format. */
+            observed_at: string;
+            /** @description Feed route ID, when the vehicle is on a trip. */
+            route_id?: string | null;
+            /** @description Feed trip ID, when the vehicle is on a trip. */
+            trip_id?: string | null;
         };
         /**
          * @description The answer to `GET /api/wayline/v1/meta`: what this server is and what it offers, so a
@@ -1849,6 +2030,19 @@ export interface components {
          * @enum {string}
          */
         ServerKind: "region" | "overlay";
+        /** @description One notice from a transit agency. */
+        ServiceAlert: {
+            /** @description When it is in force. Empty means until it is withdrawn. */
+            active_periods: components["schemas"]["ActivePeriod"][];
+            /** @description What it is about. */
+            affects: components["schemas"]["AlertScope"][];
+            /** @description Plain text, with a blank line between paragraphs. */
+            description?: string | null;
+            /** @description The feed it comes from. */
+            feed: string;
+            /** @description One line of plain text. */
+            title: string;
+        };
         /** @description Request body for adding a username and password to an OpenStreetMap-only account. */
         SetCredentialsRequest: {
             /** @description The chosen password. */
@@ -2170,6 +2364,22 @@ export interface components {
             source: components["schemas"]["Source"];
             /** @description Planned trips, ordered according to the request's timing and preference. */
             trips: components["schemas"]["Trip"][];
+        };
+        /** @description The vehicles inside a map view. */
+        VehiclesInView: {
+            /** @description The feeds that cover the view, stale ones included. */
+            feeds: components["schemas"]["LiveFeed"][];
+            /** @description True when the view held more vehicles than one answer carries. */
+            more: boolean;
+            /** @description Vehicles inside the view with a recent position. */
+            vehicles: components["schemas"]["LiveVehicle"][];
+        };
+        /** @description The answer to `GET /api/wayline/v1/live/vehicles`. */
+        VehiclesResponse: components["schemas"]["VehiclesInView"] & {
+            /** @description Who to credit for the feeds in this answer. */
+            providers: components["schemas"]["Provider"][];
+            /** @description The Wayline server that answered. */
+            source: components["schemas"]["Source"];
         };
         /**
          * @description The answer to `GET /api/wayline/v1/weather`: the forecast for the next hour near a place.
@@ -3345,6 +3555,83 @@ export interface operations {
             };
         };
     };
+    connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection is now a WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many live connections from this address */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server has no room for another live connection */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_vehicles: {
+        parameters: {
+            query: {
+                /** @description The view: west,south,east,north in degrees */
+                bbox: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vehicles in the view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiclesResponse"];
+                };
+            };
+            /** @description Invalid view */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     meta: {
         parameters: {
             query?: never;
@@ -3928,6 +4215,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_alerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alerts in force */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertsResponse"];
                 };
             };
         };

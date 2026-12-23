@@ -201,7 +201,7 @@ fallback = ["/var/lib/wayline/old-web"]   # optional
 
 The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
 
-The web app also calls routes this server doesn't answer yet: MOTIS's address search and street routes (`/api/v1/*`, `/api/v6/*`), live vehicles and alerts (`/api/vehicles`, `/api/transit-alerts`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
+The web app also calls routes this server doesn't answer yet: MOTIS's address search and street routes (`/api/v1/*`, `/api/v6/*`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
 
 ## Routing
 

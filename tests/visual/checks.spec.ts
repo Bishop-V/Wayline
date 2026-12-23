@@ -269,6 +269,23 @@ test('a transit trip to another time zone shows each end on its own clock', asyn
   await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
 });
 
+test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  // A pointer opens the quick row first; a touch opens the whole panel.
+  if (isMobile) await page.locator('#map-type-toggle').click();
+  else {
+    await page.locator('#map-type-toggle').hover();
+    await page.locator('#map-layer-quick [data-layer=more]').click();
+  }
+  const panel = page.locator('#map-details-panel');
+  if (await panel.locator('#map-transit-options').isHidden()) await panel.locator('[data-layer=transit]').click();
+  await panel.locator('#toggle-live').click();
+  const legend = page.locator('#live-legend');
+  await expect(legend).toContainText('1 live vehicle');
+  await expect(legend.getByRole('link', { name: 'Demo Rail' })).toHaveAttribute('href', 'https://transit.example.org/data');
+  await page.screenshot({ path: testInfo.outputPath('live-vehicles.png') });
+});
+
 test('on a phone a place opens as a sheet over the map, and its handle drags it to full height and back', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   await openCafe(page);

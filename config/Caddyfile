@@ -12,20 +12,6 @@ http://127.0.0.1:8088 {
 	header Referrer-Policy no-referrer
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 
-	handle /api/vehicles {
-		root * .data/realtime
-		rewrite * /vehicles.geojson
-		header Cache-Control "no-store"
-		file_server
-	}
-
-	handle /api/transit-alerts {
-		root * .data/realtime
-		rewrite * /alerts.json
-		header Cache-Control "no-store"
-		file_server
-	}
-
 	# The Wayline server (wayline serve): the API, accounts and the older worldwide search path. The
 	# Wikimedia sign-in falls back to the route below when the server has no Wikimedia app set.
 	@wayline path /api/wayline/* /api/account/* /api/geocode /.well-known/wayline-server

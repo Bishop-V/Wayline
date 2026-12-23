@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{Provider, Source};
+use crate::{Provider, ServiceAlert, Source};
 
 /// Which transit planner answered a trip request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -417,6 +417,10 @@ pub struct DeparturesResponse {
     pub has_real_time: bool,
     /// Lines serving this stop, grouped by kind of service.
     pub line_groups: Vec<TransitLineGroup>,
+    /// Service alerts in force for this stop or for the departures below, when the server reads
+    /// the agency's alerts.
+    #[serde(default)]
+    pub alerts: Vec<ServiceAlert>,
     /// Upcoming departures, sorted by departure time.
     pub departures: Vec<Departure>,
 }

@@ -7,16 +7,7 @@ import { lookupTimeLimit, timeLimit, tripTimeLimit } from './time-limit';
 
 // Transit trips and departure boards from this site's Wayline server (its `transit` module, see docs/transit.md).
 
-const transit = (region as { transit?: { feed?: string; lightRail?: { network?: string } } }).transit;
-const lightRailNetwork = transit?.lightRail?.network;
-const feedPrefix = (transit?.feed ?? region.id) + '_';
-
-type TransitAlert = {
-  title: string;
-  description?: string;
-  periods: { start: number; end: number }[];
-  entities: { stopId?: string; routeId?: string; directionId?: number; tripId?: string; routeType?: number }[];
-};
+const lightRailNetwork = (region as { transit?: { lightRail?: { network?: string } } }).transit?.lightRail?.network;
 
 /** The reason a request failed, in words for the person who asked. */
 function transitError(error: unknown, unavailable: string, signal?: AbortSignal) {
@@ -103,29 +94,4 @@ export async function departures(place: Place) {
   } catch (error) {
     throw transitError(error, 'Departures are unavailable right now.');
   }
-}
-
-export async function departureAlerts(place: Place, departures: readonly Departure[]) {
-  const { fetchedAt, alerts } = await fetch(new URL('api/transit-alerts', thisSite()), { cache: 'no-store', signal: timeLimit(lookupTimeLimit) })
-    .then((response) => response.json() as Promise<{ fetchedAt: number; alerts: TransitAlert[] }>);
-  const now = Date.now();
-  if (!Number.isFinite(fetchedAt) || now - fetchedAt > 5 * 60_000) return [];
-  const seconds = now / 1000;
-  // MOTIS prefixes ids with the feed's name from config/motis.yml (the region's id).
-  const prefix = feedPrefix;
-  const localId = (id: string) => id.startsWith(prefix) ? id.slice(prefix.length) : id;
-  const routeNumber = (id: string) => localId(id).split('-')[0];
-  const knownStops = new Set(place.stopIds?.map(localId));
-  return alerts.filter(({ periods, entities }) => {
-    if (periods.length && !periods.some(({ start, end }) => (!start || start <= seconds) && (!end || seconds < end))) return false;
-    return entities.some(({ stopId, routeId, directionId, tripId, routeType }) => {
-      if (stopId && !routeId && directionId == null && !tripId && routeType == null && knownStops.has(localId(stopId))) return true;
-      if (!stopId && !routeId && !tripId && routeType == null) return false;
-      return departures.some((row) => (!stopId || (row.stop_id && localId(row.stop_id) === localId(stopId)))
-        && (!routeId || routeNumber(routeId) === routeNumber(row.route_id || row.route_short_name))
-        && (directionId == null || String(directionId) === row.direction_id)
-        && (!tripId || row.trip_id?.split(prefix).at(-1) === localId(tripId))
-        && (routeType == null || routeType === row.route_type));
-    });
-  });
 }

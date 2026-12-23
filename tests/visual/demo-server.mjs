@@ -47,6 +47,22 @@ const motis = createServer((request, response) => {
 });
 await new Promise((ready) => { motis.listen(0, '127.0.0.1', ready); });
 
+// Stands in for a transit agency's live feeds: a tram that moves along the quay, and an alert about it. Protocol
+// buffers by hand: a field is its number and wire type, then a length and bytes, a varint or a 32-bit float.
+const varint = (value) => (value < 128 ? [value] : [(value % 128) + 128, ...varint(Math.floor(value / 128))]);
+const bytes = (field, body) => [field * 8 + 2, ...varint(body.length), ...body];
+const text = (field, value) => bytes(field, [...Buffer.from(value)]);
+const number = (field, value) => [field * 8, ...varint(value)];
+const float = (field, value) => [field * 8 + 5, ...new Uint8Array(new Float32Array([value]).buffer)];
+const feed = createServer((request, response) => {
+  const now = Math.floor(Date.now() / 1000);
+  const report = request.url === '/vehicles'
+    ? bytes(4, [...bytes(1, [...text(1, 'n1'), ...text(5, 'N1')]), ...bytes(2, [...float(1, 0.001), ...float(2, 0.001 + (now % 10) / 1e4)]), ...number(5, now)])
+    : bytes(5, [...bytes(5, text(5, 'quay')), ...bytes(10, bytes(1, text(1, 'Lift out of order')))]);
+  response.end(Buffer.from([...bytes(1, [...text(1, '2.0'), ...number(3, now)]), ...bytes(2, [...text(1, 'tram-1'), ...report])]));
+});
+await new Promise((ready) => { feed.listen(0, '127.0.0.1', ready); });
+
 const settings = join(folder, 'wayline.toml');
 writeFileSync(settings, `[server]
 listen = "127.0.0.1:${port}"
@@ -85,6 +101,15 @@ secure_cookies = false
 [modules.transit]
 enabled = true
 motis_url = "http://127.0.0.1:${motis.address().port}"
+
+[modules.live]
+enabled = true
+
+[modules.live.feeds.demo]
+name = "Demo Rail"
+website = "https://transit.example.org/data"
+vehicles = "http://127.0.0.1:${feed.address().port}/vehicles"
+alerts = "http://127.0.0.1:${feed.address().port}/alerts"
 `);
 
 const sync = spawnSync(program, ['data', 'sync', '--config', settings, '--no-reload'], { stdio: 'inherit' });

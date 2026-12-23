@@ -7,7 +7,7 @@ The `transit` module: transit trip planning (with optional Transitous fallback),
 | Endpoint | What it does |
 | --- | --- |
 | `POST /api/wayline/v1/trips` | Plan transit trips with **Leave now**, **Depart at** or **Arrive by**, returning Wayline's trip model, the answering source (`local` or `transitous`), and per-stop time zones |
-| `GET /api/wayline/v1/transit/departures` | One board for a station: every `stop` named (it may repeat, up to 24), or the stops within `radius` metres (100, at most 500) of `lat` and `lon`, optionally of one `kind` of service. A stop that fails doesn't empty the board |
+| `GET /api/wayline/v1/transit/departures` | One board for a station: every `stop` named (it may repeat, up to 24), or the stops within `radius` metres (100, at most 500) of `lat` and `lon`, optionally of one `kind` of service. A stop that fails doesn't empty the board. `alerts` holds the service alerts about it when the [`live`](../wayline-live/README.md) module reads the agency's |
 | `GET /api/wayline/v1/transit/stops/{id}` | A stop or station with its lines grouped by kind of service |
 | `GET /api/wayline/v1/transit/stops/{id}/departures` | Departure board for the next two hours (at least 24 departures), with live estimates, platforms and lines grouped by kind of service |
 | `GET /api/wayline/v1/transit/trips/{id}` | One transit trip's legs, stops, times and time zones |

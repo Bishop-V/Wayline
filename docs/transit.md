@@ -39,8 +39,30 @@ Transitous is a community-run, non-commercial service. Its [usage policy](https:
 
 To plan trips across North America without depending on the public Transitous API, run your own MOTIS with the feeds Transitous has already cleaned up. Transitous publishes its processed GTFS files at <https://api.transitous.org/gtfs/> and lists every feed, with its licence, in the [`feeds` folder](https://github.com/public-transport/transitous/tree/main/feeds) of its repository (`ca.json` and `us-*.json` for North America). Its [local instance guide](https://transitous.org/doc/) generates a MOTIS configuration for the feeds you download. Import it with a matching OpenStreetMap extract, serve it at the address in `motis_url`, and keep `mode = "local"`. Keep each feed's attribution visible, as the Transitous sources page does. A continent-wide import needs far more memory and disk than a single region's graph, so try one province or state first.
 
-## Departures and live vehicles
+## Departures
 
 Station departure boards use the MOTIS on the server's own host, in every mode. `GET /api/wayline/v1/transit/departures` answers one board for a station with several stops, or for the stops around a position. The server groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and gives the platform from the feed's `platform_code` (MOTIS `track`) when there is one. The page asks for every departure in the next two hours (at least 24), so a line that runs once an hour still shows beside frequent buses, and each kind's tab lists its own next 24. A station with known stop ids gets every kind that serves those stops; a stop found only by position keeps to its own kind so neighbouring stops don't join its board. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform.
 
-Run `npm run transit:vehicles` to keep the region's transit vehicle positions (feeds in `transit` in `config/region.json`) and departure-board service alerts up to date. Append `-- --once` to fetch both feeds once.
+## Live vehicles and service alerts
+
+The server's `live` module ([its README](../server/crates/wayline-live/README.md)) reads GTFS-Realtime feeds from any number of agencies. Most agencies that publish a GTFS timetable list the live feeds beside it. Add one section per agency to `wayline.toml`:
+
+```toml
+[modules.live]
+enabled = true
+
+[modules.live.feeds.city-bus]                         # the timetable's name in [data.transit.feeds]
+name = "City Transit"                                 # credited beside the vehicles
+website = "https://transit.example.org/open-data"
+vehicles = "https://transit.example.org/vehicles.pb"  # leave out what the agency doesn't have
+alerts = "https://transit.example.org/alerts.pb"
+area = [-1.6, 50.1, -1.1, 50.6]                       # optional: west, south, east, north
+```
+
+- **The name has to match.** MOTIS starts every stop, route and trip ID with the timetable's name, so alerts reach the right departures only when the section has that name.
+- **Vehicles** show with **Layers → Transit → Live vehicles**, which appears in the web app once the module is on. The app holds a WebSocket open (`GET /api/wayline/v1/live`) and gets each new report as soon as the server has read it, a few seconds after the agency publishes it. Where a WebSocket can't get through, it asks for `GET /api/wayline/v1/live/vehicles` every 10 seconds instead.
+- **Vehicle feeds are read only while someone is watching**, just before the agency's next report is due. With `area` set, only people looking at that area count.
+- **Old positions are never shown as live.** After 90 seconds without a new report (`stale_after_secs`) a feed's vehicles disappear and the map says so.
+- **Alerts** are read every minute and sit on top of the departure boards they are about. They come with the board (`alerts` in `/transit/departures`), in every app.
+- Some agencies add a version to their route IDs, such as `201-20724`, that differs between the timetable and the live feeds. Set `versioned_route_ids = true` for those.
+- An agency learns only that this server reads its feed. No visitor's address, position or headers are sent on.

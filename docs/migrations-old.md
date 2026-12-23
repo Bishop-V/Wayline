@@ -203,7 +203,7 @@ If the build is killed for running out of memory, run it again with a lower `VAL
 
 - **Valhalla:** rebuild with `VALHALLA_REBUILD=True` every week or two for fresh OpenStreetMap edits. Expect Valhalla to stop serving while it rebuilds, so routes fall back to MOTIS and the Start button is hidden until it finishes.
 - **Place catalog:** run `npm run data:prepare -- --pois` after refreshing the extract, then `npm run build`.
-- **Live vehicles:** `npm run transit:vehicles` is unchanged.
+- **Live vehicles:** later versions read live feeds in the Rust server; see [Live vehicles and alerts in the Rust server](migration.md#live-vehicles-and-alerts-in-the-rust-server).
 
 ## Rolling back
 
