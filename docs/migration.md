@@ -886,11 +886,11 @@ Before you start:
 
 **Check:** the site loads, the map draws at every zoom (the browser's network panel shows `206` answers for `maps/basemap/north-america-20261201.pmtiles` and `maps/main-roads.pmtiles`), a search works, a place page opens with its details, and reloading a place's link opens the app. Going back is starting `wayline-web` again and restoring the Caddy block.
 
-## Handing the server to the `wayline` command (0.3.0)
+## Routing and transit from the data release (0.3.0)
 
-From 0.3.0, one last change to the host's NixOS configuration hands the server to the `wayline` command. After it, new versions come from `sudo wayline update` and new map, routing and transit data from `sudo wayline data sync`, with no further change to the configuration. These steps follow [Serving the site from the Wayline server](#serving-the-site-from-the-wayline-server-optional).
+From 0.3.0, the NixOS module runs Valhalla and MOTIS itself, serving the graph and timetables that `sudo wayline data sync` builds, so new map, routing and transit data need no change to the configuration. New versions of Wayline come through Nix, as every NixOS update does. These steps follow [Serving the site from the Wayline server](#serving-the-site-from-the-wayline-server-optional).
 
-`/etc/wayline/wayline.toml` is written from `settings` once, at the switch, and is the host's from then on. So the settings below have to be complete before the switch.
+0.3.0 itself also offered `manageWithCli`, which handed new versions to `wayline update`. The next release removes it: on a host that turned it on, follow [Back to updates through Nix](#back-to-updates-through-nix-040), and leave it out of the steps below.
 
 1. **Write down what the old services use.** These go into the settings, so routes and trips cover what they cover now:
    - Valhalla's graph: the tile extract (`.tar`, often `valhalla_tiles.tar`) or tile folder the old Valhalla reads, and the area it covers.
@@ -903,13 +903,11 @@ From 0.3.0, one last change to the host's NixOS configuration hands the server t
    ```
 
    Then ask it for a route between two places far apart in the graph's area: `curl -s 127.0.0.1:8902/route -d '{"locations":[{"lat":…,"lon":…},{"lat":…,"lon":…}],"costing":"auto"}'`. A route that comes back means the graph can be served as it is. If it can't, leave out `graph` below and set `data.routing.source` to the extract it was built from: the first sync then builds a new graph, which takes hours for a continent, and routing is down meanwhile.
-3. **Pin 0.3.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.3.0";`, then `nix flake update wayline`.
-4. **Hand the service to the CLI** in one change:
+3. **Pin the release** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v<version>";`, then `nix flake update wayline`.
+4. **Switch routing and transit over** in one change:
 
    ```nix
    services.wayline = {
-     manageWithCli = true;
-     settings.update.web = "north-america";       # the basemap of the web app `wayline update` installs
      routing.enable = true;                       # wayline-routing: valhalla_service on 127.0.0.1:8002
      settings.data.routing.graph = "/srv/data/valhalla/tiles.tar";   # from step 2
      transit.enable = true;                       # wayline-transit: motis server on 127.0.0.1:8097
@@ -930,15 +928,48 @@ From 0.3.0, one last change to the host's NixOS configuration hands the server t
    ```
 
    Remove the old Valhalla container and the old MOTIS unit in the same change: the new services use the same ports, so the proxy needs no change.
-5. **Switch:** `sudo nixos-rebuild switch`. `/etc/wayline/wayline.toml` becomes an ordinary file written from `settings`, and from now on it's edited on the host (`wayline check` checks it).
+5. **Switch:** `sudo nixos-rebuild switch`.
 6. **Build the data:** `sudo wayline data sync`. The stages already built are kept. Routing only writes Valhalla's settings for the graph, and transit runs `motis import` for the timetables. Sync then reloads the server and starts `wayline-routing` and `wayline-transit`. Street routes and transit trips are down from the switch until it finishes.
 7. **Check:** `wayline doctor`, then a street route far from the extract's area, a transit trip and a search on the site. Once the release has the main roads and basemap, `web.fallback` can go from the settings file.
 
 From then on:
 
-- `sudo wayline update` installs the latest release and its web app, and puts the last one back if the new one isn't ready; `sudo wayline update --to <version>` goes back on purpose.
+- New versions: change the tag in `inputs.wayline.url`, `nix flake update wayline` and `sudo nixos-rebuild switch`. `sudo nixos-rebuild switch --rollback` goes back.
 - `sudo wayline data sync` rebuilds whatever changed and reloads or restarts what serves it. A new graph built elsewhere is picked up when its file changes.
-- Settings changes go in `/etc/wayline/wayline.toml`, followed by `sudo systemctl restart wayline`.
+- Settings changes go in `services.wayline.settings`, followed by `sudo nixos-rebuild switch`, which restarts the server when its settings file changes.
+
+## Back to updates through Nix (0.4.0)
+
+0.4.0 removes `services.wayline.manageWithCli`: on NixOS, the program, the web app and `/etc/wayline/wayline.toml` always come from Nix, and `wayline update` there changes nothing and says to update the flake instead. These steps move a host that has 0.3.0 with `manageWithCli = true`: the server runs `/opt/wayline/current` (a link to the first release), and `/etc/wayline/wayline.toml` is an ordinary file. `wayline data sync`, the data folder and the routing and transit services are untouched.
+
+1. **Pin 0.4.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.4.0";`, then `nix flake update wayline`.
+2. **Remove the lines 0.3.0 needed:**
+   - `manageWithCli = true;`: the rebuild stops with a message while it is there.
+   - `settings.update.web` and anything else under `settings.update`, which only `wayline update` read.
+   - A host-side fix that adds `AF_NETLINK` to `wayline-routing`'s `RestrictAddressFamilies`: the module now allows it for that service.
+3. **Find hand edits to the settings file.** From now on the file is written from `services.wayline.settings` again, so anything changed only on the host has to move there first. Build without switching and compare:
+
+   ```sh
+   sudo nixos-rebuild build
+   diff /etc/wayline/wayline.toml result/etc/wayline/wayline.toml
+   ```
+
+   The `[update]` section and `web.root` (now the web app in the Nix store) are expected to differ. Put any other difference into `services.wayline.settings` and build again until nothing else differs.
+4. **Switch:** `sudo nixos-rebuild switch`. The ordinary settings file moves to `/etc/wayline/wayline.toml.before-nix`, Nix's link takes its place, and `wayline` restarts from the Nix store.
+5. **Check:**
+
+   ```sh
+   readlink /etc/wayline/wayline.toml                     # /etc/static/wayline/wayline.toml
+   systemctl show -p ExecStart wayline | grep /nix/store  # the server runs the Nix package
+   wayline version                                        # 0.4.0
+   sudo wayline doctor
+   systemctl is-active wayline-routing wayline-transit
+   ```
+
+   Then a street route, a transit trip and a search on the site.
+6. **Clean up** once it works: `sudo rm -rf /opt/wayline` (the releases `wayline update` used; nothing reads them now) and `sudo rm /etc/wayline/wayline.toml.before-nix`.
+
+`sudo nixos-rebuild switch --rollback` goes back to 0.3.0 as it was: its switch writes the settings file again and points the server at `/opt/wayline/current`, so keep `/opt/wayline` until the new version has run for a while.
 
 ## Not covered here
 

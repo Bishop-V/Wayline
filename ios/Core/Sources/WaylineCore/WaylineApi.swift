@@ -85,6 +85,20 @@ struct OfflineAssets: Decodable {
     var files: [String]?
 }
 
+struct PlaceSummaryDto: Decodable {
+    var id: String?
+    var name: String?
+    var kind: String?
+    var lat: Double?
+    var lon: Double?
+    var area: String?
+    var address: String?
+}
+
+struct PlacesInAreaResponse: Decodable {
+    var places: [PlaceSummaryDto]?
+}
+
 /// Talks to a Wayline server: the same endpoints the web and Android apps use, relative to the site's address
 /// (for example https://example.org/wayline/). Every endpoint the app calls is in this file, so moving to the
 /// server's own API is a change here alone.
@@ -161,6 +175,50 @@ public final class WaylineApi: @unchecked Sendable {
         return approximateMeters(point, LonLat(lon, lat)) <= 80 ? "\(number) \(street)" : nil
     }
 
+    /// Notable places near `near` from open data. Tries `api/wayline/v1/places` first and falls back to
+    /// `api/v1/reverse-geocode` when the server does not serve v1 places yet.
+    public func nearbyPlaces(near: LonLat, limit: Int = 10) async throws -> [Place] {
+        let clampedLimit = min(max(limit, 1), 50)
+        let deltaLat = 0.015
+        let cosLat = max(0.2, cos(near.lat * .pi / 180.0))
+        let deltaLon = 0.015 / cosLat
+        let bbox = String(
+            format: "%.5f,%.5f,%.5f,%.5f",
+            near.lon - deltaLon,
+            near.lat - deltaLat,
+            near.lon + deltaLon,
+            near.lat + deltaLat
+        )
+        let unavailable = "Nearby places are unavailable right now."
+        let rawPlaces: [Place]
+        do {
+            let response: PlacesInAreaResponse = try await get(
+                "api/wayline/v1/places",
+                [("bbox", bbox), ("limit", String(clampedLimit))],
+                unavailable: unavailable
+            )
+            rawPlaces = (response.places ?? []).compactMap { dto in
+                guard let name = dto.name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let lat = dto.lat, let lon = dto.lon, lat.isFinite, lon.isFinite
+                else { return nil }
+                let id = (dto.id?.isEmpty == false) ? dto.id! : "nearby:\(name):\(lon):\(lat)"
+                let kind = (dto.kind?.isEmpty == false) ? dto.kind! : "place"
+                let area = dto.area.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                let address = dto.address.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0 == name ? nil : $0 }
+                return Place(id: id, name: name, point: LonLat(lon, lat), kind: kind, area: area, address: address)
+            }
+        } catch is WaylineError {
+            let matches: [GeocodeMatch] = try await get(
+                "api/v1/reverse-geocode",
+                [("place", near.toLatLonParam())],
+                unavailable: unavailable
+            )
+            rawPlaces = matches.compactMap { $0.toPlace() }
+        }
+        var seen = Set<String>()
+        return Array(rawPlaces.filter { seen.insert($0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).inserted }.prefix(clampedLimit))
+    }
+
     /// Up to six ways to make the trip. Transit uses timetables; the other modes are street routes.
     public func plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Date? = nil) async throws -> [Journey] {
         let transit = mode == .transit
@@ -177,6 +235,115 @@ public final class WaylineApi: @unchecked Sendable {
         }
         let result: PlanResponse = try await get("api/v6/plan", params, unavailable: "Directions are unavailable right now.")
         return Array((transit ? result.itineraries : result.direct).prefix(6))
+    }
+
+    private func postData(_ url: URL, body: Data, unavailable: String) async throws -> (Int, Data) {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw WaylineError(unavailable)
+        }
+        guard let http = response as? HTTPURLResponse else { throw WaylineError(unavailable) }
+        return (http.statusCode, data)
+    }
+
+    /// Turn-by-turn street routes in the OSRM shape that Ferrostar and WaylineNavigationEngine read.
+    /// Calls `api/wayline/v1/routes/navigation` first and falls back to `api/valhalla/route` when the
+    /// server's routing module is not enabled.
+    public func navigationRoutes(
+        from: LonLat,
+        to: LonLat,
+        mode: TravelMode,
+        heading: Double? = nil,
+        units: String = "metric",
+        language: String = "en"
+    ) async throws -> [OsrmRoute] {
+        let serverMode: String
+        let costing: String
+        switch mode {
+        case .car:
+            serverMode = "drive"
+            costing = "auto"
+        case .bike:
+            serverMode = "bike"
+            costing = "bicycle"
+        case .walk:
+            serverMode = "walk"
+            costing = "pedestrian"
+        case .transit:
+            throw WaylineError("Turn-by-turn guidance is available for driving, cycling, and walking.")
+        }
+        let unavailable = "Turn-by-turn routing is unavailable right now."
+        var serverPayload: [String: Any] = [
+            "mode": serverMode,
+            "stops": [[from.lon, from.lat], [to.lon, to.lat]],
+            "units": units,
+            "language": language,
+        ]
+        if let heading, heading.isFinite {
+            let normalized = ((Int(heading.rounded()) % 360) + 360) % 360
+            serverPayload["heading"] = normalized
+        }
+        let serverBody = try JSONSerialization.data(withJSONObject: serverPayload)
+        let (status, data) = try await postData(
+            resolve(base, "api/wayline/v1/routes/navigation", []),
+            body: serverBody,
+            unavailable: unavailable
+        )
+        if (200..<300).contains(status) {
+            if let decoded = try? JSONDecoder().decode(OsrmRoutesResponse.self, from: data),
+               let routes = decoded.routes, !routes.isEmpty {
+                return routes
+            }
+            throw WaylineError("No route found between these points.")
+        }
+        if status == 429 { throw WaylineError("The server is busy. Try again in a moment.") }
+        if status != 404 && status != 501 {
+            throw WaylineError(unavailable)
+        }
+
+        // Fall back to the legacy Valhalla proxy when the routing module isn't running.
+        var startLocation: [String: Any] = ["lat": from.lat, "lon": from.lon, "type": "break"]
+        if let heading, heading.isFinite {
+            startLocation["heading"] = ((Int(heading.rounded()) % 360) + 360) % 360
+            startLocation["heading_tolerance"] = 45
+        }
+        let valhallaPayload: [String: Any] = [
+            "locations": [startLocation, ["lat": to.lat, "lon": to.lon, "type": "break"]],
+            "costing": costing,
+            "format": "osrm",
+            "banner_instructions": true,
+            "voice_instructions": true,
+            "directions_options": [
+                "units": units == "imperial" ? "miles" : "kilometers",
+                "language": language,
+            ],
+        ]
+        let valhallaBody = try JSONSerialization.data(withJSONObject: valhallaPayload)
+        let (fallbackStatus, fallbackData) = try await postData(
+            resolve(base, "api/valhalla/route", []),
+            body: valhallaBody,
+            unavailable: unavailable
+        )
+        guard (200..<300).contains(fallbackStatus) else {
+            throw WaylineError(fallbackStatus == 429 ? "The server is busy. Try again in a moment." : unavailable)
+        }
+        guard let decoded = try? JSONDecoder().decode(OsrmRoutesResponse.self, from: fallbackData),
+              let routes = decoded.routes, !routes.isEmpty
+        else { throw WaylineError("No route found between these points.") }
+        return routes
     }
 
     /// The address of the basemap archive. The web build names it after its contents

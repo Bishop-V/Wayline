@@ -25,7 +25,7 @@ struct Directions: Equatable {
     var error: String?
 }
 
-enum SearchTarget { case place, origin }
+enum SearchTarget { case place, origin, destination }
 
 /// The screen's state, as in the Android app's MapViewModel.
 @MainActor
@@ -33,8 +33,15 @@ enum SearchTarget { case place, origin }
 final class MapViewModel {
     let region: Region
     private let services: WaylineServices
+    var serverBase: String { services.serverBase }
     private var api: WaylineApi { services.api }
     private var osmApi: OsmApi { services.osmApi }
+
+    private(set) var homeState = HomeNavigationState()
+    private(set) var nearbyPlaces: [Place] = []
+    private(set) var nearbyLoading = false
+    private(set) var nearbyError: String?
+    @ObservationIgnored private var lastNearbyCenter: LonLat?
 
     private(set) var query = ""
     private(set) var searchOpen = false
@@ -45,6 +52,11 @@ final class MapViewModel {
     private(set) var searchError: String?
     private(set) var selected: Place?
     private(set) var directions: Directions?
+    private(set) var guidance: GuidanceState?
+    private(set) var guidanceLoading = false
+    private(set) var spokenPrompt: (seq: Int, text: String)?
+    @ObservationIgnored private let guidanceSession = GuidanceSession()
+    @ObservationIgnored private var spokenSeq = 0
     private(set) var message: String?
     private(set) var archiveUrl: String?
 
@@ -61,11 +73,20 @@ final class MapViewModel {
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var routeTask: Task<Void, Never>?
+    @ObservationIgnored private var guidanceTask: Task<Void, Never>?
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
     @ObservationIgnored private var departuresTask: Task<Void, Never>?
+    @ObservationIgnored private var nearbyTask: Task<Void, Never>?
     @ObservationIgnored private var styles: [String: URL] = [:]
     @ObservationIgnored private var searchRun = 0
+
+    private func syncHomeOverlays() {
+        homeState.searchOpen = searchOpen
+        homeState.hasPlace = selected != nil
+        homeState.hasDirections = directions != nil
+        homeState.hasGuidance = guidance != nil
+    }
 
     /// Set by the map: where the camera is, so search prefers nearby places.
     @ObservationIgnored var cameraCenter: () -> LonLat
@@ -107,17 +128,81 @@ final class MapViewModel {
     func openSearch(_ target: SearchTarget = .place) {
         searchTarget = target
         searchOpen = true
-        if target == .origin { updateQuery("") }
+        if target == .origin || target == .destination { updateQuery("") }
+        syncHomeOverlays()
+    }
+
+    func openDirectionsSearch() {
+        openSearch(.destination)
     }
 
     func closeSearch() {
         searchOpen = false
         searchTask?.cancel()
         searching = false
-        if searchTarget == .origin {
+        if searchTarget == .origin || searchTarget == .destination {
             searchTarget = .place
             query = selected?.name ?? ""
             results = []
+        }
+        syncHomeOverlays()
+    }
+
+    func selectTab(_ tab: HomeTab) {
+        homeState = homeState.selectTab(tab)
+    }
+
+    func setSheetDetent(_ detent: SheetDetent) {
+        homeState.detent = detent
+    }
+
+    func openAccount() {
+        homeState.accountOpen = true
+    }
+
+    func closeAccount() {
+        homeState.accountOpen = false
+    }
+
+    @discardableResult
+    func handleBack() -> Bool {
+        let result = homeState.back()
+        switch result.action {
+        case .closeAccount:
+            closeAccount()
+        case .endGuidance:
+            stopGuidance()
+        case .closeSearch:
+            closeSearch()
+        case .closeDirections:
+            closeDirections()
+        case .dismissPlace:
+            dismissPlace()
+        case .collapseSheet, .returnToExplore:
+            homeState = result.state
+        case .exitApp:
+            return false
+        }
+        return true
+    }
+
+    func loadNearbyPlaces(near center: LonLat, force: Bool = false) {
+        if !force, let last = lastNearbyCenter, approximateMeters(last, center) < 500, (!nearbyPlaces.isEmpty || nearbyLoading) {
+            return
+        }
+        lastNearbyCenter = center
+        nearbyTask?.cancel()
+        nearbyLoading = true
+        nearbyError = nil
+        nearbyTask = Task {
+            do {
+                let list = try await api.nearbyPlaces(near: center, limit: 10)
+                if Task.isCancelled { return }
+                nearbyPlaces = list
+            } catch let error as WaylineError {
+                if !Task.isCancelled { nearbyError = error.message }
+            } catch {}
+            if !Task.isCancelled { nearbyLoading = false }
         }
     }
 
@@ -133,6 +218,7 @@ final class MapViewModel {
             searchOpen = false
             selected = nil
             updateQuery("")
+            syncHomeOverlays()
             return
         }
         activeCategoryId = category.id
@@ -141,6 +227,7 @@ final class MapViewModel {
         selected = nil
         directions = nil
         query = category.title
+        syncHomeOverlays()
         runSearch(category.title, delay: false)
     }
 
@@ -201,12 +288,25 @@ final class MapViewModel {
                 trip.origin = .chosen(place)
                 planTrip(trip)
             }
+            syncHomeOverlays()
+            return
+        }
+        if searchTarget == .destination {
+            searchTarget = .place
+            activeCategoryId = nil
+            query = place.name
+            results = []
+            selected = place
+            loadPlaceExtras(place)
+            startDirections(place)
+            syncHomeOverlays()
             return
         }
         activeCategoryId = nil
         query = place.name
         selected = place
         directions = nil
+        syncHomeOverlays()
         loadPlaceExtras(place)
     }
 
@@ -218,6 +318,7 @@ final class MapViewModel {
             trip.origin = .myLocation
             planTrip(trip)
         }
+        syncHomeOverlays()
     }
 
     /// A place someone tapped on the map, such as a shop label.
@@ -227,6 +328,7 @@ final class MapViewModel {
         selected = place
         query = place.name
         directions = nil
+        syncHomeOverlays()
         loadPlaceExtras(place)
     }
 
@@ -261,6 +363,7 @@ final class MapViewModel {
         selected = nil
         query = ""
         results = []
+        syncHomeOverlays()
     }
 
     private func loadPlaceExtras(_ place: Place) {
@@ -311,9 +414,11 @@ final class MapViewModel {
             var waiting = start
             waiting.error = "Choose a starting point, or turn on location."
             directions = waiting
+            syncHomeOverlays()
             return
         }
         planTrip(start)
+        syncHomeOverlays()
     }
 
     func setMode(_ mode: TravelMode) {
@@ -329,6 +434,7 @@ final class MapViewModel {
     func closeDirections() {
         routeTask?.cancel()
         directions = nil
+        syncHomeOverlays()
     }
 
     func retryDirections() {
@@ -343,6 +449,101 @@ final class MapViewModel {
 
     func messageShown() {
         message = nil
+    }
+
+    func startGuidance() {
+        guard let current = directions else { return }
+        if current.mode == .transit {
+            message = "Turn-by-turn guidance is available for driving, cycling, and walking."
+            return
+        }
+        let from: LonLat?
+        switch current.origin {
+        case .myLocation: from = myLocation
+        case .chosen(let place): from = place.point
+        }
+        guard let from else {
+            message = "Turn on location or choose a starting point first."
+            return
+        }
+        guidanceTask?.cancel()
+        guidanceLoading = true
+        guidanceTask = Task {
+            defer { guidanceLoading = false }
+            do {
+                let routes = try await api.navigationRoutes(from: from, to: current.destination.point, mode: current.mode)
+                if Task.isCancelled { return }
+                let route = routes.indices.contains(current.selected) ? routes[current.selected] : routes[0]
+                guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
+                syncHomeOverlays()
+            } catch let error as WaylineError {
+                if !Task.isCancelled { message = error.message }
+            } catch {}
+        }
+    }
+
+    func stopGuidance() {
+        guidanceTask?.cancel()
+        guidanceLoading = false
+        guidanceSession.stop()
+        guidance = nil
+        spokenPrompt = nil
+        syncHomeOverlays()
+    }
+
+    func toggleGuidanceMute() {
+        guidance = guidanceSession.toggleMute()
+    }
+
+    func toggleGuidanceOverview() {
+        guidance = guidanceSession.toggleOverview()
+    }
+
+    func onGuidanceLocation(_ fix: LocationFix) {
+        guard let current = guidance else { return }
+        let wasRerouting = current.rerouting
+        guard let result = guidanceSession.onLocation(fix) else { return }
+        guidance = result.state
+        if let announcement = result.spokenAnnouncement {
+            speak(announcement)
+        }
+        if result.state.rerouting && !wasRerouting {
+            rerouteGuidance(from: fix, current: result.state)
+        }
+    }
+
+    private func rerouteGuidance(from fix: LocationFix, current: GuidanceState) {
+        guidanceTask?.cancel()
+        speak("Rerouting")
+        guidanceTask = Task {
+            do {
+                let routes = try await api.navigationRoutes(
+                    from: fix.point,
+                    to: current.destination.point,
+                    mode: current.mode,
+                    heading: fix.bearing
+                )
+                if Task.isCancelled { return }
+                guidance = guidanceSession.onRerouted(routes[0])
+            } catch let error as WaylineError {
+                if !Task.isCancelled {
+                    guidance = guidanceSession.onRerouteFailed()
+                    message = error.message
+                }
+            } catch {
+                if !Task.isCancelled { guidance = guidanceSession.onRerouteFailed() }
+            }
+        }
+    }
+
+    private func speak(_ text: String) {
+        guard guidance?.muted != true else { return }
+        spokenSeq += 1
+        spokenPrompt = (seq: spokenSeq, text: text)
+    }
+
+    func clearSpokenPrompt() {
+        spokenPrompt = nil
     }
 
     private func planTrip(_ next: Directions) {

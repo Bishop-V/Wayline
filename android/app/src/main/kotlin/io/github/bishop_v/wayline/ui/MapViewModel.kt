@@ -9,13 +9,20 @@ import androidx.lifecycle.viewModelScope
 import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
 import io.github.bishop_v.wayline.core.Departure
+import io.github.bishop_v.wayline.core.GuidanceSession
+import io.github.bishop_v.wayline.core.GuidanceState
+import io.github.bishop_v.wayline.core.HomeBackAction
+import io.github.bishop_v.wayline.core.HomeNavigationState
+import io.github.bishop_v.wayline.core.HomeTab
 import io.github.bishop_v.wayline.core.Journey
+import io.github.bishop_v.wayline.core.LocationFix
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.QuickCategories
 import io.github.bishop_v.wayline.core.QuickCategory
 import io.github.bishop_v.wayline.core.Service
+import io.github.bishop_v.wayline.core.SheetDetent
 import io.github.bishop_v.wayline.core.TravelMode
 import io.github.bishop_v.wayline.core.WaylineException
 import io.github.bishop_v.wayline.core.approximateMeters
@@ -49,13 +56,24 @@ data class Directions(
     val error: String? = null,
 )
 
-enum class SearchTarget { PLACE, ORIGIN }
+enum class SearchTarget { PLACE, ORIGIN, DESTINATION }
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as WaylineApplication
     val region = app.region
+    val serverBase: String = BuildConfig.WAYLINE_SERVER
     private val api = app.api
     private val osmApi = app.osmApi
+
+    var homeState by mutableStateOf(HomeNavigationState())
+        private set
+    var nearbyPlaces by mutableStateOf<List<Place>>(emptyList())
+        private set
+    var nearbyLoading by mutableStateOf(false)
+        private set
+    var nearbyError by mutableStateOf<String?>(null)
+        private set
+    private var lastNearbyCenter: LonLat? = null
 
     var query by mutableStateOf("")
         private set
@@ -75,6 +93,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var directions by mutableStateOf<Directions?>(null)
         private set
+    private val guidanceSession = GuidanceSession()
+    var guidance by mutableStateOf<GuidanceState?>(null)
+        private set
+    var guidanceLoading by mutableStateOf(false)
+        private set
+    var spokenPrompt by mutableStateOf<Pair<Long, String>?>(null)
+        private set
+    private var spokenSeq = 0L
     var message by mutableStateOf<String?>(null)
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
@@ -96,9 +122,20 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var routeJob: Job? = null
+    private var guidanceJob: Job? = null
     private var addressJob: Job? = null
     private var detailsJob: Job? = null
     private var departuresJob: Job? = null
+    private var nearbyJob: Job? = null
+
+    private fun syncHomeOverlays() {
+        homeState = homeState.copy(
+            searchOpen = searchOpen,
+            hasPlace = selected != null,
+            hasDirections = directions != null,
+            hasGuidance = guidance != null,
+        )
+    }
 
     /** Set by the map: where the camera is, so search prefers nearby places. */
     var cameraCenter: () -> LonLat = { region.center }
@@ -135,16 +172,74 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun openSearch(target: SearchTarget = SearchTarget.PLACE) {
         searchTarget = target
         searchOpen = true
-        if (target == SearchTarget.ORIGIN) updateQuery("")
+        if (target == SearchTarget.ORIGIN || target == SearchTarget.DESTINATION) updateQuery("")
+        syncHomeOverlays()
+    }
+
+    fun openDirectionsSearch() {
+        openSearch(SearchTarget.DESTINATION)
     }
 
     fun closeSearch() {
         searchOpen = false
         searchJob?.cancel()
-        if (searchTarget == SearchTarget.ORIGIN) {
+        if (searchTarget == SearchTarget.ORIGIN || searchTarget == SearchTarget.DESTINATION) {
             searchTarget = SearchTarget.PLACE
             query = selected?.name ?: ""
             results = emptyList()
+        }
+        syncHomeOverlays()
+    }
+
+    fun selectTab(tab: HomeTab) {
+        homeState = homeState.selectTab(tab)
+    }
+
+    fun setSheetDetent(detent: SheetDetent) {
+        homeState = homeState.copy(detent = detent)
+    }
+
+    fun openAccount() {
+        homeState = homeState.copy(accountOpen = true)
+    }
+
+    fun closeAccount() {
+        homeState = homeState.copy(accountOpen = false)
+    }
+
+    fun handleBack(): Boolean {
+        val result = homeState.back()
+        when (result.action) {
+            HomeBackAction.CLOSE_ACCOUNT -> closeAccount()
+            HomeBackAction.END_GUIDANCE -> stopGuidance()
+            HomeBackAction.CLOSE_SEARCH -> closeSearch()
+            HomeBackAction.CLOSE_DIRECTIONS -> closeDirections()
+            HomeBackAction.DISMISS_PLACE -> dismissPlace()
+            HomeBackAction.COLLAPSE_SHEET, HomeBackAction.RETURN_TO_EXPLORE -> homeState = result.state
+            HomeBackAction.EXIT_APP -> return false
+        }
+        return true
+    }
+
+    fun loadNearbyPlaces(center: LonLat, force: Boolean = false) {
+        val last = lastNearbyCenter
+        if (!force && last != null && approximateMeters(last, center) < 500.0 && (nearbyPlaces.isNotEmpty() || nearbyLoading)) {
+            return
+        }
+        lastNearbyCenter = center
+        nearbyJob?.cancel()
+        nearbyLoading = true
+        nearbyError = null
+        nearbyJob = viewModelScope.launch {
+            try {
+                nearbyPlaces = api.nearbyPlaces(center, limit = 10)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                nearbyError = error.message
+            } finally {
+                nearbyLoading = false
+            }
         }
     }
 
@@ -161,6 +256,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             searchOpen = false
             selected = null
             updateQuery("")
+            syncHomeOverlays()
             return
         }
         activeCategoryId = category.id
@@ -170,6 +266,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         directions = null
         query = category.title
         searchError = null
+        syncHomeOverlays()
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             searching = true
@@ -223,12 +320,25 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             query = selected?.name ?: ""
             results = emptyList()
             directions?.let { planTrip(it.copy(origin = Origin.Chosen(place))) }
+            syncHomeOverlays()
+            return
+        }
+        if (searchTarget == SearchTarget.DESTINATION) {
+            searchTarget = SearchTarget.PLACE
+            activeCategoryId = null
+            query = place.name
+            results = emptyList()
+            selected = place
+            loadPlaceExtras(place)
+            startDirections(place)
+            syncHomeOverlays()
             return
         }
         activeCategoryId = null
         query = place.name
         selected = place
         directions = null
+        syncHomeOverlays()
         loadPlaceExtras(place)
     }
 
@@ -237,6 +347,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         searchTarget = SearchTarget.PLACE
         query = selected?.name ?: ""
         directions?.let { planTrip(it.copy(origin = Origin.MyLocation)) }
+        syncHomeOverlays()
     }
 
     /** A place someone tapped on the map, such as a shop label. */
@@ -246,6 +357,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         selected = place
         query = place.name
         directions = null
+        syncHomeOverlays()
         loadPlaceExtras(place)
     }
 
@@ -280,6 +392,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         selected = null
         query = ""
         results = emptyList()
+        syncHomeOverlays()
     }
 
     private fun loadPlaceExtras(place: Place) {
@@ -343,9 +456,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val start = Directions(origin ?: Origin.MyLocation, place, mode)
         if (origin == null) {
             directions = start.copy(error = "Choose a starting point, or turn on location.")
+            syncHomeOverlays()
             return
         }
         planTrip(start)
+        syncHomeOverlays()
     }
 
     fun setMode(mode: TravelMode) {
@@ -359,6 +474,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun closeDirections() {
         routeJob?.cancel()
         directions = null
+        syncHomeOverlays()
     }
 
     fun retryDirections() {
@@ -373,6 +489,97 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun messageShown() {
         message = null
+    }
+
+    fun startGuidance() {
+        val current = directions ?: return
+        if (current.mode == TravelMode.TRANSIT) {
+            message = "Turn-by-turn guidance is available for driving, cycling, and walking."
+            return
+        }
+        val from = when (val origin = current.origin) {
+            Origin.MyLocation -> currentLocation()
+            is Origin.Chosen -> origin.place.point
+        }
+        if (from == null) {
+            message = "Turn on location or choose a starting point first."
+            return
+        }
+        guidanceJob?.cancel()
+        guidanceLoading = true
+        guidanceJob = viewModelScope.launch {
+            try {
+                val routes = api.navigationRoutes(from, current.destination.point, current.mode)
+                val selectedRoute = routes.getOrNull(current.selected) ?: routes.first()
+                guidance = guidanceSession.start(selectedRoute, current.destination, current.mode)
+                syncHomeOverlays()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                message = error.message
+            } finally {
+                guidanceLoading = false
+            }
+        }
+    }
+
+    fun stopGuidance() {
+        guidanceJob?.cancel()
+        guidanceLoading = false
+        guidanceSession.stop()
+        guidance = null
+        spokenPrompt = null
+        syncHomeOverlays()
+    }
+
+    fun toggleGuidanceMute() {
+        guidance = guidanceSession.toggleMute()
+    }
+
+    fun toggleGuidanceOverview() {
+        guidance = guidanceSession.toggleOverview()
+    }
+
+    fun onGuidanceLocation(fix: LocationFix) {
+        val current = guidance ?: return
+        val wasRerouting = current.rerouting
+        val result = guidanceSession.onLocation(fix) ?: return
+        guidance = result.first
+        result.second?.let { speak(it) }
+        if (result.first.rerouting && !wasRerouting) {
+            rerouteGuidance(fix, result.first)
+        }
+    }
+
+    private fun rerouteGuidance(fix: LocationFix, current: GuidanceState) {
+        guidanceJob?.cancel()
+        speak("Rerouting")
+        guidanceJob = viewModelScope.launch {
+            try {
+                val routes = api.navigationRoutes(
+                    from = fix.point,
+                    to = current.destination.point,
+                    mode = current.mode,
+                    heading = fix.bearing,
+                )
+                guidance = guidanceSession.onRerouted(routes.first())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WaylineException) {
+                guidance = guidanceSession.onRerouteFailed()
+                message = error.message
+            }
+        }
+    }
+
+    private fun speak(text: String) {
+        if (guidance?.muted == true) return
+        spokenSeq += 1
+        spokenPrompt = spokenSeq to text
+    }
+
+    fun clearSpokenPrompt() {
+        spokenPrompt = null
     }
 
     private fun planTrip(next: Directions) {

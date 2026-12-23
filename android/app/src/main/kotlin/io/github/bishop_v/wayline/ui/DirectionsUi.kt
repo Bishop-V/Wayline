@@ -25,8 +25,10 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsTransit
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.TripOrigin
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -116,6 +118,7 @@ fun RouteList(
     directions: Directions,
     region: Region,
     onSelect: (Int) -> Unit,
+    onStartGuidance: () -> Unit,
     onRetry: () -> Unit,
     onUseMyLocation: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -133,13 +136,26 @@ fun RouteList(
                 }
             }
         }
-        LazyColumn(Modifier.heightIn(max = 340.dp)) {
+        LazyColumn(Modifier.heightIn(max = 300.dp)) {
             itemsIndexed(directions.journeys) { index, journey ->
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 JourneyRow(journey, directions.mode, region, selected = index == directions.selected) { onSelect(index) }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        if (directions.mode != TravelMode.TRANSIT && directions.journeys.isNotEmpty() && !directions.loading) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(onClick = onStartGuidance) {
+                    Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Start")
+                }
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 

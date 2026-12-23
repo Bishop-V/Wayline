@@ -94,4 +94,43 @@ class WaylineApiTest {
         server.enqueue(MockResponse().setResponseCode(404))
         assertEquals(server.url("/wayline/maps/calgary.pmtiles").toString(), api.mapArchiveUrl("calgary.pmtiles"))
     }
+
+    @Test
+    fun loadsNearbyPlacesFromV1PlacesEndpoint() = runTest {
+        json(
+            """{"source":{"id":"local","name":"Local"},"more":false,"attribution":[],"places":[
+                {"id":"osm:node:1","name":"Harbour Cafe","kind":"cafe","lat":49.28,"lon":-123.12},
+                {"id":"osm:node:2","name":"harbour cafe","kind":"cafe","lat":49.281,"lon":-123.121},
+                {"id":"osm:node:3","name":"City Park","kind":"park","lat":49.29,"lon":-123.13,"area":"West End"}
+            ]}"""
+        )
+        val places = api.nearbyPlaces(LonLat(-123.12, 49.28), limit = 5)
+        val req = server.takeRequest().requestUrl!!
+        assertEquals("/wayline/api/wayline/v1/places", req.encodedPath)
+        assertEquals("5", req.queryParameter("limit"))
+        assertEquals(2, places.size)
+        assertEquals("Harbour Cafe", places[0].name)
+        assertEquals("cafe", places[0].kind)
+        assertEquals("City Park", places[1].name)
+        assertEquals("West End", places[1].area)
+    }
+
+    @Test
+    fun fallsBackToReverseGeocodeWhenV1PlacesReturns404() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        json(
+            """[
+                {"id":"s1","name":"Market Square","lat":51.5,"lon":-0.12,"type":"PLACE","category":"marketplace"},
+                {"id":"s2","name":"market square","lat":51.5,"lon":-0.12,"type":"PLACE"},
+                {"id":"s3","name":"River Walk","lat":51.501,"lon":-0.119,"type":"PLACE","category":"park"}
+            ]"""
+        )
+        val places = api.nearbyPlaces(LonLat(-0.12, 51.5), limit = 10)
+        assertEquals("/wayline/api/wayline/v1/places", server.takeRequest().requestUrl!!.encodedPath)
+        val fallbackReq = server.takeRequest().requestUrl!!
+        assertEquals("/wayline/api/v1/reverse-geocode", fallbackReq.encodedPath)
+        assertEquals(2, places.size)
+        assertEquals("Market Square", places[0].name)
+        assertEquals("River Walk", places[1].name)
+    }
 }

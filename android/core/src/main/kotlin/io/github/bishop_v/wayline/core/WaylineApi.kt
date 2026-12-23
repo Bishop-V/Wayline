@@ -3,12 +3,18 @@ package io.github.bishop_v.wayline.core
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.time.Instant
@@ -69,6 +75,22 @@ internal data class StopTimesResponse(
 
 @Serializable
 internal data class OfflineAssets(val files: List<String> = emptyList())
+
+@Serializable
+internal data class PlaceSummaryDto(
+    val id: String = "",
+    val name: String = "",
+    val kind: String = "",
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    val area: String? = null,
+    val address: String? = null,
+)
+
+@Serializable
+internal data class PlacesInAreaResponse(
+    val places: List<PlaceSummaryDto> = emptyList(),
+)
 
 /**
  * Talks to a Wayline server: the same endpoints the web app uses, relative to the site's address
@@ -139,6 +161,56 @@ class WaylineApi(
         return if (approximateMeters(point, LonLat(match.lon, match.lat)) <= 80) "$number $street" else null
     }
 
+    /**
+     * Notable places near [near] from open data. Tries `api/wayline/v1/places` first and falls back to
+     * `api/v1/reverse-geocode` when the server does not serve v1 places yet.
+     */
+    suspend fun nearbyPlaces(near: LonLat, limit: Int = 10): List<Place> {
+        val clampedLimit = limit.coerceIn(1, 50)
+        val deltaLat = 0.015
+        val cosLat = kotlin.math.max(0.2, kotlin.math.cos(near.lat * kotlin.math.PI / 180.0))
+        val deltaLon = 0.015 / cosLat
+        val bbox = String.format(
+            java.util.Locale.ROOT,
+            "%.5f,%.5f,%.5f,%.5f",
+            near.lon - deltaLon,
+            near.lat - deltaLat,
+            near.lon + deltaLon,
+            near.lat + deltaLat,
+        )
+        val unavailable = "Nearby places are unavailable right now."
+        val rawPlaces = try {
+            val response = get<PlacesInAreaResponse>(
+                "api/wayline/v1/places",
+                mapOf("bbox" to bbox, "limit" to clampedLimit.toString()),
+                unavailable,
+            )
+            response.places
+                .filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }
+                .map { dto ->
+                    Place(
+                        id = dto.id.ifBlank { "nearby:${dto.name}:${dto.lon}:${dto.lat}" },
+                        name = dto.name,
+                        point = LonLat(dto.lon, dto.lat),
+                        kind = dto.kind.ifBlank { "place" },
+                        area = dto.area?.takeIf { it.isNotBlank() },
+                        address = dto.address?.takeIf { it.isNotBlank() && it != dto.name },
+                    )
+                }
+        } catch (error: WaylineException) {
+            val matches = get<List<GeocodeMatch>>(
+                "api/v1/reverse-geocode",
+                mapOf("place" to near.toLatLonParam()),
+                unavailable,
+            )
+            matches
+                .filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }
+                .map { it.toPlace() }
+        }
+        val seen = HashSet<String>()
+        return rawPlaces.filter { seen.add(it.name.trim().lowercase(java.util.Locale.ROOT)) }.take(clampedLimit)
+    }
+
     /** Up to six ways to make the trip. Transit uses timetables; the other modes are street routes. */
     suspend fun plan(from: LonLat, to: LonLat, mode: TravelMode, departAt: Instant? = null): List<Journey> {
         val transit = mode == TravelMode.TRANSIT
@@ -155,6 +227,110 @@ class WaylineApi(
         }
         val result = get<PlanResponse>("api/v6/plan", params, "Directions are unavailable right now.")
         return (if (transit) result.itineraries else result.direct).take(6)
+    }
+
+    private suspend fun postJson(url: HttpUrl, body: String, unavailable: String): Pair<Int, String> {
+        val request = Request.Builder().url(url)
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .header("Accept", "application/json")
+            .header("User-Agent", userAgent)
+            .header("Cache-Control", "no-store")
+            .build()
+        val response = try {
+            client.newCall(request).await()
+        } catch (error: IOException) {
+            throw WaylineException(unavailable, error)
+        }
+        return response.use { it.code to (it.body?.string() ?: "") }
+    }
+
+    /**
+     * Turn-by-turn street routes in the OSRM shape that Ferrostar and [WaylineNavigationEngine] read.
+     * Calls `api/wayline/v1/routes/navigation` first and falls back to `api/valhalla/route` when the
+     * server's routing module is not enabled.
+     */
+    suspend fun navigationRoutes(
+        from: LonLat,
+        to: LonLat,
+        mode: TravelMode,
+        heading: Double? = null,
+        units: String = "metric",
+        language: String = "en",
+    ): List<OsrmRoute> {
+        val (serverMode, costing) = when (mode) {
+            TravelMode.CAR -> "drive" to "auto"
+            TravelMode.BIKE -> "bike" to "bicycle"
+            TravelMode.WALK -> "walk" to "pedestrian"
+            TravelMode.TRANSIT -> throw WaylineException("Turn-by-turn guidance is available for driving, cycling, and walking.")
+        }
+        val unavailable = "Turn-by-turn routing is unavailable right now."
+        val normalizedHeading = heading?.takeIf { it.isFinite() }?.let { ((Math.round(it).toInt() % 360) + 360) % 360 }
+        val serverBody = buildJsonObject {
+            put("mode", serverMode)
+            put(
+                "stops",
+                buildJsonArray {
+                    add(buildJsonArray { add(JsonPrimitive(from.lon)); add(JsonPrimitive(from.lat)) })
+                    add(buildJsonArray { add(JsonPrimitive(to.lon)); add(JsonPrimitive(to.lat)) })
+                },
+            )
+            put("units", units)
+            put("language", language)
+            if (normalizedHeading != null) put("heading", normalizedHeading)
+        }.toString()
+        val (status, text) = postJson(url("api/wayline/v1/routes/navigation"), serverBody, unavailable)
+        if (status in 200..299) {
+            val decoded = runCatching { json.decodeFromString<OsrmRoutesResponse>(text) }.getOrNull()
+                ?: throw WaylineException(unavailable)
+            return decoded.routes.ifEmpty { throw WaylineException("No route found between these points.") }
+        }
+        if (status == 429) throw WaylineException("The server is busy. Try again in a moment.")
+        if (status != 404 && status != 501) throw WaylineException(unavailable)
+
+        // Fall back to the legacy Valhalla proxy when the routing module isn't running.
+        val valhallaUnits = if (units == "imperial") "miles" else "kilometers"
+        val valhallaBody = buildJsonObject {
+            put(
+                "locations",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("lat", from.lat)
+                            put("lon", from.lon)
+                            put("type", "break")
+                            if (normalizedHeading != null) {
+                                put("heading", normalizedHeading)
+                                put("heading_tolerance", 45)
+                            }
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("lat", to.lat)
+                            put("lon", to.lon)
+                            put("type", "break")
+                        },
+                    )
+                },
+            )
+            put("costing", costing)
+            put("format", "osrm")
+            put("banner_instructions", true)
+            put("voice_instructions", true)
+            put(
+                "directions_options",
+                buildJsonObject {
+                    put("units", valhallaUnits)
+                    put("language", language)
+                },
+            )
+        }.toString()
+        val (fallbackStatus, fallbackText) = postJson(url("api/valhalla/route"), valhallaBody, unavailable)
+        if (fallbackStatus == 429) throw WaylineException("The server is busy. Try again in a moment.")
+        if (fallbackStatus !in 200..299) throw WaylineException(unavailable)
+        val decoded = runCatching { json.decodeFromString<OsrmRoutesResponse>(fallbackText) }.getOrNull()
+            ?: throw WaylineException(unavailable)
+        return decoded.routes.ifEmpty { throw WaylineException("No route found between these points.") }
     }
 
     /**
