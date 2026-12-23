@@ -6,6 +6,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ## Unreleased
 
+### Added
+
+- `POST /api/wayline/v1/places/{id}/refresh` reads one place again from OpenStreetMap, so an edit made in Wayline shows on the place page straight away instead of after the next `wayline data sync`. The server keeps what it read in memory, for 14 days or until a data build has a later edit. A visitor can refresh 20 places a minute. `osm_api` in `[modules.places]` names another OpenStreetMap server.
+
 ### Fixed
 
 - A browser that still had a session cookie from the older Node accounts service, which set it on a narrower path, sends that cookie first, and the server only read the first one, so the person looked signed out on every visit. The server now uses the first session cookie that is still live.

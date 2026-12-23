@@ -37,7 +37,8 @@ type PostBody<P extends keyof paths> = paths[P] extends {
   post: { requestBody: { content: { 'application/json': infer Body } } };
 }
   ? Body
-  : never;
+  // A path that takes no body, such as one that only sets something going.
+  : paths[P] extends { post: { requestBody?: never } } ? undefined : never;
 
 /** The JSON body of a path's successful POST answer, or never when it has none. */
 type PostAnswer<P extends keyof paths> = paths[P] extends {
@@ -81,6 +82,8 @@ type Options = {
   query?: Record<string, string>;
   /** Values for the path's `{name}` parts, such as a place's id. */
   params?: Record<string, string>;
+  /** How the browser's own cache is used, such as `reload` to replace an answer it holds. */
+  cache?: RequestCache;
   /** For tests. */
   fetch?: typeof fetch;
 };
@@ -129,7 +132,7 @@ export async function getJson<P extends JsonGetPath>(server: string | URL, path:
   const url = buildUrl(server, path, options);
   const send = options.fetch ?? fetch;
   return readAnswer<GetAnswer<P>>(url, () =>
-    send(url, { credentials: 'omit', headers: { Accept: 'application/json' }, signal: options.signal }));
+    send(url, { credentials: 'omit', headers: { Accept: 'application/json' }, signal: options.signal, cache: options.cache }));
 }
 
 /**
@@ -197,6 +200,10 @@ export const serverPlace = (server: string | URL, id: string, options?: Options)
 /** A country, region, city or neighbourhood with its outline, from `/areas/{id}`. */
 export const serverArea = (server: string | URL, id: string, options?: Options) =>
   getJson(server, '/api/wayline/v1/areas/{id}', { ...options, params: { id } });
+
+/** Has the server read a place again from OpenStreetMap after an edit, through `/places/{id}/refresh`. */
+export const serverRefreshPlace = (server: string | URL, id: string, options?: Options) =>
+  postJson(server, '/api/wayline/v1/places/{id}/refresh', undefined, { ...options, params: { id } });
 
 /** A place's reviews from Mangrove, newest first, with a summary of their ratings, from `/places/{id}/reviews`. */
 export const serverPlaceReviews = (server: string | URL, id: string, options?: Options) =>

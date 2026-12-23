@@ -114,6 +114,21 @@ pub struct StoredPlace {
     pub tags: BTreeMap<String, String>,
 }
 
+impl StoredPlace {
+    /// Fills in what is read straight from the tags: how to reach it, its hours and the like.
+    pub(crate) fn read_tags(&mut self) {
+        let tag = |keys: &[&str]| tag(&self.tags, keys);
+        self.contact = Contact {
+            website: tag(&["website", "contact:website", "url"]),
+            phones: list(tag(&["phone", "contact:phone"]).as_deref()),
+            email: tag(&["email", "contact:email"]),
+        };
+        self.opening_hours = tag(&["opening_hours"]);
+        self.wheelchair = tag(&["wheelchair"]);
+        self.cuisine = list(tag(&["cuisine"]).as_deref());
+    }
+}
+
 /// A place in a list, as the store holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredSummary {
@@ -125,6 +140,7 @@ pub struct StoredSummary {
     pub opening_hours: Option<String>,
     pub cuisine: Vec<String>,
     pub wikidata: Option<String>,
+    pub last_edited: Option<String>,
 }
 
 /// An area as the store holds it, before the server adds who answered.
@@ -224,19 +240,7 @@ impl PlaceStore {
         let tags: BTreeMap<String, String> = json(&row, "tags")?;
         let area_ids: String = row.try_get("areas")?;
         let areas = self.area_names(&area_ids).await?;
-        let tag = |keys: &[&str]| {
-            keys.iter()
-                .filter_map(|key| tags.get(*key))
-                .map(|value| value.trim())
-                .find(|value| !value.is_empty())
-                .map(str::to_owned)
-        };
-        let contact = Contact {
-            website: tag(&["website", "contact:website", "url"]),
-            phones: list(tag(&["phone", "contact:phone"]).as_deref()),
-            email: tag(&["email", "contact:email"]),
-        };
-        Ok(Some(StoredPlace {
+        let mut place = StoredPlace {
             id: row.try_get("id")?,
             name: row.try_get("name")?,
             other_names: json(&row, "aliases")?,
@@ -245,17 +249,19 @@ impl PlaceStore {
             lon: row.try_get("lon")?,
             address: row.try_get("address")?,
             areas,
-            contact,
-            opening_hours: tag(&["opening_hours"]),
+            contact: Contact::default(),
+            opening_hours: None,
             time_zone: row.try_get("time_zone")?,
-            wheelchair: tag(&["wheelchair"]),
-            cuisine: list(tag(&["cuisine"]).as_deref()),
+            wheelchair: None,
+            cuisine: Vec::new(),
             religion: row.try_get("religion")?,
             check_date: row.try_get("check_date")?,
             last_edited: row.try_get("last_edited")?,
             wikidata: row.try_get("wikidata")?,
             tags,
-        }))
+        };
+        place.read_tags();
+        Ok(Some(place))
     }
 
     /// Up to `limit` places inside `bounds` (west, south, east, north), of the given kinds or
@@ -310,6 +316,7 @@ impl PlaceStore {
                 opening_hours,
                 cuisine: list(cuisine.as_deref()),
                 wikidata: row.try_get("wikidata")?,
+                last_edited: row.try_get("last_edited")?,
             });
         }
         Ok((places, more))
@@ -446,7 +453,7 @@ impl PlaceStore {
         };
         // Only placeholders are put into the text; every value is bound.
         let text = format!(
-            "SELECT id, name, kind, lon, lat, wikidata, tags FROM places
+            "SELECT id, name, kind, lon, lat, wikidata, last_edited, tags FROM places
              WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?{kind_filter}
              ORDER BY (lon - ?) * (lon - ?) * ? + (lat - ?) * (lat - ?), id
              LIMIT ?"
@@ -481,7 +488,7 @@ impl PlaceStore {
         }
         // Only placeholders are put into the text; every value is bound.
         let text = format!(
-            "SELECT rowid AS row, id, name, kind, lon, lat, wikidata, tags FROM places
+            "SELECT rowid AS row, id, name, kind, lon, lat, wikidata, last_edited, tags FROM places
              WHERE rowid IN ({})",
             vec!["?"; order.len()].join(", ")
         );
@@ -570,8 +577,17 @@ fn json<T: serde::de::DeserializeOwned>(row: &SqliteRow, column: &str) -> anyhow
     serde_json::from_str(&text).with_context(|| format!("the `{column}` column"))
 }
 
+/// The first of these tags with a value.
+pub(crate) fn tag(tags: &BTreeMap<String, String>, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .filter_map(|key| tags.get(*key))
+        .map(|value| value.trim())
+        .find(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 /// An OpenStreetMap list value, such as `pizza;burger`, as its parts.
-fn list(value: Option<&str>) -> Vec<String> {
+pub(crate) fn list(value: Option<&str>) -> Vec<String> {
     value
         .unwrap_or_default()
         .split(';')

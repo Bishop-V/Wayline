@@ -14,8 +14,9 @@ use std::{
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{Query, State},
+    extract::{Path as UrlPath, Query, State},
     http::{HeaderMap, Request, StatusCode, header},
+    response::{IntoResponse as _, Response},
     routing::get as route_get,
 };
 use serde_json::{Value, json};
@@ -24,7 +25,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection},
 };
 use tower::ServiceExt as _;
-use wayline_kit::{Module as _, Release, Shared};
+use wayline_kit::{Module as _, Private, Release, Shared, Visitor};
 use wayline_places::{
     Config, PlaceStore, Places, STORE_FILL_RTREE, STORE_SCHEMA, STORE_SCHEMA_VERSION,
 };
@@ -178,6 +179,7 @@ async fn app_with_wikimedia(store: &Path, wikimedia: SocketAddr) -> Router {
         wikidata_url: format!("http://{wikimedia}/wikidata"),
         commons_url: format!("http://{wikimedia}/commons"),
         mangrove_url: format!("http://{wikimedia}/mangrove"),
+        osm_api: format!("http://{wikimedia}"),
         ..Config::default()
     };
     let module = Places::build(config, &Shared::new())
@@ -187,9 +189,25 @@ async fn app_with_wikimedia(store: &Path, wikimedia: SocketAddr) -> Router {
 }
 
 async fn get(app: &Router, uri: &str) -> (StatusCode, Option<String>, Value) {
+    send(app, Request::get(uri).body(Body::empty())).await
+}
+
+async fn post(app: &Router, uri: &str) -> (StatusCode, Option<String>, Value) {
+    let visitor = Visitor(Private::new([203, 0, 113, 7].into()));
+    send(
+        app,
+        Request::post(uri).extension(visitor).body(Body::empty()),
+    )
+    .await
+}
+
+async fn send(
+    app: &Router,
+    request: Result<Request<Body>, axum::http::Error>,
+) -> (StatusCode, Option<String>, Value) {
     let response = app
         .clone()
-        .oneshot(Request::get(uri).body(Body::empty()).expect("a request"))
+        .oneshot(request.expect("a request"))
         .await
         .expect("an answer");
     let status = response.status();
@@ -717,4 +735,141 @@ async fn places_in_a_box_come_nearest_its_middle_first() {
         let (status, _, body) = get(&app, bad).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
     }
+}
+
+/// OpenStreetMap after someone's edits: the café has new hours, a new name and has moved, and
+/// the park is gone.
+async fn openstreetmap(
+    State(asked): State<Asked>,
+    headers: HeaderMap,
+    UrlPath((kind, file)): UrlPath<(String, String)>,
+) -> Response {
+    note(&asked, &headers);
+    match (kind.as_str(), file.as_str()) {
+        ("node", "10.json") => Json(json!({"version": "0.6", "elements": [{
+            "type": "node", "id": 10, "lat": 38.711_234_56, "lon": -9.161,
+            "timestamp": "2026-12-22T18:04:05Z", "version": 8, "user": "someone",
+            "tags": {
+                "amenity": "restaurant", "name": "Estrela Nova", "old_name": "Café Estrela",
+                "addr:housenumber": "14", "addr:street": "Rua da Estrela", "addr:city": "Lisbon",
+                "opening_hours": "Tu-Su 10:00-22:00", "cuisine": "portuguese",
+            },
+        }]}))
+        .into_response(),
+        _ => StatusCode::GONE.into_response(),
+    }
+}
+
+async fn fake_openstreetmap() -> (SocketAddr, Asked) {
+    let asked = Asked::default();
+    let app = Router::new()
+        .route("/api/0.6/{kind}/{file}", route_get(openstreetmap))
+        .with_state(asked.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let address = listener.local_addr().expect("an address");
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (address, asked)
+}
+
+#[tokio::test]
+async fn a_refreshed_place_shows_its_edit_until_a_newer_build_has_it() {
+    let (osm, asked) = fake_openstreetmap().await;
+    let store = write_store("refresh", STORE_SCHEMA_VERSION).await;
+    let app = app_with_wikimedia(&store, osm).await;
+
+    let (status, cache, fresh) = post(&app, "/places/osm:node:10/refresh").await;
+    assert_eq!(status, StatusCode::OK, "{fresh}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(fresh["name"], "Estrela Nova");
+    assert_eq!(fresh["other_names"], json!(["Café Estrela"]));
+    assert_eq!(fresh["kind"], "restaurant");
+    assert_eq!(fresh["address"], "14 Rua da Estrela, Lisbon");
+    assert_eq!(
+        (fresh["lat"].as_f64(), fresh["lon"].as_f64()),
+        (Some(38.711_235), Some(-9.161))
+    );
+    assert_eq!(fresh["opening_hours"], "Tu-Su 10:00-22:00");
+    assert_eq!(fresh["last_edited"], "2026-12-22");
+    // What the edit took away is gone, and what only the build knows stays.
+    assert_eq!(fresh["contact"], json!({}));
+    assert!(fresh.get("wheelchair").is_none());
+    assert!(fresh.get("wikidata").is_none());
+    assert_eq!(fresh["time_zone"], "Europe/Lisbon");
+    assert_eq!(fresh["areas"][0]["name"], "Lisbon");
+
+    // Every later answer has it too, without asking OpenStreetMap again.
+    let (_, _, place) = get(&app, "/places/osm:node:10").await;
+    assert_eq!(place["name"], "Estrela Nova");
+    let (_, _, list) = get(&app, "/places?bbox=-9.2,38.7,-9.1,38.8").await;
+    assert_eq!(list["places"][0]["name"], "Estrela Nova");
+    assert_eq!(list["places"][0]["cuisine"], json!(["portuguese"]));
+    post(&app, "/places/osm:node:10/refresh").await;
+    assert_eq!(asked.count.load(Ordering::SeqCst), 1);
+    assert_eq!(asked.leaked.load(Ordering::SeqCst), 0);
+
+    // A build that read a later edit wins.
+    let mut newer = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&store))
+        .await
+        .expect("the store");
+    sqlx::query("UPDATE places SET last_edited = '2026-12-23' WHERE id = 'osm:node:10'")
+        .execute(&mut newer)
+        .await
+        .expect("a later edit");
+    newer.close().await.expect("closed");
+    let (_, _, place) = get(&app, "/places/osm:node:10").await;
+    assert_eq!(place["name"], "Café Estrela");
+}
+
+#[tokio::test]
+async fn a_deleted_place_is_not_found_once_refreshed() {
+    let (osm, _) = fake_openstreetmap().await;
+    let app = app_with_wikimedia(
+        &write_store("refresh-gone", STORE_SCHEMA_VERSION).await,
+        osm,
+    )
+    .await;
+    assert_eq!(get(&app, "/places/osm:way:20").await.0, StatusCode::OK);
+    let (status, _, _) = post(&app, "/places/osm:way:20/refresh").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for uri in ["/places/osm:way:20", "/places/osm:way:20/reviews"] {
+        assert_eq!(get(&app, uri).await.0, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let (_, _, list) = get(&app, "/places?bbox=150.5,-34.5,152,-33").await;
+    assert_eq!(list["places"], json!([]));
+}
+
+#[tokio::test]
+async fn refreshes_are_limited_and_only_for_places_the_server_has() {
+    let (osm, asked) = fake_openstreetmap().await;
+    let app = app_with_wikimedia(
+        &write_store("refresh-limits", STORE_SCHEMA_VERSION).await,
+        osm,
+    )
+    .await;
+    let (status, _, _) = post(&app, "/places/osm:node:999/refresh").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(asked.count.load(Ordering::SeqCst), 0);
+
+    for _ in 0..20 {
+        assert_eq!(
+            post(&app, "/places/osm:node:10/refresh").await.0,
+            StatusCode::OK
+        );
+    }
+    let (status, _, problem) = post(&app, "/places/osm:node:10/refresh").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
+}
+
+#[tokio::test]
+async fn a_refresh_says_so_when_openstreetmap_cannot_be_reached() {
+    let app = app(&write_store("refresh-down", STORE_SCHEMA_VERSION).await).await;
+    let (status, _, _) = post(&app, "/places/osm:node:10/refresh").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let (_, _, place) = get(&app, "/places/osm:node:10").await;
+    assert_eq!(
+        place["name"], "Café Estrela",
+        "the stored place still answers"
+    );
 }

@@ -232,6 +232,8 @@ fallback = []
 # wikidata_url = "https://www.wikidata.org/w/api.php"
 # commons_url = "https://commons.wikimedia.org/w/api.php"
 # mangrove_url = "https://api.mangrove.reviews/reviews"
+# OpenStreetMap's API, asked for a place again after someone edits it.
+# osm_api = "https://api.openstreetmap.org"
 # cache_entries = 10000          # places whose photo lists, and review lists, are kept
 
 [update]

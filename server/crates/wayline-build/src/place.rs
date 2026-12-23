@@ -5,23 +5,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use wayline_places::tags::{address, check_date, religion};
+pub(crate) use wayline_places::tags::{aliases, display_name, place_kind, wikidata};
+
 use crate::{
     geometry::{Point, Shape, label_point, polygons_double_area},
     osm::Feature,
 };
-
-/// Other names a place goes by, besides `name`. Brand is left out: a chain's name lists
-/// branches.
-const OTHER_NAME_KEYS: &[&str] = &[
-    "short_name",
-    "alt_name",
-    "loc_name",
-    "official_name",
-    "old_name",
-    "nat_name",
-    "reg_name",
-    "int_name",
-];
 
 /// Kinds whose area is recorded, so search can rank big parks and campuses above small ones.
 pub const NAMED_AREA_KINDS: &[&str] = &[
@@ -33,36 +23,6 @@ pub const NAMED_AREA_KINDS: &[&str] = &[
     "aboriginal_lands",
     "college",
     "university",
-];
-
-const HISTORIC_KINDS: &[&str] = &[
-    "monument",
-    "memorial",
-    "castle",
-    "fort",
-    "ruins",
-    "archaeological_site",
-    "ship",
-];
-
-/// Kinds of `place=*` that are towns and the like rather than features.
-const LOCALITY_KINDS: &[&str] = &[
-    "country",
-    "state",
-    "province",
-    "region",
-    "county",
-    "city",
-    "town",
-    "village",
-    "hamlet",
-    "borough",
-    "suburb",
-    "quarter",
-    "neighbourhood",
-    "island",
-    "islet",
-    "locality",
 ];
 
 /// A place, as the place store and the search index read it.
@@ -141,30 +101,7 @@ impl Place {
             _ => None,
         };
 
-        let street_line = [tag("addr:housenumber"), tag("addr:street")]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let first = match (street_line.is_empty(), tag("addr:unit")) {
-            (false, Some(unit)) => format!("{street_line} #{unit}"),
-            _ => street_line.clone(),
-        };
-        let region = [tag("addr:province"), tag("addr:postcode")]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let address = [
-            first.as_str(),
-            tag("addr:city").unwrap_or(""),
-            region.as_str(),
-        ]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ");
-        let has_street = !street_line.is_empty();
+        let has_street = tag("addr:housenumber").is_some() || tag("addr:street").is_some();
 
         let aliases = aliases(tags, &name);
 
@@ -172,16 +109,14 @@ impl Place {
 
         Some(Self {
             id: format!("osm:{}:{}", feature.kind.as_str(), feature.id),
-            religion: (kind == "place_of_worship")
-                .then(|| tag("religion").map(str::to_owned))
-                .flatten(),
+            religion: religion(tags, &kind),
             is_shop: tag("shop")
                 .is_some_and(|shop| !["no", "vacant", "disused", "abandoned"].contains(&shop)),
             name,
             kind,
             point,
             area_m2,
-            address: (!address.is_empty()).then_some(address),
+            address: address(tags),
             street: has_street
                 .then(|| tag("addr:street").map(str::to_owned))
                 .flatten(),
@@ -195,100 +130,6 @@ impl Place {
             wikidata,
             tags: tags.clone(),
         })
-    }
-}
-
-/// What kind of place the tags describe, in the same order of precedence as the web app.
-pub(crate) fn place_kind(tags: &BTreeMap<String, String>) -> Option<String> {
-    let tag = |key: &str| {
-        tags.get(key)
-            .map(String::as_str)
-            .filter(|value| !value.is_empty())
-    };
-    // First Nations reserves and other Indigenous lands, tagged either way OpenStreetMap allows.
-    let indigenous = tag("boundary") == Some("aboriginal_lands")
-        || (tag("boundary") == Some("protected_area") && tag("protect_class") == Some("24"));
-    let kind = if indigenous {
-        Some("aboriginal_lands")
-    } else {
-        tag("tourism")
-            .or_else(|| tag("amenity"))
-            .or_else(|| tag("shop"))
-            .or_else(|| tag("leisure"))
-            .or_else(|| tag("highway").filter(|value| ["bus_stop", "trailhead"].contains(value)))
-            .or_else(|| tag("railway"))
-            .or_else(|| tag("public_transport"))
-            .or_else(|| tag("aeroway").filter(|value| *value == "aerodrome"))
-            .or_else(|| historic_kind(tag("historic")))
-            // A named bridge is a place of its own, with a pin.
-            .or_else(|| {
-                (tag("man_made") == Some("bridge") || tag("building") == Some("bridge"))
-                    .then_some("bridge")
-            })
-            .or_else(|| {
-                tag("building")
-                    .filter(|value| *value != "no")
-                    .map(|_| "building")
-            })
-            // Towns and the like, when they have a Wikidata item to tell them apart.
-            .or_else(|| {
-                tag("place")
-                    .filter(|value| LOCALITY_KINDS.contains(value) && tag("wikidata").is_some())
-            })
-    }?;
-    (kind != "no").then(|| kind.to_owned())
-}
-
-fn historic_kind(value: Option<&str>) -> Option<&str> {
-    match value {
-        None | Some("no") => None,
-        Some(value) if HISTORIC_KINDS.contains(&value) => Some(value),
-        Some(_) => Some("historic"),
-    }
-}
-
-/// The most recent date someone confirmed the place in person, from `check_date` and its
-/// older spellings.
-fn check_date(tags: &BTreeMap<String, String>) -> Option<String> {
-    [
-        "check_date",
-        "check_date:opening_hours",
-        "survey:date",
-        "survey_date",
-    ]
-    .iter()
-    .filter_map(|key| tags.get(*key))
-    .flat_map(|value| value.split(';'))
-    .map(str::trim)
-    .filter(|value| is_date(value))
-    .max()
-    .map(str::to_owned)
-}
-
-/// `YYYY-MM` or `YYYY-MM-DD` with a real month and a day from 01 to 31.
-fn is_date(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    let digits = |range: std::ops::Range<usize>| {
-        bytes
-            .get(range)
-            .is_some_and(|part| part.iter().all(u8::is_ascii_digit))
-    };
-    let number =
-        |range: std::ops::Range<usize>| value.get(range).and_then(|part| part.parse::<u32>().ok());
-    if !(digits(0..4) && bytes.get(4) == Some(&b'-') && digits(5..7)) {
-        return false;
-    }
-    if !number(5..7).is_some_and(|month| (1..=12).contains(&month)) {
-        return false;
-    }
-    match bytes.len() {
-        7 => true,
-        10 => {
-            bytes[7] == b'-'
-                && digits(8..10)
-                && number(8..10).is_some_and(|day| (1..=31).contains(&day))
-        }
-        _ => false,
     }
 }
 
@@ -313,47 +154,6 @@ fn day_of(milliseconds: i64) -> Option<String> {
 
 fn round6(value: f64) -> f64 {
     (value * 1_000_000.0).round() / 1_000_000.0
-}
-
-/// The English name where there is one, otherwise the name.
-pub(crate) fn display_name(tags: &BTreeMap<String, String>) -> Option<String> {
-    let tag = |key: &str| tags.get(key).filter(|value| !value.is_empty());
-    tag("name:en").or_else(|| tag("name")).cloned()
-}
-
-/// Every other name an object goes by: its own-language name when the display name is the
-/// English one, then short, alternative, local, official, old and other names.
-pub(crate) fn aliases(tags: &BTreeMap<String, String>, name: &str) -> Vec<String> {
-    let tag = |key: &str| {
-        tags.get(key)
-            .map(String::as_str)
-            .filter(|value| !value.is_empty())
-    };
-    let mut aliases: Vec<String> = Vec::new();
-    let candidates = std::iter::once(tag("name")).chain(
-        OTHER_NAME_KEYS
-            .iter()
-            .flat_map(|key| [tag(&format!("{key}:en")), tag(key)]),
-    );
-    for value in candidates.flatten() {
-        for alias in value.split(';').map(str::trim) {
-            if !alias.is_empty() && alias != name && !aliases.iter().any(|seen| seen == alias) {
-                aliases.push(alias.to_owned());
-            }
-        }
-    }
-    aliases
-}
-
-/// The object's Wikidata item, when the tag holds a well-formed one.
-pub(crate) fn wikidata(tags: &BTreeMap<String, String>) -> Option<String> {
-    tags.get("wikidata")
-        .filter(|value| {
-            value.len() > 1
-                && value.starts_with('Q')
-                && value[1..].bytes().all(|byte| byte.is_ascii_digit())
-        })
-        .cloned()
 }
 
 #[cfg(test)]
