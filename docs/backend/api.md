@@ -117,7 +117,7 @@ Adding an error means adding it to the catalogue, which puts it in the spec and 
 
 - **Most endpoints need no account.** Search, places, routing, transit, live data, packs and context are open, with per-visitor rate limits.
 - **Web** keeps today's session cookie: HttpOnly, Secure, SameSite=Lax, 60 days, only a hash stored, and JSON-only requests so other sites can't post forms to it ([accounts](../accounts.md)).
-- **Native apps** get a device token: random, shown once, stored only as a hash, named after the device, revocable from the account page, sent as `Authorization: Bearer`. No JWTs, so a token can be revoked at once.
+- **Native apps** get a device token: random, shown once, stored only as a hash, named after the device, revocable from the account page, sent as `Authorization: Bearer`. No JWTs, so a token can be revoked at once. Built: a sign-in to `POST /account/sessions` or `POST /account/osm` with a `device_name` answers with `device_token` and sets no cookie; `GET /account/devices` and `DELETE /account/devices/{id}` list and sign out devices. A token lasts a year without use.
 - **OpenStreetMap sign-in** keeps OAuth 2.0 with PKCE. Native apps use an app link as the redirect, and the server finishes the exchange with Wayline's registered client. The OpenStreetMap token goes back to the device and is never stored on the server.
 
 ## Routing and navigation

@@ -9,10 +9,17 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Upgrade steps
 
 - **Switch the `transit` module on if your site offers transit.** The web app now asks this server for transit trips and departure boards, where it used to ask MOTIS, and the Node Transitous gateway is gone. [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the steps.
+- The accounts database moves to schema version 5 at the next start, which adds a `device` column to the sessions table. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.
 
 ### Added
 
+- Phones and other apps can sign in with a device token instead of a cookie. A sign-in to `POST /api/wayline/v1/account/sessions` or `POST /api/wayline/v1/account/osm` with a `device_name` answers with a `device_token`, shown once, which the app sends as `Authorization: Bearer`. The server keeps only its hash and the device's name. `GET /api/wayline/v1/account/devices` lists an account's devices, and `DELETE /api/wayline/v1/account/devices/{id}` signs one out at once. A token lasts a year without use, and a password change signs out every other device.
 - The `transit` module answers transit trips, stop pages, departure boards and single trips from the MOTIS on the same host: `POST /api/wayline/v1/trips` and `GET /api/wayline/v1/transit/departures`, `/transit/stops/{id}`, `/transit/stops/{id}/departures` and `/transit/trips/{id}`. It follows Transitous's usage policy (`mode` is `local`, `hybrid` or `transitous`, with a daily, an hourly and a concurrent limit), and never passes a visitor's address or headers on. It is off until `[modules.transit]` is switched on; [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the settings ([#301](https://github.com/Bishop-V/Wayline/pull/301)).
+
+### Changed
+
+- The `place-store` stage of `wayline data sync` writes its rows in batches and makes its indexes once the rows are in, which makes it about four times faster: 23 s down to 6 s for 300,000 places and 200,000 addresses on a test machine. The file it writes holds the same rows.
+- `wayline data sync` logs each stage's peak memory next to its time (on Linux, for the `wayline` program itself, not the programs a stage runs), and ends with a line listing the stages that ran, slowest first, with both.
 
 ### Fixed
 

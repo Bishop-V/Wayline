@@ -111,9 +111,13 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             v1::retire_review_key,
             v1::reviewer_pictures,
             v1::reviewer_picture,
+            v1::get_devices,
+            v1::delete_device,
         ),
         components(schemas(
             wayline_model::Account,
+            wayline_model::AccountDevice,
+            wayline_model::AccountDevices,
             wayline_model::AccountOsm,
             wayline_model::AccountPicture,
             wayline_model::PictureSource,
