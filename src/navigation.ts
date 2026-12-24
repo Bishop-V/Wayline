@@ -1,5 +1,5 @@
 import {
-  arrivalApproachMetres, bestWalkTarget, fetchArrivalGuidance, hasArrivalData,
+  bestWalkTarget, fetchArrivalGuidance, hasArrivalData, nearArrival,
 } from './arrival';
 import type { ArrivalGuidance } from './arrival';
 import { driveStatus, laneAdvice, laneDrawing, LaneVoice } from './drive-guidance';
@@ -323,7 +323,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
 
   function maybeFetchArrival(remainingMetres: number) {
     lastRemaining = remainingMetres;
-    if (finished || destinations.length !== 1 || remainingMetres > arrivalApproachMetres) {
+    if (finished || destinations.length !== 1 || !nearArrival(remainingMetres, Boolean(arrivalKey))) {
       if (!finished && arrivalKey) clearArrival();
       else syncArrivalCard(remainingMetres);
       return;

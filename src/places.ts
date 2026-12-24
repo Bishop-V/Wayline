@@ -365,6 +365,12 @@ export function proximityTo([lon, lat]: Point) {
   return ([x, y]: Point) => (y - lat) ** 2 + ((x - lon) * longitudeScale) ** 2;
 }
 
+/** The places nearest first from a point, so a list reads in the order of the distances it shows. */
+export function nearestFirst(places: Place[], from: Point) {
+  const proximity = proximityTo(from);
+  return [...places].sort((a, b) => proximity(a.point) - proximity(b.point));
+}
+
 export function withinPlaceBounds([lon, lat]: Point, [[west, south], [east, north]]: PlaceBounds) {
   return lon >= west && lon <= east && lat >= south && lat <= north;
 }

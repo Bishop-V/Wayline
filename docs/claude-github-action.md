@@ -14,7 +14,7 @@ Later pushes to a pull request don't start a new review. Write `@claude review t
 The repository is public, so the workflows are set up so that only people with write access can spend the plan:
 
 - The action itself checks that whoever triggered it has write access to the repository, and stops otherwise. On a pull request, the pull request's author must have write access too.
-- GitHub Apps and bots can't start it, because `allowed_bots` is left empty. That includes Copilot's pull requests, which Claude or Gemini review by hand as the rules in Linear say.
+- GitHub Apps and bots can't start it, because `allowed_bots` is left empty. That includes Copilot's pull requests, which Claude or Gemini review by hand.
 - `allowed_non_write_users` is left empty, so the write-access check can't be skipped.
 - Pull requests from forks are skipped. GitHub gives them no secrets, and the action skips them unless `allow_fork_prs` is set.
 - The `@claude` workflow only starts a runner when the comment's author is the owner, a member or a collaborator, so a stranger's `@claude` doesn't even start a job.

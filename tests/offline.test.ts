@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
-import { FakeCaches, pmtiles, Site, site, tarGz } from './helpers/offline-site.ts';
+import { FakeCaches, pmtiles, sha256, Site, site, tarGz } from './helpers/offline-site.ts';
 
 // Keeping areas on a device: two cities in different countries beside each other, updates that stop halfway, and
 // what is read when the site can't be reached.
@@ -234,6 +234,20 @@ test('a new version of the app is saved when the page opens, for people with an 
   assert.equal(await ask(''), '<p>two');
   assert.equal(await ask('assets/same-abc.js'), 'same');
   assert.equal((await caches.keys()).filter((name) => name.includes(':app:')).length, 1);
+});
+
+test('saving the app stops at the first file that fails', async () => {
+  const files = Array.from({ length: 30 }, (_, index) => `assets/${index}.js`);
+  const hashes = Object.fromEntries(files.map((file) => [file, sha256(file)]));
+  web.answer = (path) => {
+    if (path === 'offline-assets.json') return Response.json({ version: 'many', files, hashes });
+    if (!path.startsWith('assets/')) return undefined;
+    // The last file listed is the first one asked for.
+    return path === files.at(-1) ? new Response('', { status: 404 }) : new Response(path);
+  };
+  await assert.rejects(install('bern'), /The app changed/);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(web.asked.filter((path) => path.startsWith('assets/')).length <= 6, 'no more are started');
 });
 
 test('the list shows the areas around the map first, with plain sizes', () => {

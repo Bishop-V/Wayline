@@ -35,7 +35,7 @@ The ways Wayline could depend less on any one server or operator, what each woul
 | --- | --- | --- |
 | Search, places, routing, transit answers | The live host | Still one operator, possibly over [several hosts](many-servers.md) |
 | Map tiles and packs | The live host serves the files | Same, with downloads for offline use |
-| Data builds | One operator builds from OpenStreetMap and transit feeds | Same, on a [build host](many-servers.md#waylines-hosts-today) |
+| Data builds | One operator builds from OpenStreetMap and transit feeds | Same, on a [build host](many-servers.md#an-example-with-four-hosts) |
 | Accounts, saved places, lists | Our accounts store | Same, one primary with backups |
 | Outside services | Photon, Transitous, weather, air quality, Wikimedia, Mangrove | Each behind a trait, so another can replace it |
 

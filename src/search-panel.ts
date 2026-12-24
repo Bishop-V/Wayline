@@ -5,7 +5,7 @@ import { browseHoursLabel } from './browse-hours';
 import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import {
-  browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, normalize,
+  browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, nearestFirst, normalize,
   parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
@@ -483,7 +483,10 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
           await browseCandidates(browse, center, { ...options, bounds: areaBounds, area: undefined }), { ...options, spread: false, bounds: areaBounds, rating }, Infinity),
         resultsPageSize, nearestReachMetres) : [];
         if (controller.signal.aborted) return;
-        const shown = result.length ? result : nearest;
+        // Which matches are nearest is judged from the middle of the map, but each row shows its distance from the
+        // location when there is one, so list them in that order.
+        const from = host.distanceOrigin();
+        const shown = result.length ? result : from ? nearestFirst(nearest, from) : nearest;
         const priceLevels = new Set((result.length ? candidates : nearest).flatMap(({ priceLevel }) => priceLevel ? [priceLevel] : []));
         host.browsePrice.disabled = !browse.priceLevel && !priceLevels.size;
         host.browsePrice.options[0].text = host.browsePrice.disabled ? 'No price data' : 'Any price';
@@ -498,7 +501,7 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         placeHeading.hidden = false;
         // Places beyond the view show how far they are from the middle of the map, unless there's a better place to measure from.
         const [[west, south], [east, north]] = bounds ?? [[0, 0], [0, 0]];
-        categoryOrigin = host.distanceOrigin() ?? (nearest.length ? [(west + east) / 2, (south + north) / 2] : undefined);
+        categoryOrigin = from ?? (nearest.length ? [(west + east) / 2, (south + north) / 2] : undefined);
         if (!host.browseType.value) {
           const types = new Map(shown.map((place) => [place.kind, kindLabel(place)]));
           host.browseType.replaceChildren(new Option('All types', ''), ...[...types].map(([kind, label]) => new Option(label, kind)));
