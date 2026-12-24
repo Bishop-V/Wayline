@@ -5,8 +5,10 @@ name: Release
 # basemap in config/basemaps), checksums and build provenance. docs/backend/releases.md
 # describes the process.
 #
-# Pushing a version tag (v0.2.0) publishes the release. Pull requests that touch the release
-# files, and manual runs, build and check everything without publishing anything.
+# A version tag (v0.2.0) publishes the release, then moves the stable branch to it. checks.yml
+# makes the tag when a release pull request merges, and starts this workflow on it. Pull
+# requests that touch the release files, and manual runs on a branch, build and check
+# everything without publishing anything.
 
 on:
   push:
@@ -36,13 +38,14 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      newest: ${{ steps.version.outputs.newest }}
       image: ${{ steps.version.outputs.image }}
     steps:
       - uses: actions/checkout@v5
       - name: Work out the version
         id: version
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
             publish=true
           else
@@ -50,13 +53,19 @@ jobs:
             publish=false
           fi
           case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          # Only the newest full release becomes `latest`: a test release or a fix to an older
+          # version doesn't.
+          tags=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*/||')
+          highest=$(printf '%s\n' "v$version" $tags | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1)
+          if [ "$highest" = "v$version" ]; then newest=true; else newest=false; fi
           {
             echo "version=$version"
             echo "publish=$publish"
             echo "prerelease=$prerelease"
+            echo "newest=$newest"
             echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wayline"
           } >> "$GITHUB_OUTPUT"
-          echo "Version $version, publish: $publish, pre-release: $prerelease"
+          echo "Version $version, publish: $publish, pre-release: $prerelease, newest: $newest"
       - name: Install the pinned Rust toolchain
         working-directory: server
         run: rustup toolchain install
@@ -87,7 +96,7 @@ jobs:
 
           - **Containers:** set `WAYLINE_VERSION=@VERSION@` in `.env`, then run `docker compose pull && docker compose up -d`.
           - **Without containers:** download `wayline-@VERSION@-x86_64-linux.tar.gz` or `wayline-@VERSION@-aarch64-linux.tar.gz` and `SHA256SUMS` below, run `sha256sum --check --ignore-missing SHA256SUMS`, install `wayline` from the archive and restart the service.
-          - **NixOS:** set `inputs.wayline.url = "github:Bishop-V/Wayline/v@VERSION@";`, then run `nix flake update wayline` and `nixos-rebuild switch`.
+          - **NixOS:** run `nix flake update wayline` and `nixos-rebuild switch` on a host that follows the `stable` branch. To stay on this release, set `inputs.wayline.url = "github:Bishop-V/Wayline/v@VERSION@";` first.
 
           [Running a server](https://github.com/Bishop-V/Wayline/blob/v@VERSION@/server/RUNNING.md) has the full steps, a first install included, and how to go back.
           EOF
@@ -198,6 +207,7 @@ jobs:
       IMAGE: ${{ needs.prepare.outputs.image }}
       PUBLISH: ${{ needs.prepare.outputs.publish }}
       PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      NEWEST: ${{ needs.prepare.outputs.newest }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
@@ -226,7 +236,10 @@ jobs:
         run: |
           tags="$IMAGE:$VERSION"
           if [ "$PRERELEASE" = false ]; then
-            tags="$tags,$IMAGE:${VERSION%.*},$IMAGE:latest"
+            tags="$tags,$IMAGE:${VERSION%.*}"
+          fi
+          if [ "$NEWEST" = true ]; then
+            tags="$tags,$IMAGE:latest,$IMAGE:stable"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           echo "Tags: $tags"
@@ -267,6 +280,7 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      NEWEST: ${{ needs.prepare.outputs.newest }}
     steps:
       - uses: actions/download-artifact@v5
         with:
@@ -288,10 +302,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=()
-          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=("--latest=$NEWEST"); fi
           gh release create "v$VERSION" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "wayline $VERSION" \
             --notes-file notes.md \
             "${flags[@]}"
+
+  stable:
+    name: Stable branch
+    needs: [prepare, release]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/stable.yml

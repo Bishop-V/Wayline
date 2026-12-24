@@ -2,13 +2,14 @@
 
 What changed in the Wayline server program, `wayline`, for people who run a server. Newest first. Versions follow [semantic versioning](https://semver.org), and [releases and updates](../docs/backend/releases.md) says what the numbers mean and how a release is made.
 
-A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**.
+A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**. Its **Upgrade steps** there start with their date, for servers that follow the `unstable` branch.
 
 ## Unreleased
 
 ### Upgrade steps
 
-- The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
+- **2026-12-24:** The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
+- **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
 
 ### Added
 

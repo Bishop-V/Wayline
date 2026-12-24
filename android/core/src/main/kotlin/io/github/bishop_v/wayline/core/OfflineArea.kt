@@ -104,6 +104,75 @@ object FormatBytes {
     }
 }
 
+/** Ensures free space covers temporary assembly and the places index before starting an offline download. */
+object OfflineStorageCheck {
+    const val HEADROOM_BYTES = 10L * 1024L * 1024L
+
+    fun requiredBytes(estimatedBytes: Long): Long = maxOf(0L, estimatedBytes) * 2L + HEADROOM_BYTES
+
+    fun insufficientSpaceMessage(estimatedBytes: Long, availableBytes: Long): String? {
+        val required = requiredBytes(estimatedBytes)
+        if (availableBytes >= required) return null
+        return "Not enough free storage (need ${FormatBytes.format(required)}, ${FormatBytes.format(availableBytes)} available)."
+    }
+}
+
+enum class SelectionHandle {
+    TOP_LEFT,
+    TOP_RIGHT,
+    BOTTOM_LEFT,
+    BOTTOM_RIGHT,
+    MOVE,
+}
+
+/** Normalized [0..1] screen rectangle for selecting a custom offline download box. */
+data class OfflineSelectionBox(
+    val left: Double = 0.12,
+    val top: Double = 0.22,
+    val right: Double = 0.88,
+    val bottom: Double = 0.72,
+) {
+    fun dragged(handle: SelectionHandle, dx: Double, dy: Double): OfflineSelectionBox {
+        var l = left
+        var t = top
+        var r = right
+        var b = bottom
+        when (handle) {
+            SelectionHandle.TOP_LEFT -> {
+                l = (l + dx).coerceIn(MIN_MARGIN, r - MIN_SPAN)
+                t = (t + dy).coerceIn(MIN_MARGIN, b - MIN_SPAN)
+            }
+            SelectionHandle.TOP_RIGHT -> {
+                r = (r + dx).coerceIn(l + MIN_SPAN, MAX_MARGIN)
+                t = (t + dy).coerceIn(MIN_MARGIN, b - MIN_SPAN)
+            }
+            SelectionHandle.BOTTOM_LEFT -> {
+                l = (l + dx).coerceIn(MIN_MARGIN, r - MIN_SPAN)
+                b = (b + dy).coerceIn(t + MIN_SPAN, MAX_MARGIN)
+            }
+            SelectionHandle.BOTTOM_RIGHT -> {
+                r = (r + dx).coerceIn(l + MIN_SPAN, MAX_MARGIN)
+                b = (b + dy).coerceIn(t + MIN_SPAN, MAX_MARGIN)
+            }
+            SelectionHandle.MOVE -> {
+                val width = r - l
+                val height = b - t
+                l = (l + dx).coerceIn(MIN_MARGIN, MAX_MARGIN - width)
+                t = (t + dy).coerceIn(MIN_MARGIN, MAX_MARGIN - height)
+                r = l + width
+                b = t + height
+            }
+        }
+        return OfflineSelectionBox(left = l, top = t, right = r, bottom = b)
+    }
+
+    companion object {
+        const val MIN_MARGIN = 0.05
+        const val MAX_MARGIN = 0.95
+        const val MIN_SPAN = 0.22
+    }
+}
+
 /**
  * Offline search across extracted MVT places in downloaded areas, including quick category queries.
  */

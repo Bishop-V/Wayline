@@ -54,13 +54,19 @@ struct WaylineScreen: View {
                     onLongPress: { point in if vm.directions == nil && vm.guidance == nil { vm.dropPin(point) } },
                     onLabelTap: { place in if vm.directions == nil && vm.guidance == nil { vm.selectMapPlace(place) } },
                     onCameraIdle: { center in
-                        if vm.guidance == nil {
+                        if vm.selectingOfflineArea {
+                            let b = vm.selectionBox
+                            if let bounds = controller?.boundsForNormalizedRect(left: b.left, top: b.top, right: b.right, bottom: b.bottom) {
+                                vm.updateOfflineSelectionBounds(bounds)
+                            }
+                        } else if vm.guidance == nil {
                             vm.loadNearbyPlaces(near: center)
                             vm.onMapViewportChanged(center: center, zoom: controller?.zoom)
                         }
                     },
                     focus: directions?.focus,
-                    onRouteTap: { vm.selectJourney($0) }
+                    onRouteTap: { vm.selectJourney($0) },
+                    onMapLoadFailed: { vm.onMapLoadFailed() }
                 )
                 .ignoresSafeArea()
 
@@ -115,6 +121,28 @@ struct WaylineScreen: View {
                     }
                     .transition(.opacity)
                 }
+
+                if vm.selectingOfflineArea {
+                    OfflineAreaPickerOverlay(
+                        box: vm.selectionBox,
+                        estimate: vm.offlineEstimate,
+                        estimating: vm.offlineEstimating,
+                        error: vm.offlineError,
+                        onDrag: { handle, dx, dy in
+                            vm.updateOfflineSelectionBox(handle: handle, dx: dx, dy: dy) { b in
+                                controller?.boundsForNormalizedRect(left: b.left, top: b.top, right: b.right, bottom: b.bottom)
+                                    ?? vm.region.mapBounds
+                            }
+                        },
+                        onConfirm: {
+                            let b = vm.selectionBox
+                            let bounds = controller?.boundsForNormalizedRect(left: b.left, top: b.top, right: b.right, bottom: b.bottom)
+                                ?? vm.region.mapBounds
+                            vm.confirmOfflineSelection(bounds)
+                        },
+                        onCancel: { vm.cancelOfflineSelection() }
+                    )
+                }
             }
             .fullScreenCover(isPresented: Binding(
                 get: { vm.offlineScreenOpen },
@@ -130,11 +158,20 @@ struct WaylineScreen: View {
                     estimating: vm.offlineEstimating,
                     downloading: vm.offlineDownloading,
                     downloadProgress: vm.offlineProgress,
+                    pendingResumeName: vm.pendingResumeName,
                     error: vm.offlineError,
                     onBack: { vm.closeOfflineAreas() },
                     onToggleMobileData: { vm.updateAllowMobileData($0) },
+                    onAdjustAreaOnMap: {
+                        vm.beginSelectingOfflineArea { box in
+                            controller?.boundsForNormalizedRect(left: box.left, top: box.top, right: box.right, bottom: box.bottom)
+                                ?? vm.region.mapBounds
+                        }
+                    },
                     onDownload: { vm.startOfflineDownload(areaName: $0) },
                     onCancelDownload: { vm.cancelOfflineDownload() },
+                    onResumeDownload: { vm.resumeOfflineDownload() },
+                    onDiscardPendingDownload: { vm.discardPendingOfflineDownload() },
                     onOpenArea: { area in
                         vm.openOfflineAreaOnMap(area) { bounds in controller?.jumpTo(bounds) }
                     },

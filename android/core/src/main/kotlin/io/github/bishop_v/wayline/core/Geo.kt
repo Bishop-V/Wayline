@@ -11,10 +11,21 @@ data class LonLat(val lon: Double, val lat: Double) {
 
 /** West, south, east, north in degrees. */
 data class Bounds(val west: Double, val south: Double, val east: Double, val north: Double) {
-    operator fun contains(point: LonLat) =
-        point.lon in west..east && point.lat in south..north
+    operator fun contains(point: LonLat): Boolean {
+        val inLon = if (west <= east) point.lon in west..east else (point.lon >= west || point.lon <= east)
+        return inLon && point.lat in south..north
+    }
 
-    val center get() = LonLat((west + east) / 2, (south + north) / 2)
+    val center: LonLat
+        get() {
+            val lon = if (west <= east) {
+                (west + east) / 2.0
+            } else {
+                val raw = (west + (east + 360.0)) / 2.0
+                if (raw > 180.0) raw - 360.0 else raw
+            }
+            return LonLat(lon, (south + north) / 2.0)
+        }
 
     companion object {
         fun of(values: List<Double>): Bounds {
