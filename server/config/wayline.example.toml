@@ -66,8 +66,13 @@ follows_wayline_privacy_rules = false
 #
 # The data folder. Empty means `data sync` can't run.
 folder = ""
-# The OpenStreetMap extract: a .osm.pbf file on this machine, or an https:// address to
-# download it from (again only when it changed). Set one of the two.
+# What to build from, one of three. `areas` names Canadian provinces, territories or cities, such
+# as ["alberta", "british columbia"] or ["toronto"]: sync downloads and joins them, and the server
+# states their coverage unless server.identity.coverage is set. The names are in
+# crates/wayline-kit/areas.toml. It needs osmium (osmium-tool) on PATH.
+areas = []
+# Or an OpenStreetMap extract: a .osm.pbf file on this machine, or an https:// address to
+# download it from (again only when it changed).
 extract = ""
 extract_url = ""
 # Releases to keep, the current one included, so the one before can be put back.

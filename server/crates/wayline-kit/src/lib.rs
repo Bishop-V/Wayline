@@ -5,6 +5,7 @@
 //! metrics, the shared outbound HTTP client and a cache for its answers, the privacy wrapper and the visitor's address. See
 //! `README.md` beside this file.
 
+mod areas;
 mod cache;
 mod coverage;
 pub mod http;
@@ -18,6 +19,7 @@ mod redirect;
 mod settings;
 mod visitor;
 
+pub use areas::{Area, all_areas, find_area};
 pub use cache::{Cache, FAILURE_MEMORY, Flight, Flights};
 pub use coverage::covers;
 pub use http::{
