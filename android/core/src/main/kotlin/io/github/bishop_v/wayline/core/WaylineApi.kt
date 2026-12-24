@@ -55,6 +55,13 @@ internal data class GeocodeMatch(
 @Serializable
 internal data class OfflineAssets(val files: List<String> = emptyList())
 
+/** The air quality at one position on both scales. */
+@Serializable
+data class AirIndexes(val european_aqi: Int? = null, val us_aqi: Int? = null)
+
+@Serializable
+internal data class AirQualityResponse(val readings: List<AirIndexes> = emptyList())
+
 @Serializable
 internal data class PlaceSummaryDto(
     val id: String = "",
@@ -594,6 +601,13 @@ class WaylineApi(
     suspend fun placeReviews(place: Place): PlaceReviews {
         val id = serverPlaceId(place) ?: return PlaceReviews()
         return get("api/wayline/v1/places/$id/reviews", emptyMap(), "Reviews are unavailable right now.")
+    }
+
+    /** The air quality at each point, in the same order. The server rounds positions before it asks its provider. */
+    suspend fun airQuality(points: List<LonLat>): List<AirIndexes> {
+        fun list(value: (LonLat) -> Double) = points.joinToString(",") { String.format(java.util.Locale.ROOT, "%.3f", value(it)) }
+        val params = mapOf("lat" to list { it.lat }, "lon" to list { it.lon })
+        return get<AirQualityResponse>("api/wayline/v1/air-quality", params, "Air quality is unavailable right now.").readings
     }
 
     /** Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first. */

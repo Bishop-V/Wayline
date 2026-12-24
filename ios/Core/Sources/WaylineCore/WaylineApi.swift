@@ -39,6 +39,21 @@ struct OfflineAssets: Decodable {
     var files: [String]?
 }
 
+/// The air quality at one position on both scales.
+public struct AirIndexes: Equatable, Sendable, Decodable {
+    public var european_aqi: Int?
+    public var us_aqi: Int?
+
+    public init(european_aqi: Int? = nil, us_aqi: Int? = nil) {
+        self.european_aqi = european_aqi
+        self.us_aqi = us_aqi
+    }
+}
+
+struct AirQualityResponse: Decodable {
+    var readings: [AirIndexes]?
+}
+
 struct PlaceSummaryDto: Decodable {
     var id: String?
     var name: String?
@@ -550,6 +565,18 @@ public final class WaylineApi: @unchecked Sendable {
     public func placeReviews(_ place: Place) async throws -> PlaceReviews {
         guard let id = serverPlaceId(place) else { return PlaceReviews() }
         return try await get("api/wayline/v1/places/\(id)/reviews", [], unavailable: "Reviews are unavailable right now.")
+    }
+
+    /// The air quality at each point, in the same order. The server rounds positions before it asks its provider.
+    public func airQuality(_ points: [LonLat]) async throws -> [AirIndexes] {
+        func list(_ value: (LonLat) -> Double) -> String {
+            points.map { String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value($0)) }.joined(separator: ",")
+        }
+        let response: AirQualityResponse = try await get(
+            "api/wayline/v1/air-quality", [("lat", list(\.lat)), ("lon", list(\.lon))],
+            unavailable: "Air quality is unavailable right now."
+        )
+        return response.readings ?? []
     }
 
     /// Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first.
