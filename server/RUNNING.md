@@ -163,6 +163,31 @@ The server updates its own database files when it starts, and refuses to start w
 
 After `wayline data sync` publishes a release, it reloads the running server itself with `systemctl reload` of `update.service` (`wayline`), unless given `--no-reload`; elsewhere, `kill -HUP` on the process does the same. Published release files are made readable for the server user automatically, and the server loads the new search index, place store and map files without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
 
+## Change the area
+
+`[data] areas` names what the server covers, in Canada for now: any province or territory, and the larger cities. [`areas.toml`](crates/wayline-kit/areas.toml) lists them.
+
+1. Install `osmium` (the `osmium-tool` package). On NixOS the module brings it.
+2. Set the areas in `wayline.toml`, and remove `data.extract` and `data.extract_url`:
+
+   ```toml
+   [data]
+   areas = ["alberta", "british columbia"]
+   ```
+
+   On NixOS: `services.wayline.settings.data.areas = [ "alberta" "british columbia" ];`, then rebuild.
+3. If `server.identity.coverage` is set, remove it, so the coverage follows the areas.
+4. Run `wayline check`. An unknown name stops here, with the closest names.
+5. Run `wayline data sync`. It says how big the downloads are and stops if the disk lacks room. The server keeps serving the old release until the new one is ready, then sync restarts it, because it reads its coverage when it starts. If sync can't restart it, run `systemctl restart wayline`.
+
+Changing the list and syncing again is the whole switch, in either direction.
+
+- **Borders.** Places and roads that two downloads share appear once, and roads connect across the border.
+- **Cities** are cut out of their province by the boundary OpenStreetMap gives them. The whole province is still downloaded, and cutting needs about 3.5 GB of memory. Joining provinces needs little.
+- **Routing and transit** are built from the same joined data, unless `data.routing.source` or `data.transit.source` names another. Transit timetables stay under `[data.transit.feeds]`.
+- **The basemap**, if `[data.basemap]` has no `boundaries` or `bbox`, is cut to the areas. If it has either, change it too.
+- **The web app's own settings** (`config/region.json`) are built into the app and don't follow the areas.
+
 ## Before going public
 
 `wayline doctor` lists each problem and warning. Fix every problem, and every warning you can:

@@ -180,6 +180,34 @@ async fn download(
     Ok((path, Fetched::Downloaded))
 }
 
+/// How big the file at `url` is, when its server says, without downloading it.
+pub fn content_length(url: &str) -> anyhow::Result<Option<u64>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            install_tls_provider();
+            let response = reqwest::Client::builder()
+                .user_agent(USER_AGENT)
+                .connect_timeout(Duration::from_secs(30))
+                .timeout(Duration::from_secs(60))
+                .redirect(https_redirects())
+                .build()
+                .context("setting up the request")?
+                .head(url)
+                .send()
+                .await
+                .with_context(|| format!("asking for the size of {url}"))?;
+            let status = response.status();
+            anyhow::ensure!(status.is_success(), "{url}: the server answered {status}");
+            // A HEAD answer has no body, so the length is read from its header.
+            Ok(response
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok()?.parse().ok()))
+        })
+}
+
 /// Downloads a small file, such as a GeoJSON outline, into memory, up to `limit` bytes.
 pub fn download_small(url: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
     tokio::runtime::Builder::new_current_thread()

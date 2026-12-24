@@ -108,6 +108,10 @@ pub struct DataSettings {
     /// The folder sync writes into: `current`, a link to the newest release, the releases
     /// themselves, and the work the build keeps between runs. Empty means sync can't run.
     pub folder: String,
+    /// The provinces, territories or cities to build, by name, such as `["alberta",
+    /// "british columbia"]`. Sync downloads and joins them. Set this, `extract` or
+    /// `extract_url`.
+    pub areas: Vec<String>,
     /// An OpenStreetMap extract on this machine, a `.osm.pbf` file. Set this or `extract_url`.
     pub extract: String,
     /// Where to download the extract from, an `https://` address. Sync downloads it again only
@@ -352,6 +356,7 @@ impl Default for DataSettings {
     fn default() -> Self {
         Self {
             folder: String::new(),
+            areas: Vec::new(),
             extract: String::new(),
             extract_url: String::new(),
             keep_releases: 2,
@@ -398,6 +403,21 @@ impl Validate for DataSettings {
     fn validate(&self) -> Result<(), String> {
         if !self.extract.is_empty() && !self.extract_url.is_empty() {
             return Err("data: set extract or extract_url, not both".into());
+        }
+        if !self.areas.is_empty() {
+            for (key, value) in [
+                ("extract", &self.extract),
+                ("extract_url", &self.extract_url),
+            ] {
+                if !value.is_empty() {
+                    return Err(format!(
+                        "data: areas and {key} are both set; remove {key} to build the areas, or areas to keep it"
+                    ));
+                }
+            }
+            for name in &self.areas {
+                crate::find_area(name).map_err(|error| format!("data.areas: {error}"))?;
+            }
         }
         if !self.extract_url.is_empty() && !self.extract_url.starts_with("https://") {
             return Err("data.extract_url must start with https://".into());
@@ -868,6 +888,26 @@ mod tests {
                 Settings::from_toml(&text).is_err(),
                 "{bad} should be refused"
             );
+        }
+    }
+
+    #[test]
+    fn areas_stand_alone_and_are_known_names() {
+        let load = |data: &str| Settings::from_toml(&format!("[data]\n{data}\n"));
+        assert!(load(r#"areas = ["alberta", "British Columbia"]"#).is_ok());
+        for (data, say) in [
+            (
+                "areas = [\"alberta\"]\nextract = \"a.osm.pbf\"",
+                "remove extract to",
+            ),
+            (
+                "areas = [\"alberta\"]\nextract_url = \"https://example.org/a.osm.pbf\"",
+                "remove extract_url",
+            ),
+            ("areas = [\"Albreta\"]", "closest are Alberta"),
+        ] {
+            let error = load(data).expect_err(data).to_string();
+            assert!(error.contains(say), "{error}");
         }
     }
 

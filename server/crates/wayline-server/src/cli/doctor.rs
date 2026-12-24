@@ -221,10 +221,10 @@ fn check_writable(folder: &Path) -> std::io::Result<()> {
 
 /// Checks that a local extract exists, or that a URL is configured.
 fn check_extract(settings: &DataSettings) -> Finding {
-    if settings.extract.is_empty() && settings.extract_url.is_empty() {
+    if settings.areas.is_empty() && settings.extract.is_empty() && settings.extract_url.is_empty() {
         return Finding::new(
             Level::Problem,
-            "data sync has nothing to build from: set data.extract or data.extract_url",
+            "data sync has nothing to build from: set data.areas, data.extract or data.extract_url",
         );
     }
     if !settings.extract.is_empty() && !Path::new(&settings.extract).is_file() {
@@ -836,7 +836,7 @@ base_path = "/wayline/"
         assert_eq!(found.level, Level::Problem);
         assert_eq!(
             found.message,
-            "data sync has nothing to build from: set data.extract or data.extract_url"
+            "data sync has nothing to build from: set data.areas, data.extract or data.extract_url"
         );
 
         let from_url = DataSettings {

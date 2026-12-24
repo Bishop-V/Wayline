@@ -1,17 +1,22 @@
 //! `wayline data sync`: builds the server's data from the `[data]` settings and points
 //! `current` at the new release. The work itself is in `wayline_build::sync`.
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use wayline_build::{
+    areas::{AREAS_FOLDER, OUTLINE_FILE, Wanted, outline_rings},
     stage::{Outcome, Stage},
     stages::{
-        self, Basemap, BasemapPlan, MainRoads, MapAssets, PackPlan, Packs, PacksPlan, PlaceReviews,
-        Routing, RoutingPlan, Transit, TransitPlan,
+        self, Basemap, BasemapPlan, COVERAGE_FILE, Coverage, MainRoads, MapAssets, PackPlan, Packs,
+        PacksPlan, PlaceReviews, Routing, RoutingPlan, Transit, TransitPlan,
     },
-    sync::{Extract, Plan, Report, sync},
+    sync::{CURRENT_LINK, Extract, INPUTS_FOLDER, Plan, Report, sync},
 };
-use wayline_kit::DataSettings;
+use wayline_kit::{DataSettings, Settings, find_area};
 
 use crate::cli::say;
 
@@ -26,6 +31,31 @@ pub(crate) struct SyncArgs {
     pub(crate) no_reload: bool,
 }
 
+/// The areas `data.areas` names, as sync takes them.
+fn wanted(data: &DataSettings) -> Result<Vec<Wanted>, String> {
+    data.areas
+        .iter()
+        .map(|name| {
+            let area = find_area(name).map_err(|error| format!("data.areas: {error}"))?;
+            Ok(Wanted {
+                name: area.name.clone(),
+                path: area.path.clone(),
+                city: area.city.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Where sync keeps the outline of the areas it builds.
+fn outline(data: &DataSettings) -> Option<PathBuf> {
+    (!data.areas.is_empty()).then(|| {
+        Path::new(&data.folder)
+            .join(INPUTS_FOLDER)
+            .join(AREAS_FOLDER)
+            .join(OUTLINE_FILE)
+    })
+}
+
 /// The plan for a sync, or why the settings can't make one.
 fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
     if data.folder.is_empty() {
@@ -34,12 +64,15 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
                 .into(),
         );
     }
+    let areas = wanted(data)?;
     let extract = match (data.extract.is_empty(), data.extract_url.is_empty()) {
+        (true, true) if !areas.is_empty() => Extract::Areas(areas),
         (false, _) => Extract::File(PathBuf::from(&data.extract)),
         (true, false) => Extract::Url(data.extract_url.clone()),
         (true, true) => {
             return Err(
-                "set data.extract to a .osm.pbf file, or data.extract_url to download one".into(),
+                "set data.areas to the provinces or cities to build, data.extract to a .osm.pbf file, or data.extract_url to download one"
+                    .into(),
             );
         }
     };
@@ -49,6 +82,23 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
         keep_releases: usize::try_from(data.keep_releases).unwrap_or(usize::MAX),
         force,
     })
+}
+
+/// States the coverage of the areas built, unless the settings state one by hand. A server
+/// that hasn't synced yet states none.
+pub(crate) fn coverage_from_areas(settings: &mut Settings) {
+    if settings.data.areas.is_empty() || !settings.server.identity.coverage.is_empty() {
+        return;
+    }
+    let path = Path::new(&settings.data.folder)
+        .join(CURRENT_LINK)
+        .join(COVERAGE_FILE);
+    if path.is_file() {
+        match outline_rings(&path) {
+            Ok(rings) => settings.server.identity.coverage = rings,
+            Err(error) => say(&format!("couldn't read the areas' coverage: {error:#}")),
+        }
+    }
 }
 
 /// The stages named in the settings, in the build's order, or every stage. The stages that
@@ -92,6 +142,9 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
             source: basemap.source.clone(),
             archive: basemap.archive.clone(),
             boundaries: basemap.boundaries.clone(),
+            // With no area of its own, the basemap keeps to the areas built.
+            outline: outline(data)
+                .filter(|_| basemap.boundaries.is_empty() && basemap.bbox.is_none()),
             bbox: basemap.bbox,
             max_zoom: basemap.max_zoom,
         })));
@@ -126,10 +179,15 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
             ));
         }
     }
-    Ok(all
+    let mut chosen: Vec<&'static dyn Stage> = all
         .into_iter()
         .filter(|stage| names.is_empty() || names.iter().any(|name| name == stage.name()))
-        .collect())
+        .collect();
+    // What the server states it covers follows the areas, whichever stages are chosen.
+    if let Some(outline) = outline(data) {
+        chosen.push(Box::leak(Box::new(Coverage::new(outline))));
+    }
+    Ok(chosen)
 }
 
 /// Runs `wayline data sync`.
@@ -155,6 +213,9 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
         .with_writer(std::io::stderr)
         .try_init();
 
+    let coverage = |folder: &Path| fs::read(folder.join(CURRENT_LINK).join(COVERAGE_FILE)).ok();
+    let folder = PathBuf::from(&data.folder);
+    let covered = coverage(&folder);
     // The stages start async runtimes of their own, so the sync runs on a plain thread.
     let result = std::thread::spawn(move || sync(&plan, &chosen))
         .join()
@@ -164,7 +225,12 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
             say(&summary(&report));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
-                    say(&reload(service));
+                    // The server reads its coverage when it starts, so a new one needs that.
+                    say(&if coverage(&folder) == covered {
+                        reload(service)
+                    } else {
+                        restart_for_coverage(service)
+                    });
                 }
                 for unit in &data.restart {
                     say(&restart(unit));
@@ -198,6 +264,21 @@ fn reload(service: &str) -> String {
         _ => format!(
             "couldn't reload {service}; run `systemctl reload {service}` to load the new release"
         ),
+    }
+}
+
+/// Asks systemd to restart `service` when it is running, so it states the new coverage.
+fn restart_for_coverage(service: &str) -> String {
+    let done = std::process::Command::new("systemctl")
+        .args(["try-restart", service])
+        .status()
+        .is_ok_and(|status| status.success());
+    if done {
+        format!("restarted {service}, if it was running, so it states the new coverage")
+    } else {
+        format!(
+            "couldn't restart {service}; run `systemctl restart {service}` to state the new coverage"
+        )
     }
 }
 
@@ -237,9 +318,10 @@ fn summary(report: &Report) -> String {
 
 #[cfg(test)]
 mod tests {
-    use wayline_kit::DataSettings;
+    use wayline_build::sync::Extract;
+    use wayline_kit::{DataSettings, Settings};
 
-    use super::{chosen_stages, plan};
+    use super::{chosen_stages, coverage_from_areas, plan};
 
     #[test]
     fn needs_a_folder_and_an_extract() {
@@ -259,6 +341,53 @@ mod tests {
         let found = plan(&data, true).expect("a plan");
         assert!(found.force);
         assert_eq!(found.keep_releases, 2);
+    }
+
+    #[test]
+    fn areas_are_built_and_their_coverage_published_whichever_stages_are_chosen() {
+        let mut data = DataSettings {
+            folder: "/tmp/data".into(),
+            areas: vec!["alberta".into(), "toronto".into()],
+            stages: vec!["places".into()],
+            ..DataSettings::default()
+        };
+        let Extract::Areas(areas) = plan(&data, false).expect("a plan").extract else {
+            panic!("not areas");
+        };
+        assert_eq!(areas[0].path, "north-america/canada/alberta");
+        assert_eq!(areas[0].city, None);
+        assert_eq!(areas[1].city.as_deref(), Some("Toronto"));
+        let names: Vec<_> = chosen_stages(&data)
+            .expect("stages")
+            .iter()
+            .map(|stage| stage.name())
+            .collect();
+        assert_eq!(names, ["places", "coverage"]);
+        data.areas = vec!["atlantis".into()];
+        assert!(plan(&data, false).expect_err("refused").contains("closest"));
+    }
+
+    #[test]
+    fn coverage_follows_the_areas_unless_set_by_hand() {
+        let folder = std::env::temp_dir().join(format!("wayline-coverage-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("current")).expect("create");
+        std::fs::write(
+            folder.join("current/coverage.json"),
+            r#"{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,0]]]]}"#,
+        )
+        .expect("write");
+        let mut settings = Settings::default();
+        settings.data.folder = folder.to_string_lossy().into_owned();
+        coverage_from_areas(&mut settings);
+        assert!(settings.server.identity.coverage.is_empty(), "no areas");
+        settings.data.areas = vec!["alberta".into()];
+        coverage_from_areas(&mut settings);
+        assert_eq!(settings.server.identity.coverage[0].len(), 4);
+        let by_hand = vec![vec![[5.0, 5.0], [6.0, 5.0], [6.0, 6.0], [5.0, 5.0]]];
+        settings.server.identity.coverage = by_hand.clone();
+        coverage_from_areas(&mut settings);
+        assert_eq!(settings.server.identity.coverage, by_hand);
+        std::fs::remove_dir_all(folder).expect("clean up");
     }
 
     #[test]

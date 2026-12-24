@@ -41,6 +41,9 @@ pub struct BasemapPlan {
     pub archive: String,
     /// GeoJSON outlines of the area to keep.
     pub boundaries: Vec<String>,
+    /// An outline on this machine to keep as well, such as that of the areas built.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<PathBuf>,
     /// Or a box: west, south, east, north.
     pub bbox: Option<[f64; 4]>,
     /// The highest zoom to keep.
@@ -57,6 +60,10 @@ impl Basemap {
     /// A stage for these settings.
     pub fn new(plan: BasemapPlan) -> Self {
         Self { plan }
+    }
+
+    fn has_outlines(&self) -> bool {
+        !self.plan.boundaries.is_empty() || self.plan.outline.is_some()
     }
 
     fn output(&self, context: &Context) -> PathBuf {
@@ -92,12 +99,12 @@ impl Stage for Basemap {
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
-        let request = context.work_file(REQUEST_FILE);
+        let mut inputs = vec![context.work_file(REQUEST_FILE)];
+        inputs.extend(self.plan.outline.clone());
         if is_local_source(&self.plan.source) {
-            vec![request, PathBuf::from(&self.plan.source)]
-        } else {
-            vec![request]
+            inputs.push(PathBuf::from(&self.plan.source));
         }
+        inputs
     }
 
     fn outputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -135,7 +142,7 @@ impl Stage for Basemap {
             let source = Path::new(&self.plan.source);
             let header = read_pmtiles_header(source)?;
             let zoom_ok = self.plan.max_zoom.is_none_or(|max| header.max_zoom <= max);
-            let area_ok = if !self.plan.boundaries.is_empty() {
+            let area_ok = if self.has_outlines() {
                 let polygons = self.fetch_boundaries()?;
                 let fits = polygons_bbox(&polygons).is_some_and(|target| {
                     bounds_within(header.bounds, target) || bounds_covers(header.bounds, target)
@@ -191,6 +198,10 @@ impl Stage for Basemap {
 impl Basemap {
     fn fetch_boundaries(&self) -> anyhow::Result<Vec<serde_json::Value>> {
         let mut polygons = Vec::new();
+        if let Some(path) = &self.plan.outline {
+            let body = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+            polygons.extend(outline_polygons(&body)?);
+        }
         for url in &self.plan.boundaries {
             let body = download_small(url, OUTLINE_LIMIT)?;
             polygons.extend(outline_polygons(&body).with_context(|| format!("reading {url}"))?);
@@ -205,7 +216,7 @@ impl Basemap {
         context: &Context,
         cached_polygons: Option<Vec<serde_json::Value>>,
     ) -> anyhow::Result<String> {
-        if self.plan.boundaries.is_empty() {
+        if !self.has_outlines() {
             let [west, south, east, north] =
                 self.plan.bbox.unwrap_or([-180.0, -85.0511, 180.0, 85.0511]);
             return Ok(format!("--bbox={west},{south},{east},{north}"));

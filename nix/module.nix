@@ -261,7 +261,9 @@ in
       cfg.package
     ]
     ++ cfg.tools
-    ++ lib.optional cfg.routing.enable pkgs.valhalla;
+    ++ lib.optional cfg.routing.enable pkgs.valhalla
+    # `wayline data sync` joins and cuts the areas with it.
+    ++ lib.optional ((cfg.settings.data.areas or [ ]) != [ ]) pkgs.osmium-tool;
     environment.etc."wayline/wayline.toml".source = configFile;
 
     # A host the `wayline` command looked after (0.3.0's `manageWithCli`) has an ordinary

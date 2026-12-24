@@ -1,0 +1,69 @@
+# The areas `[data] areas` can name. A province is a ready-made download from
+# download.geofabrik.de. A city is cut out of its province by the boundary that OpenStreetMap
+# gives the city, found by `osm` (its name there) when that differs from `name`.
+# Another country is more `[[region]]` tables: no code changes.
+
+[[region]]
+name = "Alberta"
+path = "north-america/canada/alberta"
+cities = ["Calgary", "Edmonton", "Red Deer", "Lethbridge", "Medicine Hat", "Grande Prairie", "Airdrie", "St. Albert"]
+
+[[region]]
+name = "British Columbia"
+path = "north-america/canada/british-columbia"
+cities = ["Vancouver", "Surrey", "Burnaby", "Richmond", "New Westminster", "Victoria", "Kelowna", "Kamloops", "Nanaimo", "Abbotsford", "Prince George"]
+
+[[region]]
+name = "Manitoba"
+path = "north-america/canada/manitoba"
+cities = ["Winnipeg", "Brandon"]
+
+[[region]]
+name = "New Brunswick"
+path = "north-america/canada/new-brunswick"
+cities = ["Moncton", "Saint John", "Fredericton"]
+
+[[region]]
+name = "Newfoundland and Labrador"
+path = "north-america/canada/newfoundland-and-labrador"
+cities = ["St. John's", "Corner Brook"]
+
+[[region]]
+name = "Northwest Territories"
+path = "north-america/canada/northwest-territories"
+cities = ["Yellowknife"]
+
+[[region]]
+name = "Nova Scotia"
+path = "north-america/canada/nova-scotia"
+cities = ["Halifax"]
+
+[[region]]
+name = "Nunavut"
+path = "north-america/canada/nunavut"
+cities = ["Iqaluit"]
+
+[[region]]
+name = "Ontario"
+path = "north-america/canada/ontario"
+cities = ["Toronto", "Ottawa", "Mississauga", "Brampton", "Hamilton", "London", "Markham", "Vaughan", "Kitchener", "Waterloo", "Guelph", "Barrie", "Kingston", "Windsor"]
+
+[[region]]
+name = "Prince Edward Island"
+path = "north-america/canada/prince-edward-island"
+cities = ["Charlottetown", "Summerside"]
+
+[[region]]
+name = "Quebec"
+path = "north-america/canada/quebec"
+cities = [{ name = "Montreal", osm = "Montréal" }, { name = "Quebec City", osm = "Québec" }, "Laval", "Gatineau", "Longueuil", "Sherbrooke", "Saguenay"]
+
+[[region]]
+name = "Saskatchewan"
+path = "north-america/canada/saskatchewan"
+cities = ["Saskatoon", "Regina"]
+
+[[region]]
+name = "Yukon"
+path = "north-america/canada/yukon"
+cities = ["Whitehorse"]
