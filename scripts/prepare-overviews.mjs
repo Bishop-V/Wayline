@@ -6,9 +6,16 @@ const sources = [
   { site: 'enwikivoyage', project: 'Wikivoyage', host: 'https://en.wikivoyage.org' },
   { site: 'enwiki', project: 'Wikipedia', host: 'https://en.wikipedia.org' },
 ];
+// Countries, regions, cities and other named areas are described by Wikipedia only, never by their OpenStreetMap
+// description, Wikivoyage or Wikidata (matches src/place-description.ts).
+export const areaKinds = new Set(['country', 'region', 'state', 'province', 'county', 'macroregion', 'district',
+  'administrative', 'locality', 'city', 'town', 'village', 'hamlet', 'borough', 'suburb', 'neighbourhood', 'quarter',
+  'macrohood', 'island', 'islet', 'aboriginal_lands']);
+
 export async function preparePlaceOverviews(catalog, output) {
-  const ids = [...new Set(catalog.filter((place) => !place.description?.trim())
-    .map((place) => place.wikidata).filter((id) => /^Q\d+$/.test(id)))];
+  const described = catalog.filter((place) => areaKinds.has(place.kind) || !place.description?.trim());
+  const ids = [...new Set(described.map((place) => place.wikidata).filter((id) => /^Q\d+$/.test(id)))];
+  const areaIds = new Set(described.filter((place) => areaKinds.has(place.kind)).map((place) => place.wikidata));
   const entities = new Map();
   for (let i = 0; i < ids.length; i += 40) {
     const { entities: batch } = await queryWikimedia('https://www.wikidata.org', {
@@ -22,7 +29,7 @@ export async function preparePlaceOverviews(catalog, output) {
   for (const { site, project, host } of sources) {
     const titles = [...new Set([...entities].flatMap(([id, entity]) => {
       const title = entity.sitelinks?.[site]?.title;
-      return !overviews.has(id) && title && !/[#|]/.test(title) ? [title] : [];
+      return !overviews.has(id) && (project === 'Wikipedia' || !areaIds.has(id)) && title && !/[#|]/.test(title) ? [title] : [];
     }))];
     for (let i = 0; i < titles.length; i += 20) {
       const { query } = await queryWikimedia(host, {
@@ -32,7 +39,7 @@ export async function preparePlaceOverviews(catalog, output) {
       });
       for (const page of query?.pages ?? []) {
         const id = page.pageprops?.wikibase_item;
-        if (page.ns !== 0 || !entities.has(id) || overviews.has(id) || 'disambiguation' in page.pageprops) continue;
+        if (page.ns !== 0 || !entities.has(id) || overviews.has(id) || (project !== 'Wikipedia' && areaIds.has(id)) || 'disambiguation' in page.pageprops) continue;
         const text = page.extract?.trim();
         if (!text) continue;
         const url = host + '/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_'));
@@ -43,7 +50,7 @@ export async function preparePlaceOverviews(catalog, output) {
 
   for (const [id, entity] of entities) {
     const description = entity.descriptions?.en?.value.trim();
-    if (overviews.has(id) || !description) continue;
+    if (overviews.has(id) || areaIds.has(id) || !description) continue;
     const text = description[0].toUpperCase() + description.slice(1);
     overviews.set(id, { text, project: 'Wikidata', url: 'https://www.wikidata.org/wiki/' + id });
   }

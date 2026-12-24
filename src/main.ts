@@ -1,6 +1,7 @@
 import './style.css';
 
 import region from '../config/region.json';
+import { findOverview } from './place-description';
 import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, loadAreas } from './areas';
 import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
@@ -1694,9 +1695,8 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     if (!stillSelected()) return;
     const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
-      record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
-        // Places the overview file doesn't cover (or a site with no overview file) read theirs live, as photos do.
-        .then((overview) => overview ?? liveOverview(record.wikidata).catch(() => undefined)),
+      // Places the overview file doesn't cover (or a site with no overview file) read theirs live, as photos do.
+      findOverview(record, placeOverview, liveOverview),
     ]);
     if (!stillSelected()) return;
     // Places outside the photo index lead with their own Commons photos, as soon as they arrive.
