@@ -185,3 +185,34 @@ test('saved places show from the zoom other place pins show at, unless one is se
   placement.select(saved);
   assert.deepEqual((await chosen).pins.map(({ id }) => id), [saved.id], 'a selected saved place shows at any zoom');
 });
+
+test('a still map keeps each name where it is, whatever the map’s own labels do', async () => {
+  const places = [
+    { id: 'nodes:20', name: 'Harbour Museum', point: [10, 50] as [number, number], kind: 'museum' },
+  ];
+  let zoom = 15;
+  // A map label that always turns up beside the name last drawn, as labels do when they make way for a moved name.
+  let beside: Rect | undefined;
+  let done: (frame: PinFrame) => void = () => {};
+  const placement = renderer.poiPlacement(() => ({
+    zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
+    project: () => ({ x: 400, y: 300 }),
+    labelCollides: (rect) => Boolean(beside && overlaps(rect, beside)),
+    areaLabelIds: () => [],
+  }), (frame) => done(frame));
+  async function drawn(lay: () => void) {
+    const frame = await new Promise<PinFrame>((resolve) => { done = resolve; lay(); });
+    const [{ x, y, label }] = frame.pins;
+    const { left, top, right, bottom } = label.bounds ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    beside = { left: x + left, top: y + top, right: x + right, bottom: y + bottom };
+    return label.side;
+  }
+
+  const first = await drawn(() => placement.setResults(places));
+  assert.ok(first, 'the place has a name');
+  for (let time = 0; time < 5; time++) assert.equal(await drawn(placement.scheduleLayout), first);
+  // Once the view changes, the name makes way for what the map draws there.
+  zoom = 16;
+  assert.notEqual(await drawn(placement.scheduleLayout), first);
+});
