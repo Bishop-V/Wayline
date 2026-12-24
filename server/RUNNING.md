@@ -147,6 +147,27 @@ Nix installs the program, the web app and `/etc/wayline/wayline.toml`, so a new 
 
 To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 
+### Following new versions by itself
+
+A server can update itself from its Wayline flake input. It is off unless you turn it on. Name a branch in the flake's input, such as `inputs.wayline.url = "github:Bishop-V/Wayline/unstable";` (or `/stable`), add these lines to `configuration.nix`, and switch once by hand:
+
+```nix
+services.wayline.follow.enable = true;
+services.wayline.follow.flake = "/etc/nixos"; # the folder of the system's flake on this server
+```
+
+Every hour (`follow.dates`), the `wayline-follow` service updates the `wayline` input (`follow.input`), builds, copies the accounts database, switches, runs `wayline data sync` when the server already has a data release, and asks `/readyz`. The program and the web app go live with the newest commit of the branch, with no version number needed. Keep `package` and `webApp` coming from that input, as above.
+
+If the sync fails or `/readyz` doesn't answer within `follow.readySeconds` (five minutes), it puts back the old system and `flake.lock`, points the data back at the release from before, and doesn't try that build again until a newer one arrives. To try it again, delete `/var/lib/wayline-follow/failed`. `systemctl --failed` lists the service after a failed run, and `journalctl -u wayline-follow` says what happened, ending in a line with `FAILED`.
+
+What to know before turning it on:
+
+- **The system's flake must be on the server**, and the update rewrites its `flake.lock`. A server with no copy of its configuration, switched from another machine, can't use this: run `nix flake update wayline` and `nixos-rebuild switch --target-host` on that machine, on a timer of its own if you like. If the flake is a git repository that root doesn't own, add it to root's `safe.directory`.
+- **A switch applies everything in that flake**, so don't leave unfinished edits in it.
+- **Nothing reads the Upgrade steps for you.** A version that needs a settings change fails and is rolled back until you make the change.
+- **A rollback can't undo everything.** The accounts database upgrades itself when a new version first starts. If it did, the rollback restores the copy from just before the switch (`/var/lib/wayline-follow/accounts.db.before`), and changes made since are lost. Keep `data.keep_releases` at 2 or more, or there is no earlier data to go back to.
+- **A new version can serve old data for a while.** The sync runs after the switch and can take hours when a stage changed.
+
 ## Updating
 
 Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under **Upgrade steps** has to be done when updating to it; otherwise the steps are:

@@ -402,4 +402,4 @@ A host that pins a release tag can follow `stable` (the newest release) or `unst
 2. **Read the Upgrade steps** between the version the host runs and the branch, in the [changelog](../server/CHANGELOG.md).
 3. **Update and switch:** `nix flake update wayline`, then `sudo nixos-rebuild switch`.
 
-Each later update is steps 2 and 3. To go back, run `sudo nixos-rebuild switch --rollback` and put the old `flake.lock` back. To pin a release again, name its tag in place of the branch.
+Each later update is steps 2 and 3, or [the server can do them itself](../server/RUNNING.md#following-new-versions-by-itself). To go back, run `sudo nixos-rebuild switch --rollback` and put the old `flake.lock` back. To pin a release again, name its tag in place of the branch.
