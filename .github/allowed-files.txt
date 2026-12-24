@@ -1,0 +1,3 @@
+# Files the "Added files" check accepts although they are over 5 MB or look like build output.
+# One path or glob per line, with a comment above it saying why. Files already in the
+# repository don't need a line: the check only looks at what a pull request adds.

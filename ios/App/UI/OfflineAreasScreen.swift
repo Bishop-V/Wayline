@@ -11,11 +11,15 @@ struct OfflineAreasScreen: View {
     let estimating: Bool
     let downloading: Bool
     let downloadProgress: (done: Int64, total: Int64)?
+    let pendingResumeName: String?
     let error: String?
     let onBack: () -> Void
     let onToggleMobileData: (Bool) -> Void
+    let onAdjustAreaOnMap: () -> Void
     let onDownload: (String) -> Void
     let onCancelDownload: () -> Void
+    let onResumeDownload: () -> Void
+    let onDiscardPendingDownload: () -> Void
     let onOpenArea: (OfflineArea) -> Void
     let onRenameArea: (String, String) -> Void
     let onDeleteArea: (String) -> Void
@@ -35,11 +39,15 @@ struct OfflineAreasScreen: View {
         estimating: Bool,
         downloading: Bool,
         downloadProgress: (done: Int64, total: Int64)?,
+        pendingResumeName: String?,
         error: String?,
         onBack: @escaping () -> Void,
         onToggleMobileData: @escaping (Bool) -> Void,
+        onAdjustAreaOnMap: @escaping () -> Void,
         onDownload: @escaping (String) -> Void,
         onCancelDownload: @escaping () -> Void,
+        onResumeDownload: @escaping () -> Void,
+        onDiscardPendingDownload: @escaping () -> Void,
         onOpenArea: @escaping (OfflineArea) -> Void,
         onRenameArea: @escaping (String, String) -> Void,
         onDeleteArea: @escaping (String) -> Void
@@ -53,11 +61,15 @@ struct OfflineAreasScreen: View {
         self.estimating = estimating
         self.downloading = downloading
         self.downloadProgress = downloadProgress
+        self.pendingResumeName = pendingResumeName
         self.error = error
         self.onBack = onBack
         self.onToggleMobileData = onToggleMobileData
+        self.onAdjustAreaOnMap = onAdjustAreaOnMap
         self.onDownload = onDownload
         self.onCancelDownload = onCancelDownload
+        self.onResumeDownload = onResumeDownload
+        self.onDiscardPendingDownload = onDiscardPendingDownload
         self.onOpenArea = onOpenArea
         self.onRenameArea = onRenameArea
         self.onDeleteArea = onDeleteArea
@@ -106,6 +118,28 @@ struct OfflineAreasScreen: View {
                             .font(.footnote)
                             .foregroundStyle(WaylineColors.error)
                     }
+
+                    if let pendingResumeName, !downloading {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Paused download: \(pendingResumeName)")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(WaylineColors.onSurface)
+                            HStack(spacing: 8) {
+                                Button("Resume download", action: onResumeDownload)
+                                    .buttonStyle(.borderedProminent)
+                                Button("Discard", role: .destructive, action: onDiscardPendingDownload)
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    Button(action: onAdjustAreaOnMap) {
+                        Label("Adjust area on map", systemImage: "crop")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(downloading)
 
                     if downloading {
                         let done = downloadProgress?.done ?? 0
@@ -236,3 +270,120 @@ struct OfflineAreasScreen: View {
         }
     }
 }
+
+struct OfflineAreaPickerOverlay: View {
+    let box: OfflineSelectionBox
+    let estimate: PmTilesEstimate?
+    let estimating: Bool
+    let error: String?
+    let onDrag: (SelectionHandle, Double, Double) -> Void
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    @State private var lastTranslation: [SelectionHandle: CGSize] = [:]
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = max(1.0, Double(proxy.size.width))
+            let h = max(1.0, Double(proxy.size.height))
+            let left = box.left * w
+            let top = box.top * h
+            let right = box.right * w
+            let bottom = box.bottom * h
+
+            ZStack(alignment: .topLeading) {
+                // Dimmed scrim outside the selection rectangle.
+                Path { path in
+                    path.addRect(CGRect(x: 0, y: 0, width: w, height: h))
+                    path.addRect(CGRect(x: left, y: top, width: right - left, height: bottom - top))
+                }
+                .fill(Color.black.opacity(0.42), style: FillStyle(eoFill: true))
+                .allowsHitTesting(false)
+
+                Rectangle()
+                    .stroke(WaylineColors.primary, lineWidth: 3)
+                    .frame(width: right - left, height: bottom - top)
+                    .contentShape(Rectangle())
+                    .position(x: (left + right) / 2, y: (top + bottom) / 2)
+                    .gesture(dragGesture(for: .move, width: w, height: h))
+
+                cornerHandle(.topLeft, x: left, y: top, width: w, height: h)
+                cornerHandle(.topRight, x: right, y: top, width: w, height: h)
+                cornerHandle(.bottomLeft, x: left, y: bottom, width: w, height: h)
+                cornerHandle(.bottomRight, x: right, y: bottom, width: w, height: h)
+
+                VStack {
+                    HStack(spacing: 8) {
+                        Button(action: onCancel) {
+                            Image(systemName: "chevron.backward")
+                                .font(.body.weight(.semibold))
+                                .padding(8)
+                        }
+                        .accessibilityLabel("Cancel selection")
+                        Text("Select area to download")
+                            .font(.headline)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(WaylineColors.surface.opacity(0.96))
+
+                    Spacer()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        if estimating {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("Calculating download size…")
+                                    .font(.subheadline)
+                            }
+                        } else if let error {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(WaylineColors.error)
+                        } else if let estimate {
+                            Text("Estimated size: \(FormatBytes.format(estimate.tileBytes)) (\(estimate.tileCount) tiles)")
+                                .font(.subheadline)
+                        } else {
+                            Text("Drag corners to resize or drag the box to move.")
+                                .font(.footnote)
+                                .foregroundStyle(WaylineColors.onSurfaceVariant)
+                        }
+                        Button(action: onConfirm) {
+                            Text("Use this area")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(16)
+                    .background(WaylineColors.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .shadow(radius: 8)
+                }
+            }
+        }
+    }
+
+    private func cornerHandle(_ handle: SelectionHandle, x: Double, y: Double, width: Double, height: Double) -> some View {
+        Circle()
+            .fill(WaylineColors.primary)
+            .frame(width: 28, height: 28)
+            .position(x: x, y: y)
+            .gesture(dragGesture(for: handle, width: width, height: height))
+    }
+
+    private func dragGesture(for handle: SelectionHandle, width: Double, height: Double) -> some Gesture {
+        DragGesture()
+            .onChanged { value in
+                let prev = lastTranslation[handle] ?? .zero
+                let dx = Double(value.translation.width - prev.width) / width
+                let dy = Double(value.translation.height - prev.height) / height
+                lastTranslation[handle] = value.translation
+                onDrag(handle, dx, dy)
+            }
+            .onEnded { _ in
+                lastTranslation[handle] = .zero
+            }
+    }
+}
+

@@ -261,4 +261,15 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertEqual("Market Square", places[0].name)
         XCTAssertEqual("River Walk", places[1].name)
     }
+
+    func testNormalizesDeviceLanguageTags() {
+        XCTAssertEqual("fr-CA", normalizeLanguageTag("fr-CA"))
+        XCTAssertEqual("en-US", normalizeLanguageTag("en_US"))
+        XCTAssertEqual("pt-PT", normalizeLanguageTag("pt-pt"))
+        XCTAssertEqual("zh-Hant-TW", normalizeLanguageTag("zh_hant_tw"))
+        XCTAssertEqual("en-US", normalizeLanguageTag("en_US@calendar=gregorian"))
+        XCTAssertEqual("en-US", normalizeLanguageTag(""))
+        XCTAssertEqual("en-US", normalizeLanguageTag("invalid language!"))
+        XCTAssertEqual("en-US", normalizeLanguageTag(nil))
+    }
 }

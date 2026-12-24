@@ -161,7 +161,12 @@ class WaylineApi(
     suspend fun geocode(text: String, near: LonLat): List<Place> {
         val matches = get<List<GeocodeMatch>>(
             "api/v1/geocode",
-            mapOf("text" to text, "place" to near.toLatLonParam(), "language" to "en", "numResults" to "10"),
+            mapOf(
+                "text" to text,
+                "place" to near.toLatLonParam(),
+                "language" to defaultNavigationLanguage(),
+                "numResults" to "10",
+            ),
             "Search is unavailable right now.",
         )
         return matches.filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }.map { it.toPlace() }
@@ -460,7 +465,7 @@ class WaylineApi(
         mode: TravelMode,
         heading: Double? = null,
         units: String = "metric",
-        language: String = "en",
+        language: String = defaultNavigationLanguage(),
     ): List<OsrmRoute> = navigationRoutes(listOf(from, to), mode, heading, units = units, language = language)
 
     /** Street routes through every stop in order, with alternatives when asked for and there are just two stops. */
@@ -471,7 +476,7 @@ class WaylineApi(
         options: TripOptions = TripOptions(),
         alternatives: Boolean = false,
         units: String = "metric",
-        language: String = "en",
+        language: String = defaultNavigationLanguage(),
     ): List<OsrmRoute> {
         val (serverMode, costing) = when (mode) {
             TravelMode.CAR -> "drive" to "auto"
@@ -656,3 +661,26 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
     })
     continuation.invokeOnCancellation { cancel() }
 }
+
+private val bcp47Tag = Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
+
+/** Normalizes a locale or language tag to BCP 47 shape accepted by the server, falling back to `en-US`. */
+fun normalizeLanguageTag(raw: String?): String {
+    val cleaned = raw?.trim()?.substringBefore('@')?.replace('_', '-')?.trim() ?: return "en-US"
+    if (cleaned.isEmpty() || cleaned.length > 35 || !bcp47Tag.matches(cleaned)) return "en-US"
+    val parts = cleaned.split('-')
+    val primary = parts[0].lowercase(java.util.Locale.ROOT)
+    val rest = parts.drop(1).map { part ->
+        when {
+            part.length == 2 && part.all { it.isLetter() } -> part.uppercase(java.util.Locale.ROOT)
+            part.length == 4 && part.all { it.isLetter() } ->
+                part.lowercase(java.util.Locale.ROOT).replaceFirstChar { it.uppercaseChar() }
+            else -> part.lowercase(java.util.Locale.ROOT)
+        }
+    }
+    return (listOf(primary) + rest).joinToString("-")
+}
+
+/** Returns the device's default language as a normalized BCP 47 tag. */
+fun defaultNavigationLanguage(): String = normalizeLanguageTag(java.util.Locale.getDefault().toLanguageTag())
+

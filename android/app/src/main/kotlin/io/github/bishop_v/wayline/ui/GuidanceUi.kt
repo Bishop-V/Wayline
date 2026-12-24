@@ -2,7 +2,10 @@ package io.github.bishop_v.wayline.ui
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -226,34 +229,65 @@ fun GuidanceBottomBar(
 
 /** Platform TextToSpeech wrapper used only during active guidance. */
 class VoiceAnnouncer(context: Context) {
+    private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val guidanceAudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(guidanceAudioAttributes)
+        .setOnAudioFocusChangeListener {}
+        .build()
     private var ready = false
     private var tts: TextToSpeech? = TextToSpeech(context.applicationContext) { status ->
         if (status == TextToSpeech.SUCCESS) {
             ready = true
-            // The directions are in English, so another language's voice would misread them.
-            tts?.language = Locale.getDefault().takeIf { it.language == "en" } ?: Locale.US
-            tts?.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
+            val instance = tts ?: return@TextToSpeech
+            val deviceLocale = Locale.getDefault()
+            val supported = instance.isLanguageAvailable(deviceLocale)
+            instance.language = if (supported >= TextToSpeech.LANG_AVAILABLE) deviceLocale else Locale.US
+            instance.setAudioAttributes(guidanceAudioAttributes)
+            instance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+
+                override fun onDone(utteranceId: String?) {
+                    abandonFocus()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    abandonFocus()
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    abandonFocus()
+                }
+            })
         }
     }
 
     fun speak(text: String) {
         if (!ready) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wayline_nav_${System.currentTimeMillis()}")
+        val instance = tts ?: return
+        audioManager.requestAudioFocus(focusRequest)
+        val result = instance.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wayline_nav_${System.currentTimeMillis()}")
+        if (result == TextToSpeech.ERROR) abandonFocus()
     }
 
     fun stop() {
         tts?.stop()
+        abandonFocus()
     }
 
     fun shutdown() {
         tts?.stop()
+        abandonFocus()
         tts?.shutdown()
         tts = null
         ready = false
+    }
+
+    private fun abandonFocus() {
+        runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
     }
 }

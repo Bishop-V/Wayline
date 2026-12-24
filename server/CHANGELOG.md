@@ -2,13 +2,22 @@
 
 What changed in the Wayline server program, `wayline`, for people who run a server. Newest first. Versions follow [semantic versioning](https://semver.org), and [releases and updates](../docs/backend/releases.md) says what the numbers mean and how a release is made.
 
-A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**.
+A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**. Its **Upgrade steps** there start with their date, for servers that follow the `unstable` branch.
 
 ## Unreleased
 
+### Upgrade steps
+
+- **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
+
 ### Added
 
+- Servers can offer areas for people to keep on their device, with the map and places to search. Name the areas under `[data.packs]`, switch on the new `packs` module, and `wayline data sync` cuts them out of the basemap and the place store. `GET /api/wayline/v1/packs`, `/packs/{id}/manifest` and `/coverage` list them, and `/packs/files/{file}` hands out their files. Files are named by their contents, so an update downloads only what changed. ([#344](https://github.com/Bishop-V/Wayline/pull/344))
 - `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
+
+### Changed
+
+- The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
 
 ## 0.5.0 - 2026-12-23
 

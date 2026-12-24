@@ -1294,6 +1294,37 @@
         }
       }
     },
+    "/api/wayline/v1/coverage": {
+      "get": {
+        "tags": [
+          "packs"
+        ],
+        "summary": "The areas this server has packs for, and what each one offers.",
+        "operationId": "coverage",
+        "responses": {
+          "200": {
+            "description": "The areas, as GeoJSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverageAreas"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wayline/v1/isochrones": {
       "post": {
         "tags": [
@@ -1545,6 +1576,153 @@
             "description": "The OpenAPI description of this API",
             "content": {
               "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/packs": {
+      "get": {
+        "tags": [
+          "packs"
+        ],
+        "summary": "The areas people can keep on their device.",
+        "operationId": "packs",
+        "responses": {
+          "200": {
+            "description": "The packs, with their sizes and versions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Packs"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/packs/files/{file}": {
+      "get": {
+        "tags": [
+          "packs"
+        ],
+        "summary": "One file of a pack, whole or in ranges. A stopped download can go on from where it was.",
+        "operationId": "file",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's name, from a pack's manifest",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The range asked for",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "404": {
+            "description": "There is no such file, or it is from an older version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is outside the file",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wayline/v1/packs/{id}/manifest": {
+      "get": {
+        "tags": [
+          "packs"
+        ],
+        "summary": "One pack's files, with what is needed to check and credit them.",
+        "operationId": "manifest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pack's id, from the list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pack's files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackManifest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such pack",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
             }
           }
         }
@@ -3521,6 +3699,50 @@
           }
         }
       },
+      "CoverageArea": {
+        "type": "object",
+        "description": "One area in [`CoverageAreas`], a GeoJSON `Feature`.",
+        "required": [
+          "type",
+          "geometry",
+          "properties"
+        ],
+        "properties": {
+          "geometry": {
+            "$ref": "#/components/schemas/Coverage",
+            "description": "The area's outline."
+          },
+          "properties": {
+            "$ref": "#/components/schemas/PackSummary",
+            "description": "What there is for the area."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FeatureType",
+            "description": "Always `Feature`."
+          }
+        }
+      },
+      "CoverageAreas": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/coverage`: a GeoJSON `FeatureCollection` of the areas this\nserver has packs for and what each one offers.",
+        "required": [
+          "type",
+          "features"
+        ],
+        "properties": {
+          "features": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoverageArea"
+            },
+            "description": "One feature for each area."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FeatureCollectionType",
+            "description": "Always `FeatureCollection`."
+          }
+        }
+      },
       "CoverageType": {
         "type": "string",
         "description": "The GeoJSON geometry type of [`Coverage`].",
@@ -3787,6 +4009,20 @@
         "enum": [
           "metric",
           "imperial"
+        ]
+      },
+      "FeatureCollectionType": {
+        "type": "string",
+        "description": "The GeoJSON type of [`CoverageAreas`].",
+        "enum": [
+          "FeatureCollection"
+        ]
+      },
+      "FeatureType": {
+        "type": "string",
+        "description": "The GeoJSON type of [`CoverageArea`].",
+        "enum": [
+          "Feature"
         ]
       },
       "FloorRange": {
@@ -4409,6 +4645,182 @@
           "user": {
             "$ref": "#/components/schemas/AccountOsm",
             "description": "The OpenStreetMap user who signed in."
+          }
+        }
+      },
+      "PackManifest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PackSummary",
+            "description": "The pack."
+          },
+          {
+            "type": "object",
+            "required": [
+              "format",
+              "coverage",
+              "parts",
+              "attribution"
+            ],
+            "properties": {
+              "attribution": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                "description": "Whose data it is, to credit wherever the pack is shown."
+              },
+              "coverage": {
+                "$ref": "#/components/schemas/Coverage",
+                "description": "The area it covers."
+              },
+              "format": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The layout of the pack's files, as in [`Packs`].",
+                "minimum": 0
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PackPart"
+                },
+                "description": "Its files."
+              }
+            }
+          }
+        ],
+        "description": "The answer to `GET /api/wayline/v1/packs/{id}/manifest`: everything needed to download a\npack and check it."
+      },
+      "PackPart": {
+        "type": "object",
+        "description": "One file of a pack. Its name comes from its contents, so a part that is the same in the next\nversion keeps its name and isn't downloaded again.",
+        "required": [
+          "kind",
+          "file",
+          "sha256",
+          "size_bytes"
+        ],
+        "properties": {
+          "data_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The date of the data in it, as `YYYY-MM-DD`, when it is known."
+          },
+          "file": {
+            "type": "string",
+            "description": "The file's name, under `/packs/files/`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PackPartKind",
+            "description": "What it holds. Leave out a part of a kind you don't know."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the file as it is downloaded, in lower-case hex."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size of the download, in bytes.",
+            "minimum": 0
+          },
+          "unpacked_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The size once unpacked, for a file that ends in `.gz`.",
+            "minimum": 0
+          }
+        }
+      },
+      "PackPartKind": {
+        "type": "string",
+        "description": "What a part of a pack holds. More kinds may be added.",
+        "enum": [
+          "map",
+          "map-assets",
+          "places"
+        ]
+      },
+      "PackSummary": {
+        "type": "object",
+        "description": "One pack in the list.",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "bounds",
+          "offers",
+          "size_bytes"
+        ],
+        "properties": {
+          "bounds": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "West, south, east and north edges in degrees."
+          },
+          "data_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The date of the OpenStreetMap data its places come from, as `YYYY-MM-DD`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The pack's id, which stays the same when its data changes."
+          },
+          "name": {
+            "type": "string",
+            "description": "The area's name, for people."
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackPartKind"
+            },
+            "description": "What the pack holds."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everything there is to download, in bytes.",
+            "minimum": 0
+          },
+          "version": {
+            "type": "string",
+            "description": "Changes whenever any of the pack's files change."
+          }
+        }
+      },
+      "Packs": {
+        "type": "object",
+        "description": "The answer to `GET /api/wayline/v1/packs`: the areas people can keep on their device, so the\nmap and search work there without a connection.",
+        "required": [
+          "format",
+          "packs"
+        ],
+        "properties": {
+          "format": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The layout of the packs' files. An app that doesn't know this number leaves the packs\nalone.",
+            "minimum": 0
+          },
+          "packs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackSummary"
+            },
+            "description": "The packs, by name."
           }
         }
       },
@@ -6904,6 +7316,10 @@
     {
       "name": "live",
       "description": "Live transit vehicles, service alerts and the live connection"
+    },
+    {
+      "name": "packs",
+      "description": "Areas to keep on a device"
     }
   ]
 }

@@ -98,6 +98,18 @@ boundaries = []
 # The highest zoom to keep; unset keeps every zoom of the source.
 # max_zoom = 15
 
+# Areas people can keep on their device, for the map and search without a connection. Each one's
+# map is cut from the basemap above and its places from the place store, by the `packs` stage.
+# Switch on the packs module below to offer them. The name after `data.packs.` is the pack's id:
+# keep it when the area's data changes, so the people who have it get the update.
+# [data.packs.berlin]
+# name = "Berlin"
+# The administrative areas it covers, by OpenStreetMap id, or a box instead.
+# areas = ["osm:relation:62422"]
+# bbox = [west, south, east, north]
+# The highest zoom of its map; unset keeps the basemap's.
+# max_zoom = 15
+
 [data.main_roads]
 # Optional separate source for the `main-roads` stage (a local file or https:// address ending in
 # .osm.pbf or .pmtiles). Useful when `data.extract` is a city or metro extract and zoomed-out
@@ -289,3 +301,9 @@ keep = 3
 # alerts = "https://transit.example.org/alerts.pb"
 # area = [-1.6, 50.1, -1.1, 50.6] # optional: read vehicles only for map views that touch it
 # versioned_route_ids = false     # true when route IDs end in a version, such as 201-20724
+
+# The packs module: lists the areas named under [data.packs] and serves their files, so people
+# can keep them on their device. The folder is needed; `wayline data sync` writes it.
+# [modules.packs]
+# enabled = true
+# folder = "/var/lib/wayline/data/current/packs"
