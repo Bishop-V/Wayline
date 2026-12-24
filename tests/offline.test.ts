@@ -113,6 +113,15 @@ test('an update that stops halfway keeps the version before it, and only fetches
   assert.equal((await files.keys()).length, 1, 'the old map is gone');
 });
 
+test('an area’s places are kept unpacked, to be read where they lie', async () => {
+  const places = new Uint8Array(readFileSync(new URL('./fixtures/bern.sqlite.gz', import.meta.url)));
+  web.offer('bern', 'Bern', bern, { map: pmtiles(bern, {}), assets, places });
+  await install('bern');
+  const file = await store.packFile((await store.installedPacks())[0], 'places');
+  assert.equal(await file!.slice(0, 15).text(), 'SQLite format 3');
+  assert.equal(await store.downloadSize(web.packs.get('bern')!), 0);
+});
+
 test('a download goes on from where the connection dropped', async () => {
   const { file } = web.packs.get('bern')!.parts[0];
   const bytes = web.files.get('api/wayline/v1/packs/files/' + file)!;
