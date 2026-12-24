@@ -130,6 +130,9 @@ async function fromGeocoder(params: URLSearchParams) {
   return (body.features ?? []).flatMap((feature) => worldPlace(feature) ?? []);
 }
 
+/** What `worldSearch` answers with when nothing could, as against an empty answer from a search that ran. */
+export const unanswered: readonly Place[] = Object.freeze([]);
+
 const cache = new Map<string, Promise<Place[]>>();
 let pausedUntil = 0;
 
@@ -139,7 +142,8 @@ let pausedUntil = 0;
  */
 export function worldSearch(text: string, center: Point, zoom?: number, limit = 8): Promise<Place[]> {
   const q = text.replace(/\s+/g, ' ').trim();
-  if (q.length < 3 || Date.now() < pausedUntil) return Promise.resolve([]);
+  if (q.length < 3) return Promise.resolve([]);
+  if (Date.now() < pausedUntil) return Promise.resolve(unanswered as Place[]);
   const params = new URLSearchParams({
     q, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(limit),
     ...(zoom !== undefined && Number.isFinite(zoom) ? { zoom: String(Math.round(zoom)) } : {}),
@@ -149,7 +153,7 @@ export function worldSearch(text: string, center: Point, zoom?: number, limit = 
   if (!request) {
     request = fromServer(q, center, limit).then((found) => found ?? fromGeocoder(params)).catch(() => {
       cache.delete(key);
-      return [];
+      return unanswered as Place[];
     });
     cache.set(key, request);
     if (cache.size > 200) cache.delete(cache.keys().next().value!);

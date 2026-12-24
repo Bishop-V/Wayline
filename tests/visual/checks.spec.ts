@@ -607,3 +607,18 @@ test('an area downloaded from the menu opens the map without a connection', asyn
   await expect(dialog.getByRole('listitem')).toHaveText([/^Harbour/]);
   await context.setOffline(false);
 });
+
+test('a search that can’t be reached says so, not that nothing matches', async ({ page }) => {
+  await openTown(page);
+  await page.route(/\/(search|geocode)\b/, (route) => route.fulfill({ status: 500 }));
+  await page.locator('#search-input').fill('Harbour');
+  await page.locator('#search-input').press('Enter');
+  await expect(page.locator('#explore-status')).toHaveText('Search couldn’t be reached. Check your connection and try again.');
+});
+
+test('a category that can’t be loaded says so, not that nothing matches', async ({ page }) => {
+  await openTown(page);
+  await page.route(/\/api\/wayline\/v1\/places\?/, (route) => route.fulfill({ status: 500 }));
+  await page.locator('button[data-category="coffee"]').click();
+  await expect(page.locator('#explore-status')).toHaveText('Places couldn’t be loaded. Check your connection and try again.');
+});
