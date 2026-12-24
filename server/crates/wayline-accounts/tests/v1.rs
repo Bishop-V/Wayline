@@ -1393,3 +1393,163 @@ async fn sync_changes_come_in_pages() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn private_sync_takes_the_key_away_from_the_server_and_can_be_turned_off() {
+    let (router, _osm, dir) = setup().await;
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "private", "password": "long enough password" })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("cookie");
+    let (_, _, _, key) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-key",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    let resp = send(&router, Method::POST, "/sync/changes", Some(&cookie), Some(json!({ "changes": [{ "item": "a", "data": "QUFB" }, { "item": "b", "data": "QkJC" }] }))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-privacy",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(body, json!({ "private": false, "passkeys": [] }));
+
+    // A passkey that isn't base64url is refused; a good one turns private sync on.
+    let resp = send(
+        &router,
+        Method::PUT,
+        "/account/sync-privacy",
+        Some(&cookie),
+        Some(json!({ "credential_id": "not base64!", "wrapped": "QUFB" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::PUT,
+            "/account/sync-privacy",
+            Some(&cookie),
+            Some(json!({ "credential_id": "Y3JlZC0x", "wrapped": "d3JhcHBlZA" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({ "private": true, "passkeys": [{ "credential_id": "Y3JlZC0x", "wrapped": "d3JhcHBlZA" }] })
+    );
+
+    // The server holds no key now, and every item encrypted with the old one is removed, later in the log.
+    let resp = send(
+        &router,
+        Method::GET,
+        "/account/sync-key",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/sync/changes?since=2",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        body["changes"],
+        json!([{ "item": "a", "seq": 3, "data": null }, { "item": "b", "seq": 4, "data": null }])
+    );
+
+    // Another passkey can be added while it's on.
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::POST,
+            "/account/sync-privacy/passkeys",
+            Some(&cookie),
+            Some(json!({ "credential_id": "Y3JlZC0y", "wrapped": "d3JhcHBlZDI" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(body["passkeys"].as_array().expect("passkeys").len(), 2);
+
+    // Turning it off hands a 32-byte key back to the server.
+    let resp = send(
+        &router,
+        Method::DELETE,
+        "/account/sync-privacy",
+        Some(&cookie),
+        Some(json!({ "key": "short" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let new_key = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
+    let (status, _, _, body) = json_body(
+        send(
+            &router,
+            Method::DELETE,
+            "/account/sync-privacy",
+            Some(&cookie),
+            Some(json!({ "key": new_key })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "private": false, "passkeys": [] }));
+    let (_, _, _, body) = json_body(
+        send(
+            &router,
+            Method::GET,
+            "/account/sync-key",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(body["key"], new_key);
+    assert_ne!(body["key"], key["key"]);
+    let resp = send(
+        &router,
+        Method::POST,
+        "/account/sync-privacy/passkeys",
+        Some(&cookie),
+        Some(json!({ "credential_id": "Y3JlZC0z", "wrapped": "d3JhcA" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        send(&router, Method::GET, "/account/sync-privacy", None, None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

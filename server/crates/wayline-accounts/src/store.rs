@@ -325,13 +325,42 @@ pub trait AccountStore: Send + Sync + 'static {
     /// The account's devices, newest first.
     fn devices(&self, id: AccountId)
     -> impl Future<Output = StoreResult<Vec<StoredDevice>>> + Send;
-    /// The account's sync key, made from `fresh` if it has none yet.
+    /// The account's sync key, made from `fresh` if it has none yet. `None` while private sync is on,
+    /// when the server holds no key.
     fn sync_key(
         &self,
         id: AccountId,
         fresh: &str,
         now: i64,
-    ) -> impl Future<Output = StoreResult<String>> + Send;
+    ) -> impl Future<Output = StoreResult<Option<String>>> + Send;
+    /// Whether private sync is on, and its passkeys as `(credential id, wrapped key)`.
+    fn sync_privacy(
+        &self,
+        id: AccountId,
+    ) -> impl Future<Output = StoreResult<(bool, Vec<(String, String)>)>> + Send;
+    /// Turns private sync on with one passkey: forgets the server's key and clears every synced
+    /// item to a removal, at the next points in the change log, as they were encrypted with a key the
+    /// server held. The device sends them again under its new key.
+    fn go_private(
+        &self,
+        id: AccountId,
+        passkey: (&str, &str),
+        now: i64,
+    ) -> impl Future<Output = StoreResult<()>> + Send;
+    /// Adds a passkey to private sync. False when private sync is off.
+    fn add_sync_passkey(
+        &self,
+        id: AccountId,
+        passkey: (&str, &str),
+        now: i64,
+    ) -> impl Future<Output = StoreResult<bool>> + Send;
+    /// Turns private sync off: the server keeps `key` again and forgets the passkeys.
+    fn go_server_held(
+        &self,
+        id: AccountId,
+        key: &str,
+        now: i64,
+    ) -> impl Future<Output = StoreResult<()>> + Send;
     /// The account's items whose newest change came after `since`, oldest first, at most `limit`,
     /// and the newest point in its change log.
     fn sync_changes(
@@ -468,10 +497,27 @@ const MIGRATIONS: &[Migration] = &[
         ],
         record: "PRAGMA user_version = 6",
     },
+    Migration {
+        version: 7,
+        // Private sync: when `private` is 1, the account's devices hold the sync key and the server
+        // keeps none (`key` is empty). Each passkey that unlocks it keeps the key encrypted with a
+        // secret only that passkey gives, which the server can't open.
+        statements: &[
+            "ALTER TABLE sync_keys ADD COLUMN private INTEGER NOT NULL DEFAULT 0",
+            "CREATE TABLE IF NOT EXISTS sync_passkeys (
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        credential_id TEXT NOT NULL,
+        wrapped TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, credential_id)
+    )",
+        ],
+        record: "PRAGMA user_version = 7",
+    },
 ];
 
 /// The schema version this program writes: the last step's.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 /// Brings the database up to [`SCHEMA_VERSION`], in one transaction that holds the write lock
 /// from the start, so two servers starting at once take turns. Refuses a file made by a newer
@@ -1094,7 +1140,7 @@ impl AccountStore for SqliteStore {
             .collect::<Result<_, sqlx::Error>>()?)
     }
 
-    async fn sync_key(&self, id: AccountId, fresh: &str, now: i64) -> StoreResult<String> {
+    async fn sync_key(&self, id: AccountId, fresh: &str, now: i64) -> StoreResult<Option<String>> {
         // Two devices asking at once both get the first key stored.
         sqlx::query(
             "INSERT OR IGNORE INTO sync_keys (account_id, key, created_at) VALUES (?, ?, ?)",
@@ -1104,12 +1150,140 @@ impl AccountStore for SqliteStore {
         .bind(now)
         .execute(&self.pool)
         .await?;
-        Ok(
-            sqlx::query_scalar("SELECT key FROM sync_keys WHERE account_id = ?")
+        let row = sqlx::query("SELECT key, private FROM sync_keys WHERE account_id = ?")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+        let private: i64 = row.try_get("private")?;
+        if private != 0 {
+            return Ok(None);
+        }
+        Ok(Some(row.try_get("key")?))
+    }
+
+    async fn sync_privacy(&self, id: AccountId) -> StoreResult<(bool, Vec<(String, String)>)> {
+        let private: Option<i64> =
+            sqlx::query_scalar("SELECT private FROM sync_keys WHERE account_id = ?")
                 .bind(id)
-                .fetch_one(&self.pool)
-                .await?,
+                .fetch_optional(&self.pool)
+                .await?;
+        let rows = sqlx::query(
+            "SELECT credential_id, wrapped FROM sync_passkeys WHERE account_id = ? ORDER BY added_at, credential_id",
         )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        let passkeys = rows
+            .iter()
+            .map(|row| Ok((row.try_get("credential_id")?, row.try_get("wrapped")?)))
+            .collect::<Result<_, sqlx::Error>>()?;
+        Ok((private == Some(1), passkeys))
+    }
+
+    async fn go_private(&self, id: AccountId, passkey: (&str, &str), now: i64) -> StoreResult<()> {
+        let mut connection = self.pool.acquire().await?;
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *connection)
+            .await?;
+        let result = async {
+            sqlx::query(
+                "INSERT INTO sync_keys (account_id, key, created_at, private) VALUES (?, '', ?, 1)
+                 ON CONFLICT (account_id) DO UPDATE SET key = '', private = 1",
+            )
+            .bind(id)
+            .bind(now)
+            .execute(&mut *connection)
+            .await?;
+            sqlx::query("DELETE FROM sync_passkeys WHERE account_id = ?")
+                .bind(id)
+                .execute(&mut *connection)
+                .await?;
+            sqlx::query(
+                "INSERT INTO sync_passkeys (account_id, credential_id, wrapped, added_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(passkey.0)
+            .bind(passkey.1)
+            .bind(now)
+            .execute(&mut *connection)
+            .await?;
+            let mut seq: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(seq), 0) FROM sync_items WHERE account_id = ?",
+            )
+            .bind(id)
+            .fetch_one(&mut *connection)
+            .await?;
+            let items: Vec<String> = sqlx::query_scalar(
+                "SELECT item FROM sync_items WHERE account_id = ? AND data IS NOT NULL ORDER BY seq",
+            )
+            .bind(id)
+            .fetch_all(&mut *connection)
+            .await?;
+            for item in items {
+                seq += 1;
+                sqlx::query(
+                    "UPDATE sync_items SET data = NULL, seq = ?, updated_at = ? WHERE account_id = ? AND item = ?",
+                )
+                .bind(seq)
+                .bind(now)
+                .bind(id)
+                .bind(item)
+                .execute(&mut *connection)
+                .await?;
+            }
+            Ok::<_, sqlx::Error>(())
+        }
+        .await;
+        let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        sqlx::query(end).execute(&mut *connection).await?;
+        Ok(result?)
+    }
+
+    async fn add_sync_passkey(
+        &self,
+        id: AccountId,
+        passkey: (&str, &str),
+        now: i64,
+    ) -> StoreResult<bool> {
+        let added = sqlx::query(
+            "INSERT OR REPLACE INTO sync_passkeys (account_id, credential_id, wrapped, added_at)
+             SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_keys WHERE account_id = ? AND private = 1)",
+        )
+        .bind(id)
+        .bind(passkey.0)
+        .bind(passkey.1)
+        .bind(now)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(added.rows_affected() > 0)
+    }
+
+    async fn go_server_held(&self, id: AccountId, key: &str, now: i64) -> StoreResult<()> {
+        let mut connection = self.pool.acquire().await?;
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *connection)
+            .await?;
+        let result = async {
+            sqlx::query(
+                "INSERT INTO sync_keys (account_id, key, created_at, private) VALUES (?, ?, ?, 0)
+                 ON CONFLICT (account_id) DO UPDATE SET key = excluded.key, private = 0",
+            )
+            .bind(id)
+            .bind(key)
+            .bind(now)
+            .execute(&mut *connection)
+            .await?;
+            sqlx::query("DELETE FROM sync_passkeys WHERE account_id = ?")
+                .bind(id)
+                .execute(&mut *connection)
+                .await?;
+            Ok::<_, sqlx::Error>(())
+        }
+        .await;
+        let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        sqlx::query(end).execute(&mut *connection).await?;
+        Ok(result?)
     }
 
     async fn sync_changes(

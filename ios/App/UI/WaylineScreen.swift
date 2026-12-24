@@ -24,6 +24,7 @@ struct WaylineScreen: View {
     @State private var announcer = VoiceAnnouncer()
     @State private var shownMessage: String?
     @State private var tripOptionsShown = false
+    @State private var layersShown = false
 
     var body: some View {
         let guidance = vm.guidance
@@ -38,7 +39,10 @@ struct WaylineScreen: View {
                     region: vm.region,
                     styleURL: vm.style(dark: colorScheme == .dark),
                     selected: guidance?.destination ?? directions?.destination ?? selected,
-                    searchResults: (guidance == nil && directions == nil) ? filteredResults : [],
+                    searchResults: guidance != nil || directions != nil ? []
+                        : home.showsTabSheet && home.tab == .you ? vm.openList.map(SavedListRules.places) ?? []
+                        : filteredResults,
+                    savedPins: guidance == nil ? SavedListRules.shownPins(vm.savedLists) : [],
                     journeys: directions?.journeys ?? [],
                     selectedJourney: directions?.selected ?? 0,
                     guidance: guidance,
@@ -54,6 +58,7 @@ struct WaylineScreen: View {
                     onLongPress: { point in if vm.directions == nil && vm.guidance == nil { vm.dropPin(point) } },
                     onLabelTap: { place in if vm.directions == nil && vm.guidance == nil { vm.selectMapPlace(place) } },
                     onCameraIdle: { center in
+                        loadAirQuality()
                         if vm.selectingOfflineArea {
                             let b = vm.selectionBox
                             if let bounds = controller?.boundsForNormalizedRect(left: b.left, top: b.top, right: b.right, bottom: b.bottom) {
@@ -66,6 +71,12 @@ struct WaylineScreen: View {
                     },
                     focus: directions?.focus,
                     onRouteTap: { vm.selectJourney($0) },
+                    catalog: vm.layerCatalog,
+                    layers: vm.shownLayers,
+                    air: vm.airMap,
+                    onStreetPhoto: { id in
+                        if let link = vm.layerCatalog.streetPhotoLink(id), let url = URL(string: link) { openURL(url) }
+                    },
                     onMapLoadFailed: { vm.onMapLoadFailed() }
                 )
                 .ignoresSafeArea()
@@ -192,6 +203,34 @@ struct WaylineScreen: View {
                 onClose: { vm.handleBack() }
             )
         }
+        .sheet(isPresented: Binding(
+            get: { vm.savePickerOpen && vm.selected != nil },
+            set: { open in if !open { vm.savePickerOpen = false } }
+        )) {
+            if let selected = vm.selected {
+                SavePickerSheet(
+                    place: selected,
+                    lists: vm.savedLists,
+                    onToggle: { vm.toggleSaved(listId: $0) },
+                    onNewList: { vm.newList(name: $0) },
+                    onDone: { vm.savePickerOpen = false }
+                )
+                .presentationDetents([.medium, .large])
+            }
+        }
+        .sheet(isPresented: $layersShown) {
+            LayersSheet(
+                catalog: vm.layerCatalog,
+                state: vm.shownLayers,
+                online: vm.isOnline,
+                aqiScale: vm.layerCatalog.aqiScale(vm.cameraCenter()),
+                onType: { vm.chooseMapType($0) },
+                onDetail: { vm.toggleMapDetail($0) }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .onChange(of: vm.shownLayers.details) { _, _ in loadAirQuality() }
         .sheet(isPresented: $tripOptionsShown) {
             if let directions = vm.directions {
                 TripOptionsSheet(mode: directions.mode, timing: directions.timing, options: directions.options) { timing, options in
@@ -231,6 +270,11 @@ struct WaylineScreen: View {
                 followAfterGrant = false
             }
         }
+    }
+
+    private func loadAirQuality() {
+        guard let controller, let bounds = controller.visibleBounds, controller.size.width > 0, controller.size.height > 0 else { return }
+        vm.loadAirQuality(view: bounds, width: Double(controller.size.width), height: Double(controller.size.height))
     }
 
     @ViewBuilder
@@ -275,8 +319,15 @@ struct WaylineScreen: View {
                 .padding(.horizontal, 12)
                 if !vm.searchOpen {
                     CategoryChips(activeCategoryId: vm.activeCategoryId, onSelect: { vm.selectCategory($0) })
-                    if vm.showSearchThisArea && directions == nil && guidance == nil {
-                        SearchThisAreaButton { vm.searchThisArea() }
+                    ZStack {
+                        if vm.showSearchThisArea && directions == nil && guidance == nil {
+                            SearchThisAreaButton { vm.searchThisArea() }
+                        }
+                        HStack {
+                            Spacer()
+                            LayersButton { layersShown = true }
+                        }
+                        .padding(.horizontal, 12)
                     }
                 }
             }
@@ -296,13 +347,8 @@ struct WaylineScreen: View {
         VStack(spacing: 0) {
             if guidance == nil {
                 HStack(alignment: .bottom) {
-                    Button("© OpenStreetMap") {
-                        if let url = URL(string: "https://www.openstreetmap.org/copyright") { openURL(url) }
-                    }
-                    .font(.caption2)
-                    .underline()
-                    .foregroundStyle(WaylineColors.onSurfaceVariant)
-                    .padding(.bottom, 4)
+                    MapCredits(layers: vm.layerCatalog.shown(vm.shownLayers))
+                        .padding(.bottom, 4)
                     Spacer()
                     VStack(spacing: 10) {
                         Button {
@@ -386,6 +432,8 @@ struct WaylineScreen: View {
                             vm.startDirections(selected)
                         },
                         onStart: { vm.startGuidance(to: selected) },
+                        savedIn: vm.savedListNames(selected),
+                        onSave: { vm.openSavePicker() },
                         onClose: { vm.handleBack() }
                     )
                     .sheetBackground()
@@ -421,7 +469,25 @@ struct WaylineScreen: View {
                             onDetentChange: { vm.setSheetDetent($0) },
                             onSelectCategory: { vm.selectCategory($0) },
                             onSelectPlace: { vm.selectMapPlace($0) },
-                            onRetryNearby: { vm.loadNearbyPlaces(near: vm.cameraCenter(), force: true) }
+                            onRetryNearby: { vm.loadNearbyPlaces(near: vm.cameraCenter(), force: true) },
+                            youContent: AnyView(YouTabContent(
+                                lists: vm.savedLists,
+                                openList: vm.openList,
+                                recentPlaces: recentPlaces(vm.recentSearches),
+                                expanded: home.detent != .small,
+                                onOpenList: { id in
+                                    vm.openSavedList(id)
+                                    let places = id.flatMap { SavedListRules.listById(vm.savedLists, $0) }.map(SavedListRules.places) ?? []
+                                    if let bounds = placesBounds(places) { controller?.jumpTo(bounds) }
+                                },
+                                onNewList: { vm.newList(name: $0) },
+                                onSetShown: { vm.setListShown($0, shown: $1) },
+                                onDeleteList: { vm.deleteSavedList($0) },
+                                onRemovePlace: { vm.removeSavedPlace(listId: $0, place: $1) },
+                                onSelectPlace: { vm.choose($0) },
+                                onChooseRecent: { vm.chooseRecentSearch($0) },
+                                onClearRecents: { vm.clearRecentSearches() }
+                            ))
                         )
                         HomeBottomBar(selected: home.tab) { vm.selectTab($0) }
                     }
@@ -469,4 +535,16 @@ private extension View {
 private func uses24HourClock() -> Bool {
     let format = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
     return !format.contains("a")
+}
+
+/// The area that holds these places, with a little room round a single one.
+private func placesBounds(_ places: [Place]) -> Bounds? {
+    guard !places.isEmpty else { return nil }
+    let pad = 0.005
+    return Bounds(
+        west: places.map(\.point.lon).min()! - pad,
+        south: places.map(\.point.lat).min()! - pad,
+        east: places.map(\.point.lon).max()! + pad,
+        north: places.map(\.point.lat).max()! + pad
+    )
 }

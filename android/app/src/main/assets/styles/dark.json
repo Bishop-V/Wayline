@@ -18,6 +18,49 @@
    "data": "https://wayline.invalid/maps/street-markings.geojson",
    "buffer": 16,
    "tolerance": 0.2
+  },
+  "wayline-layer-satellite": {
+   "type": "raster",
+   "tiles": [
+    "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg"
+   ],
+   "tileSize": 256,
+   "maxzoom": 14,
+   "attribution": "<a href=\"https://s2maps.eu\" target=\"_blank\" rel=\"noopener noreferrer\">Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)</a>"
+  },
+  "wayline-layer-terrain": {
+   "type": "raster-dem",
+   "tiles": [
+    "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+   ],
+   "tileSize": 256,
+   "maxzoom": 15,
+   "encoding": "terrarium",
+   "attribution": "<a href=\"https://registry.opendata.aws/terrain-tiles/\" target=\"_blank\" rel=\"noopener noreferrer\">Terrain tiles from Mapzen and AWS Open Data</a>"
+  },
+  "wayline-layer-air": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": []
+   }
+  },
+  "wayline-layer-street-photos": {
+   "type": "vector",
+   "tiles": [
+    "https://api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt"
+   ],
+   "minzoom": 0,
+   "maxzoom": 15,
+   "attribution": "<a href=\"https://panoramax.fr/\" target=\"_blank\" rel=\"noopener noreferrer\">Street-level pictures from Panoramax</a>"
+  },
+  "wayline-layer-wildfires": {
+   "type": "raster",
+   "tiles": [
+    "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=VIIRS_NOAA20_Thermal_Anomalies_375m_All%2CVIIRS_SNPP_Thermal_Anomalies_375m_All&STYLES=&FORMAT=image%2Fpng&TRANSPARENT=true&SRS=EPSG%3A3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}"
+   ],
+   "tileSize": 256,
+   "attribution": "<a href=\"https://firms.modaps.eosdis.nasa.gov/\" target=\"_blank\" rel=\"noopener noreferrer\">Fire hotspots from NASA FIRMS</a>"
   }
  },
  "layers": [
@@ -421,6 +464,34 @@
    ],
    "paint": {
     "fill-color": "#343a43"
+   }
+  },
+  {
+   "id": "wayline-layer-hillshade",
+   "type": "hillshade",
+   "source": "wayline-layer-terrain",
+   "paint": {
+    "hillshade-exaggeration": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     3,
+     0.55,
+     10,
+     0.4,
+     15,
+     0.25
+    ],
+    "hillshade-shadow-color": "#000000",
+    "hillshade-highlight-color": "#3a3f45",
+    "hillshade-accent-color": "#111111"
+   },
+   "layout": {
+    "visibility": "none"
    }
   },
   {
@@ -7830,6 +7901,302 @@
    },
    "layout": {
     "line-join": "round"
+   }
+  },
+  {
+   "id": "wayline-layer-satellite",
+   "type": "raster",
+   "source": "wayline-layer-satellite",
+   "paint": {
+    "raster-fade-duration": 150
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "wayline-layer-air-glow",
+   "type": "circle",
+   "source": "wayline-layer-air",
+   "paint": {
+    "circle-color": [
+     "get",
+     "color"
+    ],
+    "circle-opacity": 0.35,
+    "circle-blur": 0.9,
+    "circle-radius": [
+     "get",
+     "radius"
+    ]
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "wayline-layer-transit-casing",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 7,
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "rail"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     2.2,
+     16,
+     7
+    ],
+    "line-opacity": 0.9
+   }
+  },
+  {
+   "id": "wayline-layer-transit-rail",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 7,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     "rail"
+    ],
+    [
+     "!",
+     [
+      "in",
+      [
+       "get",
+       "kind_detail"
+      ],
+      [
+       "literal",
+       [
+        "subway",
+        "light_rail",
+        "tram",
+        "monorail",
+        "funicular"
+       ]
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-join": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#5f6368",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     1.2,
+     16,
+     4
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-transit-metro",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 7,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     "rail"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind_detail"
+     ],
+     [
+      "literal",
+      [
+       "subway",
+       "light_rail",
+       "tram",
+       "monorail",
+       "funicular"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": [
+     "match",
+     [
+      "get",
+      "kind_detail"
+     ],
+     "subway",
+     "#3c6bd8",
+     "light_rail",
+     "#d13f52",
+     "tram",
+     "#1d9a6c",
+     "monorail",
+     "#8e56c2",
+     "#c06a1d"
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     1.6,
+     16,
+     5
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-biking",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "minzoom": 10,
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind_detail"
+    ],
+    "cycleway"
+   ],
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#1e7b34",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     1,
+     16,
+     3.5,
+     19,
+     7
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-street-photos-lines",
+   "type": "line",
+   "source": "wayline-layer-street-photos",
+   "source-layer": "sequences",
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round",
+    "visibility": "none"
+   },
+   "paint": {
+    "line-color": "#4aa3f0",
+    "line-opacity": 0.8,
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     6,
+     1.5,
+     14,
+     3,
+     18,
+     6
+    ]
+   }
+  },
+  {
+   "id": "wayline-layer-street-photos-points",
+   "type": "circle",
+   "source": "wayline-layer-street-photos",
+   "source-layer": "pictures",
+   "minzoom": 15,
+   "paint": {
+    "circle-color": "#1a73e8",
+    "circle-radius": 4,
+    "circle-stroke-color": "#ffffff",
+    "circle-stroke-width": 1.5
+   },
+   "layout": {
+    "visibility": "none"
+   }
+  },
+  {
+   "id": "wayline-layer-wildfires",
+   "type": "raster",
+   "source": "wayline-layer-wildfires",
+   "paint": {
+    "raster-opacity": 0.95
+   },
+   "layout": {
+    "visibility": "none"
    }
   },
   {
@@ -25414,6 +25781,35 @@
     ],
     "icon-allow-overlap": true,
     "icon-padding": 1
+   }
+  },
+  {
+   "id": "wayline-layer-air-values",
+   "type": "symbol",
+   "source": "wayline-layer-air",
+   "layout": {
+    "text-field": [
+     "to-string",
+     [
+      "get",
+      "aqi"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 12,
+    "text-allow-overlap": true,
+    "text-padding": 8,
+    "visibility": "none"
+   },
+   "paint": {
+    "text-color": "#ffffff",
+    "text-halo-color": [
+     "get",
+     "color"
+    ],
+    "text-halo-width": 6
    }
   }
  ]

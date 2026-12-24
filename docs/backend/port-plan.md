@@ -36,7 +36,7 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 | Photos | Commons and Panoramax from the browser | `GET /places/{id}/photos` for the list; images still load from their hosts | 4 |
 | OpenStreetMap edits and notes | Browser to OpenStreetMap with the person's token ([osm-api.ts](../../src/osm-api.ts)) | Unchanged. After a save, the client calls `POST /places/{id}/refresh` so the server's copy is fresh | 4 |
 | Commons uploads | Browser to Commons with the person's token | Unchanged | none |
-| Offline downloads | `offline-assets.json` and the service worker | `/packs` and pack manifests; several packs at once | 5 |
+| Offline downloads | Several areas from `/packs`, kept by the page ([offline-store.ts](../../src/offline-store.ts)) | `/packs` and pack manifests; several packs at once | 5 |
 | Saved places, lists, Recents | On the device only | Still on the device; opt-in sync through `/sync` | 6 |
 | Embeds | Static pages using the same data | Use the API like the main app | 4 |
 | Android app | MOTIS endpoints and `offline-assets.json` through `WaylineApi.kt` | Generated Kotlin client and UniFFI core | 2 to 6 |

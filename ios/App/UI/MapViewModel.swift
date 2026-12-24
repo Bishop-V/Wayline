@@ -71,6 +71,16 @@ final class MapViewModel {
     private(set) var message: String?
     private(set) var archiveUrl: String?
 
+    var layerCatalog: LayerCatalog { services.layerCatalog }
+    /// What the layers sheet is set to.
+    private(set) var mapLayers = MapLayerState()
+    /// What the map can draw of that right now. Guidance keeps to the default map, which is the clearest to follow.
+    var shownLayers: MapLayerState { guidance != nil ? MapLayerState() : layerCatalog.usable(mapLayers, online: isOnline) }
+    private(set) var airMap = AirMap()
+    @ObservationIgnored private var airTask: Task<Void, Never>?
+    @ObservationIgnored private var airFailureShown = false
+    private static let layersKey = "map_layers"
+
     private(set) var offlineAreas: [OfflineArea] = []
     private(set) var allowMobileData = false
     var offlineScreenOpen: Bool { homeState.offlineAreasOpen }
@@ -109,6 +119,47 @@ final class MapViewModel {
     var reviews: PlaceReviews? { mediaPlaceId == selected?.id ? reviewsState : nil }
     var reviewsError: String? { mediaPlaceId == selected?.id ? reviewsErrorState : nil }
     @ObservationIgnored private var mediaTask: Task<Void, Never>?
+
+    @ObservationIgnored private let savedListStore = SavedListStore()
+    /// The person's saved lists, kept on this device only.
+    private(set) var savedLists = SavedListRules.read(nil)
+    /// The list open in the You tab, whose places the map shows.
+    private(set) var openListId: String?
+    var openList: SavedList? { openListId.flatMap { SavedListRules.listById(savedLists, $0) } }
+    /// Whether the Save picker is open for the selected place.
+    var savePickerOpen = false
+
+    private func changeLists(_ next: SavedLists) {
+        savedLists = next
+        savedListStore.save(next)
+    }
+
+    func openSavePicker() { savePickerOpen = selected != nil }
+
+    func toggleSaved(listId: String) {
+        guard let place = selected else { return }
+        changeLists(SavedListRules.togglePlace(savedLists, listId, place))
+    }
+
+    /// Makes a new list, and saves the selected place on it when the Save picker is open.
+    func newList(name: String) {
+        guard let made = SavedListRules.createList(savedLists, name: name) else { return }
+        let (next, list) = made
+        if savePickerOpen, let place = selected {
+            changeLists(SavedListRules.togglePlace(next, list.id, place))
+        } else {
+            changeLists(next)
+        }
+    }
+
+    func openSavedList(_ id: String?) { openListId = id }
+    func setListShown(_ id: String, shown: Bool) { changeLists(SavedListRules.setShown(savedLists, id, shown)) }
+    func deleteSavedList(_ id: String) {
+        changeLists(SavedListRules.deleteList(savedLists, id))
+        if openListId == id, SavedListRules.listById(savedLists, id) == nil { openListId = nil }
+    }
+    func removeSavedPlace(listId: String, place: Place) { changeLists(SavedListRules.removePlace(savedLists, listId, place)) }
+    func savedListNames(_ place: Place) -> [String] { SavedListRules.listsWith(savedLists, place).map(\.name) }
 
     @ObservationIgnored private let recentSearchStore = RecentSearchStore()
     private(set) var recentSearches: [RecentSearch] = []
@@ -164,8 +215,10 @@ final class MapViewModel {
         let center = services.region.center
         cameraCenter = { center }
         recentSearches = recentSearchStore.load()
+        savedLists = savedListStore.load()
         offlineAreas = services.offlineManager.listAreas()
         allowMobileData = services.offlineManager.allowMobileData
+        mapLayers = services.layerCatalog.read(UserDefaults.standard.string(forKey: Self.layersKey))
         isOnline = services.offlineManager.isOnline()
         pendingResumeName = services.offlineManager.pendingResumeName()
         services.offlineManager.setOnlineChangeHandler { [weak self] onlineNow in
@@ -180,6 +233,41 @@ final class MapViewModel {
                     }
                 }
             }
+        }
+    }
+
+    func chooseMapType(_ type: String) { keepLayers(mapLayers.choose(type)) }
+
+    func toggleMapDetail(_ detail: String) {
+        airFailureShown = false
+        keepLayers(mapLayers.toggle(detail))
+    }
+
+    private func keepLayers(_ next: MapLayerState) {
+        mapLayers = next
+        UserDefaults.standard.set(next.saved, forKey: Self.layersKey)
+    }
+
+    /// Reads the air quality over the map view, a `width` by `height` point rectangle, while that layer is on.
+    func loadAirQuality(view: Bounds, width: Double, height: Double) {
+        airTask?.cancel()
+        guard shownLayers.details.contains(LayerCatalog.airQualityId) else {
+            if airMap != AirMap() { airMap = AirMap() }
+            return
+        }
+        airTask = Task {
+            let grid = LayerCatalog.airGrid(view, width: width, height: height)
+            do {
+                let indexes = try await api.airQuality(grid.points)
+                if Task.isCancelled { return }
+                airMap = AirMap(readings: layerCatalog.readings(grid.points, indexes: indexes), radius: grid.radius)
+            } catch let error as WaylineError {
+                // Once is enough: the map asks again every time it moves.
+                if !Task.isCancelled && !airFailureShown {
+                    message = error.message
+                    airFailureShown = true
+                }
+            } catch {}
         }
     }
 
@@ -988,7 +1076,9 @@ final class MapViewModel {
         if !place.isDroppedPin {
             detailsTask = Task {
                 defer { if selected?.id == requestId { detailsLoadingState = false } }
-                guard let details = await osmApi.fetchDetails(place), !Task.isCancelled,
+                var found = await api.placeDetails(place)
+                if found == nil, !Task.isCancelled { found = await osmApi.fetchDetails(place) }
+                guard let details = found, !Task.isCancelled,
                       let current = selected, current.id == requestId
                 else { return }
                 let updated = current.mergeDetails(details)

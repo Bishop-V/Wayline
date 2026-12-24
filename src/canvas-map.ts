@@ -4,8 +4,8 @@ import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference
 import { distanceUnits } from './map-measure';
 import 'leaflet/dist/leaflet.css';
 import MapboxPoint from '@mapbox/point-geometry';
-import { CenteredTextSymbolizer, CircleSymbolizer, GeomType, GroupSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, OffsetTextSymbolizer, paintRules, PmtilesSource, PolygonSymbolizer } from 'protomaps-leaflet';
-import type { Feature as TileFeature, Label, LabelRule, Labelers, PaintRule, View } from 'protomaps-leaflet';
+import { CenteredTextSymbolizer, CircleSymbolizer, GeomType, GroupSymbolizer, labelRules, leafletLayer, LineLabelSymbolizer, LineSymbolizer, linear, OffsetTextSymbolizer, paintRules, PolygonSymbolizer } from 'protomaps-leaflet';
+import type { Feature as TileFeature, PmtilesSource, Label, LabelRule, Labelers, PaintRule, View } from 'protomaps-leaflet';
 import type { Feature, FeatureCollection, GeoJsonObject, Geometry } from 'geojson';
 import region from '../config/region.json';
 import { labelPriority, leafletZoomOffset, localRoadBand, mapDetail, roadBands, roadLabelSpacing, roadWidth, widthAt } from './map-detail';
@@ -21,6 +21,7 @@ import { drawRestroom, mapDetailColors, mapDetailsAround, mapDetailsFetchZoom, m
 import type { MapClick, MapPlaceHover, MapView, MeasureEdit, RouteChoiceBadge } from './map-renderer';
 import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
+import { Basemap } from './offline-map';
 import { asset, basemapArchive, coverageAt, mainRoadsArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { sparseView } from './canvas-basemap';
 import { loadRailLines } from './rail-lines';
@@ -180,7 +181,8 @@ function canvasLabels(
 export async function createCanvasMap(theme: Theme, click: MapClick, hover: MapPlaceHover, startView?: StartView): Promise<MapView> {
   let navigationMarker: L.Marker | undefined;
   if (!document.createElement('canvas').getContext('2d')) throw new Error('Canvas rendering is unavailable.');
-  const archive = new PmtilesSource(basemapArchive, true).p;
+  // protomaps-leaflet has a PMTiles of its own, with the same methods.
+  const archive = new Basemap(basemapArchive) as unknown as PmtilesSource['p'];
   const [header, neighbourhoods] = await Promise.all([archive.getHeader(), centredNeighbourhoods()]);
 
   const map = L.map('map', {

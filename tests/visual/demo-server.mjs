@@ -4,7 +4,7 @@
 // WAYLINE_DATA=server WAYLINE_BASEMAP=world; the defaults suit a debug build and `npm run build` in this repository.
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -18,8 +18,9 @@ const folder = mkdtempSync(join(tmpdir(), 'wayline-demo-'));
 // The web app is built with WAYLINE_BASEMAP=world, so it opens anywhere, and asks the server for that basemap; the
 // demo gets a blank one, so the checks need no map download.
 const { archive } = JSON.parse(readFileSync(join(root, 'config', 'basemaps', 'world.json'), 'utf8'));
-mkdirSync(join(folder, 'fallback', 'maps', 'basemap'), { recursive: true });
-copyFileSync(join(fixtures, 'blank.pmtiles'), join(folder, 'fallback', 'maps', 'basemap', archive));
+// Stands in for the `pmtiles` program: the maps of the areas to download are the whole blank one.
+mkdirSync(join(folder, 'bin'));
+writeFileSync(join(folder, 'bin', 'pmtiles'), '#!/bin/sh\nif [ "$1" = extract ]; then cp "$2" "$3"; fi\n', { mode: 0o755 });
 
 // Stands in for MOTIS: one night train from the town's own clock to one an hour ahead.
 const zones = { town: 'Etc/GMT', abroad: 'Europe/Paris' };
@@ -86,12 +87,23 @@ coverage = [[[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05], [-0.05,
 [data]
 folder = ${JSON.stringify(join(folder, 'data'))}
 extract = ${JSON.stringify(join(fixtures, 'demo.osm.pbf'))}
-stages = ["places", "addresses", "admin-areas", "search-index", "place-store", "main-roads"]
+stages = ["places", "addresses", "admin-areas", "search-index", "place-store", "main-roads", "basemap", "packs"]
+
+[data.basemap]
+source = ${JSON.stringify(join(fixtures, 'blank.pmtiles'))}
+archive = ${JSON.stringify(archive)}
+
+[data.packs.harbour]
+name = "Harbour"
+bbox = [-0.05, -0.05, 0.05, 0.05]
+
+[data.packs.far-hills]
+name = "Far Hills"
+bbox = [30.0, 10.0, 31.0, 11.0]
 
 [web]
 root = ${JSON.stringify(web)}
 base_path = "/"
-fallback = [${JSON.stringify(join(folder, 'fallback'))}]
 
 [modules.search]
 enabled = true
@@ -101,6 +113,10 @@ photon_url = ""
 [modules.places]
 enabled = true
 store = ${JSON.stringify(join(folder, 'data', 'current', 'places.sqlite'))}
+
+[modules.packs]
+enabled = true
+folder = ${JSON.stringify(join(folder, 'data', 'current', 'packs'))}
 
 [modules.accounts]
 enabled = true
@@ -126,7 +142,9 @@ vehicles = "http://127.0.0.1:${feed.address().port}/vehicles"
 alerts = "http://127.0.0.1:${feed.address().port}/alerts"
 `);
 
-const sync = spawnSync(program, ['data', 'sync', '--config', settings, '--no-reload'], { stdio: 'inherit' });
+const sync = spawnSync(program, ['data', 'sync', '--config', settings, '--no-reload'], {
+  stdio: 'inherit', env: { ...process.env, PATH: join(folder, 'bin') + ':' + process.env.PATH },
+});
 if (sync.status !== 0) process.exit(sync.status ?? 1);
 const server = spawn(program, ['serve', '--config', settings], { stdio: 'inherit' });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));

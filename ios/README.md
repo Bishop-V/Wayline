@@ -35,7 +35,7 @@ Without a Mac, open a pull request: the **iOS app** workflow runs the tests and 
 
 ## Screenshots
 
-The **App screenshots** workflow walks through the map, a search, a place and its directions on an iPhone simulator, in light and dark, and keeps the pictures as the workflow run's `ios-screenshots` download. The answers come from a stand-in server, `tests/apps/stub-server.mjs`, with made-up places around the region's centre and a blank map, so the pictures show the app's own screens. To run the walk yourself:
+The **App screenshots** workflow walks through the map, the layers sheet, a search, a place and its directions on an iPhone simulator, in light and dark, and keeps the pictures as the workflow run's `ios-screenshots` download. The answers come from a stand-in server, `tests/apps/stub-server.mjs`, with made-up places around the region's centre and a blank map, so the pictures show the app's own screens. To run the walk yourself:
 
 ```sh
 node tests/apps/stub-server.mjs &
@@ -55,4 +55,4 @@ The app has no proprietary SDKs, analytics or tracking. Location comes from Core
 
 ## Not yet
 
-Saved lists, layers and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.
+Layers and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.

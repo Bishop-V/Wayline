@@ -26,10 +26,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.bishop_v.wayline.core.AirMap
 import io.github.bishop_v.wayline.core.Bounds
 import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.Journey
+import io.github.bishop_v.wayline.core.LayerCatalog
 import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.MapLayerState
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.Region
 import io.github.bishop_v.wayline.core.SelectedPinMotion
@@ -46,9 +49,12 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import io.github.bishop_v.wayline.core.SavedListRules
+import io.github.bishop_v.wayline.core.SavedPin
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -59,6 +65,8 @@ import org.maplibre.geojson.Point
 private const val ROUTE_SOURCE = "wayline-route"
 private const val RESULTS_SOURCE = "wayline-results"
 private const val RESULTS_LAYER = "wayline-results"
+private const val SAVED_SOURCE = "wayline-saved"
+private const val SAVED_LAYER = "wayline-saved"
 private const val PIN_SOURCE = "wayline-pin"
 private const val PIN_IMAGE = "wayline-pin"
 private const val PIN_LAYER = "wayline-pin"
@@ -81,6 +89,13 @@ class MapController internal constructor(private val map: MapLibreMap, private v
 
     val zoom: Double
         get() = map.cameraPosition.zoom
+
+    /** The map view's size in dp. */
+    val size: Pair<Double, Double>
+        get() {
+            val density = view.resources.displayMetrics.density.toDouble()
+            return view.width / density to view.height / density
+        }
 
     val visibleBounds: Bounds
         get() {
@@ -135,6 +150,8 @@ fun WaylineMap(
     styleJson: String?,
     selected: Place?,
     searchResults: List<Place> = emptyList(),
+    /** Places on lists shown on the map, in their list's colour. */
+    savedPins: List<SavedPin> = emptyList(),
     journeys: List<Journey>,
     selectedJourney: Int,
     guidance: GuidanceState? = null,
@@ -149,6 +166,11 @@ fun WaylineMap(
     /** A point to show up close, such as a step picked in the step list. */
     focus: LonLat? = null,
     onRouteTap: (Int) -> Unit = {},
+    catalog: LayerCatalog,
+    layers: MapLayerState,
+    air: AirMap,
+    /** A street photo's id. */
+    onStreetPhoto: (String) -> Unit,
     onMapLoadFailed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -166,6 +188,7 @@ fun WaylineMap(
     val ready by rememberUpdatedState(onReady)
     val cameraIdle by rememberUpdatedState(onCameraIdle)
     val routeTap by rememberUpdatedState(onRouteTap)
+    val streetPhoto by rememberUpdatedState(onStreetPhoto)
     val mapLoadFailed by rememberUpdatedState(onMapLoadFailed)
 
     DisposableEffect(lifecycle, mapView) {
@@ -222,7 +245,17 @@ fun WaylineMap(
                     routeTap(route)
                     return@addOnMapClickListener true
                 }
-                val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, *TAPPABLE_LABELS)
+                val photo = loaded.queryRenderedFeatures(hitRect, LayerCatalog.PHOTO_POINTS).firstOrNull()
+                if (photo?.hasProperty("id") == true) {
+                    streetPhoto(photo.getStringProperty("id"))
+                    return@addOnMapClickListener true
+                }
+                if (loaded.queryRenderedFeatures(hitRect, LayerCatalog.PHOTO_LINES).isNotEmpty()) {
+                    // A line of photos seen from further out: go closer, where each one can be picked.
+                    loaded.animateCamera(CameraUpdateFactory.newLatLngZoom(point, maxOf(loaded.cameraPosition.zoom + 2, 16.0)))
+                    return@addOnMapClickListener true
+                }
+                val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, SAVED_LAYER, *TAPPABLE_LABELS)
                     .firstNotNullOfOrNull { it.toPlace() }
                 if (hit != null) labelTap(hit)
                 hit != null
@@ -246,6 +279,23 @@ fun WaylineMap(
             addWaylineLayers(context, loadedStyle)
             style = loadedStyle
         }
+    }
+
+    val namePaint = remember(style) { mutableMapOf<String, Array<PropertyValue<*>>>() }
+    LaunchedEffect(style, layers) {
+        style?.let { showLayers(it, catalog, layers, namePaint) }
+    }
+
+    LaunchedEffect(style, air) {
+        val source = style?.getSourceAs<GeoJsonSource>(LayerCatalog.AIR_SOURCE) ?: return@LaunchedEffect
+        val features = air.readings.map { reading ->
+            Feature.fromGeometry(reading.point.toGeoPoint()).apply {
+                addNumberProperty("aqi", reading.aqi)
+                addStringProperty("color", reading.color)
+                addNumberProperty("radius", air.radius)
+            }
+        }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
     LaunchedEffect(style, locationGranted) {
@@ -293,6 +343,24 @@ fun WaylineMap(
         layer.setProperties(PropertyFactory.iconSize(1f), PropertyFactory.iconOpacity(1f))
     }
 
+    LaunchedEffect(style, savedPins, selected?.id) {
+        val source = style?.getSourceAs<GeoJsonSource>(SAVED_SOURCE) ?: return@LaunchedEffect
+        val features = savedPins
+            .filter { it.place.id != selected?.id }
+            .map { pin ->
+                Feature.fromGeometry(pin.place.point.toGeoPoint()).apply {
+                    addStringProperty("placeId", pin.place.id)
+                    addStringProperty("name", pin.place.name)
+                    addStringProperty("kind", pin.place.kind)
+                    pin.place.osmId?.let { addStringProperty("osm", it) }
+                    pin.place.address?.let { addStringProperty("address", it) }
+                    pin.place.area?.let { addStringProperty("area", it) }
+                    addStringProperty("color", pin.color)
+                }
+            }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
     LaunchedEffect(style, searchResults, selected?.id) {
         val source = style?.getSourceAs<GeoJsonSource>(RESULTS_SOURCE) ?: return@LaunchedEffect
         val features = searchResults
@@ -300,8 +368,12 @@ fun WaylineMap(
             .map { place ->
                 Feature.fromGeometry(place.point.toGeoPoint()).apply {
                     addStringProperty("id", place.id)
+                    addStringProperty("placeId", place.id)
                     addStringProperty("name", place.name)
                     addStringProperty("kind", place.kind)
+                    place.osmId?.let { addStringProperty("osm", it) }
+                    place.address?.let { addStringProperty("address", it) }
+                    place.area?.let { addStringProperty("area", it) }
                 }
             }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -420,6 +492,19 @@ private fun effectiveBounds(base: Bounds, extras: List<Bounds>): Bounds {
 }
 
 private fun Feature.toPlace(): Place? {
+    // A saved place or a search result keeps its own id and details, so it opens as it was found.
+    if (hasProperty("placeId")) {
+        val point = geometry() as? Point ?: return null
+        return Place(
+            id = getStringProperty("placeId"),
+            name = getStringProperty("name"),
+            point = LonLat(point.longitude(), point.latitude()),
+            kind = getStringProperty("kind"),
+            osmId = if (hasProperty("osm")) getStringProperty("osm") else null,
+            address = if (hasProperty("address")) getStringProperty("address") else null,
+            area = if (hasProperty("area")) getStringProperty("area") else null,
+        )
+    }
     val name = (if (hasProperty("name:en")) getStringProperty("name:en") else null)
         ?: (if (hasProperty("name")) getStringProperty("name") else null)
         ?: return null
@@ -496,6 +581,40 @@ private suspend fun animatePin(durationMs: Long, frame: (Float) -> Unit) {
     frame(1f)
 }
 
+/**
+ * Shows what the layers sheet has on. Names turn white with a dark edge over satellite pictures, as on the web, and
+ * [namePaint] keeps the paint they had.
+ */
+private fun showLayers(style: Style, catalog: LayerCatalog, state: MapLayerState, namePaint: MutableMap<String, Array<PropertyValue<*>>>) {
+    for ((id, visible) in catalog.visibility(state)) {
+        style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
+    }
+    val satellite = state.type == LayerCatalog.SATELLITE
+    if (!satellite && namePaint.isEmpty()) return
+    for (id in catalog.names) {
+        val layer = style.getLayerAs<SymbolLayer>(id) ?: continue
+        val original = namePaint.getOrPut(id) { layer.namePaint() }
+        if (satellite) {
+            layer.setProperties(
+                PropertyFactory.textColor("#FFFFFF"), PropertyFactory.textHaloColor("rgba(0, 0, 0, 0.8)"), PropertyFactory.textHaloWidth(1.4f),
+            )
+        } else {
+            layer.setProperties(*original)
+        }
+    }
+}
+
+private fun SymbolLayer.namePaint(): Array<PropertyValue<*>> {
+    val color = textColor
+    val halo = textHaloColor
+    val width = textHaloWidth
+    return arrayOf(
+        if (color.isExpression) PropertyFactory.textColor(color.expression) else PropertyFactory.textColor(color.value ?: "#000000"),
+        if (halo.isExpression) PropertyFactory.textHaloColor(halo.expression) else PropertyFactory.textHaloColor(halo.value ?: "rgba(0, 0, 0, 0)"),
+        if (width.isExpression) PropertyFactory.textHaloWidth(width.expression) else PropertyFactory.textHaloWidth(width.value ?: 0f),
+    )
+}
+
 private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is SymbolLayer }?.id
 
 private fun addWaylineLayers(context: Context, style: Style) {
@@ -506,6 +625,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
     style.addImage(PARKING_HATCH_IMAGE, parkingHatchBitmap(context, dark))
     style.addImage(RESTROOM_IMAGE, restroomBitmap(context, dark))
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
+    style.addSource(GeoJsonSource(SAVED_SOURCE))
     style.addSource(GeoJsonSource(RESULTS_SOURCE))
     style.addSource(GeoJsonSource(PIN_SOURCE))
     val selected = Expression.eq(Expression.get("selected"), Expression.literal(true))
@@ -527,6 +647,16 @@ private fun addWaylineLayers(context: Context, style: Style) {
     // Routes draw under the labels, so street names stay readable.
     val below = firstLabelLayer(style)
     for (layer in routeLayers) if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+    // Saved places show in their list's colour from the zoom where other place pins start, as on the web map, and
+    // below search results.
+    style.addLayer(
+        CircleLayer(SAVED_LAYER, SAVED_SOURCE).withProperties(
+            PropertyFactory.circleRadius(7f),
+            PropertyFactory.circleColor(Expression.get("color")),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeWidth(2f),
+        ).apply { minZoom = SavedListRules.PIN_MIN_ZOOM.toFloat() },
+    )
     // Search result pins draw above routes and below the selected place pin.
     style.addLayer(
         CircleLayer(RESULTS_LAYER, RESULTS_SOURCE).withProperties(
@@ -549,7 +679,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
 
 /**
  * Bus stops show as icons alone, as on the web map where their names are off unless turned on in the Layers menu.
- * The app has no such menu yet, so here they simply stay off.
+ * The app's layers sheet has no choice for them, so here they simply stay off.
  */
 private fun hideStopNames(style: Style) {
     val layer = style.getLayerAs<SymbolLayer>("pois") ?: return
