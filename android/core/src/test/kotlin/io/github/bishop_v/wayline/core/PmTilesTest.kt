@@ -194,6 +194,140 @@ class PmTilesTest {
         }
     }
 
+    @Test
+    fun extractsAcrossAntimeridian() = runBlocking {
+        val fijiBounds = Bounds(west = 179.5, south = -18.5, east = -179.5, north = -16.5)
+        val westTileId = tileIdForCenter(10, LonLat(179.7, -17.5))
+        val eastTileId = tileIdForCenter(10, LonLat(-179.7, -17.5))
+        val awayTileId = tileIdForCenter(10, LonLat(0.0, 0.0))
+
+        val westTile = PmTiles.compress(
+            MvtPlaceExtractor.encodeSinglePointTile("pois", "West Pier", "cafe", 2048, 2048, featureId = 1),
+            PMTILES_COMPRESSION_GZIP,
+        )
+        val eastTile = PmTiles.compress(
+            MvtPlaceExtractor.encodeSinglePointTile("pois", "East Wharf", "cafe", 2048, 2048, featureId = 2),
+            PMTILES_COMPRESSION_GZIP,
+        )
+        val awayTile = PmTiles.compress(
+            MvtPlaceExtractor.encodeSinglePointTile("pois", "Null Island", "park", 2048, 2048, featureId = 3),
+            PMTILES_COMPRESSION_GZIP,
+        )
+        val archive = buildSyntheticArchive(
+            sortedMapOf(westTileId to westTile, eastTileId to eastTile, awayTileId to awayTile),
+            Bounds(-180.0, -85.0, 180.0, 85.0),
+            0,
+            10,
+        )
+
+        MockWebServer().use { server ->
+            server.dispatcher = rangeDispatcher(archive)
+            val client = PmTilesClient(OkHttpClient(), "Wayline-Test")
+            val url = server.url("/maps/world.pmtiles").toString()
+            val outDir = Files.createTempDirectory("pmtiles-antimeridian").toFile()
+            try {
+                val extractFile = File(outDir, "fiji.pmtiles")
+                val result = client.downloadExtract(url, fijiBounds, extractFile, maxZoom = 12)
+                assertEquals(2, result.tileCount)
+                val places = MvtPlaceExtractor.extractFromArchive(extractFile, fijiBounds)
+                assertEquals(listOf("East Wharf", "West Pier"), places.map { it.name })
+            } finally {
+                outDir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun resumesInterruptedDownloadFromLastCompletedBatch() = runBlocking {
+        val area = Bounds(west = 2.25, south = 48.80, east = 2.45, north = 48.90)
+        val idA = tileIdForCenter(10, area.center)
+        val idB = tileIdForCenter(12, area.center)
+        // Put a >64 KB spacer tile between idA and idB so coalesce creates two separate batches.
+        val spacerId = minOf(idA, idB) + 1L
+        val orderedIds = listOf(minOf(idA, idB), spacerId, maxOf(idA, idB))
+        assertTrue(orderedIds[0] < orderedIds[1] && orderedIds[1] < orderedIds[2])
+
+        val tileA = PmTiles.compress(
+            MvtPlaceExtractor.encodeSinglePointTile("pois", "Alpha Cafe", "cafe", 2048, 2048, featureId = 1),
+            PMTILES_COMPRESSION_GZIP,
+        )
+        val spacerTile = ByteArray(70_000) { 0x42 }
+        val tileB = PmTiles.compress(
+            MvtPlaceExtractor.encodeSinglePointTile("pois", "Beta Bistro", "restaurant", 2048, 2048, featureId = 2),
+            PMTILES_COMPRESSION_GZIP,
+        )
+        val archive = buildSyntheticArchive(
+            linkedMapOf(orderedIds[0] to tileA, orderedIds[1] to spacerTile, orderedIds[2] to tileB),
+            Bounds(-180.0, -85.0, 180.0, 85.0),
+            0,
+            12,
+        )
+
+        MockWebServer().use { server ->
+            val recordedRanges = mutableListOf<String>()
+            var failOnSecondBatch = true
+            val baseDispatcher = rangeDispatcher(archive)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val range = request.getHeader("Range") ?: ""
+                    recordedRanges += range
+                    val start = Regex("bytes=(\\d+)-").find(range)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    if (failOnSecondBatch && start >= 70_000L) {
+                        return MockResponse().setResponseCode(500).setBody("interrupted")
+                    }
+                    return baseDispatcher.dispatch(request)
+                }
+            }
+
+            val client = PmTilesClient(OkHttpClient(), "Wayline-Test")
+            val url = server.url("/maps/world.pmtiles").toString()
+            val outDir = Files.createTempDirectory("pmtiles-resume").toFile()
+            try {
+                val outFile = File(outDir, "area.pmtiles")
+                val partFile = File(outDir, "pending.tiles.part")
+                val stateFile = File(outDir, "pending.resume.json")
+
+                assertFailsWith<WaylineException> {
+                    client.downloadExtract(url, area, outFile, maxZoom = 12, partFile = partFile, resumeStateFile = stateFile)
+                }
+                assertTrue(partFile.exists(), "Partial tile file should persist after interruption")
+                assertTrue(stateFile.exists(), "Resume state should persist after interruption")
+                val firstBatchRange = recordedRanges.first {
+                    val start = Regex("bytes=(\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    start in (PMTILES_HEADER_SIZE.toLong() + 1L) until 70_000L && !it.startsWith("bytes=${PMTILES_HEADER_SIZE}-")
+                }
+
+                // Resume with the server healthy again.
+                failOnSecondBatch = false
+                recordedRanges.clear()
+                val result = client.downloadExtract(url, area, outFile, maxZoom = 12, partFile = partFile, resumeStateFile = stateFile)
+                assertEquals(2, result.tileCount)
+                assertTrue(firstBatchRange !in recordedRanges, "Batch 1 should not be re-requested on resume")
+                assertTrue(!partFile.exists() && !stateFile.exists(), "Resume files should be cleaned up on completion")
+                val places = MvtPlaceExtractor.extractFromArchive(outFile, area)
+                assertEquals(listOf("Alpha Cafe", "Beta Bistro"), places.map { it.name })
+            } finally {
+                outDir.deleteRecursively()
+            }
+        }
+    }
+
+    private fun rangeDispatcher(sourceArchiveBytes: ByteArray): Dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val range = request.getHeader("Range") ?: ""
+            val match = Regex("bytes=(\\d+)-(\\d+)").matchEntire(range)
+                ?: return MockResponse().setResponseCode(200).setBody(Buffer().write(sourceArchiveBytes))
+            val start = match.groupValues[1].toInt()
+            val end = minOf(sourceArchiveBytes.size - 1, match.groupValues[2].toInt())
+            if (start >= sourceArchiveBytes.size) return MockResponse().setResponseCode(416)
+            val slice = sourceArchiveBytes.copyOfRange(start, end + 1)
+            return MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Range", "bytes $start-$end/${sourceArchiveBytes.size}")
+                .setBody(Buffer().write(slice))
+        }
+    }
+
     private fun tileIdForCenter(z: Int, center: LonLat): Long {
         val (xs, ys) = PmTiles.tileRangeForBounds(z, Bounds(center.lon, center.lat, center.lon, center.lat))
         return PmTiles.zxyToTileId(z, xs.first, ys.first)
