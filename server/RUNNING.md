@@ -147,26 +147,43 @@ Nix installs the program, the web app and `/etc/wayline/wayline.toml`, so a new 
 
 To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 
-### Following new versions by itself
+### Updating a server by itself, from the machine that deploys it
 
-A server can update itself from its Wayline flake input. It is off unless you turn it on. Name a branch in the flake's input, such as `inputs.wayline.url = "github:Bishop-V/Wayline/unstable";` (or `/stable`), add these lines to `configuration.nix`, and switch once by hand:
+A machine that holds the server's NixOS configuration and switches it over SSH can keep it up to date. It is off unless you turn it on, and it doesn't run Wayline itself. Name a branch in the flake's input, `inputs.wayline.url = "github:Bishop-V/Wayline/unstable";` (or `/stable`), commit, and on the deploying machine import `wayline.nixosModules.default` and add:
 
 ```nix
-services.wayline.follow.enable = true;
-services.wayline.follow.flake = "/etc/nixos"; # the folder of the system's flake on this server
+services.wayline.follow = {
+  enable = true;
+  flake = "/home/ops/config"; # the server's system flake on this machine, a git repository
+  configuration = "maps"; # its name under nixosConfigurations
+  input = "wayline"; # the Wayline input's name, if it isn't this
+  host = "root@maps.example.org"; # where ssh reaches the server
+  user = "ops"; # who owns that folder and has the SSH key
+};
 ```
 
-Every hour (`follow.dates`), the `wayline-follow` service updates the `wayline` input (`follow.input`), builds, copies the accounts database, switches, runs `wayline data sync` when the server already has a data release, and asks `/readyz`. The program and the web app go live with the newest commit of the branch, with no version number needed. Keep `package` and `webApp` coming from that input, as above.
+Switch the deploying machine once. Then, every hour (`dates`), the `wayline-follow` service there asks what the newest commit of the branch is and stops if the server already has it. If not, it builds the server's system from the **last commit** of the flake with the Wayline input overridden, copies it to the server and starts `wayline-apply` there. That runs on the server as its own unit, so it finishes even if the connection drops or the deploying machine goes to sleep. It copies the accounts database, switches, runs `wayline data sync` when there is a data release, and asks `/readyz`. Only a version that passes becomes the system the server boots. A run missed while the deploying machine was off happens when it is back.
 
-If the sync fails or `/readyz` doesn't answer within `follow.readySeconds` (five minutes), it puts back the old system and `flake.lock`, points the data back at the release from before, and doesn't try that build again until a newer one arrives. To try it again, delete `/var/lib/wayline-follow/failed`. `systemctl --failed` lists the service after a failed run, and `journalctl -u wayline-follow` says what happened, ending in a line with `FAILED`.
+**Access it needs.** `user` must reach `host` with `ssh` with nobody typing anything: a key without a passphrase (name it in `~/.ssh/config`), and the server's host key already in `known_hosts`. The account on the server has to be `root`: it copies unsigned system builds into the store and activates them, which amounts to full control of the server however it is set up, so a `sudo` rule would not narrow it. NixOS already allows root to log in with a key and never with a password, so no server setting needs loosening. Use a key for this alone and limit where it works from:
+
+```nix
+users.users.root.openssh.authorizedKeys.keys = [
+  ''restrict,from="203.0.113.7" ssh-ed25519 AAAA... wayline-follow''
+];
+```
+
+The deploying user needs no special rights on its own machine.
+
+**When it fails** the server goes back to the system from before, with the data release from before, and doesn't try that build again until a newer one arrives (to retry, delete `/var/lib/wayline-follow/failed` on the server). On the deploying machine `systemctl --failed` lists `wayline-follow`; `journalctl -u wayline-follow` there and `journalctl -u wayline-follow-apply` on the server say what happened.
 
 What to know before turning it on:
 
-- **The system's flake must be on the server**, and the update rewrites its `flake.lock`. A server with no copy of its configuration, switched from another machine, can't use this: run `nix flake update wayline` and `nixos-rebuild switch --target-host` on that machine, on a timer of its own if you like. If the flake is a git repository that root doesn't own, add it to root's `safe.directory`.
-- **A switch applies everything in that flake**, so don't leave unfinished edits in it.
-- **Nothing reads the Upgrade steps for you.** A version that needs a settings change fails and is rolled back until you make the change.
-- **A rollback can't undo everything.** The accounts database upgrades itself when a new version first starts. If it did, the rollback restores the copy from just before the switch (`/var/lib/wayline-follow/accounts.db.before`), and changes made since are lost. Keep `data.keep_releases` at 2 or more, or there is no earlier data to go back to.
+- **Commit what you switch by hand.** A run builds the last commit, so it replaces anything on the server that was switched from uncommitted edits. It also applies every committed change, not only Wayline's.
+- **Your `flake.lock` stays old.** A switch by hand with it takes the server back a version. An accounts database that a newer version upgraded then stops the older server from starting. Run `nix flake update wayline` before switching by hand. The next run brings the newest version again either way.
+- **Nothing reads the Upgrade steps for you.** A version that needs a settings change fails and is rolled back until you commit the change.
+- **A rollback can't undo everything.** The accounts database upgrades itself when a new version first starts. If it did, the rollback restores the copy from just before the switch (`/var/lib/wayline-follow/accounts.db.before` on the server), and changes made since are lost. Keep `data.keep_releases` at 2 or more, or there is no earlier data to go back to.
 - **A new version can serve old data for a while.** The sync runs after the switch and can take hours when a stage changed.
+- **The deploying machine builds the server's system**, so it must be able to build for the server's architecture.
 
 ## Updating
 
