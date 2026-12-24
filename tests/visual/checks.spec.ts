@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { cafe, openCafe, openTown } from './town';
+import { cafe, openCafe, openTown, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
@@ -229,21 +229,66 @@ test('the lists in the Saved panel have their icon beside the name, not lower or
 
 test('the account menu opens on screen', async ({ page }) => {
   await openTown(page);
-  const username = 'checker' + Math.random().toString(36).slice(2, 8);
-  const created = await page.request.post('api/account/register', {
-    data: { username, password: 'a long enough password' },
-  });
-  expect(created.ok()).toBe(true);
-  await page.reload();
-  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await signUp(page);
   const button = page.locator('#account-button');
-  await expect(button).toHaveAccessibleName(`Account: ${username}`);
   await button.click();
   const menu = page.locator('#account');
   await onScreen(page, menu);
-  await expect(menu.getByRole('button', { name: 'Manage your account' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Account settings' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+});
+
+test('account settings are a page with sections, and Back leaves them one step at a time', async ({ page }, testInfo) => {
+  await openTown(page);
+  await signUp(page);
+  await expect(page).toHaveURL(/#map=/);
+  const map = page.url();
+  const phone = page.viewportSize()!.width <= 600;
+  await page.locator('#account-button').click();
+  const dialog = page.locator('#account');
+  await dialog.getByRole('button', { name: 'Account settings' }).click();
+  await expect(page).toHaveURL(/#account$/);
+  const sections = dialog.getByRole('navigation', { name: 'Account settings' });
+  await expect(sections.getByRole('link')).toHaveText(['Profile', 'Connected accounts', 'Sign-in and security']);
+  // A phone shows the list first; a wide screen has room for the first section beside it.
+  const heading = (name: string) => dialog.getByRole('heading', { name, level: 3 });
+  await expect(heading('Profile')).toBeVisible({ visible: !phone });
+  await sections.getByRole('link', { name: 'Connected accounts' }).click();
+  await expect(page).toHaveURL(/#account=connections$/);
+  await expect(heading('Connected accounts')).toBeVisible();
+  await expect(sections).toBeVisible({ visible: !phone });
+  await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await expect(dialog.getByRole('button', { name: 'Use a Mangrove key file' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('connected-accounts.png') });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#account$/);
+  await expect(sections).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(map);
+
+  // Closed from inside, the settings take their steps out of the history with them.
+  await page.goForward();
+  await expect(sections).toBeVisible();
+  await sections.getByRole('link', { name: 'Sign-in and security' }).click();
+  await expect(heading('Sign-in and security')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(map);
+
+  // Each section opens from its address alone, and the page's own Back button leads out of it.
+  await page.goto('./#account=security');
+  await page.reload();
+  await expect(heading('Sign-in and security')).toBeVisible();
+  if (phone) {
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await expect(sections).toBeVisible();
+  }
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).not.toHaveURL(/account/);
 });
 
 test('the copy message shows in full', async ({ page }) => {

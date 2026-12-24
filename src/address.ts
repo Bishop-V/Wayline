@@ -7,6 +7,7 @@
  *   #dir&map=…                                                                directions still being filled in
  *   #list=saved&map=…                                                         the Saved or Recents list
  *   #map=12.00/48.85660/2.35220                                               just the map
+ *   #account=connections                                                      a section of the account settings
  *
  * Each part keeps the shape the share links already use, so an address copied from the bar works as a share link
  * and older share links still open. This module has no runtime imports, so its tests run without a bundler.
@@ -99,6 +100,23 @@ export function parseAddress(hash: string): { panel: AddressPanel; camera?: Addr
   else if (query) panel = { kind: 'search', query };
   else if (list === 'saved' || list === 'recents') panel = { kind: 'list', list };
   return { panel, ...(camera ? { camera } : {}) };
+}
+
+/** The sections of the account settings, in the order they show. */
+export const accountSections = ['profile', 'connections', 'security'] as const;
+export type AccountSection = typeof accountSections[number];
+
+/** The hash (with its `#`) for a section of the account settings, or for the settings as a whole. */
+export function accountAddress(section?: AccountSection) {
+  return section ? `#account=${section}` : '#account';
+}
+
+/** Reads which part of the account settings an address opens, if it opens them. An unknown section opens the settings. */
+export function parseAccountAddress(hash: string): { section?: AccountSection } | undefined {
+  const params = new URLSearchParams(hash.replace(/^#/, ''));
+  if (!params.has('account')) return undefined;
+  const section = accountSections.find((known) => known === params.get('account'));
+  return section ? { section } : {};
 }
 
 /**

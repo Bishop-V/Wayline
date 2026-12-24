@@ -38,7 +38,7 @@ import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
 import type { DriveAvoidOption } from './drive-options';
-import { addressHash, panelKey, parseAddress } from './address';
+import { addressHash, panelKey, parseAccountAddress, parseAddress } from './address';
 import type { AddressPanel } from './address';
 import { parseRouteLink, routeLinkHash } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
@@ -1808,9 +1808,10 @@ function currentPanel(): AddressPanel {
 
 const safeDecode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 const editorInAddress = () => new URLSearchParams(location.hash.slice(1)).has('edit');
+const accountInAddress = () => parseAccountAddress(location.hash) !== undefined;
 
 function syncAddress() {
-  if (!mapView || addressRestores || editorInAddress()) return;
+  if (!mapView || addressRestores || editorInAddress() || accountInAddress()) return;
   // Wait for a place, search or directions that is still loading, so the address never shows the gap before it.
   if (finishPlaceLoading || searchLoads.size) {
     scheduleAddressSync();
@@ -1868,6 +1869,9 @@ async function restoreAddress() {
     openEditorFromAddress();
     return;
   }
+  if (accountInAddress()) return;
+  // Back from the account settings, the map is still where it was.
+  if (mapView && safeDecode(location.hash) === safeDecode('#' + addressHash(currentPanel(), mapView.browseViewport()))) return;
   const { panel, camera } = parseAddress(location.hash);
   addressSettling = true;
   addressRestores++;
@@ -2726,7 +2730,7 @@ mapMenu.addEventListener('close', () => {
 const accountDialog = byId<HTMLDialogElement>('account');
 const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
 const accountButton = byId<HTMLButtonElement>('account-button');
-const openAccount = setupAccount(accountDialog, accountButton);
+const { toggle: openAccount, followAddress: followAccountAddress } = setupAccount(accountDialog, accountButton);
 onAccountChange((account) => {
   if (account?.id !== reviewAccount?.id) forgetReviewKeys();
   reviewAccount = account;
@@ -2744,6 +2748,9 @@ accountButton.addEventListener('click', () => openAccount());
 for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
 // Closing the account panel without signing in drops the review that sent them there.
 accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterSignIn = undefined; });
+accountDialog.addEventListener('close', scheduleAddressSync);
+// Apart from the map's own part of the address, so the settings open even while the map is still loading.
+window.addEventListener('popstate', followAccountAddress);
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
 });
