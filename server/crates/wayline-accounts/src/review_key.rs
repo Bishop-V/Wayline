@@ -26,6 +26,55 @@ const SPKI_PREFIX: [u8; 26] = [
     0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
 ];
 
+/// The multicodec prefix of a P-256 public key.
+const P256_CODEC: [u8; 2] = [0x80, 0x24];
+const BASE58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/// A P-256 point, given as its two coordinates, as a Multikey: `z`, then base58 of the codec
+/// and the compressed point. DID documents list keys this way.
+pub(crate) fn multikey_of_point(x: &[u8], y: &[u8]) -> Option<String> {
+    if x.len() != 32 || y.len() != 32 {
+        return None;
+    }
+    let mut bytes = P256_CODEC.to_vec();
+    bytes.push(2 + (y[31] & 1));
+    bytes.extend_from_slice(x);
+    // Base-58 digits, smallest first. The codec's first byte isn't zero, so none lead.
+    let mut digits: Vec<u8> = Vec::new();
+    for byte in bytes {
+        let mut carry = u32::from(byte);
+        for digit in &mut digits {
+            carry += u32::from(*digit) << 8;
+            *digit = (carry % 58) as u8;
+            carry /= 58;
+        }
+        while carry > 0 {
+            digits.push((carry % 58) as u8);
+            carry /= 58;
+        }
+    }
+    let mut text = String::from("z");
+    text.extend(
+        digits
+            .iter()
+            .rev()
+            .map(|&digit| char::from(BASE58[usize::from(digit)])),
+    );
+    Some(text)
+}
+
+/// The Multikey of a public key as Mangrove names a reviewer, or `None` for anything else.
+pub(crate) fn multikey(public_key: &str) -> Option<String> {
+    let body = public_key
+        .strip_prefix("-----BEGIN PUBLIC KEY-----")?
+        .strip_suffix("-----END PUBLIC KEY-----")?;
+    let body: String = body.split_ascii_whitespace().collect();
+    let der = STANDARD.decode(body).ok()?;
+    let point = der.strip_prefix(&SPKI_PREFIX)?.strip_prefix(&[0x04])?;
+    let (x, y) = point.split_at_checked(32)?;
+    multikey_of_point(x, y)
+}
+
 /// A checked review key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReviewKey {
@@ -104,6 +153,26 @@ pub(crate) fn check(key: &Value) -> Result<ReviewKey, KeyError> {
 mod tests {
     use super::*;
     use ring::signature::KeyPair as _;
+
+    #[test]
+    fn a_public_key_reads_as_the_multikey_mangrove_lists() {
+        // The P-256 example of the did:key specification, as Mangrove's library tests it.
+        let part = |text: &str| URL_SAFE_NO_PAD.decode(text).expect("base64");
+        let x = part("igrFmi0whuihKnj9R3Om1SoMph72wUGeFaBbzG2vzns");
+        let y = part("efsX5b10x8yjyrj4ny3pGfLcY7Xby1KzgqOdqnsrJIM");
+        let listed = "zDnaerx9CtbPJ1q36T5Ln5wYt3MQYeGRG5ehnPAmxcf5mDZpv";
+        assert_eq!(multikey_of_point(&x, &y).as_deref(), Some(listed));
+        let mut der = SPKI_PREFIX.to_vec();
+        der.push(0x04);
+        der.extend(x);
+        der.extend(y);
+        let pem = format!(
+            "-----BEGIN PUBLIC KEY-----{}-----END PUBLIC KEY-----",
+            STANDARD.encode(der)
+        );
+        assert_eq!(multikey(&pem).as_deref(), Some(listed));
+        assert_eq!(multikey("someone else"), None);
+    }
 
     /// A key pair made the way a browser makes one, as a JWK.
     fn new_key() -> Value {

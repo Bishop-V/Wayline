@@ -7,6 +7,7 @@
 
 mod attempts;
 mod config;
+mod mangrove;
 mod osm;
 mod password;
 mod picture;
@@ -24,6 +25,7 @@ use axum::Router;
 use wayline_kit::{Module, Readiness, Shared};
 
 pub use config::Config;
+pub use mangrove::MangroveIdentities;
 use osm::HttpOsmServer;
 pub use osm::{BrowserOnly, CodeExchange, OsmFailure, OsmServer, OsmUser};
 pub use service::{AccountView, OsmView, Refusal, Service};
@@ -57,7 +59,16 @@ impl Module for Accounts {
             config.osm_website.clone(),
             config.osm_api.clone(),
         );
-        let service = Service::new(store, osm, config).await?;
+        let identities = (!config.mangrove_url.is_empty())
+            .then(|| {
+                let upstream = shared.upstream("mangrove-identity", &config.http)?;
+                anyhow::Ok(MangroveIdentities::new(upstream, &config.mangrove_url))
+            })
+            .transpose()?;
+        let mut service = Service::new(store, osm, config).await?;
+        if let Some(identities) = identities {
+            service = service.with_identities(identities);
+        }
         Ok(Self {
             service: Arc::new(service),
         })

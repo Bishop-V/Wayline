@@ -23,7 +23,10 @@ pub struct Config {
     /// Sends the session cookie only over HTTPS. Browsers keep such cookies on
     /// `http://localhost` too, so turn this off only for a plain-HTTP address.
     pub secure_cookies: bool,
-    /// Limits for calls to OpenStreetMap.
+    /// The Mangrove API, asked which reviewers are linked to an account's review key. Empty
+    /// asks nothing, so only reviews signed with the account's own key count as its own.
+    pub mangrove_url: String,
+    /// Limits for calls to OpenStreetMap and to Mangrove, each on its own.
     pub http: UpstreamSettings,
 }
 
@@ -36,6 +39,7 @@ impl Default for Config {
             osm_client_id: String::new(),
             cookie_path: String::from("/"),
             secure_cookies: true,
+            mangrove_url: String::from("https://api.mangrove.reviews"),
             http: UpstreamSettings::default(),
         }
     }
@@ -60,6 +64,14 @@ impl Validate for Config {
             if !(value.starts_with("https://") || value.starts_with("http://")) {
                 return Err(format!("{name} must start with https:// or http://"));
             }
+        }
+        if !(self.mangrove_url.is_empty()
+            || self.mangrove_url.starts_with("https://")
+            || self.mangrove_url.starts_with("http://"))
+        {
+            return Err(String::from(
+                "mangrove_url must be empty or start with https:// or http://",
+            ));
         }
         if self.osm_client_id.chars().any(char::is_whitespace) {
             return Err(String::from("osm_client_id can't contain spaces"));

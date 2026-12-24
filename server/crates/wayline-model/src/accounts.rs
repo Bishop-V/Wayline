@@ -154,7 +154,7 @@ pub struct ReviewerPicturesRequest {
 }
 
 /// A reviewer whose reviews show a picture: a Wayline account on this server, writing with its
-/// current review key.
+/// current review key or with a key linked to the same Mangrove identity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ReviewerPicture {
     /// The reviewer's public key.
@@ -169,6 +169,10 @@ pub struct ReviewerPicture {
 pub struct ReviewerPictures {
     /// The reviewers that do; the others show none.
     pub pictures: Vec<ReviewerPicture>,
+    /// Those of the reviewers asked about that are the signed-in account by way of a Mangrove
+    /// identity linked to its current review key. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
 }
 
 impl fmt::Debug for Account {
