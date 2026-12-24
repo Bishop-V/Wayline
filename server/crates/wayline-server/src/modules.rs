@@ -229,6 +229,9 @@ pub async fn build_modules(
     if let (Some(live), Some(transit)) = (live, transit) {
         live.connect_boards(transit);
     }
+    modules
+        .add::<wayline_packs::Packs>(settings, shared)
+        .await?;
     // cargo xtask new-module adds one line per module above this line.
     settings.refuse_unknown_modules()?;
     Ok(modules)

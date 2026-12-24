@@ -153,6 +153,15 @@ pub(crate) fn route_body(
     Ok(body)
 }
 
+/// Asks for the speed limit along a driving route too, which guidance shows. Lanes come with the
+/// banner instructions.
+pub(crate) fn add_speed_limits(request: &RouteRequest, body: &mut Value) {
+    if matches!(request.mode, StreetMode::Drive) {
+        body["filters"] =
+            json!({ "action": "include", "attributes": ["shape_attributes.speed_limit"] });
+    }
+}
+
 fn costing_options(request: &RouteRequest) -> Result<Value, ApiProblem> {
     let mut options = Map::new();
     let preference = request.preference.unwrap_or(RoutePreference::Fastest);

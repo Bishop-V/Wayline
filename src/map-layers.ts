@@ -23,6 +23,7 @@ const panoramax = (contribute as { panoramax?: { api?: string; viewer?: string }
 const panoramaxApi = panoramax?.api ? (panoramax.api.endsWith('/') ? panoramax.api : panoramax.api + '/') : undefined;
 /** Panoramax's vector tiles of where its street-level pictures were taken (shown as the Street photos layer). */
 export const streetPhotoTiles = panoramaxApi && panoramaxApi + 'api/map/{z}/{x}/{y}.mvt';
+export const streetPhotoViewer = panoramax?.viewer;
 export function streetPhotoLink(id: string) {
   if (!panoramax?.viewer || !/^[\w-]{8,64}$/.test(id)) return;
   const viewer = new URL(panoramax.viewer);

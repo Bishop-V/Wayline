@@ -1,0 +1,1062 @@
+{
+ "code": "Ok",
+ "routes": [
+  {
+   "voiceLocale": "en-US",
+   "weight_name": "auto",
+   "weight": 202.207,
+   "duration": 216.82,
+   "distance": 2500.032,
+   "legs": [
+    {
+     "via_waypoints": [],
+     "annotation": {
+      "maxspeed": [
+       {
+        "speed": 50,
+        "unit": "km/h"
+       },
+       {
+        "speed": 50,
+        "unit": "km/h"
+       },
+       {
+        "speed": 30,
+        "unit": "km/h"
+       },
+       {
+        "speed": 48,
+        "unit": "km/h"
+       },
+       {
+        "unknown": true
+       }
+      ]
+     },
+     "admins": [
+      {}
+     ],
+     "weight": 202.207,
+     "duration": 216.82,
+     "steps": [
+      {
+       "voiceInstructions": [
+        {
+         "ssmlAnnouncement": "<speak>Drive east on Main Street.</speak>",
+         "announcement": "Drive east on Main Street.",
+         "distanceAlongGeometry": 900.0
+        },
+        {
+         "ssmlAnnouncement": "<speak>In 500 meters, Turn right onto Mill Lane.</speak>",
+         "announcement": "In 500 meters, Turn right onto Mill Lane.",
+         "distanceAlongGeometry": 486.1
+        },
+        {
+         "ssmlAnnouncement": "<speak>Turn right onto Mill Lane.</speak>",
+         "announcement": "Turn right onto Mill Lane.",
+         "distanceAlongGeometry": 138.9
+        }
+       ],
+       "intersections": [
+        {
+         "bearings": [
+          90
+         ],
+         "entry": [
+          true
+         ],
+         "admin_index": 0,
+         "out": 0,
+         "geometry_index": 0,
+         "location": [
+          0.020898,
+          0.02
+         ]
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "primary": {
+          "type": "turn",
+          "modifier": "right",
+          "text": "Mill Lane",
+          "components": [
+           {
+            "text": "Mill Lane",
+            "type": "text"
+           }
+          ]
+         },
+         "distanceAlongGeometry": 900.0
+        },
+        {
+         "distanceAlongGeometry": 400.0,
+         "primary": {
+          "type": "turn",
+          "modifier": "right",
+          "text": "Mill Lane",
+          "components": [
+           {
+            "text": "Mill Lane",
+            "type": "text"
+           }
+          ]
+         },
+         "sub": {
+          "text": "",
+          "components": [
+           {
+            "active": false,
+            "text": "",
+            "directions": [
+             "left"
+            ],
+            "type": "lane"
+           },
+           {
+            "active": false,
+            "text": "",
+            "directions": [
+             "straight"
+            ],
+            "type": "lane"
+           },
+           {
+            "active": false,
+            "text": "",
+            "directions": [
+             "straight"
+            ],
+            "type": "lane"
+           },
+           {
+            "active_direction": "right",
+            "active": true,
+            "text": "",
+            "directions": [
+             "straight",
+             "right"
+            ],
+            "type": "lane"
+           }
+          ]
+         }
+        }
+       ],
+       "speedLimitUnit": "km/h",
+       "maneuver": {
+        "instruction": "Drive east on Main Street.",
+        "type": "depart",
+        "bearing_after": 90,
+        "bearing_before": 0,
+        "location": [
+         0.020898,
+         0.02
+        ]
+       },
+       "speedLimitSign": "vienna",
+       "name": "Main Street",
+       "duration": 64.8,
+       "distance": 900.0,
+       "driving_side": "left",
+       "weight": 55.08,
+       "mode": "driving",
+       "geometry": "_af@cyg@?s_F?uwG"
+      },
+      {
+       "voiceInstructions": [
+        {
+         "ssmlAnnouncement": "<speak>Continue for 600 meters.</speak>",
+         "announcement": "Continue for 600 meters.",
+         "distanceAlongGeometry": 590.0
+        },
+        {
+         "ssmlAnnouncement": "<speak>In 300 meters, Turn left onto Harbour Road.</speak>",
+         "announcement": "In 300 meters, Turn left onto Harbour Road.",
+         "distanceAlongGeometry": 264.5
+        },
+        {
+         "ssmlAnnouncement": "<speak>Turn left onto Harbour Road.</speak>",
+         "announcement": "Turn left onto Harbour Road.",
+         "distanceAlongGeometry": 75.6
+        }
+       ],
+       "intersections": [
+        {
+         "bearings": [
+          0,
+          90,
+          180,
+          270
+         ],
+         "entry": [
+          true,
+          true,
+          true,
+          false
+         ],
+         "in": 3,
+         "turn_weight": 17.5,
+         "lanes": [
+          {
+           "indications": [
+            "left"
+           ],
+           "valid": false,
+           "active": false
+          },
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid": false,
+           "active": false
+          },
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid": false,
+           "active": false
+          },
+          {
+           "indications": [
+            "straight",
+            "right"
+           ],
+           "valid_indication": "right",
+           "valid": true,
+           "active": true
+          }
+         ],
+         "turn_duration": 7.395,
+         "admin_index": 0,
+         "out": 2,
+         "geometry_index": 2,
+         "location": [
+          0.028983,
+          0.02
+         ]
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "primary": {
+          "type": "turn",
+          "modifier": "left",
+          "text": "Harbour Road",
+          "components": [
+           {
+            "text": "Harbour Road",
+            "type": "text"
+           }
+          ]
+         },
+         "distanceAlongGeometry": 600.0
+        },
+        {
+         "distanceAlongGeometry": 400.0,
+         "primary": {
+          "type": "turn",
+          "modifier": "left",
+          "text": "Harbour Road",
+          "components": [
+           {
+            "text": "Harbour Road",
+            "type": "text"
+           }
+          ]
+         },
+         "sub": {
+          "text": "",
+          "components": [
+           {
+            "active_direction": "left",
+            "active": true,
+            "text": "",
+            "directions": [
+             "left"
+            ],
+            "type": "lane"
+           },
+           {
+            "active_direction": "left",
+            "active": true,
+            "text": "",
+            "directions": [
+             "left"
+            ],
+            "type": "lane"
+           },
+           {
+            "active": false,
+            "text": "",
+            "directions": [
+             "straight"
+            ],
+            "type": "lane"
+           }
+          ]
+         }
+        }
+       ],
+       "speedLimitUnit": "km/h",
+       "maneuver": {
+        "modifier": "right",
+        "instruction": "Turn right onto Mill Lane.",
+        "type": "turn",
+        "bearing_after": 180,
+        "bearing_before": 90,
+        "location": [
+         0.028983,
+         0.02
+        ]
+       },
+       "speedLimitSign": "vienna",
+       "name": "Mill Lane",
+       "duration": 79.395,
+       "distance": 600.0,
+       "driving_side": "left",
+       "weight": 78.7,
+       "mode": "driving",
+       "geometry": "_af@mrw@zoI?"
+      },
+      {
+       "voiceInstructions": [
+        {
+         "ssmlAnnouncement": "<speak>Continue for 1 kilometer.</speak>",
+         "announcement": "Continue for 1 kilometer.",
+         "distanceAlongGeometry": 990.0
+        },
+        {
+         "ssmlAnnouncement": "<speak>In 500 meters, You will arrive at your destination.</speak>",
+         "announcement": "In 500 meters, You will arrive at your destination.",
+         "distanceAlongGeometry": 517.7
+        },
+        {
+         "ssmlAnnouncement": "<speak>You have arrived at your destination.</speak>",
+         "announcement": "You have arrived at your destination.",
+         "distanceAlongGeometry": 166.5
+        }
+       ],
+       "intersections": [
+        {
+         "entry": [
+          false,
+          true,
+          true,
+          true
+         ],
+         "in": 0,
+         "bearings": [
+          0,
+          90,
+          180,
+          270
+         ],
+         "duration": 54.605,
+         "turn_weight": 8.0,
+         "lanes": [
+          {
+           "indications": [
+            "left"
+           ],
+           "valid_indication": "left",
+           "valid": true,
+           "active": true
+          },
+          {
+           "indications": [
+            "left"
+           ],
+           "valid_indication": "left",
+           "valid": true,
+           "active": true
+          },
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid": false,
+           "active": false
+          }
+         ],
+         "turn_duration": 2.105,
+         "admin_index": 0,
+         "out": 1,
+         "weight": 52.625,
+         "geometry_index": 3,
+         "location": [
+          0.028983,
+          0.01461
+         ]
+        },
+        {
+         "bearings": [
+          90,
+          180,
+          270
+         ],
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "in": 2,
+         "turn_weight": 0.5,
+         "turn_duration": 0.018,
+         "admin_index": 0,
+         "out": 0,
+         "geometry_index": 4,
+         "location": [
+          0.035271,
+          0.01461
+         ]
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "primary": {
+          "type": "arrive",
+          "text": "You have arrived at your destination.",
+          "components": [
+           {
+            "text": "You have arrived at your destination.",
+            "type": "text"
+           }
+          ]
+         },
+         "distanceAlongGeometry": 1000.032
+        }
+       ],
+       "speedLimitUnit": "km/h",
+       "maneuver": {
+        "modifier": "left",
+        "instruction": "Turn left onto Harbour Road.",
+        "type": "turn",
+        "bearing_after": 90,
+        "bearing_before": 180,
+        "location": [
+         0.028983,
+         0.01461
+        ]
+       },
+       "speedLimitSign": "vienna",
+       "name": "Harbour Road",
+       "duration": 72.625,
+       "distance": 1000.032,
+       "driving_side": "left",
+       "weight": 68.427,
+       "mode": "driving",
+       "geometry": "cp[mrw@?_hK?mgD"
+      },
+      {
+       "intersections": [
+        {
+         "bearings": [
+          270
+         ],
+         "entry": [
+          true
+         ],
+         "in": 0,
+         "admin_index": 0,
+         "geometry_index": 5,
+         "location": [
+          0.037966,
+          0.01461
+         ]
+        }
+       ],
+       "voiceInstructions": [],
+       "bannerInstructions": [],
+       "speedLimitUnit": "km/h",
+       "maneuver": {
+        "instruction": "You have arrived at your destination.",
+        "type": "arrive",
+        "bearing_after": 0,
+        "bearing_before": 90,
+        "location": [
+         0.037966,
+         0.01461
+        ]
+       },
+       "speedLimitSign": "vienna",
+       "name": "Harbour Road",
+       "duration": 0.0,
+       "distance": 0.0,
+       "driving_side": "left",
+       "weight": 0.0,
+       "mode": "driving",
+       "geometry": "cp[{ciA??"
+      }
+     ],
+     "distance": 2500.032,
+     "summary": "Main Street, Harbour Road"
+    }
+   ],
+   "geometry": "_af@cyg@?s_F?uwGzoI??_hK?mgD"
+  },
+  {
+   "voiceLocale": "en-US",
+   "weight_name": "auto",
+   "weight": 82.366,
+   "duration": 91.034,
+   "distance": 1836.987,
+   "legs": [
+    {
+     "via_waypoints": [],
+     "annotation": {
+      "maxspeed": [
+       {
+        "speed": 60,
+        "unit": "km/h"
+       },
+       {
+        "speed": 100,
+        "unit": "km/h"
+       },
+       {
+        "speed": 60,
+        "unit": "km/h"
+       },
+       {
+        "speed": 60,
+        "unit": "km/h"
+       }
+      ]
+     },
+     "admins": [
+      {
+       "iso_3166_1_alpha3": "USA",
+       "iso_3166_1": "US"
+      }
+     ],
+     "weight": 82.366,
+     "duration": 91.034,
+     "steps": [
+      {
+       "voiceInstructions": [
+        {
+         "ssmlAnnouncement": "<speak>Drive east on Main Street.</speak>",
+         "announcement": "Drive east on Main Street.",
+         "distanceAlongGeometry": 1200.0
+        },
+        {
+         "ssmlAnnouncement": "<speak>In 1 mile, Take the exit toward Harbour.</speak>",
+         "announcement": "In 1 mile, Take the exit toward Harbour.",
+         "distanceAlongGeometry": 903.3
+        },
+        {
+         "ssmlAnnouncement": "<speak>Take the exit toward Harbour.</speak>",
+         "announcement": "Take the exit toward Harbour.",
+         "distanceAlongGeometry": 277.8
+        }
+       ],
+       "intersections": [
+        {
+         "entry": [
+          true
+         ],
+         "bearings": [
+          90
+         ],
+         "duration": 23.999,
+         "admin_index": 0,
+         "out": 0,
+         "weight": 20.399,
+         "geometry_index": 0,
+         "location": [
+          0.03078,
+          0.02
+         ]
+        },
+        {
+         "bearings": [
+          90,
+          270
+         ],
+         "entry": [
+          true,
+          false
+         ],
+         "classes": [
+          "motorway"
+         ],
+         "in": 1,
+         "turn_weight": 5.0,
+         "admin_index": 0,
+         "out": 0,
+         "geometry_index": 1,
+         "location": [
+          0.034373,
+          0.02
+         ]
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "primary": {
+          "type": "off ramp",
+          "modifier": "slight right",
+          "text": "Harbour",
+          "components": [
+           {
+            "text": "Harbour",
+            "type": "text"
+           }
+          ]
+         },
+         "distanceAlongGeometry": 1199.987
+        },
+        {
+         "distanceAlongGeometry": 400.0,
+         "primary": {
+          "type": "off ramp",
+          "modifier": "slight right",
+          "text": "Harbour",
+          "components": [
+           {
+            "text": "Harbour",
+            "type": "text"
+           }
+          ]
+         },
+         "sub": {
+          "text": "",
+          "components": [
+           {
+            "active": false,
+            "text": "",
+            "directions": [
+             "straight"
+            ],
+            "type": "lane"
+           },
+           {
+            "active": false,
+            "text": "",
+            "directions": [
+             "straight"
+            ],
+            "type": "lane"
+           },
+           {
+            "active_direction": "slight right",
+            "active": true,
+            "text": "",
+            "directions": [
+             "slight right"
+            ],
+            "type": "lane"
+           }
+          ]
+         }
+        }
+       ],
+       "speedLimitUnit": "mph",
+       "maneuver": {
+        "instruction": "Drive east on Main Street.",
+        "type": "depart",
+        "bearing_after": 90,
+        "bearing_before": 0,
+        "location": [
+         0.03078,
+         0.02
+        ]
+       },
+       "speedLimitSign": "mutcd",
+       "name": "Main Street",
+       "duration": 52.799,
+       "distance": 1199.987,
+       "driving_side": "right",
+       "weight": 49.879,
+       "mode": "driving",
+       "geometry": "_af@wb{@?q_F?e`M"
+      },
+      {
+       "voiceInstructions": [
+        {
+         "ssmlAnnouncement": "<speak>In a half mile, You will arrive at your destination.</speak>",
+         "announcement": "In a half mile, You will arrive at your destination.",
+         "distanceAlongGeometry": 583.1
+        },
+        {
+         "ssmlAnnouncement": "<speak>You have arrived at your destination.</speak>",
+         "announcement": "You have arrived at your destination.",
+         "distanceAlongGeometry": 166.6
+        }
+       ],
+       "intersections": [
+        {
+         "bearings": [
+          90,
+          101,
+          270
+         ],
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "in": 2,
+         "lanes": [
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid": false,
+           "active": false
+          },
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid": false,
+           "active": false
+          },
+          {
+           "indications": [
+            "slight right"
+           ],
+           "valid_indication": "slight right",
+           "valid": true,
+           "active": true
+          }
+         ],
+         "turn_duration": 0.014,
+         "admin_index": 0,
+         "out": 1,
+         "geometry_index": 2,
+         "location": [
+          0.04156,
+          0.02
+         ]
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "primary": {
+          "type": "arrive",
+          "text": "You have arrived at your destination.",
+          "components": [
+           {
+            "text": "You have arrived at your destination.",
+            "type": "text"
+           }
+          ]
+         },
+         "distanceAlongGeometry": 637.0
+        }
+       ],
+       "destinations": "Harbour",
+       "speedLimitUnit": "mph",
+       "maneuver": {
+        "modifier": "slight right",
+        "instruction": "Take the exit toward Harbour.",
+        "type": "off ramp",
+        "bearing_after": 101,
+        "bearing_before": 90,
+        "location": [
+         0.04156,
+         0.02
+        ]
+       },
+       "speedLimitSign": "mutcd",
+       "name": "",
+       "duration": 38.234,
+       "distance": 637.0,
+       "driving_side": "right",
+       "weight": 32.487,
+       "mode": "driving",
+       "geometry": "_af@odpAt`@kgDrmAmgD"
+      },
+      {
+       "intersections": [
+        {
+         "bearings": [
+          295
+         ],
+         "entry": [
+          true
+         ],
+         "in": 0,
+         "admin_index": 0,
+         "geometry_index": 4,
+         "location": [
+          0.046949,
+          0.018203
+         ]
+        }
+       ],
+       "voiceInstructions": [],
+       "bannerInstructions": [],
+       "speedLimitUnit": "mph",
+       "maneuver": {
+        "instruction": "You have arrived at your destination.",
+        "type": "arrive",
+        "bearing_after": 0,
+        "bearing_before": 115,
+        "location": [
+         0.046949,
+         0.018203
+        ]
+       },
+       "speedLimitSign": "mutcd",
+       "name": "",
+       "duration": 0.0,
+       "distance": 0.0,
+       "driving_side": "right",
+       "weight": 0.0,
+       "mode": "driving",
+       "geometry": "upb@iuzA??"
+      }
+     ],
+     "distance": 1836.987,
+     "summary": "Main Street"
+    }
+   ],
+   "geometry": "_af@wb{@?q_F?e`Mt`@kgDrmAmgD"
+  },
+  {
+   "voiceLocale": "en-US",
+   "weight_name": "auto",
+   "weight": 76.106,
+   "duration": 83.672,
+   "distance": 2099.928,
+   "legs": [
+    {
+     "via_waypoints": [],
+     "annotation": {
+      "maxspeed": [
+       {
+        "speed": 60,
+        "unit": "km/h"
+       },
+       {
+        "speed": 100,
+        "unit": "km/h"
+       },
+       {
+        "none": true
+       }
+      ]
+     },
+     "admins": [
+      {}
+     ],
+     "weight": 76.106,
+     "duration": 83.672,
+     "steps": [
+      {
+       "voiceInstructions": [
+        {
+         "ssmlAnnouncement": "<speak>Drive east on Main Street.</speak>",
+         "announcement": "Drive east on Main Street.",
+         "distanceAlongGeometry": 2099.9
+        },
+        {
+         "ssmlAnnouncement": "<speak>In 1 kilometer, You will arrive at your destination.</speak>",
+         "announcement": "In 1 kilometer, You will arrive at your destination.",
+         "distanceAlongGeometry": 1014.6
+        },
+        {
+         "ssmlAnnouncement": "<speak>You have arrived at your destination.</speak>",
+         "announcement": "You have arrived at your destination.",
+         "distanceAlongGeometry": 291.5
+        }
+       ],
+       "intersections": [
+        {
+         "entry": [
+          true
+         ],
+         "bearings": [
+          90
+         ],
+         "duration": 23.999,
+         "admin_index": 0,
+         "out": 0,
+         "weight": 20.399,
+         "geometry_index": 0,
+         "location": [
+          0.03078,
+          0.02
+         ]
+        },
+        {
+         "entry": [
+          true,
+          false
+         ],
+         "classes": [
+          "motorway"
+         ],
+         "in": 1,
+         "bearings": [
+          90,
+          270
+         ],
+         "duration": 28.8,
+         "turn_weight": 5.0,
+         "admin_index": 0,
+         "out": 0,
+         "weight": 29.48,
+         "geometry_index": 1,
+         "location": [
+          0.034373,
+          0.02
+         ]
+        },
+        {
+         "bearings": [
+          90,
+          101,
+          270
+         ],
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "classes": [
+          "motorway"
+         ],
+         "in": 2,
+         "lanes": [
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid_indication": "straight",
+           "valid": true,
+           "active": true
+          },
+          {
+           "indications": [
+            "straight"
+           ],
+           "valid_indication": "straight",
+           "valid": true,
+           "active": true
+          },
+          {
+           "indications": [
+            "slight right"
+           ],
+           "valid": false,
+           "active": false
+          }
+         ],
+         "turn_duration": 0.018,
+         "admin_index": 0,
+         "out": 0,
+         "geometry_index": 2,
+         "location": [
+          0.04156,
+          0.02
+         ]
+        }
+       ],
+       "bannerInstructions": [
+        {
+         "primary": {
+          "type": "arrive",
+          "text": "You have arrived at your destination.",
+          "components": [
+           {
+            "text": "You have arrived at your destination.",
+            "type": "text"
+           }
+          ]
+         },
+         "distanceAlongGeometry": 2099.928
+        }
+       ],
+       "speedLimitUnit": "km/h",
+       "maneuver": {
+        "instruction": "Drive east on Main Street.",
+        "type": "depart",
+        "bearing_after": 90,
+        "bearing_before": 0,
+        "location": [
+         0.03078,
+         0.02
+        ]
+       },
+       "speedLimitSign": "vienna",
+       "name": "Main Street",
+       "duration": 83.672,
+       "distance": 2099.928,
+       "driving_side": "left",
+       "weight": 76.106,
+       "mode": "driving",
+       "geometry": "_af@wb{@?q_F?e`M?gxN"
+      },
+      {
+       "intersections": [
+        {
+         "bearings": [
+          270
+         ],
+         "entry": [
+          true
+         ],
+         "in": 0,
+         "admin_index": 0,
+         "geometry_index": 3,
+         "location": [
+          0.049644,
+          0.02
+         ]
+        }
+       ],
+       "voiceInstructions": [],
+       "bannerInstructions": [],
+       "speedLimitUnit": "km/h",
+       "maneuver": {
+        "instruction": "You have arrived at your destination.",
+        "type": "arrive",
+        "bearing_after": 0,
+        "bearing_before": 90,
+        "location": [
+         0.049644,
+         0.02
+        ]
+       },
+       "speedLimitSign": "vienna",
+       "name": "Main Street",
+       "duration": 0.0,
+       "distance": 0.0,
+       "driving_side": "left",
+       "weight": 0.0,
+       "mode": "driving",
+       "geometry": "_af@w}_B??"
+      }
+     ],
+     "distance": 2099.928,
+     "summary": "Main Street"
+    }
+   ],
+   "geometry": "_af@wb{@?q_F?e`M?gxN"
+  }
+ ],
+ "waypoints": [
+  {
+   "distance": 0.0,
+   "name": "Main Street",
+   "location": [
+    0.020898,
+    0.02
+   ]
+  },
+  {
+   "distance": 0.015,
+   "name": "Harbour Road",
+   "location": [
+    0.037966,
+    0.01461
+   ]
+  }
+ ]
+}

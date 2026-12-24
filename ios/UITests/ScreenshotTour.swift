@@ -32,6 +32,17 @@ final class ScreenshotTour: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
     }
 
+    private func openLayers(_ app: XCUIApplication) {
+        app.buttons["Layers"].tap()
+        waitFor(app.staticTexts["Map details"], in: app)
+    }
+
+    /// A tap on the map above the sheet puts it away.
+    private func closeLayers(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        sleep(1)
+    }
+
     func testWalkThroughTheMainScreens() {
         // The system asks about location the first time the app wants it: allow it, as a person would.
         addUIInterruptionMonitor(withDescription: "Location") { alert in
@@ -49,6 +60,20 @@ final class ScreenshotTour: XCTestCase {
         waitFor(app.textFields.firstMatch, in: app)
         sleep(8) // the map's tiles and labels
         screenshot("ios-\(theme)-1-map")
+
+        openLayers(app)
+        app.buttons["Satellite"].tap()
+        app.buttons["Biking"].tap()
+        sleep(1)
+        screenshot("ios-\(theme)-5-layers")
+        closeLayers(app)
+        sleep(8) // the satellite pictures
+        screenshot("ios-\(theme)-6-satellite")
+        openLayers(app)
+        app.buttons["Default"].tap()
+        app.buttons["Biking"].tap()
+        closeLayers(app)
+        sleep(2)
 
         app.buttons["Coffee"].tap()
         let result = button(app, startingWith: "Northside Coffee")

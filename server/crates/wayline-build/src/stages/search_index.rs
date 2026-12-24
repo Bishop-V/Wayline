@@ -105,7 +105,7 @@ fn write_index(
                 .map(|parent| parent.name.clone())
                 .collect(),
             other_words: Vec::new(),
-            importance: area_importance(area),
+            importance: area_importance(area.level, area.wikidata.is_some()),
         })?;
     }
 
@@ -126,7 +126,7 @@ fn write_index(
         writer.add(&Entry {
             id: place.id.clone(),
             record: Record::Place,
-            importance: place_importance(&place),
+            importance: importance(&place.kind, place.area_m2, place.wikidata.is_some()),
             name: place.name,
             other_names: place.aliases,
             kind: Some(place.kind),
@@ -142,10 +142,7 @@ fn write_index(
         } else {
             address.street.clone()
         };
-        let mut name = format!("{} {street}", address.house_number);
-        if let Some(unit) = &address.unit {
-            name = format!("{unit}, {name}");
-        }
+        let name = address_name(&address.house_number, &street, address.unit.as_deref());
         let mut other_words: Vec<String> = Vec::new();
         other_words.extend(address.postcode.clone());
         other_words.extend(address.city.clone());
@@ -155,7 +152,7 @@ fn write_index(
         writer.add(&Entry {
             id: address.id.clone(),
             record: Record::Address,
-            name: name.trim().to_owned(),
+            name,
             other_names: Vec::new(),
             kind: None,
             point: address.point,
@@ -172,6 +169,15 @@ fn write_index(
         "search index written"
     );
     Ok(())
+}
+
+/// An address as people type it: the unit, then the house number and street.
+pub(super) fn address_name(house_number: &str, street: &str, unit: Option<&str>) -> String {
+    let mut name = format!("{house_number} {street}");
+    if let Some(unit) = unit {
+        name = format!("{unit}, {name}");
+    }
+    name.trim().to_owned()
 }
 
 /// Reads a JSON-lines file one record at a time.
@@ -194,17 +200,17 @@ fn for_each_line<T: serde::de::DeserializeOwned>(
 
 /// Countries first, then states, then cities. Every area outranks an ordinary place of the
 /// same name, since someone typing a city's name almost always means the city.
-fn area_importance(area: &Area) -> f64 {
-    let level = f64::from(area.level.min(12));
+pub(super) fn area_importance(level: u8, known: bool) -> f64 {
+    let level = f64::from(level.min(12));
     let by_level = 0.4 + 0.5 * (12.0 - level) / 12.0;
-    let known = if area.wikidata.is_some() { 0.1 } else { 0.0 };
+    let known = if known { 0.1 } else { 0.0 };
     (by_level + known).min(1.0)
 }
 
 /// Towns and big parks rank above a corner shop, a shop above the bus stop named after it, and
 /// anything with a Wikidata item above what has none.
-fn place_importance(place: &Place) -> f64 {
-    let by_kind = match place.kind.as_str() {
+pub(super) fn importance(kind: &str, area_m2: Option<i64>, known: bool) -> f64 {
+    let by_kind = match kind {
         "country" => 0.9,
         "state" | "province" | "region" => 0.7,
         "city" => 0.6,
@@ -216,10 +222,10 @@ fn place_importance(place: &Place) -> f64 {
         _ => 0.1,
     };
     // Up to 0.2 more for size: a square kilometre adds about 0.1.
-    let by_size = place.area_m2.map_or(0.0, |m2| {
+    let by_size = area_m2.map_or(0.0, |m2| {
         (((m2.max(1) as f64).log10() - 4.0) / 4.0 * 0.2).clamp(0.0, 0.2)
     });
-    let known = if place.wikidata.is_some() { 0.1 } else { 0.0 };
+    let known = if known { 0.1 } else { 0.0 };
     (by_kind + by_size + known).min(1.0)
 }
 
@@ -229,18 +235,8 @@ mod tests {
 
     #[test]
     fn bigger_areas_matter_more() {
-        let area = |level: u8, wikidata: Option<&str>| Area {
-            id: String::new(),
-            name: String::new(),
-            aliases: Vec::new(),
-            level,
-            wikidata: wikidata.map(str::to_owned),
-            point: [0.0, 0.0],
-            bounds: [0.0, 0.0, 0.0, 0.0],
-            polygons: Vec::new(),
-        };
-        assert!(area_importance(&area(2, None)) > area_importance(&area(4, None)));
-        assert!(area_importance(&area(8, Some("Q1"))) > area_importance(&area(8, None)));
-        assert!(area_importance(&area(2, Some("Q1"))) <= 1.0);
+        assert!(area_importance(2, false) > area_importance(4, false));
+        assert!(area_importance(8, true) > area_importance(8, false));
+        assert!(area_importance(2, true) <= 1.0);
     }
 }

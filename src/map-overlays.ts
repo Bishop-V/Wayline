@@ -1,19 +1,16 @@
 // The WebGL map's side of the Layers menu: satellite, labels, globe, terrain, transit, biking,
 // Street photos coverage, wildfires, air quality and the travel time area. Everything here is added on top of
 // whatever style is loaded, and added again after a theme change reloads the style.
-import type { ExpressionSpecification, GeoJSONSource, LayerSpecification, Map as MapLibreMap, PointLike } from 'maplibre-gl';
+import type { GeoJSONSource, LayerSpecification, Map as MapLibreMap, PointLike } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point as GeoJSONPoint } from 'geojson';
 import type { Theme } from './map-palette';
 import { pinLayerIds } from './map-pin-layer';
-import {
-  airGrid, aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink, streetPhotoTiles, wildfireTiles,
-} from './map-layers';
+import { airGrid, aqiBand, airQualityAt, defaultLayers, layerSources, sampleGrid, streetPhotoLink } from './map-layers';
 import type { MapLayerState } from './map-layers';
+import { isOverlay, overlay, overlayId as id } from './map-overlay-style';
+import type { OverlayName } from './map-overlay-style';
 import { mainRoadsSource } from './map-style';
 
-const prefix = 'wayline-layer-';
-const id = (name: string) => prefix + name;
-const empty: FeatureCollection = { type: 'FeatureCollection', features: [] };
 const allPinsLayer = pinLayerIds[1];
 /** Names the map draws that aren't the basemap's own but should follow the Labels box too. */
 const extraLabelLayers = ['neighbourhood-centres', 'selected-place-title', allPinsLayer];
@@ -36,15 +33,20 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
   let airRequest: AbortController | undefined;
 
   const layers = () => map.getStyle()?.layers ?? [];
-  const isBasemap = (layer: LayerSpecification) => 'source' in layer
+  const isBasemap = (layer: LayerSpecification) => 'source' in layer && !isOverlay(layer.id)
     && (layer.source === 'basemap' || layer.source === 'map-details' || layer.source === mainRoadsSource);
   const basemapSymbols = () => layers().filter((layer) => layer.type === 'symbol' && isBasemap(layer));
   const basemapShapes = () => layers().filter((layer) => layer.type !== 'symbol' && layer.type !== 'background' && isBasemap(layer));
-  /** The layer just above the basemap's shapes: anything drawn under it sits below Wayline's own drawings and every label. */
-  function aboveBasemap() {
+  /**
+   * The layer just above the basemap's shapes and the satellite pictures over them: anything drawn under it sits below
+   * Wayline's own drawings and every label.
+   */
+  function aboveGround() {
     const list = layers();
     let last = -1;
-    list.forEach((layer, index) => { if (layer.type !== 'symbol' && (isBasemap(layer) || layer.type === 'background')) last = index; });
+    list.forEach((layer, index) => {
+      if (layer.type !== 'symbol' && (isBasemap(layer) || layer.type === 'background' || layer.id === id('satellite'))) last = index;
+    });
     return list[last + 1]?.id;
   }
   const firstWater = () => layers().find((layer) => layer.id.startsWith('water'))?.id;
@@ -58,19 +60,25 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     for (const layer of layerNames) if (map.getLayer(id(layer))) map.removeLayer(id(layer));
     if (map.getSource(id(name))) map.removeSource(id(name));
   }
+  /** Adds what a choice in the Layers menu draws, or takes it away. */
+  function show(name: OverlayName, on: boolean) {
+    const drawn = overlay(name, theme());
+    if (!drawn) return;
+    if (!on) {
+      for (const { spec } of drawn.layers) if (map.getLayer(spec.id)) map.removeLayer(spec.id);
+      if (drawn.source && map.getSource(drawn.source.id)) map.removeSource(drawn.source.id);
+      return;
+    }
+    if (map.getLayer(drawn.layers[0].spec.id)) return;
+    if (drawn.source) map.addSource(drawn.source.id, drawn.source.spec);
+    const before = { land: firstWater() ?? aboveGround(), ground: aboveGround(), top: undefined };
+    for (const { place, spec } of drawn.layers) map.addLayer(spec, before[place]);
+  }
 
   function applySatellite() {
-    const source = layerSources.satellite;
-    const on = state.type === 'satellite' && !!source;
+    const on = state.type === 'satellite' && !!layerSources.satellite;
     for (const layer of basemapShapes()) setVisible(layer.id, !on);
-    if (!on) { remove('satellite', ['satellite']); }
-    else if (!map.getSource(id('satellite'))) {
-      map.addSource(id('satellite'), {
-        type: 'raster', tiles: [source.tiles], tileSize: 256, maxzoom: source.maxzoom,
-        attribution: `<a href="${source.creditUrl}" target="_blank" rel="noopener noreferrer">${source.credit}</a>`,
-      });
-      map.addLayer({ id: id('satellite'), type: 'raster', source: id('satellite'), paint: { 'raster-fade-duration': 150 } }, aboveBasemap());
-    }
+    show('satellite', on);
     // On imagery, names are white with a dark halo, as on Google's satellite map.
     for (const layer of basemapSymbols()) {
       if (layer.type !== 'symbol' || !layer.layout?.['text-field']) continue;
@@ -90,110 +98,11 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     for (const layer of extraLabelLayers) setVisible(layer, labels);
   }
 
-  function applyTerrain() {
-    const source = layerSources.terrain;
-    if (!state.terrain || !source) { remove('terrain', ['hillshade']); return; }
-    if (map.getSource(id('terrain'))) return;
-    map.addSource(id('terrain'), {
-      type: 'raster-dem', tiles: [source.tiles], tileSize: 256, maxzoom: source.maxzoom, encoding: source.encoding,
-      attribution: `<a href="${source.creditUrl}" target="_blank" rel="noopener noreferrer">${source.credit}</a>`,
-    });
-    const dark = theme() === 'dark';
-    map.addLayer({
-      id: id('hillshade'), type: 'hillshade', source: id('terrain'),
-      paint: {
-        'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.55, 10, 0.4, 15, 0.25],
-        'hillshade-shadow-color': dark ? '#000000' : '#5a6b5d',
-        'hillshade-highlight-color': dark ? '#3a3f45' : '#ffffff',
-        'hillshade-accent-color': dark ? '#111111' : '#6e7f72',
-      },
-    }, firstWater() ?? aboveBasemap());
-  }
-
-  function applyTransit() {
-    const names = ['transit-casing', 'transit-rail', 'transit-metro'];
-    if (!state.transit) { for (const name of names) if (map.getLayer(id(name))) map.removeLayer(id(name)); return; }
-    if (map.getLayer(id('transit-metro'))) return;
-    const before = aboveBasemap();
-    const metro: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['subway', 'light_rail', 'tram', 'monorail', 'funicular']]];
-    const metroColor: ExpressionSpecification = ['match', ['get', 'kind_detail'],
-      'subway', '#3c6bd8', 'light_rail', '#d13f52', 'tram', '#1d9a6c', 'monorail', '#8e56c2', '#c06a1d'];
-    const width = (low: number, high: number): ExpressionSpecification => ['interpolate', ['exponential', 1.5], ['zoom'], 8, low, 16, high];
-    map.addLayer({
-      id: id('transit-casing'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 7,
-      filter: ['==', ['get', 'kind'], 'rail'], layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#ffffff', 'line-width': width(2.2, 7), 'line-opacity': 0.9 },
-    }, before);
-    map.addLayer({
-      id: id('transit-rail'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 7,
-      filter: ['all', ['==', ['get', 'kind'], 'rail'], ['!', metro]], layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#5f6368', 'line-width': width(1.2, 4) },
-    }, before);
-    map.addLayer({
-      id: id('transit-metro'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 7,
-      filter: ['all', ['==', ['get', 'kind'], 'rail'], metro], layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': metroColor, 'line-width': width(1.6, 5) },
-    }, before);
-  }
-
-  function applyBiking() {
-    if (!state.biking) { if (map.getLayer(id('biking'))) map.removeLayer(id('biking')); return; }
-    if (map.getLayer(id('biking'))) return;
-    map.addLayer({
-      id: id('biking'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 10,
-      filter: ['==', ['get', 'kind_detail'], 'cycleway'], layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#1e7b34', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 10, 1, 16, 3.5, 19, 7] },
-    }, aboveBasemap());
-  }
-
-  function applyStreetPhotos() {
-    if (!state.streetPhotos || !streetPhotoTiles) { remove('street-photos', ['street-photos-lines', 'street-photos-points']); return; }
-    if (map.getSource(id('street-photos'))) return;
-    map.addSource(id('street-photos'), {
-      type: 'vector', tiles: [streetPhotoTiles], minzoom: 0, maxzoom: 15,
-      attribution: '<a href="https://panoramax.fr/" target="_blank" rel="noopener noreferrer">Street-level pictures from Panoramax</a>',
-    });
-    map.addLayer({
-      id: id('street-photos-lines'), type: 'line', source: id('street-photos'), 'source-layer': 'sequences',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#4aa3f0', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 14, 3, 18, 6] },
-    });
-    map.addLayer({
-      id: id('street-photos-points'), type: 'circle', source: id('street-photos'), 'source-layer': 'pictures', minzoom: 15,
-      paint: { 'circle-color': '#1a73e8', 'circle-radius': 4, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 },
-    });
-  }
-
-  function applyWildfires() {
-    const tiles = wildfireTiles();
-    if (!state.wildfires || !tiles) { remove('wildfires', ['wildfires']); return; }
-    if (map.getSource(id('wildfires'))) return;
-    const source = layerSources.wildfires!;
-    map.addSource(id('wildfires'), {
-      type: 'raster', tiles: [tiles], tileSize: 256,
-      attribution: `<a href="${source.creditUrl}" target="_blank" rel="noopener noreferrer">${source.credit}</a>`,
-    });
-    map.addLayer({ id: id('wildfires'), type: 'raster', source: id('wildfires'), paint: { 'raster-opacity': 0.95 } });
-  }
-
   function applyAirQuality() {
-    if (!state.airQuality) {
-      airRequest?.abort();
-      remove('air', ['air-glow', 'air-values']);
-      return;
-    }
-    if (!map.getSource(id('air'))) {
-      map.addSource(id('air'), { type: 'geojson', data: air });
-      map.addLayer({
-        id: id('air-glow'), type: 'circle', source: id('air'),
-        paint: { 'circle-color': ['get', 'color'], 'circle-opacity': 0.35, 'circle-blur': 0.9, 'circle-radius': ['get', 'radius'] },
-      }, aboveBasemap());
-      map.addLayer({
-        id: id('air-values'), type: 'symbol', source: id('air'),
-        layout: { 'text-field': ['to-string', ['get', 'aqi']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true },
-        paint: { 'text-color': '#ffffff', 'text-halo-color': ['get', 'color'], 'text-halo-width': 6 },
-      });
-    }
+    show('airQuality', state.airQuality);
+    if (!state.airQuality) { airRequest?.abort(); return; }
+    // The last readings, until the new ones arrive.
+    (map.getSource(id('air')) as GeoJSONSource | undefined)?.setData(air);
     void loadAirQuality();
   }
   async function loadAirQuality() {
@@ -227,11 +136,11 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
     const source = map.getSource(id('travel')) as GeoJSONSource | undefined;
     if (source) { source.setData(travel); return; }
     map.addSource(id('travel'), { type: 'geojson', data: travel });
-    map.addLayer({ id: id('travel-fill'), type: 'fill', source: id('travel'), paint: { 'fill-color': '#4f7ee8', 'fill-opacity': 0.16 } }, aboveBasemap());
+    map.addLayer({ id: id('travel-fill'), type: 'fill', source: id('travel'), paint: { 'fill-color': '#4f7ee8', 'fill-opacity': 0.16 } }, aboveGround());
     map.addLayer({
       id: id('travel-outline'), type: 'line', source: id('travel'), layout: { 'line-join': 'round' },
       paint: { 'line-color': '#3367d6', 'line-width': 1.6, 'line-dasharray': [1.5, 2] },
-    }, aboveBasemap());
+    }, aboveGround());
   }
 
   function applyProjection() {
@@ -241,12 +150,12 @@ export function createMapOverlays(map: MapLibreMap, theme: () => Theme): MapOver
 
   function apply() {
     if (!map.isStyleLoaded() && !map.getStyle()) return;
-    applyTerrain();
+    show('terrain', state.terrain);
     applySatellite();
-    applyTransit();
-    applyBiking();
-    applyStreetPhotos();
-    applyWildfires();
+    show('transit', state.transit);
+    show('biking', state.biking);
+    show('streetPhotos', state.streetPhotos);
+    show('wildfires', state.wildfires);
     applyAirQuality();
     applyTravelTime();
     applyProjection();

@@ -4,6 +4,8 @@ import android.Manifest
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,10 +63,29 @@ class ScreenshotTour {
         shell("cmd uimode night no")
     }
 
+    private fun layers() {
+        compose.onNodeWithContentDescription("Layers").performClick()
+        waitForText("Map details")
+    }
+
     private fun walk(theme: String) {
         waitForText("Search Wayline")
         Thread.sleep(8_000) // the map's tiles and labels
         screenshot("android-$theme-1-map")
+
+        layers()
+        compose.onNodeWithText("Satellite").performClick()
+        compose.onNodeWithText("Biking").performClick()
+        Thread.sleep(1_000)
+        screenshot("android-$theme-5-layers")
+        shell("input keyevent KEYCODE_BACK")
+        Thread.sleep(8_000) // the satellite pictures
+        screenshot("android-$theme-6-satellite")
+        layers()
+        compose.onNodeWithText("Default").performClick()
+        compose.onNodeWithText("Biking").performClick()
+        shell("input keyevent KEYCODE_BACK")
+        Thread.sleep(2_000)
 
         compose.onAllNodesWithText("Coffee").onFirst().performClick()
         waitForText("Northside Coffee")

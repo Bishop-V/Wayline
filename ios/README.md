@@ -2,7 +2,7 @@
 
 A native iOS app for Wayline, written in Swift with SwiftUI and [MapLibre Native](https://maplibre.org/projects/native/). It is built in step with the [Android app](../android/README.md): the same features, the same server and the same map.
 
-This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), downloads map areas for offline browsing and place search (Wi-Fi only by default, with a mobile-data switch), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts) and transit departures, drops a pin on a long press, follows your location, and plans driving, transit, walking and cycling trips.
+This first version shows the map in light and dark, searches places and quick categories (`Restaurants`, `Coffee`, `Parks`, `Transit`), downloads map areas for offline browsing and place search (Wi-Fi only by default, with a mobile-data switch), opens a place sheet with OSM details (hours, wheelchair access, contacts, `Good to know` facts), photos, reviews and transit departures, drops a pin on a long press, follows your location, plans driving, transit, walking and cycling trips, and gives spoken turn-by-turn guidance.
 
 ## What it shares with the other apps
 
@@ -35,7 +35,7 @@ Without a Mac, open a pull request: the **iOS app** workflow runs the tests and 
 
 ## Screenshots
 
-The **App screenshots** workflow walks through the map, a search, a place and its directions on an iPhone simulator, in light and dark, and keeps the pictures as the workflow run's `ios-screenshots` download. The answers come from a stand-in server, `tests/apps/stub-server.mjs`, with made-up places around the region's centre and a blank map, so the pictures show the app's own screens. To run the walk yourself:
+The **App screenshots** workflow walks through the map, the layers sheet, a search, a place and its directions on an iPhone simulator, in light and dark, and keeps the pictures as the workflow run's `ios-screenshots` download. The answers come from a stand-in server, `tests/apps/stub-server.mjs`, with made-up places around the region's centre and a blank map, so the pictures show the app's own screens. To run the walk yourself:
 
 ```sh
 node tests/apps/stub-server.mjs &

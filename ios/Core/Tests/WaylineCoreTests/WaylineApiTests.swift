@@ -36,10 +36,76 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertEqual("A&W + Tim", StubServer.takeRequest().query("text"))
     }
 
+    func testNearbyAddressComesFromTheServersOwnData() async throws {
+        StubServer.enqueue(#"{"covered":true,"areas":["Porto"],"address":{"id":"osm:node:5","type":"address","name":"12 Rua Nova","lat":41.14,"lon":-8.61,"areas":[],"found_in":"local","distance_m":9}}"#)
+        let found = try await api.nearbyAddress(LonLat(-8.612347, 41.143219))
+        XCTAssertEqual("12 Rua Nova", found)
+        let request = StubServer.takeRequest()
+        XCTAssertEqual("/wayline/api/wayline/v1/reverse", request.path)
+        XCTAssertEqual("41.14322", request.query("lat"))
+        XCTAssertEqual("-8.61235", request.query("lon"))
+        StubServer.enqueue(#"{"covered":true,"areas":[],"address":{"id":"x","type":"address","name":"14 Rua Nova","lat":41.14,"lon":-8.61,"areas":[],"found_in":"local","estimated":true,"distance_m":9}}"#)
+        let estimated = try await api.nearbyAddress(LonLat(-8.61, 41.14))
+        XCTAssertEqual("Near 14 Rua Nova", estimated)
+        StubServer.enqueue(#"{"covered":true,"areas":[]}"#)
+        let nothing = try await api.nearbyAddress(LonLat(-8.61, 41.14))
+        XCTAssertNil(nothing)
+    }
+
+    func testNearbyAddressUsesTheOldLookupOnlyWithoutSearchData() async throws {
+        StubServer.enqueue(#"{"covered":false,"areas":[]}"#)
+        StubServer.enqueue(#"[{"name":"x","lat":51.0,"lon":-114.0,"type":"ADDRESS","street":"Main St","houseNumber":"12"}]"#)
+        let found = try await api.nearbyAddress(LonLat(-114.0003, 51.0))
+        XCTAssertEqual("12 Main St", found)
+        _ = StubServer.takeRequest()
+        XCTAssertEqual("/wayline/api/v1/reverse-geocode", StubServer.takeRequest().path)
+        StubServer.enqueue("{}", status: 503)
+        do {
+            _ = try await api.nearbyAddress(LonLat(-114.0003, 51.0))
+            XCTFail("a server in trouble is not a server without the module")
+        } catch is WaylineError {}
+    }
+
+    func testPlaceDetailsComeFromTheServer() async throws {
+        StubServer.enqueue(#"{"id":"osm:way:7","name":"Casa do Mar","kind":"restaurant","address":"3 Rua do Cais, Porto","tags":{"opening_hours":"Mo-Su 12:00-22:00","phone":"+351 1","wheelchair":"yes"}}"#)
+        let place = Place(id: "osm:way:7", name: "Casa do Mar", point: LonLat(-8.61, 41.14), kind: "restaurant")
+        let details = await api.placeDetails(place)
+        XCTAssertEqual("/wayline/api/wayline/v1/places/osm:way:7", StubServer.takeRequest().path)
+        XCTAssertEqual("way/7", details?.osmId)
+        XCTAssertEqual("3 Rua do Cais, Porto", details?.address)
+        XCTAssertEqual("Mo-Su 12:00-22:00", details?.openingHours)
+        XCTAssertEqual("+351 1", details?.phone)
+        StubServer.enqueue("", status: 404)
+        let missing = await api.placeDetails(place)
+        XCTAssertNil(missing)
+    }
+
+    func testATappedMapLabelIsFoundByNameCloseBy() async throws {
+        let label = Place(id: "map:9", name: "Café Central", point: LonLat(-8.61, 41.14), kind: "cafe")
+        StubServer.enqueue(#"""
+        {"results":[
+            {"id":"osm:node:1","type":"place","name":"Cafe Central","kind":"cafe","lat":41.2,"lon":-8.61,"areas":[],"found_in":"local"},
+            {"id":"osm:node:2","type":"place","name":"Cafe Central","kind":"cafe","lat":41.1401,"lon":-8.61,"areas":[],"found_in":"local"},
+            {"id":"osm:node:3","type":"place","name":"Central","kind":"bar","lat":41.14,"lon":-8.61,"areas":[],"found_in":"local"}
+        ]}
+        """#)
+        StubServer.enqueue(#"{"id":"osm:node:2","tags":{"cuisine":"coffee_shop"}}"#)
+        let details = await api.placeDetails(label)
+        XCTAssertEqual("Café Central", StubServer.takeRequest().query("q"))
+        XCTAssertEqual("/wayline/api/wayline/v1/places/osm:node:2", StubServer.takeRequest().path)
+        XCTAssertEqual("node/2", details?.osmId)
+        XCTAssertEqual("coffee_shop", details?.cuisine)
+        StubServer.enqueue(#"{"results":[]}"#)
+        let missing = await api.placeDetails(label)
+        XCTAssertNil(missing)
+    }
+
     func testNearbyAddressIgnoresFarMatches() async throws {
+        StubServer.enqueue("", status: 404)
         StubServer.enqueue(#"[{"name":"x","lat":51.0,"lon":-114.0,"type":"ADDRESS","street":"Main St","houseNumber":"12"}]"#)
         let near = try await api.nearbyAddress(LonLat(-114.0003, 51.0))
         XCTAssertEqual("12 Main St", near)
+        StubServer.enqueue("", status: 404)
         StubServer.enqueue(#"[{"name":"x","lat":51.01,"lon":-114.0,"type":"ADDRESS","street":"Main St","houseNumber":"12"}]"#)
         let far = try await api.nearbyAddress(LonLat(-114.0, 51.0))
         XCTAssertNil(far)
@@ -194,5 +260,16 @@ final class WaylineApiTests: XCTestCase {
         XCTAssertEqual(2, places.count)
         XCTAssertEqual("Market Square", places[0].name)
         XCTAssertEqual("River Walk", places[1].name)
+    }
+
+    func testNormalizesDeviceLanguageTags() {
+        XCTAssertEqual("fr-CA", normalizeLanguageTag("fr-CA"))
+        XCTAssertEqual("en-US", normalizeLanguageTag("en_US"))
+        XCTAssertEqual("pt-PT", normalizeLanguageTag("pt-pt"))
+        XCTAssertEqual("zh-Hant-TW", normalizeLanguageTag("zh_hant_tw"))
+        XCTAssertEqual("en-US", normalizeLanguageTag("en_US@calendar=gregorian"))
+        XCTAssertEqual("en-US", normalizeLanguageTag(""))
+        XCTAssertEqual("en-US", normalizeLanguageTag("invalid language!"))
+        XCTAssertEqual("en-US", normalizeLanguageTag(nil))
     }
 }

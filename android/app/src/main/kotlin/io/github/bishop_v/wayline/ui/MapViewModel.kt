@@ -1,6 +1,7 @@
 package io.github.bishop_v.wayline.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,18 +9,23 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
+import io.github.bishop_v.wayline.core.AirMap
 import io.github.bishop_v.wayline.core.Bounds
 import io.github.bishop_v.wayline.core.Departure
 import io.github.bishop_v.wayline.core.GuidanceSession
+import io.github.bishop_v.wayline.core.GuidanceSound
 import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.HomeBackAction
 import io.github.bishop_v.wayline.core.HomeNavigationState
 import io.github.bishop_v.wayline.core.HomeTab
 import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LocationFix
+import io.github.bishop_v.wayline.core.LayerCatalog
 import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.MapLayerState
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.OfflineArea
+import io.github.bishop_v.wayline.core.OfflineSelectionBox
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.PlacePhoto
 import io.github.bishop_v.wayline.core.PlaceReviews
@@ -32,6 +38,7 @@ import io.github.bishop_v.wayline.core.SavedLists
 import io.github.bishop_v.wayline.core.RecentSearches
 import io.github.bishop_v.wayline.core.SearchAreaPrompt
 import io.github.bishop_v.wayline.core.SearchFilter
+import io.github.bishop_v.wayline.core.SelectionHandle
 import io.github.bishop_v.wayline.core.Service
 import io.github.bishop_v.wayline.core.SheetDetent
 import io.github.bishop_v.wayline.core.TravelMode
@@ -137,6 +144,21 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
 
+    val layerCatalog = app.layerCatalog
+    private val layerStore = application.getSharedPreferences("map_layers", Context.MODE_PRIVATE)
+
+    /** What the layers sheet is set to. */
+    var mapLayers by mutableStateOf(layerCatalog.read(layerStore.getString("choices", null)))
+        private set
+
+    /** What the map can draw of that right now. Guidance keeps to the default map, which is the clearest to follow. */
+    val shownLayers: MapLayerState
+        get() = if (guidance != null) MapLayerState() else layerCatalog.usable(mapLayers, isOnline)
+    var airMap by mutableStateOf(AirMap())
+        private set
+    private var airJob: Job? = null
+    private var airFailureShown = false
+
     var offlineAreas by mutableStateOf(offlineManager.listAreas())
         private set
     var allowMobileData by mutableStateOf(offlineManager.allowMobileData)
@@ -157,7 +179,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var isOnline by mutableStateOf(offlineManager.isOnline())
         private set
+    var serverReachable by mutableStateOf(true)
+        private set
     var activeOfflineAreaId by mutableStateOf<String?>(null)
+        private set
+    var selectingOfflineArea by mutableStateOf(false)
+        private set
+    var selectionBox by mutableStateOf(OfflineSelectionBox())
+        private set
+    var pendingResumeName by mutableStateOf(offlineManager.pendingResumeName())
         private set
     private var offlineTargetBounds: Bounds? = null
 
@@ -294,12 +324,40 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             offlineManager.online.collect { onlineNow ->
                 isOnline = onlineNow
-                if (onlineNow && archiveUrl == null) {
-                    archiveUrl = runCatching { api.mapArchiveUrl(region.config.archive) }.getOrNull()
-                    archiveUrl?.let { offlineManager.lastArchiveUrl = it }
+                if (onlineNow) {
+                    serverReachable = true
+                    if (archiveUrl == null) {
+                        archiveUrl = runCatching { api.mapArchiveUrl(region.config.archive) }.getOrNull()
+                        archiveUrl?.let { offlineManager.lastArchiveUrl = it }
+                    }
                 }
             }
         }
+        viewModelScope.launch {
+            offlineManager.downloadState.collect { state ->
+                offlineDownloading = state.active
+                offlineProgress = if (state.active) {
+                    state.downloadedBytes to state.totalBytes.coerceAtLeast(1L)
+                } else {
+                    null
+                }
+                pendingResumeName = offlineManager.pendingResumeName()
+                state.completedArea?.let { area ->
+                    offlineAreas = offlineManager.listAreas()
+                    activeOfflineAreaId = area.id
+                    message = "Downloaded ${area.name} for offline use."
+                    offlineManager.clearDownloadMessage()
+                }
+                state.error?.let { err ->
+                    offlineError = err
+                    offlineManager.clearDownloadMessage()
+                }
+            }
+        }
+    }
+
+    fun onMapLoadFailed() {
+        serverReachable = false
     }
 
     private val styles = mutableMapOf<String, String>()
@@ -308,15 +366,47 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var viewCenter by mutableStateOf<LonLat?>(null)
 
     /**
-     * The online map, or the downloaded area in view when there's no connection. Where no area reaches, the online
-     * map stays, since the phone still holds the parts of it seen lately. Null while the online map is being found.
+     * The online map, or the downloaded area in view when there's no connection or the server can't be reached.
+     * Where no area reaches, the online map stays, since the phone still holds the parts of it seen lately.
      */
+    fun chooseMapType(type: String) = keepLayers(mapLayers.choose(type))
+
+    fun toggleMapDetail(detail: String) {
+        airFailureShown = false
+        keepLayers(mapLayers.toggle(detail))
+    }
+
+    private fun keepLayers(next: MapLayerState) {
+        mapLayers = next
+        layerStore.edit().putString("choices", next.saved()).apply()
+    }
+
+    /** Reads the air quality over the map view, a [width] by [height] dp rectangle, while that layer is on. */
+    fun loadAirQuality(view: Bounds, width: Double, height: Double) {
+        airJob?.cancel()
+        if (LayerCatalog.AIR_QUALITY !in shownLayers.details) {
+            airMap = AirMap()
+            return
+        }
+        airJob = viewModelScope.launch {
+            val grid = LayerCatalog.airGrid(view, width, height)
+            try {
+                airMap = AirMap(layerCatalog.readings(grid.points, api.airQuality(grid.points)), grid.radius)
+            } catch (error: WaylineException) {
+                // Once is enough: the map asks again every time it moves.
+                if (!airFailureShown) message = error.message
+                airFailureShown = true
+            }
+        }
+    }
+
     fun style(dark: Boolean): String? {
         val center = viewCenter ?: cameraCenter()
-        val here = if (isOnline) emptyList() else offlineAreas.filter { center in it.bounds && offlineManager.archiveFile(it).exists() }
+        val useOffline = !isOnline || !serverReachable
+        val here = if (useOffline) offlineAreas.filter { center in it.bounds && offlineManager.archiveFile(it).exists() } else emptyList()
         val area = here.firstOrNull { it.id == activeOfflineAreaId } ?: here.firstOrNull()
         if (area == null) {
-            val archive = archiveUrl ?: offlineManager.lastArchiveUrl.takeIf { !isOnline } ?: return null
+            val archive = archiveUrl ?: offlineManager.lastArchiveUrl.takeIf { useOffline } ?: return null
             return styles.getOrPut("online:$dark:$archive") {
                 val file = if (dark) "styles/dark.json" else "styles/light.json"
                 val json = app.assets.open(file).bufferedReader().use { it.readText() }
@@ -340,9 +430,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     fun openOfflineAreas(visibleBounds: Bounds?) {
         val target = visibleBounds ?: region.mapBounds
         offlineTargetBounds = target
+        selectingOfflineArea = false
         homeState = homeState.copy(accountOpen = false, offlineAreasOpen = true)
         offlineError = null
         offlineAreas = offlineManager.listAreas()
+        pendingResumeName = offlineManager.pendingResumeName()
         offlineSuggestedName = selected?.name?.takeIf { selected?.isDroppedPin == false }
             ?: if (region.onMap(target.center)) {
                 region.config.area ?: region.name
@@ -354,11 +446,58 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeOfflineAreas() {
         offlineEstimateJob?.cancel()
+        selectingOfflineArea = false
         homeState = homeState.copy(offlineAreasOpen = false)
         offlineError = null
     }
 
-    private fun refreshOfflineEstimate(bounds: Bounds) {
+    fun beginSelectingOfflineArea(boundsFromBox: (OfflineSelectionBox) -> Bounds) {
+        homeState = homeState.copy(offlineAreasOpen = false)
+        selectionBox = OfflineSelectionBox()
+        selectingOfflineArea = true
+        val bounds = boundsFromBox(selectionBox)
+        offlineTargetBounds = bounds
+        refreshOfflineEstimate(bounds, debounceMs = 0L)
+    }
+
+    fun updateOfflineSelectionBox(
+        handle: SelectionHandle,
+        dx: Double,
+        dy: Double,
+        boundsFromBox: (OfflineSelectionBox) -> Bounds,
+    ) {
+        selectionBox = selectionBox.dragged(handle, dx, dy)
+        val bounds = boundsFromBox(selectionBox)
+        offlineTargetBounds = bounds
+        refreshOfflineEstimate(bounds, debounceMs = 300L)
+    }
+
+    fun updateOfflineSelectionBounds(bounds: Bounds) {
+        if (!selectingOfflineArea) return
+        offlineTargetBounds = bounds
+        refreshOfflineEstimate(bounds, debounceMs = 300L)
+    }
+
+    fun confirmOfflineSelection(bounds: Bounds) {
+        offlineTargetBounds = bounds
+        selectingOfflineArea = false
+        homeState = homeState.copy(offlineAreasOpen = true)
+        offlineSuggestedName = selected?.name?.takeIf { selected?.isDroppedPin == false }
+            ?: if (region.onMap(bounds.center)) {
+                region.config.area ?: region.name
+            } else {
+                String.format(Locale.US, "%.2f, %.2f", bounds.center.lat, bounds.center.lon)
+            }
+        refreshOfflineEstimate(bounds, debounceMs = 0L)
+    }
+
+    fun cancelOfflineSelection() {
+        offlineEstimateJob?.cancel()
+        selectingOfflineArea = false
+        homeState = homeState.copy(offlineAreasOpen = true)
+    }
+
+    private fun refreshOfflineEstimate(bounds: Bounds, debounceMs: Long = 0L) {
         offlineEstimateJob?.cancel()
         offlineEstimate = null
         if (!offlineManager.isOnline()) {
@@ -368,12 +507,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         offlineEstimating = true
         offlineError = null
         offlineEstimateJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
             try {
                 val url = archiveUrl ?: api.mapArchiveUrl(region.config.archive).also { archiveUrl = it }
                 offlineEstimate = offlineManager.estimateArea(url, bounds)
+                serverReachable = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {
+                serverReachable = false
                 offlineError = error.message
             } finally {
                 offlineEstimating = false
@@ -389,39 +531,40 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startOfflineDownload(areaName: String) {
         val bounds = offlineTargetBounds ?: return
-        offlineDownloadJob?.cancel()
-        offlineDownloading = true
-        offlineProgress = 0L to 1L
         offlineError = null
-        // A cancelled download takes a moment to stop, and mustn't then clear the state of the one after it.
-        val run = ++offlineDownloadRun
-        offlineDownloadJob = viewModelScope.launch {
-            try {
-                val url = archiveUrl ?: api.mapArchiveUrl(region.config.archive).also { archiveUrl = it }
-                val area = offlineManager.downloadArea(url, areaName, bounds) { done, total ->
-                    if (run == offlineDownloadRun) offlineProgress = done to total
-                }
-                offlineAreas = offlineManager.listAreas()
-                activeOfflineAreaId = area.id
-                message = "Downloaded ${area.name} for offline use."
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: WaylineException) {
-                offlineError = error.message
-            } finally {
-                if (run == offlineDownloadRun) {
-                    offlineDownloading = false
-                    offlineProgress = null
-                }
+        viewModelScope.launch {
+            val url = archiveUrl ?: runCatching {
+                api.mapArchiveUrl(region.config.archive)
+            }.getOrNull()?.also { archiveUrl = it }
+            if (url == null) {
+                serverReachable = false
+                offlineError = "The map is unavailable right now."
+                return@launch
             }
+            offlineManager.startDownload(
+                archiveUrl = url,
+                name = areaName,
+                bounds = bounds,
+                estimatedBytes = offlineEstimate?.tileBytes ?: 0L,
+            )
         }
     }
 
     fun cancelOfflineDownload() {
         offlineDownloadRun++
         offlineDownloadJob?.cancel()
-        offlineDownloading = false
-        offlineProgress = null
+        offlineManager.cancelDownload()
+        pendingResumeName = offlineManager.pendingResumeName()
+    }
+
+    fun resumeOfflineDownload() {
+        offlineError = null
+        offlineManager.resumeDownload()
+    }
+
+    fun discardPendingOfflineDownload() {
+        offlineManager.discardPendingDownload()
+        pendingResumeName = offlineManager.pendingResumeName()
     }
 
     fun renameOfflineArea(id: String, newName: String) {
@@ -517,9 +660,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 nearbyPlaces = api.nearbyPlaces(center, limit = 10)
+                serverReachable = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {
+                serverReachable = false
                 val fallback = if (offlineAreas.isNotEmpty()) offlineManager.nearbyOffline(center, limit = 10) else emptyList()
                 if (fallback.isNotEmpty()) {
                     nearbyPlaces = fallback
@@ -683,6 +828,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val found = api.search(query = text, near = near, category = category)
+                serverReachable = true
                 if (found.isNotEmpty()) {
                     searchResultPlaces = found
                 } else {
@@ -693,6 +839,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {
+                serverReachable = false
                 val searchQuery = text.ifBlank { category.orEmpty() }
                 val localHits = if (offlineAreas.isNotEmpty()) offlineManager.searchOffline(searchQuery, near = near, limit = 20) else emptyList()
                 if (localHits.isNotEmpty()) {
@@ -788,6 +935,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val remote = api.suggest(q, near, limit = 5)
+                serverReachable = true
                 if (remote.isNotEmpty()) {
                     results = remote
                 } else {
@@ -798,6 +946,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WaylineException) {
+                serverReachable = false
                 val localHits = if (offlineAreas.isNotEmpty()) offlineManager.searchOffline(q, near = near, limit = 5) else emptyList()
                 if (localHits.isNotEmpty()) {
                     results = localHits
@@ -949,7 +1098,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (!place.isDroppedPin) {
             detailsJob = viewModelScope.launch {
                 try {
-                    val details = osmApi.fetchDetails(place)
+                    val details = api.placeDetails(place) ?: osmApi.fetchDetails(place)
                     if (details != null && selected?.id == requestId) {
                         val updated = selected!!.mergeDetails(details)
                         selected = updated
@@ -1218,8 +1367,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         syncHomeOverlays()
     }
 
-    fun toggleGuidanceMute() {
-        guidance = guidanceSession.toggleMute()
+    /** Goes from all directions to alerts only, then muted, and says which. */
+    fun nextGuidanceSound() {
+        guidance = guidanceSession.nextSound()
+        guidance?.let { message = it.sound.label }
     }
 
     fun toggleGuidanceOverview() {
@@ -1243,7 +1394,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         // Later tries, after one that failed, are quiet.
         val firstTry = !rerouteAnnounced
         rerouteAnnounced = true
-        if (firstTry) speak("Rerouting")
+        if (firstTry) speak("Rerouting", news = true)
         guidanceJob = viewModelScope.launch {
             try {
                 val stopsAhead = guidanceStops.drop(current.legsDone)
@@ -1265,8 +1416,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun speak(text: String) {
-        if (guidance?.muted == true) return
+    /** Reads a direction out, or news that still matters when directions are off. */
+    private fun speak(text: String, news: Boolean = false) {
+        val sound = guidance?.sound ?: GuidanceSound.ALL
+        if (sound == GuidanceSound.MUTED || sound == GuidanceSound.ALERTS && !news) return
         onSpeak?.invoke(text)
     }
 

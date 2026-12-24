@@ -26,10 +26,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.bishop_v.wayline.core.AirMap
 import io.github.bishop_v.wayline.core.Bounds
 import io.github.bishop_v.wayline.core.GuidanceState
 import io.github.bishop_v.wayline.core.Journey
+import io.github.bishop_v.wayline.core.LayerCatalog
 import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.MapLayerState
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.Region
 import io.github.bishop_v.wayline.core.SelectedPinMotion
@@ -51,6 +54,7 @@ import io.github.bishop_v.wayline.core.SavedPin
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -86,6 +90,13 @@ class MapController internal constructor(private val map: MapLibreMap, private v
     val zoom: Double
         get() = map.cameraPosition.zoom
 
+    /** The map view's size in dp. */
+    val size: Pair<Double, Double>
+        get() {
+            val density = view.resources.displayMetrics.density.toDouble()
+            return view.width / density to view.height / density
+        }
+
     val visibleBounds: Bounds
         get() {
             val box = map.projection.visibleRegion.latLngBounds
@@ -99,6 +110,20 @@ class MapController internal constructor(private val map: MapLibreMap, private v
 
     fun jumpTo(bounds: Bounds) {
         map.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds.toLatLngBounds(), 48), 500)
+    }
+
+    /** Converts a normalized [0..1] screen rectangle into geographic bounds using the map projection. */
+    fun boundsForNormalizedRect(left: Double, top: Double, right: Double, bottom: Double): Bounds {
+        val w = view.width.toFloat().takeIf { it > 0f } ?: return visibleBounds
+        val h = view.height.toFloat().takeIf { it > 0f } ?: return visibleBounds
+        val nw = map.projection.fromScreenLocation(android.graphics.PointF((left * w).toFloat(), (top * h).toFloat()))
+        val se = map.projection.fromScreenLocation(android.graphics.PointF((right * w).toFloat(), (bottom * h).toFloat()))
+        return Bounds(
+            west = nw.longitude.coerceIn(-180.0, 180.0),
+            south = minOf(nw.latitude, se.latitude).coerceIn(-85.0, 85.0),
+            east = se.longitude.coerceIn(-180.0, 180.0),
+            north = maxOf(nw.latitude, se.latitude).coerceIn(-85.0, 85.0),
+        )
     }
 
     fun followLocation() {
@@ -141,6 +166,12 @@ fun WaylineMap(
     /** A point to show up close, such as a step picked in the step list. */
     focus: LonLat? = null,
     onRouteTap: (Int) -> Unit = {},
+    catalog: LayerCatalog,
+    layers: MapLayerState,
+    air: AirMap,
+    /** A street photo's id. */
+    onStreetPhoto: (String) -> Unit,
+    onMapLoadFailed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -157,6 +188,8 @@ fun WaylineMap(
     val ready by rememberUpdatedState(onReady)
     val cameraIdle by rememberUpdatedState(onCameraIdle)
     val routeTap by rememberUpdatedState(onRouteTap)
+    val streetPhoto by rememberUpdatedState(onStreetPhoto)
+    val mapLoadFailed by rememberUpdatedState(onMapLoadFailed)
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -176,6 +209,9 @@ fun WaylineMap(
     }
 
     LaunchedEffect(mapView) {
+        mapView.addOnDidFailLoadingMapListener {
+            mapLoadFailed()
+        }
         mapView.getMapAsync { loaded ->
             val bounds = effectiveBounds(region.mapBounds, offlineBounds)
             loaded.setLatLngBoundsForCameraTarget(bounds.toLatLngBounds())
@@ -209,6 +245,16 @@ fun WaylineMap(
                     routeTap(route)
                     return@addOnMapClickListener true
                 }
+                val photo = loaded.queryRenderedFeatures(hitRect, LayerCatalog.PHOTO_POINTS).firstOrNull()
+                if (photo?.hasProperty("id") == true) {
+                    streetPhoto(photo.getStringProperty("id"))
+                    return@addOnMapClickListener true
+                }
+                if (loaded.queryRenderedFeatures(hitRect, LayerCatalog.PHOTO_LINES).isNotEmpty()) {
+                    // A line of photos seen from further out: go closer, where each one can be picked.
+                    loaded.animateCamera(CameraUpdateFactory.newLatLngZoom(point, maxOf(loaded.cameraPosition.zoom + 2, 16.0)))
+                    return@addOnMapClickListener true
+                }
                 val hit = loaded.queryRenderedFeatures(hitRect, RESULTS_LAYER, SAVED_LAYER, *TAPPABLE_LABELS)
                     .firstNotNullOfOrNull { it.toPlace() }
                 if (hit != null) labelTap(hit)
@@ -233,6 +279,23 @@ fun WaylineMap(
             addWaylineLayers(context, loadedStyle)
             style = loadedStyle
         }
+    }
+
+    val namePaint = remember(style) { mutableMapOf<String, Array<PropertyValue<*>>>() }
+    LaunchedEffect(style, layers) {
+        style?.let { showLayers(it, catalog, layers, namePaint) }
+    }
+
+    LaunchedEffect(style, air) {
+        val source = style?.getSourceAs<GeoJsonSource>(LayerCatalog.AIR_SOURCE) ?: return@LaunchedEffect
+        val features = air.readings.map { reading ->
+            Feature.fromGeometry(reading.point.toGeoPoint()).apply {
+                addNumberProperty("aqi", reading.aqi)
+                addStringProperty("color", reading.color)
+                addNumberProperty("radius", air.radius)
+            }
+        }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
     LaunchedEffect(style, locationGranted) {
@@ -371,7 +434,7 @@ fun WaylineMap(
     }
 
     // During active guidance: follow the direction of travel with tilt, or zoom out to show the whole route in overview mode.
-    LaunchedEffect(map, guidance?.progress?.snapped, guidance?.progress?.bearing, guidance?.overview, guidance?.trip, insets) {
+    LaunchedEffect(map, myLocation, guidance?.progress?.snapped, guidance?.progress?.bearing, guidance?.overview, guidance?.trip, insets) {
         val loaded = map ?: return@LaunchedEffect
         val active = guidance ?: return@LaunchedEffect
         if (active.overview) {
@@ -382,8 +445,9 @@ fun WaylineMap(
                 500,
             )
         } else {
+            val cameraTarget = myLocation ?: active.progress.snapped
             val camera = CameraPosition.Builder()
-                .target(active.progress.snapped.toLatLng())
+                .target(cameraTarget.toLatLng())
                 .zoom(17.0)
                 .bearing(active.progress.bearing)
                 .tilt(45.0)
@@ -406,6 +470,9 @@ private fun Bounds.toLatLngBounds(): LatLngBounds =
 
 private fun effectiveBounds(base: Bounds, extras: List<Bounds>): Bounds {
     if (extras.isEmpty()) return base
+    if (base.west > base.east || extras.any { it.west > it.east }) {
+        return Bounds(west = -180.0, south = -85.0, east = 180.0, north = 85.0)
+    }
     var west = base.west
     var south = base.south
     var east = base.east
@@ -514,6 +581,40 @@ private suspend fun animatePin(durationMs: Long, frame: (Float) -> Unit) {
     frame(1f)
 }
 
+/**
+ * Shows what the layers sheet has on. Names turn white with a dark edge over satellite pictures, as on the web, and
+ * [namePaint] keeps the paint they had.
+ */
+private fun showLayers(style: Style, catalog: LayerCatalog, state: MapLayerState, namePaint: MutableMap<String, Array<PropertyValue<*>>>) {
+    for ((id, visible) in catalog.visibility(state)) {
+        style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
+    }
+    val satellite = state.type == LayerCatalog.SATELLITE
+    if (!satellite && namePaint.isEmpty()) return
+    for (id in catalog.names) {
+        val layer = style.getLayerAs<SymbolLayer>(id) ?: continue
+        val original = namePaint.getOrPut(id) { layer.namePaint() }
+        if (satellite) {
+            layer.setProperties(
+                PropertyFactory.textColor("#FFFFFF"), PropertyFactory.textHaloColor("rgba(0, 0, 0, 0.8)"), PropertyFactory.textHaloWidth(1.4f),
+            )
+        } else {
+            layer.setProperties(*original)
+        }
+    }
+}
+
+private fun SymbolLayer.namePaint(): Array<PropertyValue<*>> {
+    val color = textColor
+    val halo = textHaloColor
+    val width = textHaloWidth
+    return arrayOf(
+        if (color.isExpression) PropertyFactory.textColor(color.expression) else PropertyFactory.textColor(color.value ?: "#000000"),
+        if (halo.isExpression) PropertyFactory.textHaloColor(halo.expression) else PropertyFactory.textHaloColor(halo.value ?: "rgba(0, 0, 0, 0)"),
+        if (width.isExpression) PropertyFactory.textHaloWidth(width.expression) else PropertyFactory.textHaloWidth(width.value ?: 0f),
+    )
+}
+
 private fun firstLabelLayer(style: Style) = style.layers.firstOrNull { it is SymbolLayer }?.id
 
 private fun addWaylineLayers(context: Context, style: Style) {
@@ -578,7 +679,7 @@ private fun addWaylineLayers(context: Context, style: Style) {
 
 /**
  * Bus stops show as icons alone, as on the web map where their names are off unless turned on in the Layers menu.
- * The app has no such menu yet, so here they simply stay off.
+ * The app's layers sheet has no choice for them, so here they simply stay off.
  */
 private fun hideStopNames(style: Style) {
     val layer = style.getLayerAs<SymbolLayer>("pois") ?: return

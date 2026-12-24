@@ -13,7 +13,7 @@ The demo is available here: [Wayline](https://phobos-station.uk/wayline/)
 - **Directions:** driving, cycling, walking and transit routes, with spoken turn-by-turn guidance in the browser.
 - **Editing:** people can suggest fixes, add missing places, or edit the map, and every change goes to OpenStreetMap.
 - **Offline:** the configured region can be downloaded for browsing and place search without a connection.
-- **Android:** a native app in [android/](android/README.md) draws the same map and talks to the same server.
+- **Phone apps:** native apps for [Android](android/README.md) and [iOS](ios/README.md) draw the same map and talk to the same server.
 
 ## Run it locally
 
@@ -22,11 +22,13 @@ You need Node.js 22.18 or newer (the build alone works on 20.19+ or 22.12+).
 ```sh
 npm ci
 npm run tools:install   # PMTiles and MOTIS, on Linux x64 and arm64
-wayline data sync       # map data, fonts and icons from the server's data settings
+wayline data sync       # build wayline first (below); map data, fonts and icons from the server's data settings
 npm run data:prepare    # place data not built by sync
 wayline serve           # in a second terminal: API, accounts and search
 npm run dev
 ```
+
+`wayline` is the server program: run `cargo build --release --locked --bin wayline` in `server/` with [Rust](https://rustup.rs) and put `target/release/wayline` on your `PATH`. Its settings are in [Running a Wayline server](server/RUNNING.md).
 
 Add `-- --routing` to the `data:prepare` step to build the MOTIS graph that address search and directions use.
 
@@ -34,7 +36,7 @@ On other platforms, install the [PMTiles](https://github.com/protomaps/go-pmtile
 
 For a production build, run `npm run build` and then `npm start`. Before a pull request, run `npm run check`, `npm test` and `npm run build`.
 
-To run a public Wayline server with the one `wayline` program, follow [Running a Wayline server](server/RUNNING.md).
+To run a public Wayline server with the one `wayline` program, follow [Running a Wayline server](server/RUNNING.md). The `stable` branch is the newest release and `unstable` is the continuous one ([releases](docs/backend/releases.md#branches)).
 
 The [live visual checks](.github/workflows/live-visual.yml) run against the deployed site; run them locally with `npm run test:visual`.
 

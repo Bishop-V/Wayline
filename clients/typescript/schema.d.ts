@@ -340,6 +340,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wayline/v1/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The areas this server has packs for, and what each one offers. */
+        get: operations["coverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wayline/v1/isochrones": {
         parameters: {
             query?: never;
@@ -455,6 +472,57 @@ export interface paths {
         };
         /** This API's OpenAPI description, the same as `server/openapi.json` in the repository. */
         get: operations["openapi_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The areas people can keep on their device. */
+        get: operations["packs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/packs/files/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One file of a pack, whole or in ranges. A stopped download can go on from where it was. */
+        get: operations["file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wayline/v1/packs/{id}/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One pack's files, with what is needed to check and credit them. */
+        get: operations["manifest"];
         put?: never;
         post?: never;
         delete?: never;
@@ -682,6 +750,8 @@ export interface paths {
          * Plan routes for turn-by-turn guidance
          * @description The same request as `POST /routes`, answered in the OSRM shape with banner and voice
          *     instructions, which turn-by-turn guidance (Ferrostar) reads on the web, Android and iOS.
+         *     Where OpenStreetMap has them, banners carry the lanes before a turn, and a driving route's
+         *     legs carry the speed limit of each stretch (`annotation.maxspeed`).
          */
         post: operations["navigation"];
         delete?: never;
@@ -1202,6 +1272,25 @@ export interface components {
             /** @description Always `MultiPolygon`. */
             type: components["schemas"]["CoverageType"];
         };
+        /** @description One area in [`CoverageAreas`], a GeoJSON `Feature`. */
+        CoverageArea: {
+            /** @description The area's outline. */
+            geometry: components["schemas"]["Coverage"];
+            /** @description What there is for the area. */
+            properties: components["schemas"]["PackSummary"];
+            /** @description Always `Feature`. */
+            type: components["schemas"]["FeatureType"];
+        };
+        /**
+         * @description The answer to `GET /api/wayline/v1/coverage`: a GeoJSON `FeatureCollection` of the areas this
+         *     server has packs for and what each one offers.
+         */
+        CoverageAreas: {
+            /** @description One feature for each area. */
+            features: components["schemas"]["CoverageArea"][];
+            /** @description Always `FeatureCollection`. */
+            type: components["schemas"]["FeatureCollectionType"];
+        };
         /**
          * @description The GeoJSON geometry type of [`Coverage`].
          * @enum {string}
@@ -1299,6 +1388,16 @@ export interface components {
          * @enum {string}
          */
         DistanceUnits: "metric" | "imperial";
+        /**
+         * @description The GeoJSON type of [`CoverageAreas`].
+         * @enum {string}
+         */
+        FeatureCollectionType: "FeatureCollection";
+        /**
+         * @description The GeoJSON type of [`CoverageArea`].
+         * @enum {string}
+         */
+        FeatureType: "Feature";
         /** @description The floors an overlay covers, as OpenStreetMap `level` numbers. */
         FloorRange: {
             /**
@@ -1536,6 +1635,86 @@ export interface components {
             token: string;
             /** @description The OpenStreetMap user who signed in. */
             user: components["schemas"]["AccountOsm"];
+        };
+        /**
+         * @description The answer to `GET /api/wayline/v1/packs/{id}/manifest`: everything needed to download a
+         *     pack and check it.
+         */
+        PackManifest: components["schemas"]["PackSummary"] & {
+            /** @description Whose data it is, to credit wherever the pack is shown. */
+            attribution: components["schemas"]["Provider"][];
+            /** @description The area it covers. */
+            coverage: components["schemas"]["Coverage"];
+            /**
+             * Format: int32
+             * @description The layout of the pack's files, as in [`Packs`].
+             */
+            format: number;
+            /** @description Its files. */
+            parts: components["schemas"]["PackPart"][];
+        };
+        /**
+         * @description One file of a pack. Its name comes from its contents, so a part that is the same in the next
+         *     version keeps its name and isn't downloaded again.
+         */
+        PackPart: {
+            /** @description The date of the data in it, as `YYYY-MM-DD`, when it is known. */
+            data_date?: string | null;
+            /** @description The file's name, under `/packs/files/`. */
+            file: string;
+            /** @description What it holds. Leave out a part of a kind you don't know. */
+            kind: components["schemas"]["PackPartKind"];
+            /** @description The SHA-256 of the file as it is downloaded, in lower-case hex. */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description The size of the download, in bytes.
+             */
+            size_bytes: number;
+            /**
+             * Format: int64
+             * @description The size once unpacked, for a file that ends in `.gz`.
+             */
+            unpacked_bytes?: number | null;
+        };
+        /**
+         * @description What a part of a pack holds. More kinds may be added.
+         * @enum {string}
+         */
+        PackPartKind: "map" | "map-assets" | "places";
+        /** @description One pack in the list. */
+        PackSummary: {
+            /** @description West, south, east and north edges in degrees. */
+            bounds: number[];
+            /** @description The date of the OpenStreetMap data its places come from, as `YYYY-MM-DD`. */
+            data_date?: string | null;
+            /** @description The pack's id, which stays the same when its data changes. */
+            id: string;
+            /** @description The area's name, for people. */
+            name: string;
+            /** @description What the pack holds. */
+            offers: components["schemas"]["PackPartKind"][];
+            /**
+             * Format: int64
+             * @description Everything there is to download, in bytes.
+             */
+            size_bytes: number;
+            /** @description Changes whenever any of the pack's files change. */
+            version: string;
+        };
+        /**
+         * @description The answer to `GET /api/wayline/v1/packs`: the areas people can keep on their device, so the
+         *     map and search work there without a connection.
+         */
+        Packs: {
+            /**
+             * Format: int32
+             * @description The layout of the packs' files. An app that doesn't know this number leaves the packs
+             *     alone.
+             */
+            format: number;
+            /** @description The packs, by name. */
+            packs: components["schemas"]["PackSummary"][];
         };
         /**
          * @description Which picture an account shows. A picture other than the letter is kept on the server as
@@ -3658,6 +3837,35 @@ export interface operations {
             };
         };
     };
+    coverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The areas, as GeoJSON */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageAreas"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     isochrones: {
         parameters: {
             query?: never;
@@ -3883,6 +4091,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    packs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The packs, with their sizes and versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Packs"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's name, from a pack's manifest */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description The range asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description There is no such file, or it is from an older version */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The range is outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    manifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pack's id, from the list */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pack's files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackManifest"];
+                };
+            };
+            /** @description There is no such pack */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
