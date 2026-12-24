@@ -86,7 +86,7 @@ test('the claim is signed by the review key and names the identity', async () =>
 test('a refused claim says what to do, or what Mangrove said', async () => {
   const key = await makeReviewKey();
   await assert.rejects(claimIdentity(key, did, answering(`The DID document of ${did} does not list the signing key zDn`, 400)),
-    /Press Add the key on your Mangrove account page/);
+    /doesn’t list Wayline’s key \(ending in \w{6}\) yet\. Add it on your Mangrove account page/);
   await assert.rejects(claimIdentity(key, did, answering('Identity claims are not enabled on this server', 400)),
     /It said: Identity claims are not enabled/);
   await assert.rejects(claimIdentity(key, did, { fetch: (async () => { throw new TypeError('offline'); }) as typeof fetch }), /couldn’t be reached/);
