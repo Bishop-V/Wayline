@@ -19,7 +19,7 @@ use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Release, Settings, Shared};
 use wayline_server::{App, ClientIds, build_modules, logging, metrics_router, router, with_site};
 
-use crate::cli::{data, doctor, init, say, show, update};
+use crate::cli::{areas, data, doctor, init, say, show, update};
 
 /// Sets up, checks and runs a Wayline server.
 #[derive(Debug, Parser)]
@@ -68,6 +68,9 @@ enum DataCommand {
     /// Gets the map extract, rebuilds what changed into a new release folder, and points the
     /// data folder's `current` at it in one step. Runs in the foreground and never serves.
     Sync(data::SyncArgs),
+    /// Lists and chooses the areas sync builds, by name.
+    #[command(subcommand)]
+    Areas(areas::AreasCommand),
 }
 
 #[derive(Debug, clap::Args)]
@@ -129,6 +132,10 @@ async fn main() -> ExitCode {
     }
 
     let path = settings_path(args.config);
+    // Before the settings are loaded, so a list that stops them loading can be mended.
+    if let Command::Data(DataCommand::Areas(command)) = &command {
+        return areas::run(path.as_deref(), command);
+    }
     let mut settings = match load_settings(path.as_ref()) {
         Ok(settings) => settings,
         Err(message) => {

@@ -25,6 +25,7 @@ tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 utoipa.workspace = true
 wayline-accounts.workspace = true
 wayline-build.workspace = true

@@ -14,6 +14,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `wayline data areas list`, `set`, `add` and `remove` choose the areas by name, and say what will be downloaded. `wayline init` asks for them, and takes `--areas`.
 - Reviews written with a Mangrove account before linking it show as the account's own, with its picture, **Edit** and **Delete**. For this the `accounts` module now asks Mangrove about review keys; `[modules.accounts] mangrove_url` says where, and empty turns it off. No database change.
 - `[data] areas` names the Canadian provinces, territories and cities a server covers. `wayline data sync` downloads them, joins them with `osmium` (the `osmium-tool` package, which the NixOS module brings) and states their coverage: [Change the area](RUNNING.md#change-the-area). `data.extract` and `data.extract_url` work as before.
 - On NixOS, `services.wayline.follow` (off by default) on the machine that deploys a server builds it with the newest Wayline on a timer and switches it over SSH; the server runs `wayline data sync` and rolls back when `/readyz` fails: [Updating a server by itself](RUNNING.md#updating-a-server-by-itself-from-the-machine-that-deploys-it).
