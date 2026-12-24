@@ -2983,9 +2983,14 @@ byId('search-form').addEventListener('submit', (event) => {
   searchBeforePlace = undefined;
   droppedPin.dismiss();
   clearAreaTrail();
+  // A new search lets go of the place selected before it: its pin, its name and any outline.
+  selected = undefined;
+  selectedArea = undefined;
+  mapView?.clearMark();
   if (view !== 'explore' || resultsPanel.hidden) switchView('explore');
   clearTimeout(searchTimer);
   byId('place-detail').hidden = true;
+  searchPanel.syncSelection();
   syncSearchPanelToggle();
   const query = searchInput.value.trim();
   if (query) rememberSearch({ query });
