@@ -5,6 +5,7 @@
 import contribute from '../config/contribute.json';
 import { commonsKey, commonsPhoto, validWikidata } from './commons-file';
 import { rememberedUploads } from './commons-upload';
+import { isNamedArea } from './place-description';
 import { placePhotos, serverPlaceId } from './places';
 import type { Place, PlacePhoto, Point } from './places';
 import { serverHolds } from './server-area';
@@ -24,6 +25,11 @@ const imageProperties = {
   iiextmetadatalanguage: visitorLanguage(),
 };
 const photoFile = /\.(?:jpe?g|png|webp)$/i;
+// A named area's files include charts, maps and flags, so only JPEGs not named as one of those are shown for it
+// (matches the server's `is_area_photo`).
+const areaPhotoFile = /\.jpe?g$/i;
+const notPhotoName = /(?<![\p{L}\p{N}])(?:charts?|diagrams?|graph|maps?|locator|flags?|logos?|emblem|coat[ _]of[ _]arms)(?![\p{L}\p{N}])/iu;
+const isAreaPhoto = (title: string) => areaPhotoFile.test(title) && !notPhotoName.test(title);
 const requestOptions = { credentials: 'omit', referrerPolicy: 'no-referrer', headers: apiHeaders() } as const;
 
 export const livePhotosEnabled = contribute.livePhotos !== false;
@@ -96,12 +102,15 @@ async function serverPhotos(place: PhotoPlace, signal?: AbortSignal, send?: type
   }
 }
 
-type PhotoPlace = { id?: string; osm?: string; wikidata?: string; point?: Point };
+type PhotoPlace = { id?: string; osm?: string; wikidata?: string; point?: Point; kind?: string };
 
 /** Returns Commons photos for the place that the local photo index does not already have. */
 export async function liveCommonsPhotos(place: PhotoPlace, reference: string | undefined, known: PlacePhoto[], signal?: AbortSignal, send?: typeof fetch) {
   if (!livePhotosEnabled) return [];
   const own = reference ? rememberedUploads(reference) : [];
+  const area = Boolean(place.kind) && isNamedArea({ kind: place.kind! });
+  // Enough files that the strip still fills after leaving out what isn't a photo.
+  const perSearch = area ? '40' : '12';
   const wikidata = validWikidata(place.wikidata);
   const fromServer = await serverPhotos(place, signal, send);
   if (!own.length && !wikidata && !fromServer?.length) return [];
@@ -116,11 +125,11 @@ export async function liveCommonsPhotos(place: PhotoPlace, reference: string | u
     if (links?.category) {
       requests.push(pages({
         generator: 'categorymembers', gcmtitle: 'Category:' + links.category, gcmtype: 'file',
-        gcmsort: 'timestamp', gcmdir: 'desc', gcmlimit: '12',
+        gcmsort: 'timestamp', gcmdir: 'desc', gcmlimit: perSearch,
       }, signal).then(photosOn));
     }
     if (wikidata) {
-      requests.push(pages({ generator: 'search', gsrsearch: 'haswbstatement:P180=' + wikidata, gsrnamespace: '6', gsrlimit: '12' }, signal).then(photosOn));
+      requests.push(pages({ generator: 'search', gsrsearch: 'haswbstatement:P180=' + wikidata, gsrnamespace: '6', gsrlimit: perSearch }, signal).then(photosOn));
     }
   }
   const results = await Promise.allSettled(requests);
@@ -130,6 +139,8 @@ export async function liveCommonsPhotos(place: PhotoPlace, reference: string | u
     if (result.status !== 'fulfilled') continue;
     for (const photo of result.value) {
       const key = commonsKey(photo.source);
+      // The server's list is checked too, as an older server may still send charts.
+      if (area && !isAreaPhoto(decodeURIComponent(photo.source.split('/').pop() ?? ''))) continue;
       if (!seen.has(key) && !found.has(key)) found.set(key, photo);
     }
   }
