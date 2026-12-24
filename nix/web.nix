@@ -41,7 +41,7 @@ buildNpmPackage {
 
   nodejs = nodejs_22;
   # Update with `prefetch-npm-deps package-lock.json` whenever package-lock.json changes.
-  npmDepsHash = "sha256-lC4H8QZYCK3Y5OwKQvcuOgaGtz+PJ9mKAz974PrEHYU=";
+  npmDepsHash = "sha256-sJNt+9JODXpCm7lHnsUrTfJnhB80x4rQ2K50IlXPZIk=";
 
   env = {
     WAYLINE_DATA = "server";
