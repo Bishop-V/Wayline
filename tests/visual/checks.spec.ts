@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { cafe, openCafe, openTown } from './town';
+import { openTownWithoutMap } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
@@ -360,7 +361,7 @@ test('without WebGL a notice takes the map’s place, and search, places and dir
       return /webgl/.test(type) ? null : getContext.call(this, type, options);
     } as typeof getContext;
   });
-  await openTown(page, { map: false });
+  await openTownWithoutMap(page);
   const notice = page.getByText('This browser can’t show the map because WebGL is turned off or not supported.');
   await onScreen(page, notice);
   await expect(page.locator('.map-navigation')).toBeHidden();
@@ -373,4 +374,32 @@ test('without WebGL a notice takes the map’s place, and search, places and dir
   await page.locator('#route-from').click();
   await page.locator('#route-location').click();
   await expect(page.locator('#route-results')).toContainText('Via Harbour Road');
+});
+
+test('an area downloaded from the menu opens the map without a connection', async ({ page, context }, testInfo) => {
+  await openTown(page);
+  await page.getByRole('button', { name: 'Open menu' }).first().click();
+  await page.getByRole('button', { name: 'Offline maps' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Offline maps' });
+  // The area around the map comes first.
+  await expect(dialog.getByRole('listitem')).toHaveText([/^Harbour/, /^Far Hills/]);
+  await dialog.getByRole('button', { name: 'Download Harbour' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Harbour is ready to use offline.');
+  await dialog.getByRole('button', { name: 'Download Far Hills' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Far Hills is ready to use offline.');
+  await onScreen(page, dialog);
+  await page.screenshot({ path: testInfo.outputPath('offline-maps.png') });
+
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+  await expect(page.locator('#map-status')).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('offline.png') });
+  await page.getByRole('button', { name: 'Open menu' }).first().click();
+  await page.getByRole('button', { name: 'Offline maps' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('You’re offline. The areas above are on this device.');
+  await dialog.getByRole('button', { name: 'Remove Far Hills' }).click();
+  await expect(dialog.getByRole('listitem')).toHaveText([/^Harbour/]);
+  await context.setOffline(false);
 });

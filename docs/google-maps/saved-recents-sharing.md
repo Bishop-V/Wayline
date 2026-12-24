@@ -32,7 +32,7 @@ How Google Maps keeps places you care about, remembers what you looked at, and s
 | Google Maps | Source | Wayline today |
 |---|---|---|
 | The Android app has three tabs at the bottom: Explore, You, Contribute. The profile picture opens Timeline, Location sharing, Offline maps, Incognito, Your Business Profile and Settings. | [Get started help][hc-start] | **Not checked.** The Android app in [android/](../../android/README.md) can follow this layout. |
-| You shows recent places, recently saved places (about 180 days), saved places nearby (within about 25 km), places visited (needs Timeline), your lists and lists you follow, and My Maps. | [You tab help][hc-you] | **Doesn't match.** |
+| You shows recent places, recently saved places (about 180 days), saved places nearby (within about 25 km), places visited (needs Timeline), your lists and lists you follow, and My Maps. | [You tab help][hc-you] | **Partly.** The phone apps' You tab shows your lists and recent places; opening a list shows its places on the map. No recently saved, nearby, visited or followed lists, and no My Maps. |
 
 ## Sharing
 

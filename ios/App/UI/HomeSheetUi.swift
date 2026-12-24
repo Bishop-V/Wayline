@@ -57,6 +57,8 @@ struct DraggableHomeSheet: View {
     let onSelectCategory: (QuickCategory) -> Void
     let onSelectPlace: (Place) -> Void
     let onRetryNearby: () -> Void
+    /// The You tab's lists and recent places.
+    var youContent: AnyView? = nil
 
     @GestureState private var dragTranslation: CGFloat = 0
 
@@ -116,7 +118,11 @@ struct DraggableHomeSheet: View {
             case .explore:
                 exploreContent
             case .you:
-                emptyContent(title: "You", body: "Saved lists and recent places will appear here.")
+                if let youContent {
+                    youContent
+                } else {
+                    emptyContent(title: "You", body: "Saved lists and recent places will appear here.")
+                }
             case .contribute:
                 emptyContent(title: "Contribute", body: "Suggest place edits and add missing places to OpenStreetMap here.")
             }

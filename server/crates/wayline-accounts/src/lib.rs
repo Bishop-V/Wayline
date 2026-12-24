@@ -117,6 +117,10 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             sync::get_sync_key,
             sync::get_changes,
             sync::post_changes,
+            sync::get_privacy,
+            sync::put_privacy,
+            sync::post_passkey,
+            sync::delete_privacy,
         ),
         components(schemas(
             wayline_model::Account,
@@ -147,6 +151,9 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
             wayline_model::SyncChangesRequest,
             wayline_model::SyncKey,
             wayline_model::SyncKeyHolder,
+            wayline_model::SyncKeyReturn,
+            wayline_model::SyncPasskey,
+            wayline_model::SyncPrivacy,
         )),
         tags((name = "accounts", description = "Wayline accounts, sessions and OpenStreetMap linking")),
     )]
