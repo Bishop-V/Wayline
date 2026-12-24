@@ -339,6 +339,16 @@ test('the account menu opens on screen', async ({ page }) => {
   await expect(menu).toBeHidden();
 });
 
+test('closing the sign-in dialog gives keyboard focus back', async ({ page }) => {
+  await openTown(page);
+  const button = page.locator('#account-button');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#account')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+});
+
 test('account settings are a page with sections, and Back leaves them one step at a time', async ({ page }, testInfo) => {
   await openTown(page);
   await signUp(page);
@@ -606,4 +616,19 @@ test('an area downloaded from the menu opens the map without a connection', asyn
   await dialog.getByRole('button', { name: 'Remove Far Hills' }).click();
   await expect(dialog.getByRole('listitem')).toHaveText([/^Harbour/]);
   await context.setOffline(false);
+});
+
+test('a search that can’t be reached says so, not that nothing matches', async ({ page }) => {
+  await openTown(page);
+  await page.route(/\/(search|geocode)\b/, (route) => route.fulfill({ status: 500 }));
+  await page.locator('#search-input').fill('Harbour');
+  await page.locator('#search-input').press('Enter');
+  await expect(page.locator('#explore-status')).toHaveText('Search couldn’t be reached. Check your connection and try again.');
+});
+
+test('a category that can’t be loaded says so, not that nothing matches', async ({ page }) => {
+  await openTown(page);
+  await page.route(/\/api\/wayline\/v1\/places\?/, (route) => route.fulfill({ status: 500 }));
+  await page.locator('button[data-category="coffee"]').click();
+  await expect(page.locator('#explore-status')).toHaveText('Places couldn’t be loaded. Check your connection and try again.');
 });
