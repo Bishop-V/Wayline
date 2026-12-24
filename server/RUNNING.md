@@ -165,17 +165,23 @@ After `wayline data sync` publishes a release, it reloads the running server its
 
 ## Change the area
 
-`[data] areas` names what the server covers, in Canada for now: any province or territory, and the larger cities. [`areas.toml`](crates/wayline-kit/areas.toml) lists them.
+A new server can name them in `wayline init`, or with `--areas "alberta,british columbia"`. `[data] areas` names what the server covers, in Canada for now: any province or territory, and the larger cities. [`areas.toml`](crates/wayline-kit/areas.toml) lists them.
 
 1. Install `osmium` (the `osmium-tool` package). On NixOS the module brings it.
-2. Set the areas in `wayline.toml`, and remove `data.extract` and `data.extract_url`:
+2. Choose the areas:
+
+   ```sh
+   wayline data areas set alberta "british columbia"
+   ```
+
+   `add` and `remove` change the list, and `list` shows every name, with `*` beside the ones built (`--sizes` asks how big the downloads are, `--json` is for other programs). Commas work too: `set alberta, toronto`. The command changes only the areas in `wayline.toml`, taking out `data.extract` and `data.extract_url`, and says what it will download. Editing the file does the same:
 
    ```toml
    [data]
    areas = ["alberta", "british columbia"]
    ```
 
-   On NixOS: `services.wayline.settings.data.areas = [ "alberta" "british columbia" ];`, then rebuild.
+   On NixOS the command can't change the settings, so it prints the line for your configuration, such as `services.wayline.settings.data.areas = [ "alberta" "british columbia" ];`. Set it and rebuild.
 3. If `server.identity.coverage` is set, remove it, so the coverage follows the areas.
 4. Run `wayline check`. An unknown name stops here, with the closest names.
 5. Run `wayline data sync`. It says how big the downloads are and stops if the disk lacks room. The server keeps serving the old release until the new one is ready, then sync restarts it, because it reads its coverage when it starts. If sync can't restart it, run `systemctl restart wayline`.

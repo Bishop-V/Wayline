@@ -8,7 +8,7 @@ use std::{
     process::ExitCode,
 };
 
-use wayline_kit::{DataSettings, Settings, Validate, WebSettings};
+use wayline_kit::{DataSettings, Settings, Validate, WebSettings, find_area};
 
 use super::{say, show};
 
@@ -47,6 +47,10 @@ pub(crate) struct InitArgs {
     /// Where `wayline data sync` writes its data.
     #[arg(long)]
     data_folder: Option<String>,
+    /// Provinces, territories or cities to build, separated by commas, such as
+    /// "alberta,british columbia". `wayline data areas list` shows them.
+    #[arg(long, conflicts_with = "extract")]
+    areas: Option<String>,
     /// A local .osm.pbf file or an https:// address to a map extract.
     #[arg(long)]
     extract: Option<String>,
@@ -72,6 +76,7 @@ pub(crate) struct Answers {
     pub(crate) coverage: Option<[f64; 4]>,
     pub(crate) listen: SocketAddr,
     pub(crate) data_folder: String,
+    pub(crate) areas: Vec<String>,
     pub(crate) extract: String,
     pub(crate) extract_url: String,
     pub(crate) web_root: String,
@@ -90,6 +95,7 @@ impl Default for Answers {
             coverage: None,
             listen: defaults.listen,
             data_folder: "/var/lib/wayline/data".to_owned(),
+            areas: Vec::new(),
             extract: String::new(),
             extract_url: String::new(),
             web_root: String::new(),
@@ -153,6 +159,7 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
             .data_folder
             .clone()
             .unwrap_or_else(|| defaults.data_folder.clone()),
+        areas: args.areas.as_deref().map(split_areas).unwrap_or_default(),
         extract: String::new(),
         extract_url: String::new(),
         web_root: args.web_root.clone().unwrap_or_default(),
@@ -208,7 +215,23 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
                 .ok_or("answer region or overlay")
         })?;
     }
-    if args.coverage_bbox.is_none() {
+    if args.areas.is_none() && args.extract.is_none() {
+        let areas = prompt(
+            &mut input,
+            "Areas to cover, such as alberta,british columbia (blank to give a map extract instead)",
+            "",
+            |value| {
+                split_areas(value)
+                    .iter()
+                    .all(|name| find_area(name).is_ok())
+                    .then_some(())
+                    .ok_or("not an area; `wayline data areas list` shows them")
+            },
+        )?;
+        answers.areas = split_areas(&areas);
+    }
+    // With areas, the coverage follows them.
+    if args.coverage_bbox.is_none() && answers.areas.is_empty() {
         let bbox = prompt(
             &mut input,
             "Area as west,south,east,north (blank to leave out)",
@@ -228,7 +251,7 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
     if args.data_folder.is_none() {
         answers.data_folder = prompt(&mut input, "Data folder", &defaults.data_folder, |_| Ok(()))?;
     }
-    if args.extract.is_none() {
+    if args.extract.is_none() && answers.areas.is_empty() {
         let extract = prompt(
             &mut input,
             "Map extract (.osm.pbf path or https:// address)",
@@ -261,6 +284,14 @@ fn gather(args: &InitArgs, ask: bool) -> Result<Answers, String> {
     validate_answers(answers)
 }
 
+fn split_areas(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
 fn validate_extract(value: &str) -> Result<(String, String), String> {
     if value.starts_with("http://") {
         return Err("data.extract_url must start with https://".to_owned());
@@ -280,6 +311,7 @@ fn set_extract(answers: &mut Answers, value: &str) -> Result<(), String> {
 fn validate_answers(answers: Answers) -> Result<Answers, String> {
     DataSettings {
         folder: answers.data_folder.clone(),
+        areas: answers.areas.clone(),
         extract: answers.extract.clone(),
         extract_url: answers.extract_url.clone(),
         ..DataSettings::default()
@@ -368,7 +400,10 @@ pub(crate) fn render(answers: &Answers) -> String {
     let data = format!(
         "[data]\nfolder = {}\n{}",
         quoted(&answers.data_folder),
-        if !answers.extract.is_empty() {
+        if !answers.areas.is_empty() {
+            let names: Vec<_> = answers.areas.iter().map(|name| quoted(name)).collect();
+            format!("areas = [{}]\n", names.join(", "))
+        } else if !answers.extract.is_empty() {
             format!("extract = {}\n", quoted(&answers.extract))
         } else if !answers.extract_url.is_empty() {
             format!("extract_url = {}\n", quoted(&answers.extract_url))
@@ -445,7 +480,7 @@ mod tests {
     use wayline_kit::Settings;
     use wayline_model::ServerKind;
 
-    use super::{Answers, InitArgs, gather, parse_bbox, prompt, render};
+    use super::{Answers, InitArgs, gather, parse_bbox, prompt, render, split_areas};
 
     #[test]
     fn the_default_file_is_valid() {
@@ -459,6 +494,7 @@ mod tests {
     #[test]
     fn a_filled_in_file_keeps_every_answer() {
         let answers = Answers {
+            areas: Vec::new(),
             id: "maps.example.org".to_owned(),
             name: "Example \"Maps\"".to_owned(),
             operator: "Example Group".to_owned(),
@@ -498,6 +534,7 @@ mod tests {
 
     fn init_args(extract: Option<&str>, web_root: Option<&str>) -> InitArgs {
         InitArgs {
+            areas: None,
             output: "wayline.toml".into(),
             force: false,
             id: None,
@@ -562,6 +599,7 @@ mod tests {
     #[test]
     fn an_overlay_without_an_area_is_refused() {
         let answers = Answers {
+            areas: Vec::new(),
             kind: "overlay".to_owned(),
             ..Answers::default()
         };
@@ -602,5 +640,16 @@ mod tests {
             "Wayline"
         );
         assert!(prompt(&mut Cursor::new(""), "Name", "Wayline", |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn areas_go_into_the_file_in_place_of_an_extract() {
+        let answers = Answers {
+            areas: split_areas("Alberta, british columbia"),
+            ..Answers::default()
+        };
+        let settings = Settings::from_toml(&render(&answers)).expect("valid");
+        assert_eq!(settings.data.areas, ["alberta", "british columbia"]);
+        assert!(settings.data.extract_url.is_empty());
     }
 }
