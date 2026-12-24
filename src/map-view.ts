@@ -1,3 +1,4 @@
+import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
 import { LngLat, LngLatBounds, Map, Marker, addProtocol, setWorkerUrl } from 'maplibre-gl';
@@ -282,14 +283,15 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (!showTrains) return;
       map.addSource('rail-lines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
-        id: 'rail-lines', type: 'line', source: 'rail-lines',
+        id: 'rail-lines', type: 'line', source: 'rail-lines', minzoom: transitLinesMinZoom,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 4],
           'line-color': ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], '#784c78'], '#784c78'],
           'line-opacity': 0.9,
         },
-      }, 'active-route-outline');
+        // Under the map's names, which stay readable where a line runs beneath them.
+      }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
       void loadRailLines().then((lines) => {
         (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(lines);
       }).catch(() => undefined);

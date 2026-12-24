@@ -62,12 +62,15 @@ function terrain(dark: boolean): Overlay | undefined {
   };
 }
 
+/** From a city's own zoom. Any further out, the lines bunch into a blot over its name. */
+export const transitLinesMinZoom = 10;
+
 function transit(): Overlay {
   const metro: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['subway', 'light_rail', 'tram', 'monorail', 'funicular']]];
   const metroColor: ExpressionSpecification = ['match', ['get', 'kind_detail'],
     'subway', '#3c6bd8', 'light_rail', '#d13f52', 'tram', '#1d9a6c', 'monorail', '#8e56c2', '#c06a1d'];
   const width = (low: number, high: number): ExpressionSpecification => ['interpolate', ['exponential', 1.5], ['zoom'], 8, low, 16, high];
-  const rail = { type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: 7 } as const;
+  const rail = { type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: transitLinesMinZoom } as const;
   return { layers: [
     { place: 'ground', spec: {
       id: overlayId('transit-casing'), ...rail,

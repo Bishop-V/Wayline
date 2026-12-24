@@ -7939,7 +7939,7 @@
    "type": "line",
    "source": "basemap",
    "source-layer": "roads",
-   "minzoom": 7,
+   "minzoom": 10,
    "filter": [
     "==",
     [
@@ -7977,7 +7977,7 @@
    "type": "line",
    "source": "basemap",
    "source-layer": "roads",
-   "minzoom": 7,
+   "minzoom": 10,
    "filter": [
     "all",
     [
@@ -8036,7 +8036,7 @@
    "type": "line",
    "source": "basemap",
    "source-layer": "roads",
-   "minzoom": 7,
+   "minzoom": 10,
    "filter": [
     "all",
     [
