@@ -198,13 +198,17 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             onLongPress = { point -> if (directions == null && guidance == null) { focus.clearFocus(); vm.dropPin(point) } },
             onLabelTap = { place -> if (directions == null && guidance == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
             onCameraIdle = { center ->
-                if (guidance == null) {
+                if (vm.selectingOfflineArea) {
+                    val b = vm.selectionBox
+                    controller?.boundsForNormalizedRect(b.left, b.top, b.right, b.bottom)?.let(vm::updateOfflineSelectionBounds)
+                } else if (guidance == null) {
                     vm.loadNearbyPlaces(center)
                     vm.onMapViewportChanged(center, controller?.zoom)
                 }
             },
             focus = directions?.focus,
             onRouteTap = vm::selectJourney,
+            onMapLoadFailed = vm::onMapLoadFailed,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -504,16 +508,44 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                 estimating = vm.offlineEstimating,
                 downloading = vm.offlineDownloading,
                 downloadProgress = vm.offlineProgress,
+                pendingResumeName = vm.pendingResumeName,
                 error = vm.offlineError,
                 onBack = vm::closeOfflineAreas,
                 onToggleMobileData = vm::updateAllowMobileData,
+                onAdjustAreaOnMap = {
+                    vm.beginSelectingOfflineArea { box ->
+                        controller?.boundsForNormalizedRect(box.left, box.top, box.right, box.bottom) ?: vm.region.mapBounds
+                    }
+                },
                 onDownload = vm::startOfflineDownload,
                 onCancelDownload = vm::cancelOfflineDownload,
+                onResumeDownload = vm::resumeOfflineDownload,
+                onDiscardPendingDownload = vm::discardPendingOfflineDownload,
                 onOpenArea = { area ->
                     vm.openOfflineAreaOnMap(area) { bounds -> controller?.jumpTo(bounds) }
                 },
                 onRenameArea = vm::renameOfflineArea,
                 onDeleteArea = vm::deleteOfflineArea,
+            )
+        }
+
+        if (vm.selectingOfflineArea) {
+            OfflineAreaPickerOverlay(
+                box = vm.selectionBox,
+                estimate = vm.offlineEstimate,
+                estimating = vm.offlineEstimating,
+                error = vm.offlineError,
+                onDrag = { handle, dx, dy ->
+                    vm.updateOfflineSelectionBox(handle, dx, dy) { b ->
+                        controller?.boundsForNormalizedRect(b.left, b.top, b.right, b.bottom) ?: vm.region.mapBounds
+                    }
+                },
+                onConfirm = {
+                    val b = vm.selectionBox
+                    val bounds = controller?.boundsForNormalizedRect(b.left, b.top, b.right, b.bottom) ?: vm.region.mapBounds
+                    vm.confirmOfflineSelection(bounds)
+                },
+                onCancel = vm::cancelOfflineSelection,
             )
         }
 

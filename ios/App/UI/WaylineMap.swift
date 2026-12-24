@@ -59,6 +59,21 @@ final class MapController {
         view.setCamera(camera, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
     }
 
+    /// Converts a normalized [0..1] screen rectangle into geographic bounds using the map projection.
+    func boundsForNormalizedRect(left: Double, top: Double, right: Double, bottom: Double) -> Bounds? {
+        guard let view, view.bounds.width > 0, view.bounds.height > 0 else { return visibleBounds }
+        let w = view.bounds.width
+        let h = view.bounds.height
+        let nw = view.convert(CGPoint(x: w * left, y: h * top), toCoordinateFrom: view)
+        let se = view.convert(CGPoint(x: w * right, y: h * bottom), toCoordinateFrom: view)
+        return Bounds(
+            west: max(-180.0, min(180.0, nw.longitude)),
+            south: max(-85.0, min(85.0, min(nw.latitude, se.latitude))),
+            east: max(-180.0, min(180.0, se.longitude)),
+            north: max(-85.0, min(85.0, max(nw.latitude, se.latitude)))
+        )
+    }
+
     func followLocation() {
         guard let view, view.showsUserLocation else { return }
         // From far away, go straight there first, so following doesn't rush across the map.
@@ -98,6 +113,7 @@ struct WaylineMap: UIViewRepresentable {
     /// A point to show up close, such as a step picked in the step list.
     var focus: LonLat? = nil
     var onRouteTap: (Int) -> Void = { _ in }
+    var onMapLoadFailed: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(region: region) }
 
@@ -200,6 +216,12 @@ struct WaylineMap: UIViewRepresentable {
                 drawnResults = nil
                 drawnGuidanceTrip = nil
                 update(mapView)
+            }
+        }
+
+        nonisolated func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+            MainActor.assumeIsolated {
+                map?.onMapLoadFailed()
             }
         }
 
@@ -351,19 +373,20 @@ struct WaylineMap: UIViewRepresentable {
             }
             shownFocus = nil
             if let active = map.guidance {
+                let targetPoint = map.myLocation ?? active.progress.snapped
                 if let last = lastGuidanceCamera,
-                   last.snapped == active.progress.snapped,
+                   last.snapped == targetPoint,
                    last.bearing == active.progress.bearing,
                    last.overview == active.overview,
                    last.trip == active.trip,
                    last.insets == map.insets {
                     return
                 }
-                lastGuidanceCamera = (active.progress.snapped, active.progress.bearing, active.overview, active.trip, map.insets)
+                lastGuidanceCamera = (targetPoint, active.progress.bearing, active.overview, active.trip, map.insets)
                 if active.overview, let bounds = active.trip.bounds {
                     view.setVisibleCoordinateBounds(coordinateBounds(bounds), edgePadding: map.insets.edgeInsets, animated: true, completionHandler: nil)
                 } else {
-                    let coordinate = CLLocationCoordinate2D(latitude: active.progress.snapped.lat, longitude: active.progress.snapped.lon)
+                    let coordinate = CLLocationCoordinate2D(latitude: targetPoint.lat, longitude: targetPoint.lon)
                     let camera = MLNMapCamera(
                         lookingAtCenter: coordinate,
                         altitude: 420,
@@ -422,6 +445,9 @@ private func coordinateBounds(_ bounds: Bounds) -> MLNCoordinateBounds {
 
 private func effectiveBounds(base: Bounds, extras: [Bounds]) -> Bounds {
     guard !extras.isEmpty else { return base }
+    if base.west > base.east || extras.contains(where: { $0.west > $0.east }) {
+        return Bounds(west: -180.0, south: -85.0, east: 180.0, north: 85.0)
+    }
     var west = base.west
     var south = base.south
     var east = base.east

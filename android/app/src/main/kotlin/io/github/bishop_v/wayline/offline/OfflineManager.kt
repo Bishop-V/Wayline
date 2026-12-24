@@ -4,20 +4,26 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.StatFs
 import io.github.bishop_v.wayline.core.Bounds
+import io.github.bishop_v.wayline.core.FormatBytes
 import io.github.bishop_v.wayline.core.LonLat
 import io.github.bishop_v.wayline.core.MvtPlaceExtractor
 import io.github.bishop_v.wayline.core.OfflineArea
 import io.github.bishop_v.wayline.core.OfflineAreaStore
 import io.github.bishop_v.wayline.core.OfflineMapAssets
 import io.github.bishop_v.wayline.core.OfflinePlaceSearch
+import io.github.bishop_v.wayline.core.OfflineStorageCheck
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.PmTilesClient
 import io.github.bishop_v.wayline.core.PmTilesEstimate
 import io.github.bishop_v.wayline.core.WaylineException
 import io.github.bishop_v.wayline.core.approximateMeters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,8 +32,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -38,6 +49,27 @@ import java.io.File
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+data class OfflineDownloadStatus(
+    val active: Boolean = false,
+    val name: String = "",
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val completedArea: OfflineArea? = null,
+    val error: String? = null,
+)
+
+@Serializable
+private data class PendingDownloadMeta(
+    val name: String,
+    val archiveUrl: String,
+    val west: Double,
+    val south: Double,
+    val east: Double,
+    val north: Double,
+) {
+    val bounds: Bounds get() = Bounds(west = west, south = south, east = east, north = north)
+}
 
 class OfflineManager(
     context: Context,
@@ -53,14 +85,23 @@ class OfflineManager(
 
     private val rootDir = File(appContext.filesDir, "offline").apply { mkdirs() }
     private val areasDir = File(rootDir, "areas").apply { mkdirs() }
+    private val pendingDir = File(rootDir, "pending").apply { mkdirs() }
+    private val pendingPartFile = File(pendingDir, "pending.tiles.part")
+    private val pendingResumeFile = File(pendingDir, "pending.resume.json")
+    private val pendingMetaFile = File(pendingDir, "pending.meta.json")
     val assetsRootDir = File(rootDir, "assets").apply { mkdirs() }
     private val areasIndexFile = File(rootDir, "areas.json")
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var downloadJob: Job? = null
 
     private val lock = Any()
     private val placesCache = HashMap<String, List<Place>>()
 
     private val _online = MutableStateFlow(checkOnlineNow())
     val online: StateFlow<Boolean> = _online.asStateFlow()
+
+    private val _downloadState = MutableStateFlow(OfflineDownloadStatus())
+    val downloadState: StateFlow<OfflineDownloadStatus> = _downloadState.asStateFlow()
 
     init {
         // Nothing is downloading yet, so whatever no area uses is left from a download that was cut short.
@@ -86,6 +127,9 @@ class OfflineManager(
                     _online.value = checkOnlineNow()
                 }
             })
+        }
+        downloadScope.launch {
+            OfflineDownloadService.cancelRequests.collect { cancelDownload() }
         }
     }
 
@@ -161,16 +205,113 @@ class OfflineManager(
         raw.copy(tileBytes = raw.tileBytes + extra)
     }
 
+    private fun availableStorageBytes(): Long = runCatching {
+        StatFs(rootDir.absolutePath).availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
+
+    fun pendingResumeName(): String? {
+        if (!pendingMetaFile.exists() || !pendingResumeFile.exists() || !pendingPartFile.exists()) return null
+        return runCatching {
+            pendingJson.decodeFromString<PendingDownloadMeta>(pendingMetaFile.readText()).name
+        }.getOrNull()
+    }
+
+    fun clearDownloadMessage() {
+        _downloadState.value = _downloadState.value.copy(completedArea = null, error = null)
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        OfflineDownloadService.stop(appContext)
+        _downloadState.value = OfflineDownloadStatus()
+    }
+
+    fun discardPendingDownload() {
+        if (_downloadState.value.active) cancelDownload()
+        pendingPartFile.delete()
+        pendingResumeFile.delete()
+        pendingMetaFile.delete()
+        _downloadState.value = OfflineDownloadStatus()
+    }
+
+    fun startDownload(archiveUrl: String, name: String, bounds: Bounds, estimatedBytes: Long = 0L) {
+        if (_downloadState.value.active) return
+        val cleanName = name.trim().ifEmpty { "Offline area" }
+        _downloadState.value = OfflineDownloadStatus(active = true, name = cleanName)
+        downloadJob = downloadScope.launch {
+            runCatching {
+                OfflineDownloadService.start(appContext, "Downloading $cleanName", "Preparing…", -1)
+                val area = downloadArea(archiveUrl, cleanName, bounds, estimatedBytes = estimatedBytes) { done, total ->
+                    _downloadState.value = OfflineDownloadStatus(
+                        active = true,
+                        name = cleanName,
+                        downloadedBytes = done,
+                        totalBytes = total,
+                    )
+                    val pct = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 100) else -1
+                    val subtitle = if (total > 0L) {
+                        "${FormatBytes.format(done)} / ${FormatBytes.format(total)}"
+                    } else {
+                        "Downloading…"
+                    }
+                    OfflineDownloadService.update(appContext, "Downloading $cleanName", subtitle, pct)
+                }
+                _downloadState.value = OfflineDownloadStatus(completedArea = area)
+            }.onFailure { error ->
+                if (error is CancellationException) {
+                    _downloadState.value = OfflineDownloadStatus()
+                } else {
+                    _downloadState.value = OfflineDownloadStatus(
+                        error = error.message ?: "Could not download this area.",
+                    )
+                }
+            }
+            OfflineDownloadService.stop(appContext)
+            downloadJob = null
+        }
+    }
+
+    fun resumeDownload() {
+        if (_downloadState.value.active) return
+        val meta = runCatching {
+            pendingJson.decodeFromString<PendingDownloadMeta>(pendingMetaFile.readText())
+        }.getOrNull() ?: return
+        startDownload(meta.archiveUrl, meta.name, meta.bounds)
+    }
+
     suspend fun downloadArea(
         archiveUrl: String,
         name: String,
         bounds: Bounds,
+        estimatedBytes: Long = 0L,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): OfflineArea = withContext(Dispatchers.IO) {
         if (!isOnline()) throw WaylineException("No internet connection.")
         if (!allowMobileData && !isUnmeteredWifi()) {
             throw WaylineException("Downloads use Wi-Fi only by default. Turn on \"Download over mobile data\" to continue.")
         }
+
+        val cleanName = name.trim().ifEmpty { "Offline area" }
+        val neededEstimate = if (estimatedBytes > 0L) {
+            estimatedBytes
+        } else {
+            val raw = orMessage { pmClient.estimate(archiveUrl, bounds, maxZoom = MAX_ZOOM) }
+            raw.tileBytes + if (sharedAssetsCached()) 0L else ESTIMATED_SHARED_ASSET_BYTES
+        }
+        OfflineStorageCheck.insufficientSpaceMessage(neededEstimate, availableStorageBytes())?.let {
+            throw WaylineException(it)
+        }
+
+        val meta = PendingDownloadMeta(
+            name = cleanName,
+            archiveUrl = archiveUrl,
+            west = bounds.west,
+            south = bounds.south,
+            east = bounds.east,
+            north = bounds.north,
+        )
+        runCatching { pendingMetaFile.writeText(pendingJson.encodeToString(meta)) }
 
         val id = "area_${System.currentTimeMillis()}"
         val archiveName = "$id.pmtiles"
@@ -180,7 +321,14 @@ class OfflineManager(
 
         try {
             val extract = orMessage {
-                pmClient.downloadExtract(archiveUrl = archiveUrl, bounds = bounds, outFile = outArchive, maxZoom = MAX_ZOOM) { done, total ->
+                pmClient.downloadExtract(
+                    archiveUrl = archiveUrl,
+                    bounds = bounds,
+                    outFile = outArchive,
+                    maxZoom = MAX_ZOOM,
+                    partFile = pendingPartFile,
+                    resumeStateFile = pendingResumeFile,
+                ) { done, total ->
                     stopWithoutWifi()
                     onProgress(done, total)
                 }
@@ -194,7 +342,6 @@ class OfflineManager(
             // Cancelled while the places were read: leave no area behind that nobody is told about.
             currentCoroutineContext().ensureActive()
 
-            val cleanName = name.trim().ifEmpty { "Offline area" }
             val area = OfflineArea(
                 id = id,
                 name = cleanName,
@@ -216,6 +363,9 @@ class OfflineManager(
                 saveAreasLocked(updated)
                 placesCache[area.id] = places
             }
+            pendingMetaFile.delete()
+            pendingPartFile.delete()
+            pendingResumeFile.delete()
             area
         } catch (t: Throwable) {
             outArchive.delete()
@@ -348,6 +498,7 @@ class OfflineManager(
         /** The basemap's closest zoom. Most shops, cafes and buildings are only in its tiles. */
         private const val MAX_ZOOM = 15
         private const val ESTIMATED_SHARED_ASSET_BYTES = 350_000L
+        private val pendingJson = Json { ignoreUnknownKeys = true }
     }
 }
 
