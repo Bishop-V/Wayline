@@ -13,6 +13,7 @@ import { editZoom } from './editor-layers';
 import type { DrawingState, EditorMap, Hit } from './editor-map';
 import { fieldControl, parseTagsText, tagsText } from './editor-fields';
 import type { TagUpdate } from './editor-fields';
+import { loadedTiles } from './loaded-tiles';
 import { nearestSegment, tileBox, tilesCovering } from './geometry';
 import { BaseData, changeCount, changes, featurePath, Graph, hasDescriptiveTags, History, isArea, isNew, sameTags } from './osm-graph';
 import type { Entity, LonLat, Tags } from './osm-graph';
@@ -91,8 +92,7 @@ function createEditor(options: EditorOptions) {
   let justDragged = false;
   let uploading = false;
   let issues: Issue[] = [];
-  const loadedTiles = new Set<string>();
-  const loadingTiles = new Set<string>();
+  const tileData = loadedTiles();
   let loadError = '';
 
   const editorMap: EditorMap = createEditorMap(mapBox, options.theme, { center: options.center, zoom: Math.max(options.zoom, 17) }, {
@@ -125,24 +125,21 @@ function createEditor(options: EditorOptions) {
   async function loadView() {
     const view = editorMap.view();
     if (view.zoom < editZoom) { showStatus(); return; }
-    const tiles = tilesCovering(view.bounds, tileZoom).filter(([x, y]) => !loadedTiles.has(x + '/' + y) && !loadingTiles.has(x + '/' + y));
+    const tiles = tilesCovering(view.bounds, tileZoom).filter(([x, y]) => tileData.wanted(x + '/' + y));
     if (tiles.length > maxTilesAtOnce) tiles.length = maxTilesAtOnce;
     if (!tiles.length) { showStatus(); return; }
     await Promise.all(tiles.map(async ([x, y]) => {
-      const key = x + '/' + y;
-      loadingTiles.add(key);
+      const loading = tileData.load(x + '/' + y, () => downloadMap(tileBox(x, y, tileZoom)), (elements) => {
+        if (history.base.add(elements)) scheduleRender();
+        loadError = '';
+      });
       showStatus();
       try {
-        const elements = await downloadMap(tileBox(x, y, tileZoom));
-        if (history.base.add(elements)) scheduleRender();
-        loadedTiles.add(key);
-        loadError = '';
+        await loading;
       } catch (error) {
         loadError = 'The map data could not load. ' + contributionError(error);
-      } finally {
-        loadingTiles.delete(key);
-        showStatus();
       }
+      showStatus();
     }));
     if (panel === 'home') renderPanel();
   }
@@ -154,7 +151,7 @@ function createEditor(options: EditorOptions) {
     if (loadError) status.textContent = loadError;
     else if (zoom < editZoom) {
       status.append('Zoom in to see what you can edit. ', button('Zoom in', () => editorMap.flyTo(editorMap.view().center, 17), 'editor-link'));
-    } else if (loadingTiles.size) status.textContent = 'Loading map data…';
+    } else if (tileData.busy) status.textContent = 'Loading map data…';
     else if (mode === 'point') status.textContent = 'Click the map where it is.';
     else if (mode === 'line' || mode === 'area') status.textContent = drawingHint();
     else status.hidden = true;
@@ -898,7 +895,7 @@ function createEditor(options: EditorOptions) {
       clearDraft();
       // Start again from what OpenStreetMap has now, with the new features and their new ids.
       history.reset(new BaseData());
-      loadedTiles.clear();
+      tileData.reset();
       selected = undefined;
       panel = 'saved';
       toast.hidden = true;
