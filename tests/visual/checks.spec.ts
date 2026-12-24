@@ -408,6 +408,29 @@ test('account settings are a page with sections, and Back leaves them one step a
   await expect(page).not.toHaveURL(/account/);
 });
 
+test('the profile keeps the picture options behind one button, and the settings sit at the start edge', async ({ page }, testInfo) => {
+  await openTown(page);
+  await signUp(page);
+  await page.goto('./#account=profile');
+  const dialog = page.locator('#account');
+  const change = dialog.getByRole('button', { name: 'Change picture' });
+  const upload = dialog.getByRole('button', { name: 'Upload a picture' });
+  await expect(change).toHaveAttribute('aria-expanded', 'false');
+  await expect(upload).toBeHidden();
+  await change.press('Enter');
+  await expect(upload).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('picture-options.png') });
+  await change.press('Enter');
+  await expect(upload).toBeHidden();
+  await dialog.locator('.account-picture-opens').click();
+  await expect(upload).toBeVisible();
+
+  // The section list, or on a phone the section itself, starts at the window's edge rather than in a centred column.
+  const phone = page.viewportSize()!.width <= 600;
+  const first = dialog.locator(phone ? '.account-settings-section' : '.account-settings-nav');
+  expect((await first.boundingBox())!.x).toBeLessThanOrEqual(32);
+});
+
 test('a Mangrove account is linked from the account settings, and unlinked at Mangrove', async ({ page, context }, testInfo) => {
   // Mangrove itself, made up: it takes the claim only once the account page has listed the key.
   const did = 'did:plc:abcdefghijklmnopqrstuvwx';

@@ -134,8 +134,28 @@ function profile({ account, setStatus, changed }: Page) {
       () => change(() => setPicture('osm'))));
   }
   if (account.picture !== 'letter') actions.append(button('Remove picture', () => change(() => setPicture('letter'))));
-  return [card, actions, element('p', 'account-note', 'Only you can see your picture until you write a review. Then it shows with your '
-    + 'reviews. Wayline keeps its own small copy, without any details from the original file.')];
+  // What can be done with the picture stays out of the way until it's asked for.
+  const panel = element('div', 'account-profile-picture');
+  panel.id = 'account-picture-options';
+  panel.hidden = true;
+  panel.append(actions, element('p', 'account-note', 'Only you can see your picture until you write a review. Then it shows with your '
+    + 'reviews. Wayline keeps its own small copy, without any details from the original file.'));
+  const toggle = button('Change picture', () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+  }, 'account-row-action');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', panel.id);
+  // The picture opens them too. The button is the one way there by keyboard, so the picture isn't a second stop.
+  picture.classList.add('account-picture-opens');
+  picture.addEventListener('click', () => toggle.click());
+  card.append(toggle);
+  return [card, panel];
+}
+
+/** A logo drawn in one colour, which follows the theme's ink. */
+function logoMark(name: 'mangrove' | 'wikimedia-commons') {
+  return element('span', `account-logo-mark account-logo-${name}`);
 }
 
 function osmRow({ account, osmAccounts, go, setStatus, osmButton, forgetOsm, changed }: Page) {
@@ -347,7 +367,7 @@ function mangroveRow({ account, setStatus }: Page) {
       + 'Whoever runs this Wayline server can read your review key, and could post reviews in your name with it.'));
     const row = settingsRow({
       name: 'Mangrove',
-      logo: icon('star'),
+      logo: logoMark('mangrove'),
       state: current ? identity ? 'Linked to your Mangrove account' : `You review as ${accountName(account)}` : 'Not connected',
       action: current ? 'Manage' : 'Set up',
       details,
@@ -369,7 +389,7 @@ function wikimediaRow(page: Page): HTMLElement[] {
   const session = currentSession();
   return [settingsRow({
     name: 'Wikimedia',
-    logo: icon('images'),
+    logo: logoMark('wikimedia-commons'),
     state: session ? `Connected as ${session.username} until you close this tab` : 'You’ll sign in when you add a photo',
     ...(session ? {
       action: button('Disconnect', () => {
