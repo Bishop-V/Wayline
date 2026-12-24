@@ -197,6 +197,9 @@ jobs:
       - name: Build the package
         if: needs.changes.outputs.nix == 'true'
         run: nix build .#wayline -L
+      - name: Run the server's tests in the Nix sandbox
+        if: needs.changes.outputs.nix == 'true'
+        run: nix build .#checks.x86_64-linux.tests -L
       - name: Build the web app package
         if: needs.changes.outputs.nix == 'true'
         run: nix build .#wayline-web -L
