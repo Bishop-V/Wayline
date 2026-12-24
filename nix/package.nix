@@ -128,7 +128,10 @@ rustPlatform.buildRustPackage (
       }
     else
       {
+        # The vendored sources are copied afresh for each build. Cargo would take their new times
+        # for a change and build again every crate that has a build script, and all that use it.
         preBuild = ''
+          find "$NIX_BUILD_TOP/$(stripHash "$cargoDeps")" -exec touch -h -d @1 {} +
           zstd -dc ${dependencies}/target.tar.zst | tar -xf -
         '';
         passthru = { inherit dependencies; };
