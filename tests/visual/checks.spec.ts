@@ -420,6 +420,29 @@ test('account settings are a page with sections, and Back leaves them one step a
   await expect(page).not.toHaveURL(/account/);
 });
 
+test('the profile keeps the picture options behind one button, and the settings sit at the start edge', async ({ page }, testInfo) => {
+  await openTown(page);
+  await signUp(page);
+  await page.goto('./#account=profile');
+  const dialog = page.locator('#account');
+  const change = dialog.getByRole('button', { name: 'Change picture' });
+  const upload = dialog.getByRole('button', { name: 'Upload a picture' });
+  await expect(change).toHaveAttribute('aria-expanded', 'false');
+  await expect(upload).toBeHidden();
+  await change.press('Enter');
+  await expect(upload).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('picture-options.png') });
+  await change.press('Enter');
+  await expect(upload).toBeHidden();
+  await dialog.locator('.account-picture-opens').click();
+  await expect(upload).toBeVisible();
+
+  // The section list, or on a phone the section itself, starts at the window's edge rather than in a centred column.
+  const phone = page.viewportSize()!.width <= 600;
+  const first = dialog.locator(phone ? '.account-settings-section' : '.account-settings-nav');
+  expect((await first.boundingBox())!.x).toBeLessThanOrEqual(32);
+});
+
 test('a Mangrove account is linked from the account settings, and unlinked at Mangrove', async ({ page, context }, testInfo) => {
   // Mangrove itself, made up: it takes the claim only once the account page has listed the key.
   const did = 'did:plc:abcdefghijklmnopqrstuvwx';
@@ -449,14 +472,20 @@ test('a Mangrove account is linked from the account settings, and unlinked at Ma
   const identity = dialog.getByLabel('Your Mangrove identity');
   await expect(identity).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('mangrove-linking.png') });
+  // A key that's already listed needs nothing added, and the steps say so.
+  await expect(dialog.getByText(/is already listed under “Keys of your own”, there’s nothing to add/)).toBeVisible();
   await identity.fill(` ${did} `);
   await dialog.getByRole('button', { name: 'Finish linking' }).click();
-  await expect(dialog.getByRole('status')).toContainText('Press Add the key');
+  await expect(dialog.getByRole('status')).toContainText(/doesn’t list Wayline’s key \(ending in \w{6}\)/);
   await page.screenshot({ path: testInfo.outputPath('mangrove-key-not-added.png') });
 
   mangrove.listed = true;
   await dialog.getByRole('button', { name: 'Finish linking' }).click();
   await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  // It says so where the person pressed, and the keyboard is there too.
+  const success = dialog.getByRole('status').filter({ hasText: 'Your Mangrove account is linked.' });
+  await expect(success).toBeInViewport();
+  await expect(success).toBeFocused();
   await expect(dialog.getByRole('link', { name: 'Your reviews on Mangrove' })).toHaveAttribute('href', `https://mangrove.reviews/list?did=${encodeURIComponent(did)}`);
   await page.screenshot({ path: testInfo.outputPath('mangrove-linked.png') });
   expect(mangrove.claims).toHaveLength(2);
@@ -468,6 +497,13 @@ test('a Mangrove account is linked from the account settings, and unlinked at Ma
   mangrove.linked = false;
   await page.reload();
   await expect(dialog.getByText(/^You review as /)).toBeVisible();
+
+  // Linked since the page asked, such as from another device: pressing the button says so and leaves no tab open.
+  mangrove.linked = true;
+  await dialog.getByRole('button', { name: 'Manage Mangrove' }).click();
+  await dialog.getByRole('button', { name: 'Link your Mangrove account' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Your Mangrove account is linked.' })).toBeVisible();
+  await expect.poll(() => context.pages().length).toBe(1);
 });
 
 test('the copy message shows in full', async ({ page }) => {

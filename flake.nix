@@ -24,7 +24,12 @@
       });
 
       nixosModules = rec {
-        wayline = import ./nix/module.nix;
+        wayline = {
+          key = "github:Bishop-V/Wayline#nixosModules.wayline";
+          imports = [ ./nix/module.nix ];
+          # Lets `services.wayline.follow` see which version a server runs.
+          services.wayline.revision = nixpkgs.lib.mkDefault (self.rev or null);
+        };
         default = wayline;
       };
 
