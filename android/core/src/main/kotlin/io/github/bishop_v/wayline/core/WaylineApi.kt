@@ -113,6 +113,30 @@ internal data class PlaceDetailsResponse(
  * Talks to a Wayline server: the same endpoints the web app uses, relative to the site's address
  * (for example https://example.org/wayline/). See config/Caddyfile in the repository.
  */
+/** The server no longer knows this device's sign-in, so the app forgets it. */
+class SignedOutException : Exception("You're signed out.")
+
+/** A device's sign-in: the token it sends, and which account it is. */
+data class DeviceSignIn(val token: String, val accountId: Long, val username: String?)
+
+@Serializable
+internal data class AccountDto(val id: Long = 0, val username: String? = null)
+
+@Serializable
+internal data class AccountStateDto(
+    val account: AccountDto? = null,
+    @kotlinx.serialization.SerialName("device_token") val deviceToken: String? = null,
+)
+
+@Serializable
+internal data class SyncKeyDto(val key: String = "")
+
+@Serializable
+internal data class SyncChangeInput(val item: String, val data: String?)
+
+@Serializable
+internal data class SyncChangesRequest(val changes: List<SyncChangeInput>)
+
 class WaylineApi(
     serverBase: String,
     private val client: OkHttpClient = OkHttpClient(),
@@ -458,6 +482,80 @@ class WaylineApi(
                 }
                 it.code to text
             }
+        }
+    }
+
+    private suspend fun account(
+        method: String,
+        path: String,
+        token: String?,
+        body: String? = null,
+        params: Map<String, String> = emptyMap(),
+    ): Pair<Int, String> {
+        val builder = Request.Builder().url(url(path, params))
+            .header("Accept", "application/json")
+            .header("User-Agent", userAgent)
+            .header("Cache-Control", "no-store")
+        token?.let { builder.header("Authorization", "Bearer $it") }
+        builder.method(method, body?.toRequestBody("application/json".toMediaType()))
+        val response = try {
+            client.newCall(builder.build()).await()
+        } catch (error: IOException) {
+            throw WaylineException("Can't reach the server. Check your connection.", error)
+        }
+        return response.use { it.code to (it.body?.string() ?: "") }
+    }
+
+    private fun accountFailure(code: Int): Nothing = when (code) {
+        401 -> throw SignedOutException()
+        404 -> throw WaylineException("This server doesn't have accounts.")
+        429 -> throw WaylineException("Too many tries. Wait a moment and try again.")
+        else -> throw WaylineException("The server couldn't do that just now. Try again later.")
+    }
+
+    /** Signs in with a username and password, for a token this device keeps. */
+    suspend fun signIn(username: String, password: String, deviceName: String): DeviceSignIn {
+        val body = buildJsonObject {
+            put("username", username)
+            put("password", password)
+            put("device_name", deviceName)
+        }.toString()
+        val (code, text) = account("POST", "api/wayline/v1/account/sessions", null, body)
+        if (code == 401) throw WaylineException("That username and password don't match.")
+        if (code !in 200..299) accountFailure(code)
+        val state = runCatching { json.decodeFromString<AccountStateDto>(text) }.getOrNull()
+        val token = state?.deviceToken ?: throw WaylineException("This server can't sign in apps yet.")
+        val signedIn = state.account ?: throw WaylineException("The server couldn't do that just now. Try again later.")
+        return DeviceSignIn(token, signedIn.id, signedIn.username)
+    }
+
+    /** Ends this device's sign-in on the server. */
+    suspend fun signOut(token: String) {
+        account("DELETE", "api/wayline/v1/account/sessions/current", token)
+    }
+
+    /** The account's sync key, or null while private sync is on and only the person's own devices hold it. */
+    suspend fun syncKey(token: String): String? {
+        val (code, text) = account("GET", "api/wayline/v1/account/sync-key", token)
+        if (code == 409) return null
+        if (code !in 200..299) accountFailure(code)
+        return runCatching { json.decodeFromString<SyncKeyDto>(text).key }.getOrNull()
+            ?: throw WaylineException("The server couldn't do that just now. Try again later.")
+    }
+
+    /** The server's change log for the signed-in account's synced lists. */
+    fun listSyncServer(token: String): ListSyncServer = object : ListSyncServer {
+        override suspend fun changes(since: Long): SyncChanges {
+            val (code, text) = account("GET", "api/wayline/v1/sync/changes", token, params = mapOf("since" to since.toString()))
+            if (code !in 200..299) accountFailure(code)
+            return json.decodeFromString(text)
+        }
+
+        override suspend fun send(since: Long, changes: List<SyncChange>): SyncChanges {
+            val body = json.encodeToString(SyncChangesRequest.serializer(), SyncChangesRequest(changes.map { SyncChangeInput(it.item, it.data) }))
+            val (code, text) = account("POST", "api/wayline/v1/sync/changes", token, body, mapOf("since" to since.toString()))
+            if (code !in 200..299) accountFailure(code)
+            return json.decodeFromString(text)
         }
     }
 

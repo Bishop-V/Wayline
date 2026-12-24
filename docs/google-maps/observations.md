@@ -170,7 +170,7 @@ Zoom numbers here are Google's. MapLibre's zoom is one lower for the same scale,
 
 | Seen in Google Maps | Seen | Wayline today |
 |---|---|---|
-| Clicking the profile picture at the top right (desktop web, signed in) opens a dark rounded card under it, with a close button: a large picture with a pencil badge, the name and the account's address, a "Manage your … Account" button, "Add another account", "Sign out", an upgrade offer, and Privacy Policy and Terms of Service links at the bottom. Seen in Ash's screenshot. | 2026-12-21 | **Partly** ([account.ts](../../src/account.ts)): picture with a pencil, name and `@username`, **Manage your account**, **Sign out** and a **Privacy** link, in Wayline's own panel style. No second accounts, offers or terms. |
+| Clicking the profile picture at the top right (desktop web, signed in) opens a dark rounded card under it, with a close button: a large picture with a pencil badge, the name and the account's address, a "Manage your … Account" button, "Add another account", "Sign out", an upgrade offer, and Privacy Policy and Terms of Service links at the bottom. Seen in Ash's screenshot. | 2026-12-21 | **Partly** ([account.ts](../../src/account.ts)): picture with a pencil, name and `@username`, **Account settings**, **Sign out** and a **Privacy** link, in Wayline's own panel style. No second accounts, offers or terms. |
 
 ## Keyboard
 
