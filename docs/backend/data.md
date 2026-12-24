@@ -23,11 +23,10 @@
 | `place-store` | Places, areas | The read-only SQLite place store with details |
 | `map-details` | OpenStreetMap | Traffic lights, parking lots and aisles, and restrooms in grid cells, as `data:prepare` makes them; the `indoor` stage makes the indoor maps |
 | `routing`, `transit` | OpenStreetMap, timetables | Valhalla tiles and MOTIS data for areas that offer them, as today ([moving a server](../migration.md)) |
-| `packs` | Everything above | One folder per pack with its parts and manifest |
-| `coverage` | Everything above | The coverage manifest |
+| `packs` | The basemap, the place store and areas | The packs' files, named by their contents, and the list of packs |
 | `release` | Everything above | The release manifest with every file's hash, and a check that the release is complete |
 
-The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads`, `street-markings`, `map-details`, `indoor`, `rail-lines` and `area-outlines` stages are built, `wayline data sync` also downloads the map's fonts and icon sheets in a `map-assets` stage (from `protomaps.github.io` and `raw.githubusercontent.com`, once per data folder), a `place-reviews` stage downloads the Mangrove reviews of the extract's places for the ratings in the web app's lists (from `api.mangrove.reviews`, again when the places change), and a `basemap` stage cuts the web app's basemap with `pmtiles` when `[data.basemap]` is set. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
+The `places`, `admin-areas`, `addresses`, `search-index`, `place-store`, `main-roads`, `street-markings`, `map-details`, `indoor`, `rail-lines` and `area-outlines` stages are built, `wayline data sync` also downloads the map's fonts and icon sheets in a `map-assets` stage (from `protomaps.github.io` and `raw.githubusercontent.com`, once per data folder), a `place-reviews` stage downloads the Mangrove reviews of the extract's places for the ratings in the web app's lists (from `api.mangrove.reviews`, again when the places change), and a `basemap` stage cuts the web app's basemap with `pmtiles` when `[data.basemap]` is set, and a `packs` stage cuts the areas under `[data.packs]` for people to keep on their device. Operators run them with `wayline data sync`, which reads the `[data]` section of `wayline.toml`, downloads the extract when it changed, reruns the stages that are out of date and publishes a release (below). How it works is in [wayline-build](../../server/crates/wayline-build/README.md#data-sync).
 
 A stage that needs an outside program, such as `osmium`, names it, and `data sync` stops before any stage runs when one isn't on `PATH`. Nothing is downloaded or installed but the extract.
 
@@ -35,15 +34,15 @@ Today's Node scripts in `scripts/prepare-*.mjs` keep working during the port. Ea
 
 ## Data releases
 
-`wayline data sync` writes this layout in its data folder today, with `search/` and `places.sqlite` and a manifest of every file's size and SHA-256; the coverage file, packs, sources and signatures come with their stages. A release is a folder with a manifest:
+`wayline data sync` writes this layout in its data folder today, with `search/` and `places.sqlite` and a manifest of every file's size and SHA-256; sources and signatures come later. A release is a folder with a manifest:
 
 ```text
 releases/2027-01-08-planet-3f2a/
   release.json          id, created, sources with versions and licences, every file with size and hash
   search/               tantivy index
   places.sqlite         place store, with admin areas and the reverse lookup index
-  coverage.json
-  packs/<pack-id>/manifest.json
+  packs/catalog.json    every pack with its outline, files, sizes and hashes
+  packs/files/          the packs' files, each named by its SHA-256
 ```
 
 - **Publish in two steps.** Upload every file under its new name first, then the manifest. A release without a manifest doesn't exist as far as servers and clients are concerned.
@@ -60,14 +59,14 @@ Start with full rebuilds, as [the architecture doc](../architecture.md#worldwide
 ## Worldwide coverage
 
 - **The basemap is worldwide.** Search and place details become worldwide once the build covers the planet. Until then, the `search` module asks the Photon fallback for places outside the release's coverage, as the web app does today.
-- **Coverage is data.** Areas are polygons in the coverage manifest, never rectangles in code. Any city or country gets the same features once its data is built. Today's `config/region.json` becomes one input to the build, not a list of special places in the apps.
+- **Coverage is data.** Areas are polygons in the data release, never rectangles in code. Any city or country gets the same features once its data is built. Today's `config/region.json` becomes one input to the build, not a list of special places in the apps.
 - **Each area says what it offers:** search, routing modes, transit, live data, packs, and the date of each source.
 
 ## Offline packs
 
 - **A pack is one area's set of parts:** a PMTiles extract, a place database, and later Valhalla tiles and transit data. People can install several packs and update them separately.
 - **Parts are reused between versions.** A pack manifest lists files by hash, so an update downloads only changed parts, as today's offline downloads already do.
-- **The pack's place database** is the same SQLite schema as the server's place store, with an FTS5 text index added. One schema, defined once in `wayline-core`, with a schema version that clients check.
+- **The pack's place database** is the same SQLite schema as the server's place store, with an FTS5 text index added ([what a pack holds](../../server/crates/wayline-packs/README.md#what-a-pack-holds)). Clients check the `format` number in the list before they install one.
 - **Same answers offline.** Offline search and place details run `wayline-core` against the pack, with the same normalisation, ranking and filters as the server. CI checks that the server and a pack give the same top results for the same queries in the same area.
 - **Offline routing comes later**, after offline search, once pack size and battery use are measured on real phones, as [the native plan](../architecture.md#native-mobile-and-desktop) says.
 

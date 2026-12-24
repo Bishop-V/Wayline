@@ -1,6 +1,18 @@
 import Foundation
 import Network
+import UIKit
 import WaylineCore
+
+struct PendingDownloadMeta: Codable, Sendable {
+    let name: String
+    let archiveUrl: String
+    let west: Double
+    let south: Double
+    let east: Double
+    let north: Double
+
+    var bounds: Bounds { Bounds(west: west, south: south, east: east, north: north) }
+}
 
 final class OfflineManager: @unchecked Sendable {
     private let defaults: UserDefaults
@@ -11,6 +23,10 @@ final class OfflineManager: @unchecked Sendable {
 
     private let rootDir: URL
     private let areasDir: URL
+    private let pendingDir: URL
+    private let pendingPartURL: URL
+    private let pendingResumeURL: URL
+    private let pendingMetaURL: URL
     let assetsRootDir: URL
     private let areasIndexURL: URL
 
@@ -46,11 +62,16 @@ final class OfflineManager: @unchecked Sendable {
             ?? FileManager.default.temporaryDirectory
         self.rootDir = appSupport.appendingPathComponent("offline", isDirectory: true)
         self.areasDir = rootDir.appendingPathComponent("areas", isDirectory: true)
+        self.pendingDir = rootDir.appendingPathComponent("pending", isDirectory: true)
+        self.pendingPartURL = pendingDir.appendingPathComponent("pending.tiles.part")
+        self.pendingResumeURL = pendingDir.appendingPathComponent("pending.resume.json")
+        self.pendingMetaURL = pendingDir.appendingPathComponent("pending.meta.json")
         self.assetsRootDir = rootDir.appendingPathComponent("assets", isDirectory: true)
         self.areasIndexURL = rootDir.appendingPathComponent("areas.json")
 
         try? FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: areasDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: pendingDir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: assetsRootDir, withIntermediateDirectories: true)
 
         // Maps can be downloaded again, so they don't belong in the phone's backup.
@@ -165,16 +186,83 @@ final class OfflineManager: @unchecked Sendable {
         )
     }
 
+    private func availableStorageBytes() -> Int64 {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let values = try? rootDir.resourceValues(forKeys: keys) else { return Int64.max }
+        if let important = values.volumeAvailableCapacityForImportantUsage { return important }
+        if let capacity = values.volumeAvailableCapacity { return Int64(capacity) }
+        return Int64.max
+    }
+
+    func pendingDownloadMeta() -> PendingDownloadMeta? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: pendingMetaURL.path),
+              fm.fileExists(atPath: pendingResumeURL.path),
+              fm.fileExists(atPath: pendingPartURL.path),
+              let data = try? Data(contentsOf: pendingMetaURL)
+        else { return nil }
+        return try? JSONDecoder().decode(PendingDownloadMeta.self, from: data)
+    }
+
+    func pendingResumeName() -> String? {
+        pendingDownloadMeta()?.name
+    }
+
+    func discardPendingDownload() {
+        let fm = FileManager.default
+        try? fm.removeItem(at: pendingPartURL)
+        try? fm.removeItem(at: pendingResumeURL)
+        try? fm.removeItem(at: pendingMetaURL)
+    }
+
     func downloadArea(
         archiveURL: URL,
         name: String,
         bounds: Bounds,
+        estimatedBytes: Int64 = 0,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }
     ) async throws -> OfflineArea {
         guard isOnline() else { throw WaylineError("No internet connection.") }
         guard allowMobileData || isUnmeteredWifi() else {
             throw WaylineError("Downloads use Wi-Fi only by default. Turn on \"Download over mobile data\" to continue.")
         }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = trimmed.isEmpty ? "Offline area" : trimmed
+        let neededEstimate: Int64
+        if estimatedBytes > 0 {
+            neededEstimate = estimatedBytes
+        } else {
+            let raw = try await pmClient.estimate(archiveURL: archiveURL, bounds: bounds, maxZoom: Self.maxZoom)
+            neededEstimate = raw.tileBytes + (sharedAssetsCached() ? Int64(0) : Self.estimatedSharedAssetBytes)
+        }
+        if let message = OfflineStorageCheck.insufficientSpaceMessage(
+            estimatedBytes: neededEstimate,
+            availableBytes: availableStorageBytes()
+        ) {
+            throw WaylineError(message)
+        }
+
+        let meta = PendingDownloadMeta(
+            name: cleanName,
+            archiveUrl: archiveURL.absoluteString,
+            west: bounds.west,
+            south: bounds.south,
+            east: bounds.east,
+            north: bounds.north
+        )
+        if let metaData = try? JSONEncoder().encode(meta) {
+            try? metaData.write(to: pendingMetaURL, options: .atomic)
+        }
+
+        let bgIdBox = BackgroundTaskBox()
+        let startedId = await MainActor.run { () -> UIBackgroundTaskIdentifier in
+            UIApplication.shared.beginBackgroundTask(withName: "wayline-offline-download") {
+                bgIdBox.end()
+            }
+        }
+        bgIdBox.set(startedId)
+        defer { bgIdBox.end() }
 
         let wifiOnly = !allowMobileData
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -191,6 +279,8 @@ final class OfflineManager: @unchecked Sendable {
                 outURL: outArchive,
                 maxZoom: Self.maxZoom,
                 wifiOnly: wifiOnly,
+                partURL: pendingPartURL,
+                resumeStateURL: pendingResumeURL,
                 onProgress: onProgress
             )
             let found = try MvtPlaceExtractor.readArchive(fileURL: outArchive, bounds: bounds)
@@ -202,8 +292,6 @@ final class OfflineManager: @unchecked Sendable {
             let placesAttrs = try? FileManager.default.attributesOfItem(atPath: outPlaces.path)
             let placesSize = (placesAttrs?[.size] as? NSNumber)?.int64Value ?? 0
 
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let cleanName = trimmed.isEmpty ? "Offline area" : trimmed
             let area = OfflineArea(
                 id: id,
                 name: cleanName,
@@ -223,6 +311,7 @@ final class OfflineManager: @unchecked Sendable {
             // Cancelled while the places were read: leave no area behind that nobody is told about.
             try Task.checkCancellation()
             add(area, places: places)
+            discardPendingDownload()
             return area
         } catch {
             try? FileManager.default.removeItem(at: outArchive)
@@ -382,5 +471,27 @@ final class OfflineManager: @unchecked Sendable {
         }
         try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try bytes.write(to: dest, options: .atomic)
+    }
+}
+
+private final class BackgroundTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    func set(_ newId: UIBackgroundTaskIdentifier) {
+        lock.lock()
+        id = newId
+        lock.unlock()
+    }
+
+    func end() {
+        lock.lock()
+        let current = id
+        id = .invalid
+        lock.unlock()
+        guard current != .invalid else { return }
+        DispatchQueue.main.async {
+            UIApplication.shared.endBackgroundTask(current)
+        }
     }
 }

@@ -254,4 +254,16 @@ class WaylineApiTest {
         assertEquals("Market Square", places[0].name)
         assertEquals("River Walk", places[1].name)
     }
+
+    @Test
+    fun normalizesDeviceLanguageTags() {
+        assertEquals("fr-CA", normalizeLanguageTag("fr-CA"))
+        assertEquals("en-US", normalizeLanguageTag("en_US"))
+        assertEquals("pt-PT", normalizeLanguageTag("pt-pt"))
+        assertEquals("zh-Hant-TW", normalizeLanguageTag("zh_hant_tw"))
+        assertEquals("en-US", normalizeLanguageTag("en_US@calendar=gregorian"))
+        assertEquals("en-US", normalizeLanguageTag(""))
+        assertEquals("en-US", normalizeLanguageTag("invalid language!"))
+        assertEquals("en-US", normalizeLanguageTag(null))
+    }
 }

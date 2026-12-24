@@ -158,8 +158,7 @@ final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
         try? audio.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? audio.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
-        // The directions are in English, so another language's voice would misread them.
-        let own = Locale.preferredLanguages.first { $0.hasPrefix("en") }
+        let own = Locale.preferredLanguages.first
         utterance.voice = own.flatMap { AVSpeechSynthesisVoice(language: $0) } ?? AVSpeechSynthesisVoice(language: "en-US")
         synthesizer.speak(utterance)
     }

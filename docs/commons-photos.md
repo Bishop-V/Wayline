@@ -13,7 +13,7 @@ All lookups are anonymous, send no cookies or referrer, and run only when the Ov
 
 ## Without a Wikimedia app
 
-While `wikimedia.clientId` is empty, **Add photo** says that the photo is uploaded on Wikimedia Commons and shows on the place once Commons and Wikidata link it, then opens Commons' [Upload Wizard](https://commons.wikimedia.org/wiki/Special:UploadWizard) in a new tab. The contributor signs in, chooses the photo and its licence there. Wayline takes no part in the upload.
+While neither the server's `wikimedia_client_id` nor `wikimedia.clientId` is set, **Add photo** says that the photo is uploaded on Wikimedia Commons and shows on the place once Commons and Wikidata link it, then opens Commons' [Upload Wizard](https://commons.wikimedia.org/wiki/Special:UploadWizard) in a new tab. The contributor signs in, chooses the photo and its licence there. Wayline takes no part in the upload.
 
 The link fills in what Commons [takes from a link](https://commons.wikimedia.org/wiki/Commons:Upload_Wizard/Fields_prefilling):
 
@@ -57,7 +57,7 @@ This needs the maintainer's own Wikimedia account and is done once per site addr
    - **Allowed IP ranges:** leave the defaults.
    - Read and accept the developer agreement.
 3. Submit. Copy the **client application key** (client ID). Wikimedia also shows a secret; Wayline does not use it.
-4. Put the client ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`. Where the site runs a Wayline server, put the same client ID in its settings as `wikimedia_client_id` under `[modules.context]`: the server finishes sign-ins only for that app.
+4. Put the client ID in the Wayline server's settings as `wikimedia_client_id` under `[modules.context]`. The server finishes sign-ins only for that app, and gives the web app it serves the same ID. Where something else serves the web app's files, also put the ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`.
 5. Deploy the build and the updated Caddyfile, then reload Caddy.
 
 Until an OAuth administrator approves the app, only the account that registered it can sign in. That is enough to test the whole flow. Approval usually takes a few days; the [OAuth app guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) explain what reviewers check, and non-confidential OAuth 2 clients are an accepted case for browser apps.

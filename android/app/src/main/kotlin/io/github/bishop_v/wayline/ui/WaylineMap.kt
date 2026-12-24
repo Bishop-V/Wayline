@@ -108,6 +108,20 @@ class MapController internal constructor(private val map: MapLibreMap, private v
         map.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds.toLatLngBounds(), 48), 500)
     }
 
+    /** Converts a normalized [0..1] screen rectangle into geographic bounds using the map projection. */
+    fun boundsForNormalizedRect(left: Double, top: Double, right: Double, bottom: Double): Bounds {
+        val w = view.width.toFloat().takeIf { it > 0f } ?: return visibleBounds
+        val h = view.height.toFloat().takeIf { it > 0f } ?: return visibleBounds
+        val nw = map.projection.fromScreenLocation(android.graphics.PointF((left * w).toFloat(), (top * h).toFloat()))
+        val se = map.projection.fromScreenLocation(android.graphics.PointF((right * w).toFloat(), (bottom * h).toFloat()))
+        return Bounds(
+            west = nw.longitude.coerceIn(-180.0, 180.0),
+            south = minOf(nw.latitude, se.latitude).coerceIn(-85.0, 85.0),
+            east = se.longitude.coerceIn(-180.0, 180.0),
+            north = maxOf(nw.latitude, se.latitude).coerceIn(-85.0, 85.0),
+        )
+    }
+
     fun followLocation() {
         runCatching {
             val component = map.locationComponent
@@ -151,6 +165,7 @@ fun WaylineMap(
     air: AirMap,
     /** A street photo's id. */
     onStreetPhoto: (String) -> Unit,
+    onMapLoadFailed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -168,6 +183,7 @@ fun WaylineMap(
     val cameraIdle by rememberUpdatedState(onCameraIdle)
     val routeTap by rememberUpdatedState(onRouteTap)
     val streetPhoto by rememberUpdatedState(onStreetPhoto)
+    val mapLoadFailed by rememberUpdatedState(onMapLoadFailed)
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -187,6 +203,9 @@ fun WaylineMap(
     }
 
     LaunchedEffect(mapView) {
+        mapView.addOnDidFailLoadingMapListener {
+            mapLoadFailed()
+        }
         mapView.getMapAsync { loaded ->
             val bounds = effectiveBounds(region.mapBounds, offlineBounds)
             loaded.setLatLngBoundsForCameraTarget(bounds.toLatLngBounds())
@@ -387,7 +406,7 @@ fun WaylineMap(
     }
 
     // During active guidance: follow the direction of travel with tilt, or zoom out to show the whole route in overview mode.
-    LaunchedEffect(map, guidance?.progress?.snapped, guidance?.progress?.bearing, guidance?.overview, guidance?.trip, insets) {
+    LaunchedEffect(map, myLocation, guidance?.progress?.snapped, guidance?.progress?.bearing, guidance?.overview, guidance?.trip, insets) {
         val loaded = map ?: return@LaunchedEffect
         val active = guidance ?: return@LaunchedEffect
         if (active.overview) {
@@ -398,8 +417,9 @@ fun WaylineMap(
                 500,
             )
         } else {
+            val cameraTarget = myLocation ?: active.progress.snapped
             val camera = CameraPosition.Builder()
-                .target(active.progress.snapped.toLatLng())
+                .target(cameraTarget.toLatLng())
                 .zoom(17.0)
                 .bearing(active.progress.bearing)
                 .tilt(45.0)
@@ -422,6 +442,9 @@ private fun Bounds.toLatLngBounds(): LatLngBounds =
 
 private fun effectiveBounds(base: Bounds, extras: List<Bounds>): Bounds {
     if (extras.isEmpty()) return base
+    if (base.west > base.east || extras.any { it.west > it.east }) {
+        return Bounds(west = -180.0, south = -85.0, east = 180.0, north = 85.0)
+    }
     var west = base.west
     var south = base.south
     var east = base.east
