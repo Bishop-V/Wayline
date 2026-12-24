@@ -232,7 +232,7 @@ let
       say "building $latest"
       built=$(${follow.buildCommand})
       { read -r new && read -r apply; } <<< "$built"
-      NIX_SSHOPTS="''${ssh_options[*]}" nix_ copy --to "ssh-ng://$host" "$new" "$apply"
+      NIX_SSHOPTS="''${ssh_options[*]}" nix_ copy --no-check-sigs --to "ssh-ng://$host" "$new" "$apply"
 
       # A finished or failed run from before would keep the unit's name.
       on_server "systemctl stop $unit; systemctl reset-failed $unit" 2>/dev/null || true
