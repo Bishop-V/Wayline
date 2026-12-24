@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addressHash, panelKey, parseAddress } from '../src/address.ts';
+import { accountAddress, accountSections, addressHash, panelKey, parseAccountAddress, parseAddress } from '../src/address.ts';
 import { parseMapHash } from '../src/embed-code.ts';
 import { parseRouteLink, routeLinkHash } from '../src/route-link.ts';
 
@@ -72,4 +72,11 @@ test('a map= hash with an empty part is ignored, not read as zoom 0 or 0, 0', ()
     assert.equal(parseMapHash(hash), undefined, hash);
     assert.equal(parseAddress(hash).camera, undefined, hash);
   }
+});
+
+test('the account settings and their sections', () => {
+  for (const section of accountSections) assert.deepEqual(parseAccountAddress(accountAddress(section)), { section });
+  assert.deepEqual(parseAccountAddress(accountAddress()), {});
+  assert.deepEqual(parseAccountAddress('#account=elsewhere'), {});
+  assert.equal(parseAccountAddress('#map=13.25/48.85660/2.35220'), undefined);
 });
