@@ -28,6 +28,10 @@ const USER_AGENT: &str = concat!(
     " (+https://github.com/Bishop-V/Wayline)"
 );
 
+/// How long the extract's server may send nothing before the download is given up on. There is
+/// no limit on the whole download, which can be large and slow.
+const IDLE_LIMIT: Duration = Duration::from_secs(120);
+
 /// What happened to the extract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fetched {
@@ -62,7 +66,7 @@ pub fn download_cached(
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(download(url, folder, file_name, record_name))
+        .block_on(download(url, folder, file_name, record_name, IDLE_LIMIT))
 }
 
 async fn download(
@@ -70,6 +74,7 @@ async fn download(
     folder: &Path,
     file_name: &str,
     record_name: &str,
+    idle_limit: Duration,
 ) -> anyhow::Result<(PathBuf, Fetched)> {
     fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let path = folder.join(file_name);
@@ -85,6 +90,7 @@ async fn download(
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(30))
+        .read_timeout(idle_limit)
         .redirect(https_redirects())
         .build()
         .context("setting up the download")?;
@@ -298,4 +304,73 @@ fn https_redirects() -> reqwest::redirect::Policy {
             attempt.follow()
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Read as _, Write as _},
+        net::TcpListener,
+        sync::mpsc,
+        thread,
+    };
+
+    use super::*;
+
+    /// Downloads from a server that sends `answer` and then nothing, keeping the connection
+    /// open, and gives the error.
+    fn download_from_a_stalled_server(answer: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let address = listener.local_addr().expect("an address");
+        let (done, wait) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a connection");
+            let _ = stream.read(&mut [0_u8; 1024]);
+            stream.write_all(answer.as_bytes()).expect("to answer");
+            let _ = wait.recv_timeout(Duration::from_secs(20));
+        });
+        let folder = std::env::temp_dir().join(format!(
+            "wayline-stalled-{}-{}",
+            std::process::id(),
+            address.port()
+        ));
+
+        let started = Instant::now();
+        let error = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime")
+            .block_on(download(
+                &format!("http://{address}/region.osm.pbf"),
+                &folder,
+                EXTRACT_FILE,
+                RECORD_FILE,
+                Duration::from_millis(200),
+            ))
+            .expect_err("a stalled download fails");
+
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "it gave up only when the server did"
+        );
+        assert!(!folder.join(EXTRACT_FILE).exists());
+        assert!(!folder.join(format!("{EXTRACT_FILE}.part")).exists());
+        let _ = done.send(());
+        server.join().expect("the server ends");
+        let _ = fs::remove_dir_all(folder);
+        format!("{error:#}")
+    }
+
+    #[test]
+    fn gives_up_when_the_server_never_answers() {
+        let error = download_from_a_stalled_server("");
+        assert!(error.contains("timed out"), "{error}");
+    }
+
+    #[test]
+    fn gives_up_when_the_download_stops_part_way() {
+        let error =
+            download_from_a_stalled_server("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc");
+        assert!(error.contains("timed out"), "{error}");
+    }
 }
