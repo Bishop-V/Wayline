@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mapPalette } from '../../src/map-palette';
 import { poiSymbol } from '../../src/poi-symbols';
+import region from '../../config/region.json' with { type: 'json' };
 import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
@@ -91,6 +92,39 @@ test('searching a category puts its places on the map', async ({ page }) => {
   await page.locator('button[data-category="coffee"]').click();
   await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, cafePin), { message: 'the café’s pin' })
     .toBeGreaterThan(20);
+});
+
+test('a search from somewhere else does not carry the map to the server’s own region', async ({ page }) => {
+  await openTown(page, '15/0/0');
+  const [lon, lat] = region.center;
+  // Two branches of one chain, known only in the server's own region, far from what the map shows.
+  await page.route(/\/api\/wayline\/v1\/search(\?|\/suggest)/, (route) => route.fulfill({
+    json: {
+      results: [0, 0.01].map((step, index) => ({ id: `osm:node:${900 + index}`, name: 'Parcel Shop', type: 'place', kind: 'shop', lat: lat + step, lon, areas: [] })),
+      attribution: [],
+    },
+  }));
+  const asked = page.waitForResponse(/\/api\/wayline\/v1\/search\?/);
+  await page.locator('#search-input').fill('Parcel Shop');
+  await page.locator('#search-input').press('Enter');
+  await asked;
+  await expect(page.locator('#explore-status')).toHaveText('No matches near here. These are farther away.');
+  // Give a camera move, if one were coming, time to happen.
+  await page.waitForTimeout(1500);
+  const [, , at] = /map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(page.url())!;
+  expect(Math.abs(Number(at))).toBeLessThan(1);
+});
+
+test('a search typed before the map has loaded looks from where the person last was', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('wayline:last-view', JSON.stringify({ center: [20, 10], zoom: 12 })));
+  // The map's code never arrives, so the search is made without a map.
+  await page.route(/\/map-view[^/]*\.js$/, () => {});
+  await page.route((url) => url.hostname !== '127.0.0.1', (route) => route.abort());
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  const asked = page.waitForRequest(/\/api\/wayline\/v1\/search\/suggest\?/);
+  await page.locator('#search-input').fill('Parcel Shop');
+  const params = new URL((await asked).url()).searchParams;
+  expect([params.get('lat'), params.get('lon')]).toEqual(['10.0', '20.0']);
 });
 
 test('choosing a search result opens the place without zooming', async ({ page }) => {
@@ -327,6 +361,18 @@ test('the lists in the Saved panel have their icon beside the name, not lower or
   await page.screenshot({ path: testInfo.outputPath('saved-lists.png') });
 });
 
+test('a new search takes the last selected place off the map', async ({ page }) => {
+  await openTown(page, `17/${cafe.lat}/${cafe.lon}`);
+  await openCafe(page);
+  // The red of the pin that the selected place has.
+  const selectedPin = () => mapPixels(page, '#ea4335', undefined, 8);
+  await expect.poll(selectedPin).toBeGreaterThan(20);
+  await page.locator('#search-input').fill('nothing by this name');
+  await page.locator('#search-input').press('Enter');
+  await expect(page.locator('#explore-status')).toContainText('No matching places');
+  await expect.poll(selectedPin).toBe(0);
+});
+
 test('the account menu opens on screen', async ({ page }) => {
   await openTown(page);
   await signUp(page);
@@ -408,6 +454,29 @@ test('account settings are a page with sections, and Back leaves them one step a
   await expect(page).not.toHaveURL(/account/);
 });
 
+test('the profile keeps the picture options behind one button, and the settings sit at the start edge', async ({ page }, testInfo) => {
+  await openTown(page);
+  await signUp(page);
+  await page.goto('./#account=profile');
+  const dialog = page.locator('#account');
+  const change = dialog.getByRole('button', { name: 'Change picture' });
+  const upload = dialog.getByRole('button', { name: 'Upload a picture' });
+  await expect(change).toHaveAttribute('aria-expanded', 'false');
+  await expect(upload).toBeHidden();
+  await change.press('Enter');
+  await expect(upload).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('picture-options.png') });
+  await change.press('Enter');
+  await expect(upload).toBeHidden();
+  await dialog.locator('.account-picture-opens').click();
+  await expect(upload).toBeVisible();
+
+  // The section list, or on a phone the section itself, starts at the window's edge rather than in a centred column.
+  const phone = page.viewportSize()!.width <= 600;
+  const first = dialog.locator(phone ? '.account-settings-section' : '.account-settings-nav');
+  expect((await first.boundingBox())!.x).toBeLessThanOrEqual(32);
+});
+
 test('a Mangrove account is linked from the account settings, and unlinked at Mangrove', async ({ page, context }, testInfo) => {
   // Mangrove itself, made up: it takes the claim only once the account page has listed the key.
   const did = 'did:plc:abcdefghijklmnopqrstuvwx';
@@ -437,14 +506,20 @@ test('a Mangrove account is linked from the account settings, and unlinked at Ma
   const identity = dialog.getByLabel('Your Mangrove identity');
   await expect(identity).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('mangrove-linking.png') });
+  // A key that's already listed needs nothing added, and the steps say so.
+  await expect(dialog.getByText(/is already listed under “Keys of your own”, there’s nothing to add/)).toBeVisible();
   await identity.fill(` ${did} `);
   await dialog.getByRole('button', { name: 'Finish linking' }).click();
-  await expect(dialog.getByRole('status')).toContainText('Press Add the key');
+  await expect(dialog.getByRole('status')).toContainText(/doesn’t list Wayline’s key \(ending in \w{6}\)/);
   await page.screenshot({ path: testInfo.outputPath('mangrove-key-not-added.png') });
 
   mangrove.listed = true;
   await dialog.getByRole('button', { name: 'Finish linking' }).click();
   await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  // It says so where the person pressed, and the keyboard is there too.
+  const success = dialog.getByRole('status').filter({ hasText: 'Your Mangrove account is linked.' });
+  await expect(success).toBeInViewport();
+  await expect(success).toBeFocused();
   await expect(dialog.getByRole('link', { name: 'Your reviews on Mangrove' })).toHaveAttribute('href', `https://mangrove.reviews/list?did=${encodeURIComponent(did)}`);
   await page.screenshot({ path: testInfo.outputPath('mangrove-linked.png') });
   expect(mangrove.claims).toHaveLength(2);
@@ -456,6 +531,13 @@ test('a Mangrove account is linked from the account settings, and unlinked at Ma
   mangrove.linked = false;
   await page.reload();
   await expect(dialog.getByText(/^You review as /)).toBeVisible();
+
+  // Linked since the page asked, such as from another device: pressing the button says so and leaves no tab open.
+  mangrove.linked = true;
+  await dialog.getByRole('button', { name: 'Manage Mangrove' }).click();
+  await dialog.getByRole('button', { name: 'Link your Mangrove account' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Your Mangrove account is linked.' })).toBeVisible();
+  await expect.poll(() => context.pages().length).toBe(1);
 });
 
 test('the copy message shows in full', async ({ page }) => {
@@ -624,6 +706,13 @@ test('a search that can’t be reached says so, not that nothing matches', async
   await page.locator('#search-input').fill('Harbour');
   await page.locator('#search-input').press('Enter');
   await expect(page.locator('#explore-status')).toHaveText('Search couldn’t be reached. Check your connection and try again.');
+});
+
+test('a category where the server has no places says so, not that nothing matches', async ({ page }) => {
+  // Well outside the area the demo server says it covers.
+  await openTown(page, '13/10/20');
+  await page.locator('button[data-category="coffee"]').click();
+  await expect(page.locator('#explore-status')).toHaveText('This server has no places for this area.');
 });
 
 test('a category that can’t be loaded says so, not that nothing matches', async ({ page }) => {

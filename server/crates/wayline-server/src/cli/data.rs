@@ -1,7 +1,10 @@
 //! `wayline data sync`: builds the server's data from the `[data]` settings and points
 //! `current` at the new release. The work itself is in `wayline_build::sync`.
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use wayline_build::{
     stage::{Outcome, Stage},
@@ -9,7 +12,7 @@ use wayline_build::{
         self, Basemap, BasemapPlan, MainRoads, MapAssets, PackPlan, Packs, PacksPlan, PlaceReviews,
         Routing, RoutingPlan, Transit, TransitPlan,
     },
-    sync::{Extract, Plan, Report, sync},
+    sync::{Extract, Plan, Report, missing_stages, sync},
 };
 use wayline_kit::DataSettings;
 
@@ -56,8 +59,13 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
 /// and icons), come after the stages that read the extract, and the
 /// `basemap` stage after them when `[data.basemap]` names a source. The `packs` stage is last,
 /// because it cuts what the others made, when `[data.packs]` names areas.
-pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
-    let names = &data.stages;
+#[cfg(test)]
+fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
+    choose(data, every_stage(data))
+}
+
+/// Every stage these settings could run, in the build's order.
+fn every_stage(data: &DataSettings) -> Vec<&'static dyn Stage> {
     let mut all = stages::all();
     if !data.main_roads.source.is_empty()
         && let Some(slot) = all.iter_mut().find(|stage| stage.name() == "main-roads")
@@ -117,6 +125,15 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
         })));
         all.push(stage);
     }
+    all
+}
+
+/// The stages of `all` that `data.stages` names, or all of them.
+fn choose(
+    data: &DataSettings,
+    all: Vec<&'static dyn Stage>,
+) -> Result<Vec<&'static dyn Stage>, String> {
+    let names = &data.stages;
     for name in names {
         if !all.iter().any(|stage| stage.name() == name) {
             let known: Vec<_> = all.iter().map(|stage| stage.name()).collect();
@@ -132,13 +149,35 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
         .collect())
 }
 
+/// The chosen stages, once it is certain that each has what it reads.
+pub(crate) fn runnable_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
+    let all = every_stage(data);
+    let chosen = choose(data, all.clone())?;
+    let missing = missing_stages(Path::new(&data.folder), &chosen, &all);
+    if missing.is_empty() {
+        return Ok(chosen);
+    }
+    let needs: Vec<_> = missing
+        .iter()
+        .map(|(maker, user)| format!("{user} needs what {maker} makes"))
+        .collect();
+    let mut add: Vec<_> = missing.iter().map(|(maker, _)| *maker).collect();
+    add.sort_unstable();
+    add.dedup();
+    Err(format!(
+        "data.stages leaves out stages that others need: {}. Add {} to data.stages",
+        needs.join(", "),
+        add.join(", ")
+    ))
+}
+
 /// Runs `wayline data sync`.
 ///
 /// When it publishes a new release and `service` is running under systemd, it asks the server to
 /// load it (`systemctl reload`, which sends SIGHUP), so the new data is live without a restart.
 pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
     let (plan, chosen) = match plan(data, args.force).and_then(|plan| {
-        let chosen = chosen_stages(data)?;
+        let chosen = runnable_stages(data)?;
         Ok((plan, chosen))
     }) {
         Ok(found) => found,
@@ -239,7 +278,7 @@ fn summary(report: &Report) -> String {
 mod tests {
     use wayline_kit::DataSettings;
 
-    use super::{chosen_stages, plan};
+    use super::{chosen_stages, plan, runnable_stages};
 
     #[test]
     fn needs_a_folder_and_an_extract() {
@@ -289,6 +328,47 @@ mod tests {
         data.packs.clear();
         data.stages = vec!["basemap".into()];
         assert_eq!(names(&data), ["basemap"]);
+    }
+
+    #[test]
+    fn a_left_out_stage_that_another_needs_is_named() {
+        let folder =
+            std::env::temp_dir().join(format!("wayline-missing-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut data = DataSettings {
+            folder: folder.display().to_string(),
+            stages: vec!["places".into(), "addresses".into(), "search-index".into()],
+            ..DataSettings::default()
+        };
+        let error = runnable_stages(&data)
+            .map(|_| ())
+            .expect_err("admin-areas is missing");
+        assert!(
+            error.contains("search-index needs what admin-areas makes"),
+            "{error}"
+        );
+
+        // What a missing stage needs is named too.
+        data.stages = vec!["search-index".into()];
+        let error = runnable_stages(&data)
+            .map(|_| ())
+            .expect_err("three are missing");
+        assert!(
+            error.contains("Add addresses, admin-areas, places to data.stages"),
+            "{error}"
+        );
+
+        // A file an earlier sync left is enough.
+        std::fs::create_dir_all(folder.join("work")).expect("the work folder");
+        for file in ["places.jsonl", "areas.jsonl", "addresses.jsonl"] {
+            std::fs::write(folder.join("work").join(file), "").expect("a work file");
+        }
+        assert!(runnable_stages(&data).is_ok());
+
+        // Every stage, as by default, has all it needs.
+        data.stages.clear();
+        std::fs::remove_dir_all(&folder).expect("removed");
+        assert!(runnable_stages(&data).is_ok());
     }
 
     #[test]
