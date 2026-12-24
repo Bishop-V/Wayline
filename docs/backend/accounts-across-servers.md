@@ -67,7 +67,7 @@ Ways to sign in at a home server:
 | Way | Status |
 | --- | --- |
 | Username and password | Built, as today |
-| OpenStreetMap | Built in the Node service; the Rust module finishes it once the server has its shared outbound connection |
+| OpenStreetMap | Built, as today |
 | A fediverse account (Mastodon and others) | Not planned; a possible idea (see [the fediverse](#the-fediverse)) |
 
 A home server keeps every rule [Accounts](../accounts.md) already describes: no email addresses, passwords as scrypt hashes, sessions stored only as hashes, the same sign-in limits, and no OpenStreetMap tokens kept on the server. Native apps get device tokens, as [the API](api.md#authentication) already plans.
@@ -198,9 +198,9 @@ A key is a secret, so Wayline only takes one from a file the person picks or fro
 
 ## How it fits what's built
 
-- **The Rust `accounts` module** ([wayline-accounts](../../server/crates/wayline-accounts/README.md)) already holds usernames, passwords, OpenStreetMap links and sessions in the same SQLite file as the Node service. The address needs no new column: it is the username and the server's id. New pieces are tables for device tokens and sync changes, the WebFinger endpoint, and the OpenID Connect endpoints for passes (discovery, authorization, token and key set). They stay in SQL that PostgreSQL also accepts.
+- **The Rust `accounts` module** ([wayline-accounts](../../server/crates/wayline-accounts/README.md)) already holds usernames, passwords, OpenStreetMap sign-in and links, sessions, device tokens and sync changes, in the SQLite file the Node service used. The address needs no new column: it is the username and the server's id. New pieces are the WebFinger endpoint and the OpenID Connect endpoints for passes (discovery, authorization, token and key set). They stay in SQL that PostgreSQL also accepts.
 - **The signing key** for passes is the server key that `wayline key` makes for [signed server documents](federation.md#build-order), so a home server has one key to look after.
-- **The Node accounts service** keeps running on the live site, unchanged, until the Rust module finishes OpenStreetMap sign-ins. Addresses, passes and sync come only in the Rust module.
+- **The Node accounts service** has been removed. Addresses, passes and sync are features of the Rust module alone.
 - **The server document** keeps `access` as it is. A home server would add one field saying it holds accounts and where its issuer is; adding a field doesn't break v1.
 - **CORS** already plans a separate origin list for endpoints that need a sign-in; the pass endpoints use it.
 
@@ -208,7 +208,7 @@ A key is a secret, so Wayline only takes one from a file the person picks or fro
 
 | Step | What | Where in the port |
 | --- | --- | --- |
-| 1 | OpenStreetMap sign-in in the Rust module, the v1 account endpoints and device tokens; the Node service stops | Phases 1 and 6 |
+| 1 | Done: OpenStreetMap sign-in in the Rust module, the v1 account endpoints and device tokens; the Node service is gone | Phases 1 and 6 |
 | 2 | Addresses: the WebFinger endpoint, the address shown in the Account dialog, and usernames for OpenStreetMap-only accounts | After step 1 |
 | 3 | Saved places and lists on the device, with the entry format above | Web app, any time |
 | 4 | Encrypted sync on the home server, with the key held by the home server and private passkey sync as a setting | Phase 6 |
