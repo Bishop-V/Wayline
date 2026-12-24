@@ -317,6 +317,11 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   dialog.addEventListener('close', () => {
     setStatus('');
     if (app) app.inert = false;
+    // A press elsewhere that closed the menu may have put focus on what was pressed, which keeps it.
+    if (document.activeElement === document.body || dialog.contains(document.activeElement)) {
+      const back = opener instanceof HTMLElement && opener !== document.body && opener.getClientRects().length ? opener : topButton;
+      back.focus({ preventScroll: true });
+    }
     view = 'menu';
     section = undefined;
     // Closed from the page itself, so its steps leave the browser's history; Back has already left them.
@@ -345,7 +350,10 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     followAddress();
   });
 
+  let opener: Element | null = null;
   function show() {
+    // Only a modal dialog gives keyboard focus back by itself.
+    if (!dialog.open) opener = document.activeElement;
     if (app) app.inert = true;
     dialog.show();
   }

@@ -46,7 +46,7 @@ A sync gets the extract, runs the stages that are out of date in `work/`, and pu
   inputs/               extract.osm.pbf and what its server said about it (extract.json)
 ```
 
-- **The extract** is downloaded only when `extract_url` is set, and again only when its server says it changed (`If-None-Match` and `If-Modified-Since`). It's the only download. A new copy is written as `extract.osm.pbf.part` and renamed when complete.
+- **The extract** is downloaded only when `extract_url` is set, and again only when its server says it changed (`If-None-Match` and `If-Modified-Since`). It's the only download. A new copy is written as `extract.osm.pbf.part` and renamed when complete. A download that receives nothing for two minutes fails, and the next sync tries again; there is no limit on the download as a whole.
 - **Left-out stages.** When `data.stages` leaves out a stage that a listed one reads from, and no earlier sync left its file in the work folder, `wayline data sync` stops before anything runs and names both. `wayline doctor` says the same.
 - **Outside programs.** A stage that runs one, such as `osmium`, names it in `tools()`. Sync stops before any stage runs when one isn't on `PATH`, naming it, and never downloads it.
 - **Releases.** Each stage names the outputs the server reads in `release_files()`. They go into a new folder as hard links (copies across file systems), so a release costs almost no extra space. That is safe because stages replace an output by renaming a new one into place and never change a written file. The folder is written as `<id>.part`, the manifest goes in last, and then it's renamed.
