@@ -43,7 +43,7 @@ export async function openCafe(page: Page) {
 
 /** Makes a Wayline account on the demo server and signs the page in to it. */
 export async function signUp(page: Page) {
-  const username = 'checker' + Math.random().toString(36).slice(2, 8);
+  const username = 'checker' + crypto.randomUUID().slice(0, 8);
   const created = await page.request.post('api/account/register', {
     data: { username, password: 'a long enough password' },
   });
