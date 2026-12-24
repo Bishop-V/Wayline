@@ -5,6 +5,7 @@ import WaylineCore
 @MainActor
 final class WaylineServices {
     let region: Region
+    let layerCatalog: LayerCatalog
     let api: WaylineApi
     let osmApi: OsmApi
     let offlineManager: OfflineManager
@@ -18,6 +19,11 @@ final class WaylineServices {
               let data = try? Data(contentsOf: url),
               let region = try? Region.parse(data)
         else { fatalError("The app is missing config/region.json") }
+        guard let menu = Bundle.main.url(forResource: "layers", withExtension: "json", subdirectory: "styles"),
+              let menuData = try? Data(contentsOf: menu),
+              let layerCatalog = try? LayerCatalog.parse(menuData)
+        else { fatalError("The app is missing styles/layers.json") }
+        self.layerCatalog = layerCatalog
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
         let session = URLSession(configuration: configuration)
@@ -26,7 +32,7 @@ final class WaylineServices {
         serverBase = server
         api = WaylineApi(serverBase: server, session: session, userAgent: userAgent)
         osmApi = OsmApi(session: session, userAgent: userAgent)
-        offlineManager = OfflineManager(serverBaseURL: server, session: session, userAgent: userAgent, api: api)
+        offlineManager = OfflineManager(serverBaseURL: server, session: session, userAgent: userAgent)
     }
 }
 

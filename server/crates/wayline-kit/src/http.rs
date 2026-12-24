@@ -3,7 +3,8 @@
 //! Every module that calls an outside service (a weather service, a geocoder, a routing engine)
 //! goes through one [`Upstream`] per service. All upstreams share one connection pool, and each
 //! has its own timeout, concurrency limit and circuit breaker from an [`UpstreamSettings`]
-//! section in the module's settings.
+//! section in the module's settings. A service that hands its downloads to another host has a
+//! second pool, which reaches public addresses only (`redirect.rs`).
 //!
 //! Privacy: requests carry Wayline's `User-Agent` and nothing from the visitor. There is no
 //! cookie store, no `Referer` and no default header but the user agent, so a module has to add
@@ -25,7 +26,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::Semaphore;
 use wayline_model::ProblemKind;
 
-use crate::{ApiProblem, Metrics, Validate};
+use crate::{
+    ApiProblem, Metrics, Validate,
+    redirect::{self, Elsewhere},
+};
 
 /// The `User-Agent` sent with every outbound request.
 pub const USER_AGENT: &str = concat!(
@@ -97,41 +101,61 @@ pub(crate) fn install_tls_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
-/// The one connection pool every upstream shares. Built on first use, so hosts whose modules
-/// make no outbound calls never set up TLS.
+/// A client that is built on first use.
+type Slot = Arc<Mutex<Option<reqwest::Client>>>;
+
+/// The one connection pool every upstream shares, and the one for redirects to other hosts.
+/// Built on first use, so hosts whose modules make no outbound calls never set up TLS.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HttpClient {
-    client: Arc<Mutex<Option<reqwest::Client>>>,
+    client: Slot,
+    elsewhere: Slot,
 }
 
 impl HttpClient {
     pub(crate) fn get(&self) -> anyhow::Result<reqwest::Client> {
-        let mut slot = self.client.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(client) = slot.as_ref() {
-            return Ok(client.clone());
-        }
-        install_tls_provider();
-        let client = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .referer(false)
-            .redirect(same_host_redirects())
-            .connect_timeout(Duration::from_secs(5))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|error| {
-                anyhow::anyhow!(
-                    "can't set up the outbound HTTP client: {}",
-                    error.without_url()
-                )
-            })?;
-        *slot = Some(client.clone());
-        Ok(client)
+        build_once(&self.client, |builder| {
+            builder.redirect(same_host_redirects())
+        })
     }
+
+    /// The client for the hosts that redirects lead to.
+    pub(crate) fn elsewhere(&self) -> anyhow::Result<reqwest::Client> {
+        build_once(&self.elsewhere, redirect::public_only)
+    }
+}
+
+fn build_once(
+    slot: &Slot,
+    set_up: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+) -> anyhow::Result<reqwest::Client> {
+    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(client) = slot.as_ref() {
+        return Ok(client.clone());
+    }
+    let client = set_up(client_builder()).build().map_err(|error| {
+        anyhow::anyhow!(
+            "can't set up the outbound HTTP client: {}",
+            error.without_url()
+        )
+    })?;
+    *slot = Some(client.clone());
+    Ok(client)
+}
+
+/// What every outbound client has in common.
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    install_tls_provider();
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .referer(false)
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
 }
 
 /// Follows up to three redirects, and only on the host the call was sent to, so a header a
 /// module sets for one service (an API key, say) never goes to another.
-fn same_host_redirects() -> reqwest::redirect::Policy {
+pub(crate) fn same_host_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         let first = attempt.previous().first().map(|url| {
             (
@@ -165,6 +189,8 @@ pub struct Upstream {
 struct Inner {
     name: &'static str,
     client: reqwest::Client,
+    /// How to go on to another host, for a service whose redirects may lead to one.
+    elsewhere: Option<Elsewhere>,
     settings: UpstreamSettings,
     slots: Semaphore,
     breaker: Mutex<Breaker>,
@@ -184,6 +210,7 @@ impl Upstream {
     pub(crate) fn new(
         name: &'static str,
         client: reqwest::Client,
+        elsewhere: Option<Elsewhere>,
         settings: &UpstreamSettings,
         metrics: Arc<Metrics>,
     ) -> Self {
@@ -192,6 +219,7 @@ impl Upstream {
             inner: Arc::new(Inner {
                 name,
                 client,
+                elsewhere,
                 settings: settings.clone(),
                 slots: Semaphore::new(slots),
                 breaker: Mutex::new(Breaker::Closed { failures: 0 }),
@@ -287,7 +315,10 @@ impl Upstream {
         &self,
         builder: reqwest::RequestBuilder,
     ) -> Result<UpstreamResponse, UpstreamError> {
-        let mut response = builder.send().await.map_err(UpstreamError::from_reqwest)?;
+        let mut response = match &self.inner.elsewhere {
+            Some(elsewhere) => elsewhere.send(&self.inner.client, builder).await?,
+            None => builder.send().await.map_err(UpstreamError::from_reqwest)?,
+        };
         let status = response.status();
         let headers = std::mem::take(response.headers_mut());
         let limit = usize::try_from(self.inner.settings.max_body_bytes).unwrap_or(usize::MAX);
@@ -516,6 +547,9 @@ pub enum UpstreamError {
     Connect,
     /// The request couldn't be built or sent, or the answer broke off.
     Request,
+    /// The service redirected somewhere this server doesn't go: an address without https, one
+    /// that isn't public, or too many in a row.
+    Redirect,
     /// The service answered with this non-success status.
     Status(u16),
     /// The answer was larger than `max_body_bytes`.
@@ -525,9 +559,11 @@ pub enum UpstreamError {
 }
 
 impl UpstreamError {
-    fn from_reqwest(error: reqwest::Error) -> Self {
+    pub(crate) fn from_reqwest(error: reqwest::Error) -> Self {
         if error.is_timeout() {
             Self::Timeout
+        } else if redirect::was_not_public(&error) {
+            Self::Redirect
         } else if error.is_connect() {
             Self::Connect
         } else {
@@ -543,9 +579,12 @@ impl UpstreamError {
         match self {
             Self::BreakerOpen => UpstreamOutcome::Rejected,
             Self::Timeout => UpstreamOutcome::Timeout,
-            Self::Connect | Self::Request | Self::Status(_) | Self::TooLarge | Self::Decode => {
-                UpstreamOutcome::Failure
-            }
+            Self::Connect
+            | Self::Request
+            | Self::Redirect
+            | Self::Status(_)
+            | Self::TooLarge
+            | Self::Decode => UpstreamOutcome::Failure,
         }
     }
 }
@@ -557,6 +596,9 @@ impl fmt::Display for UpstreamError {
             Self::Timeout => f.write_str("the upstream didn't answer in time"),
             Self::Connect => f.write_str("couldn't connect to the upstream"),
             Self::Request => f.write_str("the upstream request failed"),
+            Self::Redirect => {
+                f.write_str("the upstream redirected to an address this server doesn't follow")
+            }
             Self::Status(status) => write!(f, "the upstream answered with status {status}"),
             Self::TooLarge => f.write_str("the upstream answer was too large"),
             Self::Decode => f.write_str("the upstream answer couldn't be read"),
@@ -700,7 +742,7 @@ mod tests {
             .expect("client");
         let metrics = Arc::new(Metrics::default());
         (
-            Upstream::new("fake", client, &settings, Arc::clone(&metrics)),
+            Upstream::new("fake", client, None, &settings, Arc::clone(&metrics)),
             metrics,
         )
     }

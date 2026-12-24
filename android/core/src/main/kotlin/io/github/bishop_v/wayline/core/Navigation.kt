@@ -40,12 +40,22 @@ data class OsrmVoiceInstruction(
     val ssmlAnnouncement: String? = null,
 )
 
+/** One part of a banner. Those of type `lane` are the road's lanes before the turn, from left to right. */
+@Serializable
+data class OsrmBannerComponent(
+    val type: String = "",
+    val directions: List<String> = emptyList(),
+    val active: Boolean = false,
+    @SerialName("active_direction") val activeDirection: String? = null,
+)
+
 @Serializable
 data class OsrmBannerText(
     val text: String,
     val type: String? = null,
     val modifier: String? = null,
     val degrees: Double? = null,
+    val components: List<OsrmBannerComponent> = emptyList(),
 )
 
 @Serializable
@@ -67,7 +77,23 @@ data class OsrmStep(
     val duration: Double = 0.0,
     val voiceInstructions: List<OsrmVoiceInstruction> = emptyList(),
     val bannerInstructions: List<OsrmBannerInstruction> = emptyList(),
+    /** How this country writes speeds (`km/h` or `mph`) and shapes its signs (`vienna`, round, or `mutcd`, square). */
+    val speedLimitUnit: String? = null,
+    val speedLimitSign: String? = null,
 )
+
+/** The posted limit on one stretch of a leg. `none` is a road without a limit, `unknown` one nobody has tagged. */
+@Serializable
+data class OsrmMaxSpeed(
+    val speed: Double? = null,
+    val unit: String? = null,
+    val none: Boolean = false,
+    val unknown: Boolean = false,
+)
+
+/** What a leg says about each segment between its points. */
+@Serializable
+data class OsrmAnnotation(val maxspeed: List<OsrmMaxSpeed> = emptyList())
 
 @Serializable
 data class OsrmLeg(
@@ -75,6 +101,7 @@ data class OsrmLeg(
     val distance: Double = 0.0,
     val duration: Double = 0.0,
     val summary: String? = null,
+    val annotation: OsrmAnnotation? = null,
 )
 
 @Serializable
@@ -100,6 +127,8 @@ data class NavStep(
     /** Distance along the whole trip where this step starts, in metres. */
     val start: Double,
     val length: Double,
+    /** The posted limit on each segment between the step's points, when the route has them. */
+    val limits: List<OsrmMaxSpeed> = emptyList(),
 )
 
 data class NavTrip(
@@ -157,6 +186,8 @@ data class GuidanceUpdate(
     val spokenAnnouncement: String? = null,
     val shouldReroute: Boolean = false,
     val offRouteStrikes: Int = 0,
+    /** Whether this fix is close enough to the route to say how far along it is. */
+    val onRoute: Boolean = true,
 )
 
 /**
@@ -178,11 +209,15 @@ data class GuidanceState(
     val destination: Place,
     val trip: NavTrip,
     val progress: NavProgress,
-    val muted: Boolean = false,
+    val sound: GuidanceSound = GuidanceSound.ALL,
     val overview: Boolean = false,
     val rerouting: Boolean = false,
     val offRouteStrikes: Int = 0,
     val lastAnnouncement: String? = null,
+    /** Lanes, the speed limit and the speed. Only while driving. */
+    val drive: DriveStatus? = null,
+    /** Legs of this route already driven, so a new route only goes to the stops still ahead. */
+    val legsDone: Int = 0,
 ) {
     val arrived: Boolean get() = progress.arrived
 
@@ -250,6 +285,7 @@ object NavigationCore {
         val points = ArrayList<LonLat>()
         var start = 0.0
         route.legs.forEachIndexed { legIndex, leg ->
+            val legSteps = ArrayList<NavStep>(leg.steps.size)
             for (step in leg.steps) {
                 val stepPoints = if (step.geometry.isNotEmpty()) {
                     runCatching { Polyline.decode(step.geometry, precision = 6) }.getOrNull().orEmpty().toMutableList()
@@ -263,12 +299,13 @@ object NavigationCore {
                     offsets.add(offsets[index - 1] + distance(stepPoints[index - 1], stepPoints[index]))
                 }
                 val length = offsets.last()
-                steps.add(NavStep(step, legIndex, stepPoints, offsets, start, length))
+                legSteps.add(NavStep(step, legIndex, stepPoints, offsets, start, length))
                 for (point in stepPoints) {
                     if (points.lastOrNull() != point) points.add(point)
                 }
                 start += length
             }
+            steps.addAll(DriveGuidance.withLimits(legSteps, leg.annotation?.maxspeed))
         }
         return NavTrip(steps, start, route.duration, points)
     }
@@ -409,6 +446,15 @@ object NavigationCore {
         return OffRouteCheck(offRoute = strikes >= 3, strikes = strikes)
     }
 
+    /**
+     * Whether a new position should replace the current one, where a phone gives several sources of location.
+     * A source always replaces itself, or a slightly worse reading would freeze guidance through a turn. Another
+     * source only takes over when it's as precise, or when the current one has gone quiet, as in a tunnel.
+     * iOS joins its sources itself and doesn't need this.
+     */
+    fun replacesFix(sameSource: Boolean, accuracy: Double, currentAccuracy: Double, gapMs: Long, navigating: Boolean): Boolean =
+        sameSource || accuracy <= currentAccuracy || gapMs > if (navigating) 5_000 else 20_000
+
     /** Mode-specific off-route thresholds in metres, matching the web app. */
     fun offRouteThresholdFor(mode: TravelMode): Double = when (mode) {
         TravelMode.CAR -> 45.0
@@ -469,41 +515,56 @@ class WaylineNavigationEngine : NavigationEngine {
     private var mode: TravelMode = TravelMode.CAR
     private var previousAlong: Double = 0.0
     private var offRouteStrikes: Int = 0
+    private var arrived = false
     private val voiceQueue = VoiceQueue()
+    private val laneVoice = LaneVoice()
 
     override fun start(route: OsrmRoute, mode: TravelMode) {
         this.mode = mode
         currentTrip = NavigationCore.createTrip(route)
         previousAlong = 0.0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
+        laneVoice.clear()
     }
 
     override fun replaceRoute(route: OsrmRoute) {
         currentTrip = NavigationCore.createTrip(route)
         previousAlong = 0.0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
+        laneVoice.clear()
     }
 
     override fun update(fix: LocationFix): GuidanceUpdate? {
         val trip = currentTrip ?: return null
         val position = NavigationCore.locate(trip, fix.point, previousAlong)
-        val progress = NavigationCore.progressAt(trip, position)
-        previousAlong = max(previousAlong, position.along)
-        val check = if (progress.arrived) {
+        val threshold = NavigationCore.offRouteThresholdFor(mode)
+        val onRoute = position.offRoute <= threshold + min(fix.accuracy, 60.0)
+        val nearest = NavigationCore.progressAt(trip, position)
+        // Beside the route, the nearest point on it says nothing about how far the trip has come.
+        if (onRoute) {
+            previousAlong = max(previousAlong, position.along)
+            arrived = arrived || nearest.arrived
+        }
+        val progress = nearest.copy(arrived = arrived)
+        val check = if (arrived) {
             OffRouteCheck(offRoute = false, strikes = 0)
         } else {
             NavigationCore.offRouteCheck(
                 previous = offRouteStrikes,
                 offRouteMetres = position.offRoute,
                 accuracy = fix.accuracy,
-                threshold = NavigationCore.offRouteThresholdFor(mode),
+                threshold = threshold,
             )
         }
         offRouteStrikes = check.strikes
-        val voice = if (!check.offRoute) {
-            voiceQueue.due(trip, progress.stepIndex, progress.distanceToManeuver)?.announcement
+        val voice = if (onRoute) {
+            voiceQueue.due(trip, progress.stepIndex, progress.distanceToManeuver)?.let {
+                if (mode == TravelMode.CAR) laneVoice.words(trip, progress.stepIndex, it) else it.announcement
+            }
         } else {
             null
         }
@@ -512,6 +573,7 @@ class WaylineNavigationEngine : NavigationEngine {
             spokenAnnouncement = voice,
             shouldReroute = check.offRoute,
             offRouteStrikes = check.strikes,
+            onRoute = onRoute,
         )
     }
 
@@ -519,19 +581,23 @@ class WaylineNavigationEngine : NavigationEngine {
         currentTrip = null
         previousAlong = 0.0
         offRouteStrikes = 0
+        arrived = false
         voiceQueue.clear()
+        laneVoice.clear()
     }
 }
 
-/** Coordinates an active guidance session: mute, overview, rerouting state, and spoken output. */
+/** Coordinates an active guidance session: sound, overview, rerouting state, and spoken output. */
 class GuidanceSession(
     private val engine: NavigationEngine = WaylineNavigationEngine(),
 ) {
     var state: GuidanceState? = null
         private set
+    private var lastRerouteMs: Long? = null
 
-    fun start(route: OsrmRoute, destination: Place, mode: TravelMode, muted: Boolean = false): GuidanceState {
+    fun start(route: OsrmRoute, destination: Place, mode: TravelMode, sound: GuidanceSound = GuidanceSound.ALL): GuidanceState {
         engine.start(route, mode)
+        lastRerouteMs = null
         val trip = engine.currentTrip ?: NavigationCore.createTrip(route)
         val initialPosition = trip.points.firstOrNull()?.let { NavigationCore.locate(trip, it, 0.0) }
             ?: NavPosition(0.0, 0.0, 0, destination.point, 0.0)
@@ -541,11 +607,12 @@ class GuidanceSession(
             destination = destination,
             trip = trip,
             progress = progress,
-            muted = muted,
+            sound = sound,
             overview = false,
             rerouting = false,
             offRouteStrikes = 0,
             lastAnnouncement = null,
+            drive = if (mode == TravelMode.CAR) DriveGuidance.status(trip, progress, null) else null,
         )
         state = next
         return next
@@ -555,13 +622,23 @@ class GuidanceSession(
     fun onLocation(fix: LocationFix): Pair<GuidanceState, String?>? {
         val current = state ?: return null
         val update = engine.update(fix) ?: return null
-        val spoken = if (current.muted) null else update.spokenAnnouncement
-        val shouldReroute = update.shouldReroute && !current.rerouting
+        val spoken = if (current.sound == GuidanceSound.ALL) update.spokenAnnouncement else null
+        // Without a wait, a failed reroute would ask the server again with every fix. The web app waits as long.
+        val waited = lastRerouteMs?.let { fix.timestampMs - it >= REROUTE_WAIT_MS } ?: true
+        val shouldReroute = update.shouldReroute && !current.rerouting && waited
+        if (shouldReroute) lastRerouteMs = fix.timestampMs
+        val leg = current.trip.steps.getOrNull(update.progress.stepIndex)?.leg ?: 0
         val next = current.copy(
             progress = update.progress,
             rerouting = current.rerouting || shouldReroute,
             offRouteStrikes = update.offRouteStrikes,
             lastAnnouncement = update.spokenAnnouncement ?: current.lastAnnouncement,
+            legsDone = if (update.onRoute) max(current.legsDone, leg) else current.legsDone,
+            drive = if (current.mode == TravelMode.CAR && !update.progress.arrived) {
+                DriveGuidance.status(current.trip, update.progress, fix.speed, onRoute = update.onRoute)
+            } else {
+                null
+            },
         )
         state = next
         return next to spoken
@@ -579,6 +656,7 @@ class GuidanceSession(
             progress = progress,
             rerouting = false,
             offRouteStrikes = 0,
+            legsDone = 0,
         )
         state = next
         return next
@@ -591,9 +669,10 @@ class GuidanceSession(
         return next
     }
 
-    fun toggleMute(): GuidanceState? {
+    /** Goes from all directions to alerts only, then muted, then back. */
+    fun nextSound(): GuidanceState? {
         val current = state ?: return null
-        val next = current.copy(muted = !current.muted)
+        val next = current.copy(sound = current.sound.next)
         state = next
         return next
     }
@@ -608,5 +687,9 @@ class GuidanceSession(
     fun stop() {
         engine.reset()
         state = null
+    }
+
+    private companion object {
+        const val REROUTE_WAIT_MS = 8_000L
     }
 }

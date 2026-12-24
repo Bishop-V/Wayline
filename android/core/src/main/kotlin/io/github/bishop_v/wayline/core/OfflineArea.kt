@@ -51,6 +51,25 @@ data class OfflinePlaceRecord(
     }
 }
 
+/** The files of the map's fonts and icons that a downloaded area draws with, as paths on the server. */
+object OfflineMapAssets {
+    const val FONT = "Noto Sans Regular"
+    const val DEVANAGARI_FONT = "Noto Sans Devanagari Regular v1"
+
+    /** Digits, Latin letters and punctuation, which any map needs. */
+    private val always = listOf(0x0, 0x100, 0x2000)
+
+    /** The files for names written with these blocks of 256 code points. */
+    fun paths(glyphRanges: Set<Int>, devanagari: Boolean): List<String> {
+        val icons = listOf("light", "dark").flatMap { theme ->
+            listOf("", "@2x").flatMap { scale -> listOf("json", "png").map { "maps/sprites/$theme$scale.$it" } }
+        }
+        val fonts = if (devanagari) listOf(FONT, DEVANAGARI_FONT) else listOf(FONT)
+        val ranges = (always + glyphRanges).distinct().sorted()
+        return icons + fonts.flatMap { font -> ranges.map { "maps/fonts/$font/$it-${it + 255}.pbf" } }
+    }
+}
+
 object OfflineAreaStore {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
@@ -58,6 +77,12 @@ object OfflineAreaStore {
 
     fun decodeAreas(raw: String): List<OfflineArea> =
         runCatching { json.decodeFromString<List<OfflineArea>>(raw) }.getOrDefault(emptyList())
+
+    /** Files in the areas folder that no saved area uses, such as those of a download the phone cut short. */
+    fun leftovers(files: List<String>, areas: List<OfflineArea>): List<String> {
+        val used = areas.flatMap { listOf(it.archiveFile, it.placesFile) }.toSet()
+        return files.filter { it !in used }
+    }
 
     fun encodePlaces(places: List<Place>): String =
         json.encodeToString(places.map(OfflinePlaceRecord::fromPlace))
@@ -76,6 +101,75 @@ object FormatBytes {
             safe < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
             else -> String.format(Locale.US, "%.2f GB", safe / (1024.0 * 1024.0 * 1024.0))
         }
+    }
+}
+
+/** Ensures free space covers temporary assembly and the places index before starting an offline download. */
+object OfflineStorageCheck {
+    const val HEADROOM_BYTES = 10L * 1024L * 1024L
+
+    fun requiredBytes(estimatedBytes: Long): Long = maxOf(0L, estimatedBytes) * 2L + HEADROOM_BYTES
+
+    fun insufficientSpaceMessage(estimatedBytes: Long, availableBytes: Long): String? {
+        val required = requiredBytes(estimatedBytes)
+        if (availableBytes >= required) return null
+        return "Not enough free storage (need ${FormatBytes.format(required)}, ${FormatBytes.format(availableBytes)} available)."
+    }
+}
+
+enum class SelectionHandle {
+    TOP_LEFT,
+    TOP_RIGHT,
+    BOTTOM_LEFT,
+    BOTTOM_RIGHT,
+    MOVE,
+}
+
+/** Normalized [0..1] screen rectangle for selecting a custom offline download box. */
+data class OfflineSelectionBox(
+    val left: Double = 0.12,
+    val top: Double = 0.22,
+    val right: Double = 0.88,
+    val bottom: Double = 0.72,
+) {
+    fun dragged(handle: SelectionHandle, dx: Double, dy: Double): OfflineSelectionBox {
+        var l = left
+        var t = top
+        var r = right
+        var b = bottom
+        when (handle) {
+            SelectionHandle.TOP_LEFT -> {
+                l = (l + dx).coerceIn(MIN_MARGIN, r - MIN_SPAN)
+                t = (t + dy).coerceIn(MIN_MARGIN, b - MIN_SPAN)
+            }
+            SelectionHandle.TOP_RIGHT -> {
+                r = (r + dx).coerceIn(l + MIN_SPAN, MAX_MARGIN)
+                t = (t + dy).coerceIn(MIN_MARGIN, b - MIN_SPAN)
+            }
+            SelectionHandle.BOTTOM_LEFT -> {
+                l = (l + dx).coerceIn(MIN_MARGIN, r - MIN_SPAN)
+                b = (b + dy).coerceIn(t + MIN_SPAN, MAX_MARGIN)
+            }
+            SelectionHandle.BOTTOM_RIGHT -> {
+                r = (r + dx).coerceIn(l + MIN_SPAN, MAX_MARGIN)
+                b = (b + dy).coerceIn(t + MIN_SPAN, MAX_MARGIN)
+            }
+            SelectionHandle.MOVE -> {
+                val width = r - l
+                val height = b - t
+                l = (l + dx).coerceIn(MIN_MARGIN, MAX_MARGIN - width)
+                t = (t + dy).coerceIn(MIN_MARGIN, MAX_MARGIN - height)
+                r = l + width
+                b = t + height
+            }
+        }
+        return OfflineSelectionBox(left = l, top = t, right = r, bottom = b)
+    }
+
+    companion object {
+        const val MIN_MARGIN = 0.05
+        const val MAX_MARGIN = 0.95
+        const val MIN_SPAN = 0.22
     }
 }
 

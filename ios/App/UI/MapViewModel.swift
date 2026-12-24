@@ -64,11 +64,23 @@ final class MapViewModel {
     private(set) var directions: Directions?
     private(set) var guidance: GuidanceState?
     private(set) var guidanceLoading = false
-    private(set) var spokenPrompt: (seq: Int, text: String)?
     @ObservationIgnored private let guidanceSession = GuidanceSession()
-    @ObservationIgnored private var spokenSeq = 0
+    /// Says a direction aloud. Called directly, since the screen's own updates stop while the phone is locked.
+    @ObservationIgnored var onSpeak: ((String) -> Void)?
+    @ObservationIgnored private var guidanceOptions = TripOptions()
+    @ObservationIgnored private var rerouteAnnounced = false
     private(set) var message: String?
     private(set) var archiveUrl: String?
+
+    var layerCatalog: LayerCatalog { services.layerCatalog }
+    /// What the layers sheet is set to.
+    private(set) var mapLayers = MapLayerState()
+    /// What the map can draw of that right now. Guidance keeps to the default map, which is the clearest to follow.
+    var shownLayers: MapLayerState { guidance != nil ? MapLayerState() : layerCatalog.usable(mapLayers, online: isOnline) }
+    private(set) var airMap = AirMap()
+    @ObservationIgnored private var airTask: Task<Void, Never>?
+    @ObservationIgnored private var airFailureShown = false
+    private static let layersKey = "map_layers"
 
     private(set) var offlineAreas: [OfflineArea] = []
     private(set) var allowMobileData = false
@@ -80,7 +92,13 @@ final class MapViewModel {
     private(set) var offlineProgress: (done: Int64, total: Int64)?
     private(set) var offlineError: String?
     private(set) var isOnline = true
+    private(set) var serverReachable = true
     private(set) var activeOfflineAreaId: String?
+    private(set) var selectingOfflineArea = false
+    private(set) var selectionBox = OfflineSelectionBox()
+    private(set) var pendingResumeName: String?
+    /// The middle of the map when it last came to rest, so the style can change as the map moves to another area.
+    private var viewCenter: LonLat?
     @ObservationIgnored private var offlineTargetBounds: Bounds?
 
     private var extrasPlaceId: String?
@@ -275,6 +293,7 @@ final class MapViewModel {
     @ObservationIgnored private var nearbyTask: Task<Void, Never>?
     @ObservationIgnored private var offlineEstimateTask: Task<Void, Never>?
     @ObservationIgnored private var offlineDownloadTask: Task<Void, Never>?
+    @ObservationIgnored private var offlineDownloadRun = 0
     @ObservationIgnored private var styles: [String: URL] = [:]
     @ObservationIgnored private var searchRun = 0
 
@@ -304,21 +323,61 @@ final class MapViewModel {
         syncLists()
         offlineAreas = services.offlineManager.listAreas()
         allowMobileData = services.offlineManager.allowMobileData
+        mapLayers = services.layerCatalog.read(UserDefaults.standard.string(forKey: Self.layersKey))
         isOnline = services.offlineManager.isOnline()
+        pendingResumeName = services.offlineManager.pendingResumeName()
         services.offlineManager.setOnlineChangeHandler { [weak self] onlineNow in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isOnline = onlineNow
-                if onlineNow && self.archiveUrl == nil {
-                    self.archiveUrl = await self.services.api.mapArchiveUrl(fallbackArchive: self.services.region.config.archive)
+                if onlineNow {
+                    self.serverReachable = true
+                    if self.archiveUrl == nil {
+                        self.archiveUrl = await self.services.api.mapArchiveUrl(fallbackArchive: self.services.region.config.archive)
+                        self.offlineManager.lastArchiveURL = self.archiveUrl
+                    }
                 }
             }
         }
-        Task {
-            if self.isOnline {
-                archiveUrl = await services.api.mapArchiveUrl(fallbackArchive: services.region.config.archive)
-            }
+    }
+
+    func chooseMapType(_ type: String) { keepLayers(mapLayers.choose(type)) }
+
+    func toggleMapDetail(_ detail: String) {
+        airFailureShown = false
+        keepLayers(mapLayers.toggle(detail))
+    }
+
+    private func keepLayers(_ next: MapLayerState) {
+        mapLayers = next
+        UserDefaults.standard.set(next.saved, forKey: Self.layersKey)
+    }
+
+    /// Reads the air quality over the map view, a `width` by `height` point rectangle, while that layer is on.
+    func loadAirQuality(view: Bounds, width: Double, height: Double) {
+        airTask?.cancel()
+        guard shownLayers.details.contains(LayerCatalog.airQualityId) else {
+            if airMap != AirMap() { airMap = AirMap() }
+            return
         }
+        airTask = Task {
+            let grid = LayerCatalog.airGrid(view, width: width, height: height)
+            do {
+                let indexes = try await api.airQuality(grid.points)
+                if Task.isCancelled { return }
+                airMap = AirMap(readings: layerCatalog.readings(grid.points, indexes: indexes), radius: grid.radius)
+            } catch let error as WaylineError {
+                // Once is enough: the map asks again every time it moves.
+                if !Task.isCancelled && !airFailureShown {
+                    message = error.message
+                    airFailureShown = true
+                }
+            } catch {}
+        }
+    }
+
+    func onMapLoadFailed() {
+        serverReachable = false
     }
 
     func onLocation(_ point: LonLat) {
@@ -327,39 +386,38 @@ final class MapViewModel {
         if first { locationAvailable() }
     }
 
-    /// Online map style when connected, or local file:// PMTiles/fonts/sprites style for a downloaded area when offline.
+    /// The online map, or the downloaded area in view when there's no connection or the server can't be reached.
+    /// Where no area reaches, the online map stays, since the phone still holds the parts of it seen lately.
     func style(dark: Bool) -> URL? {
         let name = dark ? "dark" : "light"
-        if isOnline, let archive = archiveUrl {
+        let useOffline = !isOnline || !serverReachable
+        let here = useOffline ? offlineAreas.filter {
+            $0.bounds.contains(viewCenter ?? cameraCenter()) && FileManager.default.fileExists(atPath: offlineManager.archiveFile(for: $0).path)
+        } : []
+        guard let area = here.first(where: { $0.id == activeOfflineAreaId }) ?? here.first else {
+            guard let archive = archiveUrl ?? (useOffline ? offlineManager.lastArchiveURL : nil) else { return nil }
             let key = "online|\(name)|\(archive)"
             if let url = styles[key] { return url }
             guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
                   let json = try? String(contentsOf: source, encoding: .utf8)
             else { return nil }
-            let resolved = NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive)
+            let resolved = hidingStopNames(NativeStyle.resolve(json, serverBase: services.serverBase, archive: archive))
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-\(name)-\(abs(archive.hashValue)).json")
             guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
             styles[key] = file
             return file
         }
-        let focusPoint = selected?.point ?? cameraCenter()
-        guard let area = offlineAreas.first(where: { $0.id == activeOfflineAreaId && $0.bounds.contains(focusPoint) })
-            ?? offlineAreas.first(where: { $0.bounds.contains(focusPoint) })
-            ?? offlineAreas.first(where: { $0.id == activeOfflineAreaId })
-            ?? offlineAreas.first
-        else { return nil }
         let archiveURL = offlineManager.archiveFile(for: area)
-        guard FileManager.default.fileExists(atPath: archiveURL.path) else { return nil }
         let key = "offline|\(name)|\(area.id)"
         if let url = styles[key] { return url }
         guard let source = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "styles"),
               let json = try? String(contentsOf: source, encoding: .utf8)
         else { return nil }
-        let resolved = NativeStyle.resolveOffline(
+        let resolved = hidingStopNames(NativeStyle.resolveOffline(
             json,
             localArchivePath: archiveURL.path,
             localAssetsRootPath: offlineManager.assetsRootDir.path
-        )
+        ))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("wayline-offline-\(name)-\(area.id).json")
         guard (try? resolved.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
         styles[key] = file
@@ -371,10 +429,12 @@ final class MapViewModel {
     func openOfflineAreas(visibleBounds: Bounds?) {
         let target = visibleBounds ?? region.mapBounds
         offlineTargetBounds = target
+        selectingOfflineArea = false
         homeState.accountOpen = false
         homeState.offlineAreasOpen = true
         offlineError = nil
         offlineAreas = offlineManager.listAreas()
+        pendingResumeName = offlineManager.pendingResumeName()
         if let selected, !selected.isDroppedPin {
             offlineSuggestedName = selected.name
         } else if region.onMap(target.center) {
@@ -392,11 +452,64 @@ final class MapViewModel {
 
     func closeOfflineAreas() {
         offlineEstimateTask?.cancel()
+        selectingOfflineArea = false
         homeState.offlineAreasOpen = false
         offlineError = nil
     }
 
-    private func refreshOfflineEstimate(bounds: Bounds) {
+    func beginSelectingOfflineArea(boundsFromBox: (OfflineSelectionBox) -> Bounds) {
+        homeState.offlineAreasOpen = false
+        selectionBox = OfflineSelectionBox()
+        selectingOfflineArea = true
+        let bounds = boundsFromBox(selectionBox)
+        offlineTargetBounds = bounds
+        refreshOfflineEstimate(bounds: bounds, debounceMs: 0)
+    }
+
+    func updateOfflineSelectionBox(
+        handle: SelectionHandle,
+        dx: Double,
+        dy: Double,
+        boundsFromBox: (OfflineSelectionBox) -> Bounds
+    ) {
+        selectionBox = selectionBox.dragged(handle: handle, dx: dx, dy: dy)
+        let bounds = boundsFromBox(selectionBox)
+        offlineTargetBounds = bounds
+        refreshOfflineEstimate(bounds: bounds, debounceMs: 300)
+    }
+
+    func updateOfflineSelectionBounds(_ bounds: Bounds) {
+        guard selectingOfflineArea else { return }
+        offlineTargetBounds = bounds
+        refreshOfflineEstimate(bounds: bounds, debounceMs: 300)
+    }
+
+    func confirmOfflineSelection(_ bounds: Bounds) {
+        offlineTargetBounds = bounds
+        selectingOfflineArea = false
+        homeState.offlineAreasOpen = true
+        if let selected, !selected.isDroppedPin {
+            offlineSuggestedName = selected.name
+        } else if region.onMap(bounds.center) {
+            offlineSuggestedName = region.config.area ?? region.name
+        } else {
+            offlineSuggestedName = String(
+                format: "%.2f, %.2f",
+                locale: Locale(identifier: "en_US_POSIX"),
+                bounds.center.lat,
+                bounds.center.lon
+            )
+        }
+        refreshOfflineEstimate(bounds: bounds, debounceMs: 0)
+    }
+
+    func cancelOfflineSelection() {
+        offlineEstimateTask?.cancel()
+        selectingOfflineArea = false
+        homeState.offlineAreasOpen = true
+    }
+
+    private func refreshOfflineEstimate(bounds: Bounds, debounceMs: UInt64 = 0) {
         offlineEstimateTask?.cancel()
         offlineEstimate = nil
         guard offlineManager.isOnline() else {
@@ -407,43 +520,9 @@ final class MapViewModel {
         offlineError = nil
         offlineEstimateTask = Task {
             defer { offlineEstimating = false }
-            do {
-                let resolvedString: String
-                if let existing = archiveUrl {
-                    resolvedString = existing
-                } else {
-                    let fetched = await api.mapArchiveUrl(fallbackArchive: region.config.archive)
-                    archiveUrl = fetched
-                    resolvedString = fetched
-                }
-                guard let url = URL(string: resolvedString) else {
-                    offlineError = "Invalid map archive address."
-                    return
-                }
-                let est = try await offlineManager.estimateArea(archiveURL: url, bounds: bounds)
-                if !Task.isCancelled { offlineEstimate = est }
-            } catch let error as WaylineError {
-                if !Task.isCancelled { offlineError = error.message }
-            } catch {}
-        }
-    }
-
-    func updateAllowMobileData(_ enabled: Bool) {
-        offlineManager.allowMobileData = enabled
-        allowMobileData = enabled
-        if offlineError?.localizedCaseInsensitiveContains("Wi-Fi") == true { offlineError = nil }
-    }
-
-    func startOfflineDownload(areaName: String) {
-        guard let bounds = offlineTargetBounds else { return }
-        offlineDownloadTask?.cancel()
-        offlineDownloading = true
-        offlineProgress = (done: 0, total: 1)
-        offlineError = nil
-        offlineDownloadTask = Task {
-            defer {
-                offlineDownloading = false
-                offlineProgress = nil
+            if debounceMs > 0 {
+                try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
+                if Task.isCancelled { return }
             }
             do {
                 let resolvedString: String
@@ -458,9 +537,82 @@ final class MapViewModel {
                     offlineError = "Invalid map archive address."
                     return
                 }
-                let area = try await offlineManager.downloadArea(archiveURL: url, name: areaName, bounds: bounds) { done, total in
+                let est = try await offlineManager.estimateArea(archiveURL: url, bounds: bounds)
+                if !Task.isCancelled {
+                    serverReachable = true
+                    offlineEstimate = est
+                }
+            } catch let error as WaylineError {
+                if !Task.isCancelled {
+                    serverReachable = false
+                    offlineError = error.message
+                }
+            } catch {}
+        }
+    }
+
+    func updateAllowMobileData(_ enabled: Bool) {
+        offlineManager.allowMobileData = enabled
+        allowMobileData = enabled
+        if offlineError?.localizedCaseInsensitiveContains("Wi-Fi") == true { offlineError = nil }
+    }
+
+    func startOfflineDownload(areaName: String) {
+        guard let bounds = offlineTargetBounds else { return }
+        startDownload(areaName: areaName, bounds: bounds, estimatedBytes: offlineEstimate?.tileBytes ?? 0)
+    }
+
+    func resumeOfflineDownload() {
+        guard let meta = offlineManager.pendingDownloadMeta() else { return }
+        startDownload(areaName: meta.name, bounds: meta.bounds, archiveOverride: meta.archiveUrl, estimatedBytes: 0)
+    }
+
+    func discardPendingOfflineDownload() {
+        if offlineDownloading { cancelOfflineDownload() }
+        offlineManager.discardPendingDownload()
+        pendingResumeName = nil
+    }
+
+    private func startDownload(areaName: String, bounds: Bounds, archiveOverride: String? = nil, estimatedBytes: Int64) {
+        offlineDownloadTask?.cancel()
+        offlineDownloading = true
+        offlineProgress = (done: 0, total: 1)
+        offlineError = nil
+        // A cancelled download takes a moment to stop, and mustn't then clear the state of the one after it.
+        offlineDownloadRun += 1
+        let run = offlineDownloadRun
+        offlineDownloadTask = Task {
+            defer {
+                if run == offlineDownloadRun {
+                    offlineDownloading = false
+                    offlineProgress = nil
+                    pendingResumeName = offlineManager.pendingResumeName()
+                }
+            }
+            do {
+                let resolvedString: String
+                if let archiveOverride {
+                    resolvedString = archiveOverride
+                } else if let existing = archiveUrl {
+                    resolvedString = existing
+                } else {
+                    let fetched = await api.mapArchiveUrl(fallbackArchive: region.config.archive)
+                    archiveUrl = fetched
+                    resolvedString = fetched
+                }
+                guard let url = URL(string: resolvedString) else {
+                    offlineError = "Invalid map archive address."
+                    return
+                }
+                let area = try await offlineManager.downloadArea(
+                    archiveURL: url,
+                    name: areaName,
+                    bounds: bounds,
+                    estimatedBytes: estimatedBytes
+                ) { done, total in
                     Task { @MainActor [weak self] in
-                        self?.offlineProgress = (done: done, total: total)
+                        guard let self, run == self.offlineDownloadRun, self.offlineDownloading else { return }
+                        self.offlineProgress = (done: done, total: total)
                     }
                 }
                 if Task.isCancelled { return }
@@ -474,9 +626,11 @@ final class MapViewModel {
     }
 
     func cancelOfflineDownload() {
+        offlineDownloadRun += 1
         offlineDownloadTask?.cancel()
         offlineDownloading = false
         offlineProgress = nil
+        pendingResumeName = offlineManager.pendingResumeName()
     }
 
     func renameOfflineArea(id: String, newName: String) {
@@ -572,7 +726,7 @@ final class MapViewModel {
         nearbyTask = Task {
             defer { if !Task.isCancelled { nearbyLoading = false } }
             if !offlineManager.isOnline() {
-                let hits = offlineManager.nearbyOffline(center: center, limit: 10)
+                let hits = await offlineManager.nearbyOffline(center: center, limit: 10)
                 if Task.isCancelled { return }
                 nearbyPlaces = hits
                 if hits.isEmpty {
@@ -585,10 +739,12 @@ final class MapViewModel {
             do {
                 let list = try await api.nearbyPlaces(near: center, limit: 10)
                 if Task.isCancelled { return }
+                serverReachable = true
                 nearbyPlaces = list
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
-                let fallback = offlineAreas.isEmpty ? [] : offlineManager.nearbyOffline(center: center, limit: 10)
+                serverReachable = false
+                let fallback = offlineAreas.isEmpty ? [] : await offlineManager.nearbyOffline(center: center, limit: 10)
                 if !fallback.isEmpty {
                     nearbyPlaces = fallback
                 } else {
@@ -605,6 +761,7 @@ final class MapViewModel {
     }
 
     func onMapViewportChanged(center: LonLat, zoom: Double? = nil) {
+        viewCenter = center
         guard !searchResultPlaces.isEmpty || searchResultsLoading else {
             showSearchThisArea = false
             return
@@ -727,7 +884,7 @@ final class MapViewModel {
                 }
             }
             if !offlineManager.isOnline() {
-                let hits = offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
+                let hits = await offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
                 if Task.isCancelled { return }
                 searchResultPlaces = hits
                 if hits.isEmpty {
@@ -740,16 +897,18 @@ final class MapViewModel {
             do {
                 let found = try await api.search(text, near: near, category: category)
                 if Task.isCancelled { return }
+                serverReachable = true
                 if !found.isEmpty {
                     searchResultPlaces = found
                 } else {
-                    let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
+                    let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
                     searchResultPlaces = localHits
                     if localHits.isEmpty { searchResultsError = "No matching places found." }
                 }
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
-                let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
+                serverReachable = false
+                let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: searchQuery, near: near, limit: 20)
                 if !localHits.isEmpty {
                     searchResultPlaces = localHits
                 } else {
@@ -841,7 +1000,7 @@ final class MapViewModel {
             searching = true
             defer { if searchRun == run { searching = false } }
             if !offlineManager.isOnline() {
-                let hits = offlineManager.searchOffline(query: text, near: near, limit: 5)
+                let hits = await offlineManager.searchOffline(query: text, near: near, limit: 5)
                 if Task.isCancelled { return }
                 results = hits
                 if hits.isEmpty {
@@ -854,16 +1013,18 @@ final class MapViewModel {
             do {
                 let remote = try await api.suggest(text, near: near, limit: 5)
                 if Task.isCancelled { return }
+                serverReachable = true
                 if !remote.isEmpty {
                     results = remote
                 } else {
-                    let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: text, near: near, limit: 5)
+                    let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: text, near: near, limit: 5)
                     results = localHits
                     if localHits.isEmpty { searchError = "No places match \"\(text)\"." }
                 }
             } catch let error as WaylineError {
                 if Task.isCancelled { return }
-                let localHits = offlineAreas.isEmpty ? [] : offlineManager.searchOffline(query: text, near: near, limit: 5)
+                serverReachable = false
+                let localHits = offlineAreas.isEmpty ? [] : await offlineManager.searchOffline(query: text, near: near, limit: 5)
                 if !localHits.isEmpty {
                     results = localHits
                 } else {
@@ -1021,7 +1182,9 @@ final class MapViewModel {
         if !place.isDroppedPin {
             detailsTask = Task {
                 defer { if selected?.id == requestId { detailsLoadingState = false } }
-                guard let details = await osmApi.fetchDetails(place), !Task.isCancelled,
+                var found = await api.placeDetails(place)
+                if found == nil, !Task.isCancelled { found = await osmApi.fetchDetails(place) }
+                guard let details = found, !Task.isCancelled,
                       let current = selected, current.id == requestId
                 else { return }
                 let updated = current.mergeDetails(details)
@@ -1089,6 +1252,7 @@ final class MapViewModel {
                 let routes = try await api.navigationRoutes(stops: [here, place.point], mode: .car)
                 if Task.isCancelled { return }
                 guidanceStops = []
+                guidanceOptions = TripOptions()
                 guidance = guidanceSession.start(route: routes[0], destination: place, mode: .car)
                 syncHomeOverlays()
             } catch let error as WaylineError {
@@ -1260,6 +1424,7 @@ final class MapViewModel {
                 }
                 if Task.isCancelled { return }
                 guidanceStops = current.stops.map(\.point)
+                guidanceOptions = current.options
                 guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
                 syncHomeOverlays()
             } catch let error as WaylineError {
@@ -1273,12 +1438,14 @@ final class MapViewModel {
         guidanceLoading = false
         guidanceSession.stop()
         guidance = nil
-        spokenPrompt = nil
+        rerouteAnnounced = false
         syncHomeOverlays()
     }
 
-    func toggleGuidanceMute() {
-        guidance = guidanceSession.toggleMute()
+    /// Goes from all directions to alerts only, then muted, and says which.
+    func nextGuidanceSound() {
+        guidance = guidanceSession.nextSound()
+        if let guidance { message = guidance.sound.label }
     }
 
     func toggleGuidanceOverview() {
@@ -1293,6 +1460,7 @@ final class MapViewModel {
         if let announcement = result.spokenAnnouncement {
             speak(announcement)
         }
+        if result.state.offRouteStrikes == 0 { rerouteAnnounced = false }
         if result.state.rerouting && !wasRerouting {
             rerouteGuidance(from: fix, current: result.state)
         }
@@ -1300,23 +1468,27 @@ final class MapViewModel {
 
     private func rerouteGuidance(from fix: LocationFix, current: GuidanceState) {
         guidanceTask?.cancel()
-        speak("Rerouting")
+        // Later tries, after one that failed, are quiet.
+        let firstTry = !rerouteAnnounced
+        rerouteAnnounced = true
+        if firstTry { speak("Rerouting", news: true) }
         guidanceTask = Task {
             do {
-                let steps = current.trip.steps
-                let leg = steps.indices.contains(current.progress.stepIndex) ? steps[current.progress.stepIndex].leg : 0
-                let remaining = Array(guidanceStops.dropFirst(leg))
+                let stopsAhead = Array(guidanceStops.dropFirst(current.legsDone))
                 let routes = try await api.navigationRoutes(
-                    stops: [fix.point] + remaining + [current.destination.point],
+                    stops: [fix.point] + stopsAhead + [current.destination.point],
                     mode: current.mode,
-                    heading: fix.bearing
+                    // Standing still, a phone's heading is only noise.
+                    heading: (fix.speed ?? 0) > 1 ? fix.bearing : nil,
+                    options: guidanceOptions
                 )
                 if Task.isCancelled { return }
+                guidanceStops = stopsAhead
                 guidance = guidanceSession.onRerouted(routes[0])
             } catch let error as WaylineError {
                 if !Task.isCancelled {
                     guidance = guidanceSession.onRerouteFailed()
-                    message = error.message
+                    if firstTry { message = error.message }
                 }
             } catch {
                 if !Task.isCancelled { guidance = guidanceSession.onRerouteFailed() }
@@ -1324,14 +1496,11 @@ final class MapViewModel {
         }
     }
 
-    private func speak(_ text: String) {
-        guard guidance?.muted != true else { return }
-        spokenSeq += 1
-        spokenPrompt = (seq: spokenSeq, text: text)
-    }
-
-    func clearSpokenPrompt() {
-        spokenPrompt = nil
+    /// Reads a direction out, or news that still matters when directions are off.
+    private func speak(_ text: String, news: Bool = false) {
+        let sound = guidance?.sound ?? .all
+        guard sound == .all || (sound == .alerts && news) else { return }
+        onSpeak?(text)
     }
 
     private func planTrip(_ next: Directions, refreshTimes: Bool) {
@@ -1404,4 +1573,23 @@ final class MapViewModel {
             }
         }
     }
+}
+
+/// Bus stops keep their icon but drop their name, as on the web map. Done in the style itself, because changing the
+/// label expression on the loaded map makes MapLibre crash.
+private func hidingStopNames(_ json: String) -> String {
+    guard let data = json.data(using: .utf8),
+          var style = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          var layers = style["layers"] as? [[String: Any]],
+          let index = layers.firstIndex(where: { $0["id"] as? String == "pois" }),
+          var layout = layers[index]["layout"] as? [String: Any],
+          let name = layout["text-field"]
+    else { return json }
+    layout["text-field"] = ["case", ["==", ["get", "kind"], "bus_stop"], "", name] as [Any]
+    layers[index]["layout"] = layout
+    style["layers"] = layers
+    guard let out = try? JSONSerialization.data(withJSONObject: style),
+          let text = String(data: out, encoding: .utf8)
+    else { return json }
+    return text
 }

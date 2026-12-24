@@ -31,10 +31,22 @@ public struct Bounds: Equatable, Sendable {
     }
 
     public func contains(_ point: LonLat) -> Bool {
-        (west...east).contains(point.lon) && (south...north).contains(point.lat)
+        let inLon = west <= east
+            ? (west...east).contains(point.lon)
+            : (point.lon >= west || point.lon <= east)
+        return inLon && (south...north).contains(point.lat)
     }
 
-    public var center: LonLat { LonLat((west + east) / 2, (south + north) / 2) }
+    public var center: LonLat {
+        let lon: Double
+        if west <= east {
+            lon = (west + east) / 2.0
+        } else {
+            let raw = (west + (east + 360.0)) / 2.0
+            lon = raw > 180.0 ? raw - 360.0 : raw
+        }
+        return LonLat(lon, (south + north) / 2.0)
+    }
 
     public static func of(_ values: [Double]) -> Bounds {
         precondition(values.count == 4, "Bounds need west, south, east and north")

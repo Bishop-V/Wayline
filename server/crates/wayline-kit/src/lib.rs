@@ -14,6 +14,7 @@ mod module;
 mod private;
 mod problem;
 mod rate_limit;
+mod redirect;
 mod settings;
 mod visitor;
 
@@ -31,7 +32,7 @@ pub use problem::{ApiProblem, PROBLEM_CONTENT_TYPE};
 pub use rate_limit::{Decision, RateLimiter};
 pub use settings::{
     BasemapSettings, CorsSettings, DataSettings, IdentitySettings, MainRoadsSettings,
-    ModuleSection, RateLimitSettings, RoutingDataSettings, ServerSettings, Settings, SettingsError,
-    TransitDataSettings, UpdateSettings, Validate, WebSettings, check_rings,
+    ModuleSection, PackSettings, RateLimitSettings, RoutingDataSettings, ServerSettings, Settings,
+    SettingsError, TransitDataSettings, UpdateSettings, Validate, WebSettings, check_rings,
 };
 pub use visitor::Visitor;

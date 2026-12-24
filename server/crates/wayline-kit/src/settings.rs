@@ -119,6 +119,8 @@ pub struct DataSettings {
     pub stages: Vec<String>,
     /// The basemap the web app draws, cut from a larger archive. Off unless `source` is set.
     pub basemap: BasemapSettings,
+    /// Areas people can keep on their device, by id. They need the basemap.
+    pub packs: BTreeMap<String, PackSettings>,
     /// Optional separate source (`.osm.pbf` or `.pmtiles`, local file or `https://`) for the
     /// `main-roads` stage. Empty reads `data.extract`.
     pub main_roads: MainRoadsSettings,
@@ -267,21 +269,80 @@ impl Validate for BasemapSettings {
                 "data.basemap.boundaries: {url} must start with https://"
             ));
         }
-        if let Some([west, south, east, north]) = self.bbox {
-            let valid = (-180.0..=180.0).contains(&west)
-                && (-180.0..=180.0).contains(&east)
-                && (-90.0..=90.0).contains(&south)
-                && (-90.0..=90.0).contains(&north)
-                && west < east
-                && south < north;
-            if !valid {
-                return Err(
-                    "data.basemap.bbox must be [west, south, east, north] in degrees".into(),
-                );
-            }
+        if self.bbox.is_some_and(|bbox| !is_box(bbox)) {
+            return Err("data.basemap.bbox must be [west, south, east, north] in degrees".into());
         }
         if self.max_zoom.is_some_and(|zoom| zoom > 20) {
             return Err("data.basemap.max_zoom must be 20 or less".into());
+        }
+        Ok(())
+    }
+}
+
+/// Whether the numbers are a box's west, south, east and north edges in degrees.
+fn is_box([west, south, east, north]: [f64; 4]) -> bool {
+    (-180.0..=180.0).contains(&west)
+        && (-180.0..=180.0).contains(&east)
+        && (-90.0..=90.0).contains(&south)
+        && (-90.0..=90.0).contains(&north)
+        && west < east
+        && south < north
+}
+
+/// A `[data.packs.<id>]` section: an area people can keep on their device. The `packs` stage
+/// cuts its map out of the basemap and its places out of the place store.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PackSettings {
+    /// The area's name, for people.
+    pub name: String,
+    /// The administrative areas it covers, by OpenStreetMap id, such as `osm:relation:62422`.
+    pub areas: Vec<String>,
+    /// The area as west, south, east, north, when it names no `areas`.
+    pub bbox: Option<[f64; 4]>,
+    /// The highest zoom of its map; the basemap's own when unset.
+    pub max_zoom: Option<u8>,
+}
+
+impl PackSettings {
+    fn validate(&self, id: &str) -> Result<(), String> {
+        // `/packs/files/` holds the packs' files.
+        let plain = !id.is_empty()
+            && id != "files"
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+        if !plain {
+            return Err(format!(
+                "data.packs: {id} must be lower-case letters, digits and - only, and not \"files\""
+            ));
+        }
+        if self.name.trim().is_empty() {
+            return Err(format!("data.packs.{id}.name must be the area's name"));
+        }
+        if self.areas.is_empty() == self.bbox.is_none() {
+            return Err(format!(
+                "data.packs.{id}: set areas or bbox, one of the two"
+            ));
+        }
+        if let Some(area) = self.areas.iter().find(|area| {
+            !["osm:relation:", "osm:way:"].iter().any(|kind| {
+                area.strip_prefix(kind).is_some_and(|number| {
+                    !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+                })
+            })
+        }) {
+            return Err(format!(
+                "data.packs.{id}.areas: {area} must be an OpenStreetMap id, like osm:relation:62422"
+            ));
+        }
+        if self.bbox.is_some_and(|bbox| !is_box(bbox)) {
+            return Err(format!(
+                "data.packs.{id}.bbox must be [west, south, east, north] in degrees"
+            ));
+        }
+        if self.max_zoom.is_some_and(|zoom| zoom > 20) {
+            return Err(format!("data.packs.{id}.max_zoom must be 20 or less"));
         }
         Ok(())
     }
@@ -296,6 +357,7 @@ impl Default for DataSettings {
             keep_releases: 2,
             stages: Vec::new(),
             basemap: BasemapSettings::default(),
+            packs: BTreeMap::new(),
             main_roads: MainRoadsSettings::default(),
             routing: RoutingDataSettings::default(),
             transit: TransitDataSettings::default(),
@@ -344,6 +406,14 @@ impl Validate for DataSettings {
             return Err("data.keep_releases must be at least 1".into());
         }
         self.basemap.validate()?;
+        for (id, pack) in &self.packs {
+            pack.validate(id)?;
+        }
+        if !self.packs.is_empty() && self.basemap.source.is_empty() {
+            return Err(
+                "data.packs needs data.basemap.source, the map the packs are cut from".into(),
+            );
+        }
         self.main_roads.validate()?;
         let address = |listen: &str, key: &str| {
             listen
@@ -819,6 +889,36 @@ mod tests {
             assert!(
                 Settings::from_toml(&text).is_err(),
                 "{bad} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_the_packs_sections() {
+        let basemap = "[data.basemap]\nsource = \"world.pmtiles\"\narchive = \"world.pmtiles\"\n";
+        let settings = Settings::from_toml(&format!(
+            "{basemap}[data.packs.berlin]\nname = \"Berlin\"\nareas = [\"osm:relation:62422\"]\n\
+             [data.packs.nairobi]\nname = \"Nairobi\"\nbbox = [36.6, -1.5, 37.1, -1.1]\n"
+        ))
+        .expect("two valid packs");
+        assert_eq!(settings.data.packs.len(), 2);
+        assert!(
+            Settings::from_toml("[data.packs.a]\nname = \"A\"\nbbox = [1.0, 1.0, 2.0, 2.0]\n")
+                .is_err(),
+            "packs need the basemap"
+        );
+        for bad in [
+            "[data.packs.berlin]\nname = \"Berlin\"",
+            "[data.packs.berlin]\nbbox = [1.0, 1.0, 2.0, 2.0]",
+            "[data.packs.berlin]\nname = \"Berlin\"\nareas = [\"62422\"]",
+            "[data.packs.berlin]\nname = \"Berlin\"\nbbox = [2.0, 1.0, 1.0, 2.0]",
+            "[data.packs.berlin]\nname = \"B\"\nareas = [\"osm:way:1\"]\nbbox = [1.0, 1.0, 2.0, 2.0]",
+            "[data.packs.files]\nname = \"Files\"\nbbox = [1.0, 1.0, 2.0, 2.0]",
+            "[data.packs.\"New York\"]\nname = \"New York\"\nbbox = [1.0, 1.0, 2.0, 2.0]",
+        ] {
+            assert!(
+                Settings::from_toml(&format!("{basemap}{bad}\n")).is_err(),
+                "{bad}"
             );
         }
     }

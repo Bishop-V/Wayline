@@ -1,6 +1,8 @@
 package io.github.bishop_v.wayline.ui
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,18 +42,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bishop_v.wayline.core.Format
+import io.github.bishop_v.wayline.core.GuidanceSound
 import io.github.bishop_v.wayline.core.HomeTab
 import io.github.bishop_v.wayline.core.Place
 import io.github.bishop_v.wayline.core.SavedListRules
@@ -76,18 +82,31 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     var sheetHeight by remember { mutableIntStateOf(0) }
     var followAfterGrant by remember { mutableStateOf(false) }
     var tripOptionsShown by remember { mutableStateOf(false) }
+    var layersShown by remember { mutableStateOf(false) }
 
     val guidance = vm.guidance
     val guidanceActive = guidance != null
     val announcer = remember(context) { VoiceAnnouncer(context) }
     DisposableEffect(announcer) {
-        onDispose { announcer.shutdown() }
+        vm.onSpeak = announcer::speak
+        onDispose {
+            vm.onSpeak = null
+            announcer.shutdown()
+        }
+    }
+    val view = LocalView.current
+    DisposableEffect(guidanceActive && guidance?.arrived != true) {
+        view.keepScreenOn = guidanceActive && guidance?.arrived != true
+        onDispose { view.keepScreenOn = false }
     }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         locationGranted = result.values.any { it }
         if (!locationGranted) followAfterGrant = false
     }
+    // Guidance works without it, but then has no notification with the next turn on the lock screen.
+    var notificationsAsked by rememberSaveable { mutableStateOf(false) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun requestLocation(follow: Boolean) {
         followAfterGrant = follow
         permissions.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -106,30 +125,33 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
     }
     LaunchedEffect(guidanceActive, locationGranted) {
         if (guidanceActive && locationGranted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAsked &&
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationsAsked = true
+                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
             NavigationService.start(context, "Starting route", "Wayline turn-by-turn guidance active")
         } else {
             if (!guidanceActive) announcer.stop()
             NavigationService.stop(context)
         }
     }
-    LaunchedEffect(locationGranted, guidance?.progress?.instruction?.text, guidance?.progress?.remainingDuration, guidance?.progress?.remainingDistance) {
-        val active = guidance ?: return@LaunchedEffect
+    // A flow, because the screen isn't redrawn while the phone is locked, and that's when the notification matters.
+    LaunchedEffect(locationGranted) {
         if (!locationGranted) return@LaunchedEffect
-        val title = active.progress.instruction.text
-        val subtitle = if (active.arrived) {
-            "Arrived at ${active.destination.name}"
-        } else {
-            "${Format.duration(active.progress.remainingDuration)} · ${Format.distance(active.progress.remainingDistance)}"
-        }
-        NavigationService.update(context, title, subtitle)
+        snapshotFlow {
+            vm.guidance?.let { active ->
+                active.progress.instruction.text to if (active.arrived) {
+                    "Arrived at ${active.destination.name}"
+                } else {
+                    "${Format.duration(active.progress.remainingDuration)} · ${Format.distance(active.progress.remainingDistance)}"
+                }
+            }
+        }.collect { text -> if (text != null) NavigationService.update(context, text.first, text.second) }
     }
-    LaunchedEffect(vm.spokenPrompt) {
-        val prompt = vm.spokenPrompt ?: return@LaunchedEffect
-        announcer.speak(prompt.second)
-        vm.clearSpokenPrompt()
-    }
-    LaunchedEffect(guidance?.muted) {
-        if (guidance?.muted == true) announcer.stop()
+    LaunchedEffect(guidance?.sound) {
+        if (guidance != null && guidance.sound != GuidanceSound.ALL) announcer.stop()
     }
 
     LaunchedEffect(Unit) { vm.loadNearbyPlaces(vm.region.center) }
@@ -147,6 +169,14 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             vm.messageShown()
         }
     }
+
+    fun loadAirQuality() {
+        val map = controller ?: return
+        val (width, height) = map.size
+        if (width > 0 && height > 0) vm.loadAirQuality(map.visibleBounds, width, height)
+    }
+    val shownLayers = vm.shownLayers
+    LaunchedEffect(shownLayers.details, controller) { loadAirQuality() }
 
     val directions = vm.directions
     val selected = vm.selected
@@ -185,13 +215,22 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             onLongPress = { point -> if (directions == null && guidance == null) { focus.clearFocus(); vm.dropPin(point) } },
             onLabelTap = { place -> if (directions == null && guidance == null) { focus.clearFocus(); vm.selectMapPlace(place) } },
             onCameraIdle = { center ->
-                if (guidance == null) {
+                loadAirQuality()
+                if (vm.selectingOfflineArea) {
+                    val b = vm.selectionBox
+                    controller?.boundsForNormalizedRect(b.left, b.top, b.right, b.bottom)?.let(vm::updateOfflineSelectionBounds)
+                } else if (guidance == null) {
                     vm.loadNearbyPlaces(center)
                     vm.onMapViewportChanged(center, controller?.zoom)
                 }
             },
             focus = directions?.focus,
             onRouteTap = vm::selectJourney,
+            catalog = vm.layerCatalog,
+            layers = shownLayers,
+            air = vm.airMap,
+            onStreetPhoto = { id -> vm.layerCatalog.streetPhotoLink(id)?.let(uriHandler::openUri) },
+            onMapLoadFailed = vm::onMapLoadFailed,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -277,9 +316,11 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                 vm.selectCategory(category)
                             },
                         )
-                        if (vm.showSearchThisArea && directions == null && guidance == null) {
-                            Spacer(Modifier.height(8.dp))
-                            SearchThisAreaButton(onClick = vm::searchThisArea)
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            if (vm.showSearchThisArea && directions == null && guidance == null) {
+                                SearchThisAreaButton(onClick = vm::searchThisArea, modifier = Modifier.align(Alignment.Center))
+                            }
+                            LayersButton(onClick = { focus.clearFocus(); layersShown = true }, modifier = Modifier.align(Alignment.CenterEnd))
                         }
                     } else {
                         Spacer(Modifier.height(8.dp))
@@ -293,15 +334,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 if (guidance == null) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(
-                            "© OpenStreetMap",
-                            style = MaterialTheme.typography.labelSmall,
-                            textDecoration = TextDecoration.Underline,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.BottomStart)
-                                .padding(bottom = 4.dp)
-                                .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
-                        )
+                        MapCredits(vm.layerCatalog.shown(shownLayers), Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp))
                         Column(
                             modifier = Modifier.align(Alignment.BottomEnd),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -331,12 +364,13 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         }
                     }
                 }
+                guidance?.drive?.let { SpeedPanel(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
                 val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 when {
                     guidance != null -> GuidanceBottomBar(
                         guidance = guidance,
                         zone = vm.region.zoneAt(Instant.now()),
-                        onToggleMute = vm::toggleGuidanceMute,
+                        onNextSound = vm::nextGuidanceSound,
                         onToggleOverview = vm::toggleGuidanceOverview,
                         onEnd = vm::stopGuidance,
                         modifier = Modifier
@@ -476,6 +510,18 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
             }
         }
 
+        if (layersShown) {
+            LayersSheet(
+                catalog = vm.layerCatalog,
+                state = shownLayers,
+                online = vm.isOnline,
+                aqiScale = vm.layerCatalog.aqiScale(vm.cameraCenter()),
+                onType = vm::chooseMapType,
+                onDetail = vm::toggleMapDetail,
+                onClose = { layersShown = false },
+            )
+        }
+
         val trip = directions
         if (tripOptionsShown && trip != null) {
             TripOptionsDialog(
@@ -532,16 +578,44 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                 estimating = vm.offlineEstimating,
                 downloading = vm.offlineDownloading,
                 downloadProgress = vm.offlineProgress,
+                pendingResumeName = vm.pendingResumeName,
                 error = vm.offlineError,
                 onBack = vm::closeOfflineAreas,
                 onToggleMobileData = vm::updateAllowMobileData,
+                onAdjustAreaOnMap = {
+                    vm.beginSelectingOfflineArea { box ->
+                        controller?.boundsForNormalizedRect(box.left, box.top, box.right, box.bottom) ?: vm.region.mapBounds
+                    }
+                },
                 onDownload = vm::startOfflineDownload,
                 onCancelDownload = vm::cancelOfflineDownload,
+                onResumeDownload = vm::resumeOfflineDownload,
+                onDiscardPendingDownload = vm::discardPendingOfflineDownload,
                 onOpenArea = { area ->
                     vm.openOfflineAreaOnMap(area) { bounds -> controller?.jumpTo(bounds) }
                 },
                 onRenameArea = vm::renameOfflineArea,
                 onDeleteArea = vm::deleteOfflineArea,
+            )
+        }
+
+        if (vm.selectingOfflineArea) {
+            OfflineAreaPickerOverlay(
+                box = vm.selectionBox,
+                estimate = vm.offlineEstimate,
+                estimating = vm.offlineEstimating,
+                error = vm.offlineError,
+                onDrag = { handle, dx, dy ->
+                    vm.updateOfflineSelectionBox(handle, dx, dy) { b ->
+                        controller?.boundsForNormalizedRect(b.left, b.top, b.right, b.bottom) ?: vm.region.mapBounds
+                    }
+                },
+                onConfirm = {
+                    val b = vm.selectionBox
+                    val bounds = controller?.boundsForNormalizedRect(b.left, b.top, b.right, b.bottom) ?: vm.region.mapBounds
+                    vm.confirmOfflineSelection(bounds)
+                },
+                onCancel = vm::cancelOfflineSelection,
             )
         }
 

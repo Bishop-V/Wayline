@@ -105,7 +105,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 
 ```nix
 {
-  inputs.wayline.url = "github:Bishop-V/Wayline/v0.2.0";
+  inputs.wayline.url = "github:Bishop-V/Wayline/stable";
 
   outputs = { nixpkgs, wayline, ... }: {
     nixosConfigurations.maps = nixpkgs.lib.nixosSystem {
@@ -120,7 +120,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 }
 ```
 
-The `/v0.2.0` at the end pins the server to that release. Leave it off to follow the newest work on the main branch instead.
+`stable` is the newest release. Use `unstable` for the continuous release, which gets each change once it has passed every check, or a tag such as `v0.5.0` to stay on one release ([the branches](../docs/backend/releases.md#branches)).
 
 Then in `configuration.nix`:
 
@@ -153,7 +153,7 @@ Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under
 
 - **Containers:** change `WAYLINE_VERSION` in `.env`, then `docker compose pull && docker compose up -d`. To go back, set the old version and run the same commands.
 - **Without containers:** `sudo wayline update`. It downloads the latest release (and the web app for `update.web`), checks both against the release's `SHA256SUMS` and the checksums GitHub records, makes sure the new program accepts the settings, points `/opt/wayline/current` at it and restarts `update.service` (`wayline`). If the server isn't ready within three minutes, it puts the last release back and restarts that. `sudo wayline update --to 0.3.0` installs or goes back to a given version, `wayline update --check` only says whether a newer release is out, and `--no-restart` leaves the restart to you. The last `update.keep` releases (3) stay installed.
-- **NixOS:** change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `sudo nixos-rebuild switch`; `sudo nixos-rebuild switch --rollback` goes back. `wayline update` changes nothing on a program Nix installed, and says this.
+- **NixOS:** `nix flake update wayline`, then `sudo nixos-rebuild switch`. On `unstable`, the steps to read first are under **Unreleased**, each with its date. A host that pins a tag changes the tag first. `sudo nixos-rebuild switch --rollback` goes back; put the old `flake.lock` back too. `wayline update` changes nothing on a program Nix installed, and says this.
 
 The server updates its own database files when it starts, and refuses to start with a file made by a newer release, so going back after a release that changed a database needs a copy of the file from before. The changelog says when that is the case.
 
@@ -202,6 +202,24 @@ fallback = ["/var/lib/wayline/old-web"]   # optional
 The API, `/healthz`, `/readyz` and `/.well-known/` keep their paths. Map archives (`.pmtiles`) answer range requests and aren't compressed, files with a content hash in their name (everything under `assets/`, and the versioned map archive) are cached for a year, and pages and files with fixed names are checked again on each visit. A link into the app with no file, like `/place/...`, gets `index.html`; a missing file gets 404.
 
 The web app also calls routes this server doesn't answer yet: MOTIS's address search and street routes (`/api/v1/*`, `/api/v6/*`) and Valhalla (`/api/valhalla/*`). Where those run, keep Caddy's blocks for them in front of `reverse_proxy 127.0.0.1:8100`, as in the repository's [config/Caddyfile](../config/Caddyfile).
+
+## Areas to keep on a device
+
+People can download areas of your map and use them without a connection. Name the areas in the settings and switch on the `packs` module:
+
+```toml
+[data.packs.berlin]
+name = "Berlin"
+areas = ["osm:relation:62422"]
+
+[modules.packs]
+enabled = true
+folder = "/var/lib/wayline/data/current/packs"
+```
+
+`areas` takes the OpenStreetMap ids of administrative areas in your extract: open the city's boundary on openstreetmap.org and copy the number from its address. Give a `bbox` instead for anything else. Then run `wayline data sync`, which cuts each area's map out of the basemap (it needs `[data.basemap]` and the `pmtiles` program) and its places out of the place store, and restart the server once for the new module. **Offline maps** then shows in the web app's menu.
+
+Keep an area's id, the name after `data.packs.`, when its data changes: people who have it are offered the update, and download only what changed. A city's map is tens to hundreds of megabytes; `max_zoom` makes it smaller. `GET /api/wayline/v1/packs` lists the areas with their sizes. The files are part of the data release, so leave room for them.
 
 ## Routing
 
@@ -267,14 +285,9 @@ cookie_path = "/"           # the public path the site is served under, such as 
 
 Two services let people sign in with their own account there: OpenStreetMap, to edit the map, and Wikimedia, to upload photos to Wikimedia Commons. Each asks every site to register itself as an app, once, and gives it a client ID. A client ID is not a secret. Without them the rest of the server works as usual.
 
-Each ID goes in two places that must match: the server's settings, and the web app when it is built. The ready-made web app from a release carries another site's OpenStreetMap ID and no Wikimedia one, so to use your own, build the web app yourself:
+Put each ID in the server's settings, as below, and restart it. When `wayline` serves the web app (`[web] root`), it gives the app the same IDs, so the ready-made app from a release works on your site.
 
-```sh
-VITE_OSM_CLIENT_ID=<OpenStreetMap ID> VITE_WIKIMEDIA_CLIENT_ID=<Wikimedia ID> \
-  WAYLINE_DATA=server WAYLINE_BASEMAP=<basemap> npm run build
-```
-
-`config/contributions.json` (`clientId`) and `config/contribute.json` (`wikimedia.clientId`) hold the same IDs for a build without those variables.
+If something else serves the web app's files, such as Caddy, build the app with your IDs instead: `VITE_OSM_CLIENT_ID=<ID> VITE_WIKIMEDIA_CLIENT_ID=<ID>` in front of the build command in [Serving the web app too](#serving-the-web-app-too). An ID in the server's settings wins over one the app was built with.
 
 Below, `https://maps.example.org/` stands for your site's address. A site served under a path includes it, such as `https://example.org/maps/`.
 
@@ -287,14 +300,13 @@ It takes a minute and nobody has to approve it.
 3. **Redirect URIs:** `https://maps.example.org/osm-login.html`.
 4. Leave **Confidential application** unticked.
 5. **Permissions:** Read user preferences, Modify the map and Modify notes (`read_prefs write_api write_notes`).
-6. Register it, and put the client ID in the settings:
+6. Register it, and put the client ID in the settings. The accounts module has to be on:
 
    ```toml
    [modules.accounts]
+   enabled = true
    osm_client_id = "<OpenStreetMap ID>"
    ```
-
-7. Build the web app with the same ID, as above.
 
 ### Wikimedia
 
@@ -313,8 +325,6 @@ This one is optional. Without it, **Add photo** opens Wikimedia Commons' own upl
    enabled = true
    wikimedia_client_id = "<Wikimedia ID>"
    ```
-
-8. Build the web app with the same ID, as above.
 
 Wikimedia's volunteers review apps that upload files, which can take days or longer. Until they approve yours, only the account that registered it can sign in. Their [guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) turn down apps that run only in the browser, which is why the sign-in goes through your server and why the description should say so. They may still say no; the Commons upload page keeps working. [Place photos](../docs/commons-photos.md) has the details of each field.
 

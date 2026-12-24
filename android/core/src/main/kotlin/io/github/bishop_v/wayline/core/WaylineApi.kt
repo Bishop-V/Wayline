@@ -1,6 +1,8 @@
 package io.github.bishop_v.wayline.core
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,10 +24,16 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** How far a map label may stand from the place it names. */
+private const val SAME_PLACE_METERS = 100.0
+
 internal const val NO_ROUTE = "No route found between these points."
 
 /** A message that can be shown to the person as it is. */
-class WaylineException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class WaylineException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** The server doesn't have what was asked for: an endpoint of a module that isn't running, or an id it doesn't know. */
+internal class NotServedException(message: String) : WaylineException(message)
 
 @Serializable
 internal data class GeocodeArea(val name: String = "")
@@ -46,6 +54,13 @@ internal data class GeocodeMatch(
 
 @Serializable
 internal data class OfflineAssets(val files: List<String> = emptyList())
+
+/** The air quality at one position on both scales. */
+@Serializable
+data class AirIndexes(val european_aqi: Int? = null, val us_aqi: Int? = null)
+
+@Serializable
+internal data class AirQualityResponse(val readings: List<AirIndexes> = emptyList())
 
 @Serializable
 internal data class PlaceSummaryDto(
@@ -73,11 +88,25 @@ internal data class SearchResultDto(
     val lon: Double = Double.NaN,
     val areas: List<String> = emptyList(),
     val found_in: String = "local",
+    val estimated: Boolean = false,
 )
 
 @Serializable
 internal data class SearchResultsResponse(
     val results: List<SearchResultDto> = emptyList(),
+)
+
+@Serializable
+internal data class ReverseResponse(
+    val address: SearchResultDto? = null,
+    val covered: Boolean = false,
+)
+
+@Serializable
+internal data class PlaceDetailsResponse(
+    val id: String = "",
+    val address: String? = null,
+    val tags: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -130,13 +159,22 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use {
-            when {
-                it.code == 400 -> throw WaylineException("The server couldn't use these places.")
-                it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
-                !it.isSuccessful -> throw WaylineException(unavailable)
-                it.header("Content-Type")?.contains("json") != true -> throw WaylineException(unavailable)
-                else -> it.body?.string() ?: throw WaylineException(unavailable)
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                when {
+                    it.code == 400 -> throw WaylineException("The server couldn't use these places.")
+                    it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
+                    it.code == 404 || it.code == 501 -> throw NotServedException(unavailable)
+                    !it.isSuccessful -> throw WaylineException(unavailable)
+                    // A site without the server answers unknown addresses with its own page.
+                    it.header("Content-Type")?.contains("json") != true -> throw NotServedException(unavailable)
+                    else -> try {
+                        it.body?.string()
+                    } catch (error: IOException) {
+                        throw WaylineException(unavailable, error)
+                    } ?: throw WaylineException(unavailable)
+                }
             }
         }
     }
@@ -154,7 +192,12 @@ class WaylineApi(
     suspend fun geocode(text: String, near: LonLat): List<Place> {
         val matches = get<List<GeocodeMatch>>(
             "api/v1/geocode",
-            mapOf("text" to text, "place" to near.toLatLonParam(), "language" to "en", "numResults" to "10"),
+            mapOf(
+                "text" to text,
+                "place" to near.toLatLonParam(),
+                "language" to defaultNavigationLanguage(),
+                "numResults" to "10",
+            ),
             "Search is unavailable right now.",
         )
         return matches.filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }.map { it.toPlace() }
@@ -162,7 +205,7 @@ class WaylineApi(
 
     /**
      * Live suggestions while typing via `api/wayline/v1/search/suggest` (server-ranked, index-only).
-     * Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+     * Falls back to `api/v1/geocode` only where the server has no search module.
      */
     suspend fun suggest(query: String, near: LonLat?, limit: Int = 5): List<Place> {
         val trimmed = query.trim()
@@ -182,14 +225,14 @@ class WaylineApi(
                 "Search is unavailable right now.",
             )
             response.results.mapNotNull { it.toPlace() }
-        } catch (error: WaylineException) {
+        } catch (error: NotServedException) {
             if (near != null) geocode(trimmed, near).take(limit.coerceIn(1, 10)) else throw error
         }
     }
 
     /**
      * Full search via `api/wayline/v1/search` (server-ranked, worldwide fallback handled server-side).
-     * Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+     * Falls back to `api/v1/geocode` only where the server has no search module.
      */
     suspend fun search(query: String, near: LonLat?, category: String? = null, limit: Int = 20): List<Place> {
         val trimmed = query.trim()
@@ -210,18 +253,38 @@ class WaylineApi(
                 "Search is unavailable right now.",
             )
             response.results.mapNotNull { it.toPlace() }
-        } catch (error: WaylineException) {
+        } catch (error: NotServedException) {
             val fallbackQuery = trimmed.ifEmpty { category.orEmpty() }
             if (near != null && fallbackQuery.isNotEmpty()) geocode(fallbackQuery, near) else throw error
         }
     }
 
-    /** The street address at a point, when one is within 80 metres. */
+    /**
+     * The street address at a point, when one is close, from `api/wayline/v1/reverse`. "Near" marks a house number
+     * worked out from the houses beside it. Falls back to `api/v1/reverse-geocode` where the server has no search data.
+     */
     suspend fun nearbyAddress(point: LonLat): String? {
+        val unavailable = "Address lookup is unavailable right now."
+        val found = try {
+            get<ReverseResponse>(
+                "api/wayline/v1/reverse",
+                mapOf(
+                    "lat" to String.format(java.util.Locale.ROOT, "%.5f", point.lat),
+                    "lon" to String.format(java.util.Locale.ROOT, "%.5f", point.lon),
+                ),
+                unavailable,
+            )
+        } catch (error: NotServedException) {
+            ReverseResponse()
+        }
+        if (found.covered) {
+            val address = found.address?.takeIf { it.name.isNotBlank() } ?: return null
+            return if (address.estimated) "Near ${address.name}" else address.name
+        }
         val matches = get<List<GeocodeMatch>>(
             "api/v1/reverse-geocode",
             mapOf("place" to point.toLatLonParam(), "type" to "ADDRESS", "numResults" to "1"),
-            "Address lookup is unavailable right now.",
+            unavailable,
         )
         val match = matches.firstOrNull() ?: return null
         val street = match.street ?: return null
@@ -231,7 +294,7 @@ class WaylineApi(
 
     /**
      * Notable places near [near] from open data. Tries `api/wayline/v1/places` first and falls back to
-     * `api/v1/reverse-geocode` when the server does not serve v1 places yet.
+     * `api/v1/reverse-geocode` where the server has no places module.
      */
     suspend fun nearbyPlaces(near: LonLat, limit: Int = 10): List<Place> {
         val clampedLimit = limit.coerceIn(1, 50)
@@ -265,7 +328,7 @@ class WaylineApi(
                         address = dto.address?.takeIf { it.isNotBlank() && it != dto.name },
                     )
                 }
-        } catch (error: WaylineException) {
+        } catch (error: NotServedException) {
             val matches = get<List<GeocodeMatch>>(
                 "api/v1/reverse-geocode",
                 mapOf("place" to near.toLatLonParam()),
@@ -277,6 +340,37 @@ class WaylineApi(
         }
         val seen = HashSet<String>()
         return rawPlaces.filter { seen.add(it.name.trim().lowercase(java.util.Locale.ROOT)) }.take(clampedLimit)
+    }
+
+    /**
+     * A place's opening hours, contact and access details from `api/wayline/v1/places/{id}`. A label tapped on the map
+     * has no id, so the server's search finds it by name first. Null when the server doesn't have the place or can't
+     * be reached: the details are extra, and OpenStreetMap itself can still answer.
+     */
+    suspend fun placeDetails(place: Place): PlaceDetails? = try {
+        (serverPlaceId(place) ?: idOnServer(place))?.let { id ->
+            val found = get<PlaceDetailsResponse>("api/wayline/v1/places/$id", emptyMap(), "Details are unavailable right now.")
+            val details = placeDetailsFromTags(found.tags, id.removePrefix("osm:").replace(':', '/'))
+            details.copy(address = found.address?.takeIf { it.isNotBlank() } ?: details.address)
+        }
+    } catch (error: WaylineException) {
+        null
+    }
+
+    private suspend fun idOnServer(place: Place): String? {
+        val name = OsmApi.normalizeName(place.name)
+        if (place.isDroppedPin || name.isEmpty()) return null
+        val params = mapOf(
+            "q" to place.name,
+            "limit" to "5",
+            "lat" to String.format(java.util.Locale.ROOT, "%.4f", place.point.lat),
+            "lon" to String.format(java.util.Locale.ROOT, "%.4f", place.point.lon),
+        )
+        return get<SearchResultsResponse>("api/wayline/v1/search/suggest", params, "Details are unavailable right now.").results
+            .filter { it.type == "place" && it.id.startsWith("osm:") && OsmApi.normalizeName(it.name) == name }
+            .map { it.id to approximateMeters(place.point, LonLat(it.lon, it.lat)) }
+            .filter { it.second <= SAME_PLACE_METERS }
+            .minByOrNull { it.second }?.first
     }
 
     /** Up to six ways to make the trip. Transit uses timetables; the other modes are street routes. */
@@ -378,7 +472,17 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use { it.code to (it.body?.string() ?: "") }
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                val text = try {
+                    it.body?.string() ?: ""
+                } catch (error: IOException) {
+                    throw WaylineException(unavailable, error)
+                }
+                it.code to text
+            }
+        }
     }
 
     private suspend fun account(
@@ -466,7 +570,7 @@ class WaylineApi(
         mode: TravelMode,
         heading: Double? = null,
         units: String = "metric",
-        language: String = "en",
+        language: String = defaultNavigationLanguage(),
     ): List<OsrmRoute> = navigationRoutes(listOf(from, to), mode, heading, units = units, language = language)
 
     /** Street routes through every stop in order, with alternatives when asked for and there are just two stops. */
@@ -477,7 +581,7 @@ class WaylineApi(
         options: TripOptions = TripOptions(),
         alternatives: Boolean = false,
         units: String = "metric",
-        language: String = "en",
+        language: String = defaultNavigationLanguage(),
     ): List<OsrmRoute> {
         val (serverMode, costing) = when (mode) {
             TravelMode.CAR -> "drive" to "auto"
@@ -544,6 +648,16 @@ class WaylineApi(
             put("shape_format", "polyline6")
             put("banner_instructions", true)
             put("voice_instructions", true)
+            if (mode == TravelMode.CAR) {
+                // Guidance shows the speed limit along the way.
+                put(
+                    "filters",
+                    buildJsonObject {
+                        put("action", "include")
+                        put("attributes", buildJsonArray { add(JsonPrimitive("shape_attributes.speed_limit")) })
+                    },
+                )
+            }
             put(
                 "directions_options",
                 buildJsonObject {
@@ -571,11 +685,6 @@ class WaylineApi(
         return base.resolve(listed ?: "maps/$fallbackArchive").toString()
     }
 
-    /** Relative paths inside offline-assets.json if present (e.g., fonts and sprites), else empty. */
-    suspend fun offlineAssetPaths(): List<String> = runCatching {
-        get<OfflineAssets>("offline-assets.json", emptyMap(), "Offline assets unavailable.").files
-    }.getOrDefault(emptyList())
-
     /** Freely licensed photos of a place from Wikimedia Commons, with their credits. Empty when the server has none. */
     suspend fun placePhotos(place: Place): List<PlacePhoto> {
         val id = serverPlaceId(place) ?: return emptyList()
@@ -590,6 +699,13 @@ class WaylineApi(
     suspend fun placeReviews(place: Place): PlaceReviews {
         val id = serverPlaceId(place) ?: return PlaceReviews()
         return get("api/wayline/v1/places/$id/reviews", emptyMap(), "Reviews are unavailable right now.")
+    }
+
+    /** The air quality at each point, in the same order. The server rounds positions before it asks its provider. */
+    suspend fun airQuality(points: List<LonLat>): List<AirIndexes> {
+        fun list(value: (LonLat) -> Double) = points.joinToString(",") { String.format(java.util.Locale.ROOT, "%.3f", value(it)) }
+        val params = mapOf("lat" to list { it.lat }, "lon" to list { it.lon })
+        return get<AirQualityResponse>("api/wayline/v1/air-quality", params, "Air quality is unavailable right now.").readings
     }
 
     /** Upcoming departures from a station's stops, or from the stops within 100 m of it, soonest first. */
@@ -632,7 +748,7 @@ internal fun GeocodeMatch.toPlace(): Place {
 internal fun SearchResultDto.toPlace(): Place? {
     if (name.isBlank() || !lat.isFinite() || !lon.isFinite()) return null
     val osmId = id.takeIf { it.startsWith("osm:") }?.removePrefix("osm:")?.replace(':', '/')
-    val resolvedKind = kind?.takeIf { it.isNotBlank() } ?: when (type) {
+    val resolvedKind = if (estimated) "approximate_location" else kind?.takeIf { it.isNotBlank() } ?: when (type) {
         "area" -> "area"
         "address" -> "address"
         else -> "place"
@@ -657,3 +773,26 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
     })
     continuation.invokeOnCancellation { cancel() }
 }
+
+private val bcp47Tag = Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
+
+/** Normalizes a locale or language tag to BCP 47 shape accepted by the server, falling back to `en-US`. */
+fun normalizeLanguageTag(raw: String?): String {
+    val cleaned = raw?.trim()?.substringBefore('@')?.replace('_', '-')?.trim() ?: return "en-US"
+    if (cleaned.isEmpty() || cleaned.length > 35 || !bcp47Tag.matches(cleaned)) return "en-US"
+    val parts = cleaned.split('-')
+    val primary = parts[0].lowercase(java.util.Locale.ROOT)
+    val rest = parts.drop(1).map { part ->
+        when {
+            part.length == 2 && part.all { it.isLetter() } -> part.uppercase(java.util.Locale.ROOT)
+            part.length == 4 && part.all { it.isLetter() } ->
+                part.lowercase(java.util.Locale.ROOT).replaceFirstChar { it.uppercaseChar() }
+            else -> part.lowercase(java.util.Locale.ROOT)
+        }
+    }
+    return (listOf(primary) + rest).joinToString("-")
+}
+
+/** Returns the device's default language as a normalized BCP 47 tag. */
+fun defaultNavigationLanguage(): String = normalizeLanguageTag(java.util.Locale.getDefault().toLanguageTag())
+

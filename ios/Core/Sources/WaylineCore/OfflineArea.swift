@@ -74,6 +74,25 @@ public struct OfflinePlaceRecord: Codable, Equatable, Sendable {
     }
 }
 
+/// The files of the map's fonts and icons that a downloaded area draws with, as paths on the server.
+public enum OfflineMapAssets {
+    static let font = "Noto Sans Regular"
+    static let devanagariFont = "Noto Sans Devanagari Regular v1"
+
+    /// Digits, Latin letters and punctuation, which any map needs.
+    private static let always: Set<Int> = [0x0, 0x100, 0x2000]
+
+    /// The files for names written with these blocks of 256 code points.
+    public static func paths(glyphRanges: Set<Int>, devanagari: Bool) -> [String] {
+        let icons = ["light", "dark"].flatMap { theme in
+            ["", "@2x"].flatMap { scale in ["json", "png"].map { "maps/sprites/\(theme)\(scale).\($0)" } }
+        }
+        let fonts = devanagari ? [font, devanagariFont] : [font]
+        let ranges = always.union(glyphRanges).sorted()
+        return icons + fonts.flatMap { font in ranges.map { "maps/fonts/\(font)/\($0)-\($0 + 255).pbf" } }
+    }
+}
+
 public enum OfflineAreaStore {
     public static func encodeAreas(_ areas: [OfflineArea]) -> String {
         guard let data = try? JSONEncoder().encode(areas),
@@ -87,6 +106,12 @@ public enum OfflineAreaStore {
               let decoded = try? JSONDecoder().decode([OfflineArea].self, from: data)
         else { return [] }
         return decoded
+    }
+
+    /// Files in the areas folder that no saved area uses, such as those of a download the phone cut short.
+    public static func leftovers(files: [String], areas: [OfflineArea]) -> [String] {
+        let used = Set(areas.flatMap { [$0.archiveFile, $0.placesFile] })
+        return files.filter { !used.contains($0) }
     }
 
     public static func encodePlaces(_ places: [Place]) -> String {
@@ -118,6 +143,78 @@ public enum FormatBytes {
         } else {
             return String(format: "%.2f GB", locale: posix, Double(safe) / (1024.0 * 1024.0 * 1024.0))
         }
+    }
+}
+
+/// Ensures free space covers temporary assembly and the places index before starting an offline download.
+public enum OfflineStorageCheck {
+    public static let headroomBytes: Int64 = 10 * 1024 * 1024
+
+    public static func requiredBytes(estimatedBytes: Int64) -> Int64 {
+        max(Int64(0), estimatedBytes) * 2 + headroomBytes
+    }
+
+    public static func insufficientSpaceMessage(estimatedBytes: Int64, availableBytes: Int64) -> String? {
+        let required = requiredBytes(estimatedBytes: estimatedBytes)
+        if availableBytes >= required { return nil }
+        return "Not enough free storage (need \(FormatBytes.format(required)), \(FormatBytes.format(availableBytes)) available)."
+    }
+}
+
+public enum SelectionHandle: Equatable, Sendable {
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+    case move
+}
+
+/// Normalized [0..1] screen rectangle for selecting a custom offline download box.
+public struct OfflineSelectionBox: Equatable, Sendable {
+    public static let minMargin: Double = 0.05
+    public static let maxMargin: Double = 0.95
+    public static let minSpan: Double = 0.22
+
+    public var left: Double
+    public var top: Double
+    public var right: Double
+    public var bottom: Double
+
+    public init(left: Double = 0.12, top: Double = 0.22, right: Double = 0.88, bottom: Double = 0.72) {
+        self.left = left
+        self.top = top
+        self.right = right
+        self.bottom = bottom
+    }
+
+    public func dragged(handle: SelectionHandle, dx: Double, dy: Double) -> OfflineSelectionBox {
+        var l = left
+        var t = top
+        var r = right
+        var b = bottom
+        let clamp = { (v: Double, lo: Double, hi: Double) -> Double in min(max(v, lo), hi) }
+        switch handle {
+        case .topLeft:
+            l = clamp(l + dx, Self.minMargin, r - Self.minSpan)
+            t = clamp(t + dy, Self.minMargin, b - Self.minSpan)
+        case .topRight:
+            r = clamp(r + dx, l + Self.minSpan, Self.maxMargin)
+            t = clamp(t + dy, Self.minMargin, b - Self.minSpan)
+        case .bottomLeft:
+            l = clamp(l + dx, Self.minMargin, r - Self.minSpan)
+            b = clamp(b + dy, t + Self.minSpan, Self.maxMargin)
+        case .bottomRight:
+            r = clamp(r + dx, l + Self.minSpan, Self.maxMargin)
+            b = clamp(b + dy, t + Self.minSpan, Self.maxMargin)
+        case .move:
+            let width = r - l
+            let height = b - t
+            l = clamp(l + dx, Self.minMargin, Self.maxMargin - width)
+            t = clamp(t + dy, Self.minMargin, Self.maxMargin - height)
+            r = l + width
+            b = t + height
+        }
+        return OfflineSelectionBox(left: l, top: t, right: r, bottom: b)
     }
 }
 

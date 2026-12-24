@@ -2,12 +2,35 @@
 
 What changed in the Wayline server program, `wayline`, for people who run a server. Newest first. Versions follow [semantic versioning](https://semver.org), and [releases and updates](../docs/backend/releases.md) says what the numbers mean and how a release is made.
 
-A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**.
+A pull request that changes what an operator sees (a setting, an endpoint, a command, a database change) adds a line under **Unreleased**. Its **Upgrade steps** there start with their date, for servers that follow the `unstable` branch.
 
 ## Unreleased
 
 ### Upgrade steps
 
+- **2026-12-24:** The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
+- **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
+- **2026-12-24:** The accounts database moves to schema version 7 at the next start, which adds a `private` column to the `sync_keys` table and a `sync_passkeys` table. It happens by itself, and going back to 0.5.0 also means going back to a copy of the file from before.
+
+### Added
+
+- Servers can offer areas for people to keep on their device, with the map and places to search. Name the areas under `[data.packs]`, switch on the new `packs` module, and `wayline data sync` cuts them out of the basemap and the place store. `GET /api/wayline/v1/packs`, `/packs/{id}/manifest` and `/coverage` list them, and `/packs/files/{file}` hands out their files. Files are named by their contents, so an update downloads only what changed. ([#344](https://github.com/Bishop-V/Wayline/pull/344))
+- `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
+- Private sync, which people turn on in their account settings: only their devices hold the sync key, and each passkey keeps a copy encrypted with its WebAuthn PRF secret, which the server stores but can't open. `GET /api/wayline/v1/account/sync-privacy` says whether it's on and lists the passkey copies, `PUT` turns it on with one (the server forgets its key and clears the synced items, and the device sends them again under the new key), `POST /api/wayline/v1/account/sync-privacy/passkeys` adds another, and `DELETE` hands the key back. While it's on, `GET /api/wayline/v1/account/sync-key` answers 409. ([#346](https://github.com/Bishop-V/Wayline/pull/346))
+
+### Changed
+
+- The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
+
+### Fixed
+
+- Live vehicles and service alerts work with agencies whose feed address redirects to another host, as open data sites do with file storage. The server used to stop there with `the upstream answered with status 303`. It follows such redirects only from https to https and to public addresses, and the log says when it refuses one.
+
+## 0.5.0 - 2026-12-23
+
+### Upgrade steps
+
+- **On NixOS**, [moving to 0.5.0](../docs/migration.md#moving-to-050-on-nixos) does the transit and live steps below in one switch, then runs `wayline data sync`. Every host needs that sync for the new house numbers, search order and rail lines file. The house numbers haven't been tried on a whole country's extract yet, so the first sync may take longer than usual.
 - **Switch the `transit` module on if your site offers transit.** The web app now asks this server for transit trips and departure boards, where it used to ask MOTIS, and the Node Transitous gateway is gone. [Transit in the Rust server](../docs/migration.md#transit-in-the-rust-server) has the steps.
 - **Move the live feeds into `[modules.live]` if your site shows live vehicles or service alerts.** The Node poller (`npm run transit:vehicles`) and its `/api/vehicles` and `/api/transit-alerts` routes are gone, and the web app asks this server. [Live vehicles and alerts in the Rust server](../docs/migration.md#live-vehicles-and-alerts-in-the-rust-server) has the steps.
 - The accounts database moves to schema version 6 at the next start, which adds a `device` column to the sessions table and the `sync_keys` and `sync_items` tables. It happens by itself. An older `wayline` refuses a file that a newer one has opened, so going back to 0.4.0 also means going back to a copy of the file from before.

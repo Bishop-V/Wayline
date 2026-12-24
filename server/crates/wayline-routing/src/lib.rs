@@ -158,6 +158,8 @@ async fn routes(State(routing): State<Arc<Routing>>, body: Bytes) -> Result<Resp
 ///
 /// The same request as `POST /routes`, answered in the OSRM shape with banner and voice
 /// instructions, which turn-by-turn guidance (Ferrostar) reads on the web, Android and iOS.
+/// Where OpenStreetMap has them, banners carry the lanes before a turn, and a driving route's
+/// legs carry the speed limit of each stretch (`annotation.maxspeed`).
 #[utoipa::path(
     post,
     path = "/api/wayline/v1/routes/navigation",
@@ -175,7 +177,8 @@ async fn navigation(
     body: Bytes,
 ) -> Result<Response, ApiProblem> {
     let request: RouteRequest = request::parse(&body, "route request")?;
-    let valhalla = request::route_body(&request, &routing.coverage, &routing.language)?;
+    let mut valhalla = request::route_body(&request, &routing.coverage, &routing.language)?;
+    request::add_speed_limits(&request, &mut valhalla);
     let answer = routing.engine.routes(&valhalla).await?;
     Ok(private(Json(NavigationRoutes {
         code: "Ok".to_owned(),

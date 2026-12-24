@@ -14,7 +14,11 @@ export type OsrmManeuver = {
   exit?: number;
 };
 export type OsrmVoiceInstruction = { distanceAlongGeometry: number; announcement: string; ssmlAnnouncement?: string };
-export type OsrmBannerText = { text: string; type?: string; modifier?: string; degrees?: number };
+/** One part of a banner. Those of type `lane` are the road's lanes before the turn, from left to right. */
+export type OsrmBannerComponent = { type: string; text?: string; directions?: string[]; active?: boolean; active_direction?: string };
+export type OsrmBannerText = { text: string; type?: string; modifier?: string; degrees?: number; components?: OsrmBannerComponent[] };
+/** The posted limit on one stretch of a leg. `none` is a road without a limit, `unknown` one nobody has tagged. */
+export type OsrmMaxSpeed = { speed?: number; unit?: string; none?: boolean; unknown?: boolean };
 export type OsrmBannerInstruction = {
   distanceAlongGeometry: number;
   primary: OsrmBannerText;
@@ -31,8 +35,18 @@ export type OsrmStep = {
   duration: number;
   voiceInstructions?: OsrmVoiceInstruction[];
   bannerInstructions?: OsrmBannerInstruction[];
+  /** How this country writes speeds (`km/h` or `mph`) and shapes its signs (`vienna`, round, or `mutcd`, square). */
+  speedLimitUnit?: string;
+  speedLimitSign?: string;
 };
-export type OsrmLeg = { steps: OsrmStep[]; distance: number; duration: number; summary?: string };
+export type OsrmLeg = {
+  steps: OsrmStep[];
+  distance: number;
+  duration: number;
+  summary?: string;
+  /** One limit for each segment between the leg's points. */
+  annotation?: { maxspeed?: OsrmMaxSpeed[] };
+};
 export type OsrmRoute = { geometry?: string; distance: number; duration: number; legs: OsrmLeg[] };
 
 export type NavStep = {
@@ -44,6 +58,8 @@ export type NavStep = {
   /** Distance along the whole trip where this step starts, in metres. */
   start: number;
   length: number;
+  /** The posted limit on each segment between the step's points, when the route has them. */
+  limits?: OsrmMaxSpeed[];
 };
 export type NavTrip = { steps: NavStep[]; length: number; duration: number; points: LonLat[] };
 
@@ -140,11 +156,23 @@ export function encodePolyline(points: LonLat[], precision = 6) {
   return output;
 }
 
+/** Shares a leg's limits out to its steps. A list that doesn't match the leg's segments is left out, not guessed at. */
+function addLimits(steps: NavStep[], limits: OsrmMaxSpeed[] | undefined) {
+  const moving = steps.filter(({ step }) => step.maneuver.type !== 'arrive');
+  if (!limits || limits.length !== moving.reduce((sum, { points }) => sum + points.length - 1, 0)) return;
+  let first = 0;
+  for (const step of moving) {
+    step.limits = limits.slice(first, first + step.points.length - 1);
+    first += step.limits.length;
+  }
+}
+
 export function createTrip(route: OsrmRoute): NavTrip {
   const steps: NavStep[] = [];
   const points: LonLat[] = [];
   let start = 0;
   route.legs.forEach((leg, legIndex) => {
+    const firstStep = steps.length;
     for (const step of leg.steps) {
       const stepPoints = decodePolyline(step.geometry);
       if (!stepPoints.length) stepPoints.push(step.maneuver.location);
@@ -160,6 +188,7 @@ export function createTrip(route: OsrmRoute): NavTrip {
       }
       start += length;
     }
+    addLimits(steps.slice(firstStep), leg.annotation?.maxspeed);
   });
   return { steps, length: start, duration: route.duration, points };
 }

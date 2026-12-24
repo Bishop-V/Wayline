@@ -269,6 +269,42 @@ test('a transit trip to another time zone shows each end on its own clock', asyn
   await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
 });
 
+test('driving guidance shows the lanes before a turn, the speed limit and your speed', async ({ page }, testInfo) => {
+  // A location source the test moves by hand, since a browser's own stand-in has no speed.
+  await page.addInitScript(() => {
+    let tell: PositionCallback | undefined;
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      watchPosition: (callback: PositionCallback) => { tell = callback; return 1; },
+      getCurrentPosition: () => undefined,
+      clearWatch: () => { tell = undefined; },
+    } });
+    (window as unknown as { drive: (at: number[], speed: number) => void }).drive = ([longitude, latitude], speed) =>
+      tell?.({ coords: { longitude, latitude, speed, accuracy: 5, heading: null }, timestamp: Date.now() } as unknown as GeolocationPosition);
+  });
+  const drive = (at: number[], speed: number) => page.evaluate(([to, pace]) =>
+    (window as unknown as { drive: (at: number[], speed: number) => void }).drive(to as number[], pace as number), [at, speed] as const);
+  await openTown(page);
+  const stops = ['0.020000,0.020898||Main Street', '0.014610,0.037966||Harbour Road'];
+  await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'car']]).toString());
+  await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+  const guidance = page.getByRole('region', { name: 'Turn-by-turn guidance' });
+  const strip = guidance.locator('.nav-lanes');
+  await drive([0.0209, 0.02], 13.5);
+  await expect(guidance.getByRole('img', { name: 'Speed limit 50 km/h' })).toBeVisible();
+  await expect(strip).toBeHidden();
+  await drive([0.0245, 0.02], 13.5);
+  await drive([0.027, 0.02], 15.5);
+  await onScreen(page, strip);
+  await expect(strip).toHaveAccessibleName('Use the right lane');
+  await expect(strip.locator('.nav-lane')).toHaveCount(4);
+  await expect(strip.locator('.nav-lane.usable')).toHaveCount(1);
+  await expect(guidance.locator('.nav-speed-now')).toHaveText('56km/hover the limit');
+  await onScreen(page, guidance.locator('.nav-speed'));
+  await page.screenshot({ path: testInfo.outputPath('driving-lanes.png') });
+  await guidance.getByRole('button', { name: 'Sound: All directions' }).click();
+  await expect(guidance.getByRole('button', { name: 'Sound: Alerts only' })).toBeVisible();
+});
+
 test('live vehicles show on the map with their agency credited', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   // A pointer opens the quick row first; a touch opens the whole panel.
@@ -315,4 +351,32 @@ test('on a phone a place opens as a sheet over the map, and its handle drags it 
   await page.mouse.up();
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(top, { message: 'dragging it down settles it at half height' }).toBeGreaterThan(viewport.height * 0.4);
+});
+
+test('an area downloaded from the menu opens the map without a connection', async ({ page, context }, testInfo) => {
+  await openTown(page);
+  await page.getByRole('button', { name: 'Open menu' }).first().click();
+  await page.getByRole('button', { name: 'Offline maps' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Offline maps' });
+  // The area around the map comes first.
+  await expect(dialog.getByRole('listitem')).toHaveText([/^Harbour/, /^Far Hills/]);
+  await dialog.getByRole('button', { name: 'Download Harbour' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Harbour is ready to use offline.');
+  await dialog.getByRole('button', { name: 'Download Far Hills' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Far Hills is ready to use offline.');
+  await onScreen(page, dialog);
+  await page.screenshot({ path: testInfo.outputPath('offline-maps.png') });
+
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+  await expect(page.locator('#map-status')).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('offline.png') });
+  await page.getByRole('button', { name: 'Open menu' }).first().click();
+  await page.getByRole('button', { name: 'Offline maps' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('You’re offline. The areas above are on this device.');
+  await dialog.getByRole('button', { name: 'Remove Far Hills' }).click();
+  await expect(dialog.getByRole('listitem')).toHaveText([/^Harbour/]);
+  await context.setOffline(false);
 });

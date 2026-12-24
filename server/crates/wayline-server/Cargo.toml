@@ -34,6 +34,7 @@ wayline-transit.workspace = true
 wayline-live.workspace = true
 wayline-search.workspace = true
 wayline-kit.workspace = true
+wayline-packs.workspace = true
 wayline-places.workspace = true
 wayline-model.workspace = true
 flate2.workspace = true

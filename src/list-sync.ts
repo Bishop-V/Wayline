@@ -2,7 +2,9 @@
 //
 // The device encrypts every list and every saved place before it leaves it (AES-256-GCM, with the item's id bound
 // in), and names each one with an id it derives from the key, so the server holds only ciphertext it can't place.
-// The key comes from the home server, which keeps it so a new device gets the lists back after sign-in.
+// By default the key comes from the home server, which keeps it so a new device gets the lists back after sign-in,
+// and whoever runs the server could read the lists. With private sync on, only the person's devices hold the key:
+// each passkey keeps a copy the server can't open, and a new device unlocks the key with one (see passkey-key.ts).
 //
 // Each list and each entry is one item. A sync reads what changed on the server since the last one, keeps any
 // change this device made since then over the server's, and sends this device's changes back. The newest change
@@ -11,6 +13,7 @@
 
 import type { SavedEntry, SavedList, SavedLists } from './saved-lists';
 import { readSavedLists, savedPlaceKey } from './saved-lists';
+import { base64url, fromBase64url, newPasskey, unlockKey, wrapKey, type WrappedKey } from './passkey-key';
 
 export type ListRecord =
   | { kind: 'list'; id: string; name: string; description: string; icon: string; color: string; shown: boolean; starter?: string; position: number }
@@ -77,20 +80,9 @@ export function mergeRecords(local: Map<string, ListRecord>, known: Map<string, 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-function base64url(bytes: Uint8Array) {
-  let text = '';
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64url(text: string) {
-  const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-
 /** The account's key, split into one for encrypting items and one for naming them. */
 export async function syncCrypto(key: string) {
-  const raw = await crypto.subtle.importKey('raw', fromBase64url(key), 'HKDF', false, ['deriveKey']);
+  const raw = await crypto.subtle.importKey('raw', fromBase64url(key) as BufferSource, 'HKDF', false, ['deriveKey']);
   const derive = (info: string, algorithm: AesKeyGenParams | HmacKeyGenParams, uses: KeyUsage[]) => crypto.subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: encoder.encode(info) }, raw, algorithm, false, uses);
   const sealing = await derive('wayline list sync v1: items', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']);
@@ -121,7 +113,16 @@ export async function syncCrypto(key: string) {
 
 type Change = { item: string; seq: number; data: string | null };
 type Changes = { changes: Change[]; latest: number; more: boolean };
-type SyncState = { seq: number; known: Record<string, string> };
+type SyncState = { seq: number; known: Record<string, string>; keyCheck?: string };
+type Privacy = { private: boolean; passkeys: WrappedKey[] };
+/** A private sync key this device has unlocked, with the passkey copies it was unlocked from. */
+type HeldKey = { key: string; wrapped: string[] };
+
+/**
+ * How the lists sync for the signed-in account: through the server, which holds the key; privately, where only the
+ * person's devices hold it; locked, when private sync is on but this device hasn't unlocked it; or off.
+ */
+export type SyncMode = 'server' | 'private' | 'locked' | 'off';
 
 export type ListSyncHost = {
   /** This server's v1 API, as a base address. */
@@ -130,8 +131,8 @@ export type ListSyncHost = {
   replace(next: SavedLists): void;
   read(key: string): unknown;
   store(key: string, value: unknown): void;
-  /** Says whether the lists are kept in step with the account, for the Saved panel. */
-  syncing(on: boolean): void;
+  /** Says how the lists are kept in step with the account, for the Saved panel. */
+  syncing(mode: SyncMode): void;
   fetch?: typeof fetch;
 };
 
@@ -139,33 +140,66 @@ const isRecord = (value: unknown): value is { key: string; record: ListRecord } 
   && typeof (value as { key?: unknown }).key === 'string' && (value as { record?: { kind?: unknown } }).record
   && ['list', 'entry'].includes(String((value as { record: { kind?: unknown } }).record.kind)));
 
-/** Syncs the lists while an account is signed in on a server that keeps a private copy. */
+const stopped = (status: number) => Object.assign(new Error('unavailable'), { status });
+
+/** Syncs the lists while an account is signed in on a server that keeps a copy. */
 export function createListSync(host: ListSyncHost) {
   const request = host.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   let account: number | undefined;
-  let tools: { account: number; crypto: Awaited<ReturnType<typeof syncCrypto>> } | undefined;
+  let tools: { key: string; crypto: Awaited<ReturnType<typeof syncCrypto>> } | undefined;
   let running: Promise<void> | undefined;
   let again = false;
   let timer: number | undefined;
   let unavailable = false;
+  let mode: SyncMode = 'off';
 
-  async function call<T>(path: string, body?: unknown): Promise<T> {
-    const response = await request(new URL(path, host.api), body === undefined
+  const heldKey = (id: number) => host.read('list-sync-key:' + id) as HeldKey | null;
+  const holdKey = (id: number, held: HeldKey | null) => host.store('list-sync-key:' + id, held);
+  const setMode = (next: SyncMode) => {
+    mode = next;
+    host.syncing(next);
+  };
+
+  async function send(path: string, method = 'GET', body?: unknown) {
+    const response = await request(new URL(path, host.api), body === undefined && method === 'GET'
       ? { credentials: 'same-origin', cache: 'no-store' }
-      : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (response.status === 404 || response.status === 401) throw Object.assign(new Error('unavailable'), { status: response.status });
+      : { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (response.status === 404 || response.status === 401) throw stopped(response.status);
+    return response;
+  }
+
+  async function call<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+    const response = await send(path, method, body);
     if (!response.ok) throw new Error('Sync failed with ' + response.status);
     return await response.json() as T;
   }
 
-  async function once(id: number) {
-    if (tools?.account !== id) {
-      const { key } = await call<{ key: string }>('account/sync-key');
-      tools = { account: id, crypto: await syncCrypto(key) };
+  /** The key the account's lists are encrypted with now, or a locked error when this device can't have it. */
+  async function currentKey(id: number): Promise<{ key: string; mode: 'server' | 'private' }> {
+    const response = await send('account/sync-key');
+    if (response.ok) return { key: (await response.json() as { key: string }).key, mode: 'server' };
+    if (response.status !== 409) throw new Error('Sync failed with ' + response.status);
+    const privacy = await call<Privacy>('account/sync-privacy');
+    const held = heldKey(id);
+    // A key unlocked before still counts while one of its passkey copies is on the account; private sync turned off
+    // and on again from another device makes all new copies, under a new key.
+    if (held && privacy.passkeys.some((passkey) => held.wrapped.includes(passkey.wrapped))) {
+      holdKey(id, { key: held.key, wrapped: privacy.passkeys.map((passkey) => passkey.wrapped) });
+      return { key: held.key, mode: 'private' };
     }
+    if (held) holdKey(id, null);
+    throw stopped(409);
+  }
+
+  async function once(id: number) {
+    const current = await currentKey(id);
+    if (tools?.key !== current.key) tools = { key: current.key, crypto: await syncCrypto(current.key) };
     const { crypto: keys } = tools;
+    const keyCheck = await keys.itemId('key check');
     const stateKey = 'list-sync:' + id;
-    const saved = host.read(stateKey) as SyncState | null;
+    let saved = host.read(stateKey) as SyncState | null;
+    // A new key starts over as a first sync: items under the old key no longer open, and their ids don't match.
+    if (saved?.keyCheck && saved.keyCheck !== keyCheck) saved = null;
     const known = new Map(Object.entries(saved?.known ?? {}));
     let since = typeof saved?.seq === 'number' ? saved.seq : 0;
     const local = listRecords(host.current());
@@ -212,7 +246,10 @@ export function createListSync(host: ListSyncHost) {
         else seq = answer.latest;
       }
     }
-    host.store(stateKey, { seq, known: Object.fromEntries([...settled].map(([key, record]) => [key, JSON.stringify(record)])) });
+    host.store(stateKey, {
+      seq, keyCheck, known: Object.fromEntries([...settled].map(([key, record]) => [key, JSON.stringify(record)])),
+    });
+    return current.mode;
   }
 
   function run(): Promise<void> {
@@ -222,10 +259,10 @@ export function createListSync(host: ListSyncHost) {
     }
     const id = account;
     if (id === undefined || unavailable) return Promise.resolve();
-    running = once(id).then(() => host.syncing(true), (error: { status?: number }) => {
+    running = once(id).then(setMode, (error: { status?: number }) => {
       // A server without sync, or a sign-in that ended, stops syncing until the next sign-in.
       if (error?.status === 404) unavailable = true;
-      if (error?.status) host.syncing(false);
+      if (error?.status) setMode(error.status === 409 ? 'locked' : 'off');
     }).finally(() => {
       running = undefined;
       if (again) {
@@ -236,13 +273,23 @@ export function createListSync(host: ListSyncHost) {
     return running;
   }
 
+  function signedInAccount() {
+    if (account === undefined) throw new Error('Sign in to change how your lists sync.');
+    return account;
+  }
+
+  /** Waits for a sync under way, so a key change doesn't land in the middle of one. */
+  const settle = async () => { while (running) await running.catch(() => undefined); };
+
   return {
-    /** Starts syncing for a signed-in account, or stops when signed out. */
-    signedIn(id: number | undefined) {
+    /** Starts syncing for a signed-in account, or stops; `signedOut` forgets the private key this device held. */
+    signedIn(id: number | undefined, signedOut = false) {
       if (id === account) return;
+      if (signedOut && account !== undefined) holdKey(account, null);
       account = id;
       unavailable = false;
-      host.syncing(false);
+      tools = undefined;
+      setMode('off');
       if (id !== undefined) void run();
     },
     /** Sends a change made on this device, after a moment, so quick edits go together. */
@@ -252,5 +299,71 @@ export function createListSync(host: ListSyncHost) {
       timer = window.setTimeout(() => void run(), 1500);
     },
     sync: run,
+    /** How the lists sync now, after checking with the server. */
+    async mode() {
+      await settle();
+      await run();
+      return mode;
+    },
+    /**
+     * Turns private sync on: a new key, kept with a new passkey. The server forgets its key and its copy of the lists,
+     * and this device sends them again under the new key.
+     */
+    async turnOnPrivate(name: string) {
+      const id = signedInAccount();
+      const key = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const passkey = await newPasskey(name);
+      const copy = await wrapKey(key, passkey.id, passkey.secret);
+      await settle();
+      // Held before the server forgets its key, so a closed page can't leave the lists with no key anywhere.
+      holdKey(id, { key, wrapped: [copy.wrapped] });
+      try {
+        await call<Privacy>('account/sync-privacy', copy, 'PUT');
+      } catch (error) {
+        holdKey(id, null);
+        throw error;
+      }
+      await run();
+    },
+    /** Unlocks private sync on this device with one of the account's passkeys. */
+    async unlockPrivate() {
+      const id = signedInAccount();
+      const privacy = await call<Privacy>('account/sync-privacy');
+      if (!privacy.private) return void await run();
+      const key = await unlockKey(privacy.passkeys);
+      holdKey(id, { key, wrapped: privacy.passkeys.map((passkey) => passkey.wrapped) });
+      await run();
+    },
+    /** How many passkeys can unlock private sync, as this device last saw. */
+    passkeyCount() {
+      return account === undefined ? 0 : heldKey(account)?.wrapped.length ?? 0;
+    },
+    /**
+     * Adds another passkey that can unlock private sync, such as one in another passkey manager, so losing one
+     * passkey doesn't lose the lists. Needs this device to hold the key.
+     */
+    async addPasskey(name: string) {
+      const id = signedInAccount();
+      const held = heldKey(id);
+      if (!held) throw new Error('Unlock private sync on this device first.');
+      const passkey = await newPasskey(name);
+      const copy = await wrapKey(held.key, passkey.id, passkey.secret);
+      const privacy = await call<Privacy>('account/sync-privacy/passkeys', copy);
+      holdKey(id, { key: held.key, wrapped: privacy.passkeys.map((each) => each.wrapped) });
+    },
+    /**
+     * Turns private sync off: the server holds the key again. A device that has the key hands it back, so the lists
+     * don't need sending again; one that doesn't gives a new key and sends what it has.
+     */
+    async turnOffPrivate() {
+      const id = signedInAccount();
+      await settle();
+      const key = heldKey(id)?.key ?? base64url(crypto.getRandomValues(new Uint8Array(32)));
+      await call<Privacy>('account/sync-privacy', { key }, 'DELETE');
+      holdKey(id, null);
+      await run();
+    },
   };
 }
+
+export type ListSync = ReturnType<typeof createListSync>;

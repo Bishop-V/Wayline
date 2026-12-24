@@ -10,8 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, a run finishes and the newest commit waits for it. Cancelling there would keep
+  # `unstable` from moving while pull requests merge faster than the checks run. A release
+  # doesn't share that queue, where a later merge would take its place.
+  group: checks-${{ github.ref }}${{ startsWith(github.event.head_commit.message, 'Release wayline ') && github.sha || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Which parts a pull request touches, so the slow jobs run only when their part changed.
@@ -200,7 +203,7 @@ jobs:
       - name: Run the NixOS module in a virtual machine
         if: needs.changes.outputs.nix == 'true'
         run: nix build .#checks.x86_64-linux.nixos -L
-      - name: Move a 0.3.0 host to this version in a virtual machine
+      - name: Move a 0.4.0 host to this version in a virtual machine
         if: needs.changes.outputs.nix == 'true'
         run: nix build .#checks.x86_64-linux.upgrade -L
 
@@ -262,3 +265,76 @@ jobs:
           name: android-lint-report
           path: android/app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
+
+  # The continuous release (docs/backend/releases.md): once every check above has passed on a
+  # commit of main, the unstable branch moves to it. `api-changes` runs only on pull requests.
+  unstable:
+    name: Move the unstable branch
+    if: github.ref == 'refs/heads/main'
+    needs: [changes, web, browser, server, container, nix, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Point it at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/unstable...$GITHUB_SHA" --jq .status)
+          case "$status" in
+            ahead)
+              # GitHub refuses this unless it only moves the branch forward.
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/unstable" \
+                -f "sha=$GITHUB_SHA" -F force=false --silent
+              echo "unstable is now at $GITHUB_SHA."
+              ;;
+            identical | behind)
+              echo "unstable already has $GITHUB_SHA."
+              ;;
+            *)
+              echo "::error::unstable has commits that main doesn't, so it can't move to $GITHUB_SHA"
+              exit 1
+              ;;
+          esac
+
+  # Merging a release pull request (`cargo xtask release`) publishes that version: this tags
+  # the commit that changed the version, once every check above has passed on it, and starts
+  # release.yml. Any other commit leaves the version alone, so nothing happens.
+  tag:
+    name: Tag a new version
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [changes, web, browser, server, container, nix, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Tag it if this commit set a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version_at() {
+            git show "$1:server/Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p'
+          }
+          version=$(version_at HEAD)
+          if [ "$version" = "$(version_at HEAD^)" ]; then
+            echo "The version is still $version."
+            exit 0
+          fi
+          if ! grep -qF "## $version - " server/CHANGELOG.md; then
+            echo "::error::server/CHANGELOG.md has no dated section for $version, so it isn't released"
+            exit 1
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "v$version is already tagged."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "v$version" -m "wayline $version"
+          git push origin "v$version"
+          # GitHub doesn't start workflows for a tag pushed with this token, so start it here.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" -f "ref=v$version"

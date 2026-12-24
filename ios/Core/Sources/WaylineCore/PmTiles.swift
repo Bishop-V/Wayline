@@ -338,8 +338,16 @@ public enum PmTiles {
             }
         }
 
-        let count = Int(try readVarint())
+        // Swift stops the app on a number that doesn't fit, so check what a broken file could hold.
+        func readSmall() throws -> Int {
+            let value = try readVarint()
+            guard value >= 0, value <= Int64(Int32.max) else { throw WaylineError("Malformed PMTiles directory.") }
+            return Int(value)
+        }
+
+        let count = try readSmall()
         if count == 0 { return [] }
+        guard count <= bytes.count else { throw WaylineError("Malformed PMTiles directory.") }
         var tileIds = [Int64](repeating: 0, count: count)
         var runLengths = [Int](repeating: 0, count: count)
         var lengths = [Int](repeating: 0, count: count)
@@ -347,17 +355,17 @@ public enum PmTiles {
 
         var lastId: Int64 = 0
         for i in 0..<count {
-            lastId += try readVarint()
+            lastId &+= try readVarint()
             tileIds[i] = lastId
         }
-        for i in 0..<count { runLengths[i] = Int(try readVarint()) }
-        for i in 0..<count { lengths[i] = Int(try readVarint()) }
+        for i in 0..<count { runLengths[i] = try readSmall() }
+        for i in 0..<count { lengths[i] = try readSmall() }
         for i in 0..<count {
             let v = try readVarint()
             if v == 0 && i > 0 {
-                offsets[i] = offsets[i - 1] + Int64(lengths[i - 1])
+                offsets[i] = offsets[i - 1] &+ Int64(lengths[i - 1])
             } else {
-                offsets[i] = v - 1
+                offsets[i] = v &- 1
             }
         }
 
@@ -421,25 +429,66 @@ public enum PmTiles {
         return (minX...maxX, minY...maxY)
     }
 
+    /// Returns one or two X tile ranges (split at 180° when west > east) and the Y tile range.
+    public static func tileRangesForBounds(z: Int, bounds: Bounds) -> (xRanges: [ClosedRange<Int64>], ys: ClosedRange<Int64>) {
+        let n = Double(Int64(1) << z)
+        let nMax = (Int64(1) << z) - 1
+
+        func lonToX(_ lon: Double) -> Int64 {
+            let clamped = min(max(lon, -180.0), 179.999999)
+            let v = Int64(floor((clamped + 180.0) / 360.0 * n))
+            return min(max(v, 0), nMax)
+        }
+
+        func latToY(_ lat: Double) -> Int64 {
+            let clamped = min(max(lat, -85.05112878), 85.05112878)
+            let rad = clamped * .pi / 180.0
+            let y = (1.0 - log(tan(rad) + 1.0 / cos(rad)) / .pi) / 2.0 * n
+            let v = Int64(floor(y))
+            return min(max(v, 0), nMax)
+        }
+
+        let minY = latToY(bounds.north)
+        let maxY = max(minY, latToY(bounds.south))
+        let xRanges: [ClosedRange<Int64>]
+        if bounds.west <= bounds.east {
+            let minX = lonToX(bounds.west)
+            let maxX = max(minX, lonToX(bounds.east))
+            xRanges = [minX...maxX]
+        } else {
+            let westX = lonToX(bounds.west)
+            let eastX = lonToX(bounds.east)
+            if eastX + 1 >= westX {
+                xRanges = [0...nMax]
+            } else {
+                xRanges = [westX...nMax, 0...eastX]
+            }
+        }
+        return (xRanges, minY...maxY)
+    }
+
     public static func targetTileIds(bounds: Bounds, minZoom: Int, maxZoom: Int) throws -> [Int64] {
         let clippedMax = max(minZoom, maxZoom)
         var total: Int64 = 0
-        var zoomRanges: [(z: Int, xs: ClosedRange<Int64>, ys: ClosedRange<Int64>)] = []
+        var zoomRanges: [(z: Int, xRanges: [ClosedRange<Int64>], ys: ClosedRange<Int64>)] = []
         for z in minZoom...clippedMax {
-            let (xs, ys) = tileRangeForBounds(z: z, bounds: bounds)
-            let count = (xs.upperBound - xs.lowerBound + 1) * (ys.upperBound - ys.lowerBound + 1)
+            let (xRanges, ys) = tileRangesForBounds(z: z, bounds: bounds)
+            let xCount = xRanges.reduce(Int64(0)) { $0 + ($1.upperBound - $1.lowerBound + 1) }
+            let count = xCount * (ys.upperBound - ys.lowerBound + 1)
             total += count
             if total > maxGridCells {
                 throw WaylineError("Zoom in closer before downloading an offline area.")
             }
-            zoomRanges.append((z, xs, ys))
+            zoomRanges.append((z, xRanges, ys))
         }
         var ids: [Int64] = []
         ids.reserveCapacity(Int(total))
-        for (z, xs, ys) in zoomRanges {
-            for x in xs {
-                for y in ys {
-                    ids.append(zxyToTileId(z: z, x: x, y: y))
+        for (z, xRanges, ys) in zoomRanges {
+            for xs in xRanges {
+                for x in xs {
+                    for y in ys {
+                        ids.append(zxyToTileId(z: z, x: x, y: y))
+                    }
                 }
             }
         }
@@ -728,6 +777,24 @@ public enum PmTiles {
     }
 }
 
+/// Reads parts of one version of an archive, and stops if the server swaps the file on the way.
+private final class ArchiveReader {
+    private let read: (Int64, Int64) async throws -> (Data, String)
+    private var version: String?
+
+    init(read: @escaping (Int64, Int64) async throws -> (Data, String)) {
+        self.read = read
+    }
+
+    func callAsFunction(start: Int64, length: Int64) async throws -> Data {
+        if length <= 0 { return Data() }
+        let (data, seen) = try await read(start, length)
+        if let version, version != seen { throw WaylineError("The map changed while it was downloading. Try again.") }
+        version = seen
+        return data
+    }
+}
+
 public final class PmTilesClient: @unchecked Sendable {
     private let session: URLSession
     private let userAgent: String
@@ -737,13 +804,22 @@ public final class PmTilesClient: @unchecked Sendable {
         self.userAgent = userAgent
     }
 
-    private func fetchRange(url: URL, start: Int64, length: Int64) async throws -> Data {
-        if length <= 0 { return Data() }
+    private func reader(_ url: URL, wifiOnly: Bool) -> ArchiveReader {
+        ArchiveReader { start, length in
+            try await self.fetchRange(url: url, start: start, length: length, wifiOnly: wifiOnly)
+        }
+    }
+
+    /// The bytes, and what tells this version of the file apart from the next.
+    private func fetchRange(url: URL, start: Int64, length: Int64, wifiOnly: Bool) async throws -> (Data, String) {
         let end = start + length - 1
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        // iOS then refuses mobile data itself, also when Wi-Fi is lost halfway.
+        request.allowsExpensiveNetworkAccess = !wifiOnly
+        request.allowsConstrainedNetworkAccess = !wifiOnly
 
         let data: Data
         let response: URLResponse
@@ -757,18 +833,13 @@ public final class PmTilesClient: @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw WaylineError("Could not reach the map server.")
         }
-        guard (200..<300).contains(http.statusCode) || http.statusCode == 206 else {
+        if http.statusCode == 200 { throw WaylineError("This server can't send part of its map.") }
+        guard http.statusCode == 206 else {
             throw WaylineError("Could not download map data (\(http.statusCode)).")
         }
-        if http.statusCode == 200 {
-            let from = min(max(0, Int(start)), data.count)
-            let to = min(data.count, from + Int(length))
-            return Data(data[data.index(data.startIndex, offsetBy: from)..<data.index(data.startIndex, offsetBy: to)])
-        }
-        if data.count > Int(length) {
-            return Data(data.prefix(Int(length)))
-        }
-        return data
+        let total = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.map(String.init) ?? ""
+        let version = (http.value(forHTTPHeaderField: "ETag") ?? http.value(forHTTPHeaderField: "Last-Modified") ?? "") + " " + total
+        return (data.count > Int(length) ? Data(data.prefix(Int(length))) : data, version)
     }
 
     private struct ResolvedExtractPlan {
@@ -780,8 +851,8 @@ public final class PmTilesClient: @unchecked Sendable {
         let estimatedBytes: Int64
     }
 
-    private func resolvePlan(archiveURL: URL, bounds: Bounds, maxZoom: Int) async throws -> ResolvedExtractPlan {
-        let headChunk = try await fetchRange(url: archiveURL, start: 0, length: 16_384)
+    private func resolvePlan(archive: ArchiveReader, bounds: Bounds, maxZoom: Int) async throws -> ResolvedExtractPlan {
+        let headChunk = try await archive(start: 0, length: 16_384)
         let header = try PmTiles.parseHeader(headChunk)
         let effectiveMin = header.minZoom
         let effectiveMax = min(header.maxZoom, max(header.minZoom, maxZoom))
@@ -794,7 +865,7 @@ public final class PmTilesClient: @unchecked Sendable {
                 let e = headChunk.index(headChunk.startIndex, offsetBy: end)
                 return Data(headChunk[s..<e])
             }
-            return try await fetchRange(url: archiveURL, start: offset, length: Int64(length))
+            return try await archive(start: offset, length: Int64(length))
         }
 
         let rootRaw = try await readArchiveSlice(offset: header.rootDirOffset, length: Int(header.rootDirLength))
@@ -841,8 +912,8 @@ public final class PmTilesClient: @unchecked Sendable {
         )
     }
 
-    public func estimate(archiveURL: URL, bounds: Bounds, maxZoom: Int = 14) async throws -> PmTilesEstimate {
-        let plan = try await resolvePlan(archiveURL: archiveURL, bounds: bounds, maxZoom: maxZoom)
+    public func estimate(archiveURL: URL, bounds: Bounds, maxZoom: Int) async throws -> PmTilesEstimate {
+        let plan = try await resolvePlan(archive: reader(archiveURL, wifiOnly: false), bounds: bounds, maxZoom: maxZoom)
         return PmTilesEstimate(
             tileCount: plan.matchedTiles.count,
             tileBytes: plan.estimatedBytes,
@@ -855,14 +926,17 @@ public final class PmTilesClient: @unchecked Sendable {
         archiveURL: URL,
         bounds: Bounds,
         outURL: URL,
-        maxZoom: Int = 14,
+        maxZoom: Int,
+        wifiOnly: Bool = false,
+        partURL: URL? = nil,
+        resumeStateURL: URL? = nil,
         onProgress: @Sendable (_ downloadedBytes: Int64, _ totalBytes: Int64) -> Void = { _, _ in }
     ) async throws -> PmTilesExtractResult {
-        let plan = try await resolvePlan(archiveURL: archiveURL, bounds: bounds, maxZoom: maxZoom)
+        let archive = reader(archiveURL, wifiOnly: wifiOnly)
+        let plan = try await resolvePlan(archive: archive, bounds: bounds, maxZoom: maxZoom)
         let metadata: Data
         if plan.header.jsonMetadataLength > 0 {
-            metadata = try await fetchRange(
-                url: archiveURL,
+            metadata = try await archive(
                 start: plan.header.jsonMetadataOffset,
                 length: plan.header.jsonMetadataLength
             )
@@ -871,25 +945,71 @@ public final class PmTilesClient: @unchecked Sendable {
         }
 
         let uniqueTotalBytes = max(Int64(1), plan.uniqueChunks.reduce(Int64(0)) { $0 + Int64($1.length) })
-        onProgress(0, uniqueTotalBytes)
+        let batches = PmTiles.coalesce(plan.uniqueChunks)
 
         let dir = outURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tileDataTemp = dir.appendingPathComponent("pmtiles_extract_\(UUID().uuidString).tmp")
-        FileManager.default.createFile(atPath: tileDataTemp.path, contents: nil)
-        defer { try? FileManager.default.removeItem(at: tileDataTemp) }
-
+        let resumable = partURL != nil && resumeStateURL != nil
+        let tileDataTemp = partURL ?? dir.appendingPathComponent("pmtiles_extract_\(UUID().uuidString).tmp")
         var remappedOffset: [PmTiles.ChunkRange: Int64] = [:]
         remappedOffset.reserveCapacity(plan.uniqueChunks.count)
         var writtenDataLength: Int64 = 0
-        let batches = PmTiles.coalesce(plan.uniqueChunks)
+        var startBatchIndex = 0
+        let fm = FileManager.default
+
+        if resumable, let stateURL = resumeStateURL,
+           fm.fileExists(atPath: tileDataTemp.path),
+           fm.fileExists(atPath: stateURL.path),
+           let rawState = try? String(contentsOf: stateURL, encoding: .utf8),
+           let saved = PmTilesResumeState.decode(rawState),
+           saved.matches(archiveURL: archiveURL.absoluteString, bounds: bounds, maxZoom: maxZoom),
+           saved.nextBatchIndex >= 0 && saved.nextBatchIndex <= batches.count {
+            let attrs = try? fm.attributesOfItem(atPath: tileDataTemp.path)
+            let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? -1
+            if fileSize == saved.writtenDataLength {
+                var offsetCheck: Int64 = 0
+                for i in 0..<saved.nextBatchIndex {
+                    for chunk in batches[i].chunks {
+                        remappedOffset[chunk] = offsetCheck
+                        offsetCheck += Int64(chunk.length)
+                    }
+                }
+                if offsetCheck == saved.writtenDataLength {
+                    writtenDataLength = saved.writtenDataLength
+                    startBatchIndex = saved.nextBatchIndex
+                } else {
+                    remappedOffset.removeAll()
+                }
+            }
+        }
+
+        if startBatchIndex == 0 {
+            try? fm.createDirectory(at: tileDataTemp.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.removeItem(at: tileDataTemp)
+            if let stateURL = resumeStateURL { try? fm.removeItem(at: stateURL) }
+            fm.createFile(atPath: tileDataTemp.path, contents: nil)
+        }
+
+        onProgress(min(writtenDataLength, uniqueTotalBytes), uniqueTotalBytes)
+
+        var assembled = false
+        defer {
+            if !resumable || assembled {
+                try? fm.removeItem(at: tileDataTemp)
+                if let stateURL = resumeStateURL { try? fm.removeItem(at: stateURL) }
+            }
+        }
 
         let dataOut = try FileHandle(forWritingTo: tileDataTemp)
         do {
-            for batch in batches {
+            if startBatchIndex > 0 {
+                try dataOut.seekToEnd()
+            }
+            for batchIdx in startBatchIndex..<batches.count {
+                let batch = batches[batchIdx]
                 let fetchStart = plan.header.tileDataOffset + batch.start
                 let fetchLen = batch.endInclusive - batch.start + 1
-                let batchBytes = try await fetchRange(url: archiveURL, start: fetchStart, length: fetchLen)
+                let batchBytes = try await archive(start: fetchStart, length: fetchLen)
                 for chunk in batch.chunks {
                     let relStart = Int(chunk.startOffset - batch.start)
                     let relEnd = relStart + chunk.length
@@ -901,6 +1021,20 @@ public final class PmTilesClient: @unchecked Sendable {
                     remappedOffset[chunk] = writtenDataLength
                     try dataOut.write(contentsOf: batchBytes[s..<e])
                     writtenDataLength += Int64(chunk.length)
+                }
+                try? dataOut.synchronize()
+                if resumable, let stateURL = resumeStateURL {
+                    let nextState = PmTilesResumeState(
+                        archiveUrl: archiveURL.absoluteString,
+                        west: bounds.west,
+                        south: bounds.south,
+                        east: bounds.east,
+                        north: bounds.north,
+                        maxZoom: maxZoom,
+                        nextBatchIndex: batchIdx + 1,
+                        writtenDataLength: writtenDataLength
+                    )
+                    try PmTilesResumeState.encode(nextState).write(to: stateURL, atomically: true, encoding: .utf8)
                 }
                 onProgress(min(writtenDataLength, uniqueTotalBytes), uniqueTotalBytes)
             }
@@ -941,6 +1075,7 @@ public final class PmTilesClient: @unchecked Sendable {
             tileDataTempURL: tileDataTemp,
             tileDataLength: writtenDataLength
         )
+        assembled = true
 
         return PmTilesExtractResult(
             tileCount: plan.matchedTiles.count,
@@ -949,5 +1084,57 @@ public final class PmTilesClient: @unchecked Sendable {
             maxZoom: plan.maxZoom,
             tileCompression: plan.header.tileCompression
         )
+    }
+}
+
+public struct PmTilesResumeState: Codable, Equatable, Sendable {
+    public let archiveUrl: String
+    public let west: Double
+    public let south: Double
+    public let east: Double
+    public let north: Double
+    public let maxZoom: Int
+    public let nextBatchIndex: Int
+    public let writtenDataLength: Int64
+
+    public init(
+        archiveUrl: String,
+        west: Double,
+        south: Double,
+        east: Double,
+        north: Double,
+        maxZoom: Int,
+        nextBatchIndex: Int,
+        writtenDataLength: Int64
+    ) {
+        self.archiveUrl = archiveUrl
+        self.west = west
+        self.south = south
+        self.east = east
+        self.north = north
+        self.maxZoom = maxZoom
+        self.nextBatchIndex = nextBatchIndex
+        self.writtenDataLength = writtenDataLength
+    }
+
+    public func matches(archiveURL: String, bounds: Bounds, maxZoom: Int) -> Bool {
+        self.archiveUrl == archiveURL &&
+            west == bounds.west &&
+            south == bounds.south &&
+            east == bounds.east &&
+            north == bounds.north &&
+            self.maxZoom == maxZoom
+    }
+
+    public static func encode(_ state: PmTilesResumeState) -> String {
+        guard let data = try? JSONEncoder().encode(state),
+              let text = String(data: data, encoding: .utf8)
+        else { return "{}" }
+        return text
+    }
+
+    public static func decode(_ raw: String) -> PmTilesResumeState? {
+        guard let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(PmTilesResumeState.self, from: data)
     }
 }
