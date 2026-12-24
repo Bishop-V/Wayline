@@ -1,6 +1,6 @@
 # Transit
 
-Transit trips and departure boards come from the Wayline server's `transit` module ([its README](../server/crates/wayline-transit/README.md)), which asks [MOTIS](https://github.com/motis-project/motis) on the same host, using the timetables of the region in `config/region.json`. It can also ask [Transitous](https://transitous.org/) for trips the local timetables can't answer.
+Transit trips and departure boards come from the Wayline server's `transit` module ([its README](../server/crates/wayline-transit/README.md)), which asks [MOTIS](https://github.com/motis-project/motis) on the same host, using the timetables of the region in `config/region.json`. It can also ask [Transitous](https://transitous.org/) for trips the local timetables can't answer, and for departures from stops they don't have.
 
 ## Turning it on
 
@@ -41,7 +41,19 @@ To plan trips across North America without depending on the public Transitous AP
 
 ## Departures
 
-Station departure boards use the MOTIS on the server's own host, in every mode. `GET /api/wayline/v1/transit/departures` answers one board for a station with several stops, or for the stops around a position. The server groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and gives the platform from the feed's `platform_code` (MOTIS `track`) when there is one. The page asks for every departure in the next two hours (at least 24), so a line that runs once an hour still shows beside frequent buses, and each kind's tab lists its own next 24. A station with known stop ids gets every kind that serves those stops; a stop found only by position keeps to its own kind so neighbouring stops don't join its board. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform.
+Station departure boards use the MOTIS on the server's own host first. `GET /api/wayline/v1/transit/departures` answers one board for a station with several stops, or for the stops around a position. The server groups the lines that stop there by kind of service, using each departure's transit mode (or its GTFS `route_type`) and each line's own `route_color` and `route_text_color` from the feed, and gives the platform from the feed's `platform_code` (MOTIS `track`) when there is one. The page asks for every departure in the next two hours (at least 24), so a line that runs once an hour still shows beside frequent buses, and each kind's tab lists its own next 24. A station with known stop ids gets every kind that serves those stops; a stop found only by position keeps to its own kind so neighbouring stops don't join its board. Feeds without colours or platforms still work: chips fall back to the plain style, or to the `lightRail.lines` colours in `config/region.json`, and rows show no platform.
+
+### Stops outside your timetables
+
+In `hybrid` and `transitous` modes, a board for a stop the server's own MOTIS doesn't have asks Transitous for what leaves within `radius` metres (100 by default) of the stop's position. In `local` mode Transitous is never asked. A stop your timetables have stays with them, even when nothing is coming.
+
+- Only the position, time window and kind of service go to Transitous. Stop ids aren't sent, because they belong to a timetable feed and may mean another stop there. Nothing about the visitor is sent.
+- The board needs the position as well as any `stop` ids. The web app sends both; the Android and iOS apps don't yet send a position beside stop ids.
+- Answers are kept for a minute, and "no timetable here" for ten, and shared between visitors.
+- Board lookups count towards `transitous_daily_limit` and use at most half of it, so trips keep the rest. Each visitor's hourly `transitous_client_limit` is counted separately for boards and for trips.
+- The board credits Transitous and links to its sources.
+- With no timetable from either source the board says "Wayline has no timetable for this stop." If Transitous fails or a limit is reached, it says departures are unavailable.
+- Live updates over `/live` cover only the server's own stops.
 
 ## Live vehicles and service alerts
 

@@ -88,7 +88,9 @@ export async function departures(place: Place) {
   const [lon, lat] = place.point;
   try {
     return await serverDepartures(thisSite(), {
-      ...(place.stopIds?.length ? { stop: place.stopIds.slice(0, maxBoardStops) } : { lat: lat.toFixed(6), lon: lon.toFixed(6), ...(kind ? { kind } : {}) }),
+      // The position goes with stop ids too: a server whose timetables don't have the stop can ask about it.
+      ...(place.stopIds?.length ? { stop: place.stopIds.slice(0, maxBoardStops) } : kind ? { kind } : {}),
+      lat: lat.toFixed(6), lon: lon.toFixed(6),
       window: String(departureWindowSeconds),
     }, { signal: timeLimit(lookupTimeLimit) });
   } catch (error) {

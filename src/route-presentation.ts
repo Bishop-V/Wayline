@@ -209,8 +209,12 @@ export function renderJourneyDetail(container: HTMLElement, journey: Journey, {
 /** Transitous asks apps to link to its data sources wherever its trips appear. */
 export function transitCredit(journeys: Journey[]) {
   if (!journeys.some((journey) => journey.source === 'transitous')) return;
+  return transitousCredit('Trips planned with ');
+}
+
+export function transitousCredit(lead: string) {
   const credit = element('p', 'journey-attribution muted');
-  credit.append('Trips planned with ', externalLink('Transitous', 'https://transitous.org/'),
+  credit.append(lead, externalLink('Transitous', 'https://transitous.org/'),
     ' using ', externalLink('open transit data', 'https://transitous.org/sources/'), '.');
   return credit;
 }

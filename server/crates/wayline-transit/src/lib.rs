@@ -27,16 +27,16 @@ use wayline_kit::{
     AlertSource, ApiProblem, BoardFuture, BoardSource, Module, Readiness, Shared, Visitor,
 };
 use wayline_model::{
-    Departure, DeparturesResponse, Problem, ProblemKind, Source, TransitMode, TransitStopResponse,
-    TransitTiming, TransitTripResponse, TripRequest, TripsResponse,
+    Departure, DeparturesResponse, Problem, ProblemKind, Source, TransitMode, TransitSource,
+    TransitStopResponse, TransitTiming, TransitTripResponse, TripRequest, TripsResponse,
 };
 
-use crate::engine::{BoardQuery, BoardStops, MotisPlace, lat_lon};
+use crate::engine::{BoardQuery, BoardStops, MotisPlace, MotisStopTimesResponse, lat_lon};
 
 pub use budget::{BudgetRefusal, TransitousBudget};
 pub use config::{Config, TransitRoutingMode};
 pub use engine::{Motis, TransitEngine};
-pub use gateway::TransitGateway;
+pub use gateway::{Board, BoardPosition, TransitGateway};
 
 /// How far ahead a departure board looks, in seconds (2 hours).
 pub const DEPARTURE_WINDOW_SECONDS: u32 = 2 * 60 * 60;
@@ -303,31 +303,16 @@ async fn get_stop(
 }
 
 impl Transit {
-    /// The upcoming departures from some stops, each listed once, soonest first, with what MOTIS
-    /// knows about the first stop that answered. One stop that fails doesn't empty the board.
+    /// The upcoming departures from some stops on the local MOTIS, each listed once, soonest
+    /// first, with what it knows about the first stop that answered. One stop that fails doesn't
+    /// empty the board.
     async fn departures(
         &self,
         stops: Vec<BoardStops>,
         query: &DeparturesQuery,
         kind: Option<TransitMode>,
     ) -> Result<(Option<MotisPlace>, Vec<Departure>), ApiProblem> {
-        let count = query.limit.unwrap_or(DEPARTURE_COUNT);
-        if !(1..=100).contains(&count) {
-            return Err(invalid("`limit` must be between 1 and 100."));
-        }
-        let window_s = query.window.unwrap_or(DEPARTURE_WINDOW_SECONDS);
-        if !(60..=86_400).contains(&window_s) {
-            return Err(invalid("`window` must be between 60 and 86400."));
-        }
-        let queries: Vec<BoardQuery> = stops
-            .into_iter()
-            .map(|stops| BoardQuery {
-                stops,
-                count,
-                window_s,
-                kind,
-            })
-            .collect();
+        let queries = query.queries(stops, kind)?;
         let engine = self.gateway.local();
         let answers = join_all(queries.iter().map(|query| engine.stop_times(query))).await;
         let mut boards = Vec::with_capacity(answers.len());
@@ -341,14 +326,7 @@ impl Transit {
         if let (true, Some(problem)) = (boards.is_empty(), failure) {
             return Err(problem);
         }
-        let departures =
-            convert::convert_departures(boards.iter().flat_map(|board| &board.stop_times));
-        let place = boards.into_iter().find_map(|board| {
-            board
-                .place
-                .or_else(|| board.stop_times.into_iter().next().map(|time| time.place))
-        });
-        Ok((place, departures))
+        Ok(merge(boards))
     }
 
     fn departures_response(
@@ -360,6 +338,8 @@ impl Transit {
         DeparturesResponse {
             source: self.source.clone(),
             providers: self.gateway.local().providers(),
+            answered_by: None,
+            no_timetable: false,
             alerts: self
                 .alerts
                 .as_ref()
@@ -389,6 +369,17 @@ impl BoardSource for Transit {
     }
 }
 
+/// One list of departures from several stops' answers, with the first stop they describe.
+fn merge(boards: Vec<MotisStopTimesResponse>) -> (Option<MotisPlace>, Vec<Departure>) {
+    let departures = convert::convert_departures(boards.iter().flat_map(|board| &board.stop_times));
+    let place = boards.into_iter().find_map(|board| {
+        board
+            .place
+            .or_else(|| board.stop_times.into_iter().next().map(|time| time.place))
+    });
+    (place, departures)
+}
+
 /// The time zone a board's times are read in.
 fn time_zone(place: Option<&MotisPlace>, departures: &[Departure]) -> Option<String> {
     convert::valid_time_zone(place.and_then(|place| place.time_zone.as_deref())).or_else(|| {
@@ -405,6 +396,33 @@ pub struct DeparturesQuery {
     pub limit: Option<u32>,
     /// Time window ahead in seconds (60 to 86400, default 7200).
     pub window: Option<u32>,
+}
+
+impl DeparturesQuery {
+    /// What to ask a transit engine about each of `stops`.
+    fn queries(
+        &self,
+        stops: Vec<BoardStops>,
+        kind: Option<TransitMode>,
+    ) -> Result<Vec<BoardQuery>, ApiProblem> {
+        let count = self.limit.unwrap_or(DEPARTURE_COUNT);
+        if !(1..=100).contains(&count) {
+            return Err(invalid("`limit` must be between 1 and 100."));
+        }
+        let window_s = self.window.unwrap_or(DEPARTURE_WINDOW_SECONDS);
+        if !(60..=86_400).contains(&window_s) {
+            return Err(invalid("`window` must be between 60 and 86400."));
+        }
+        Ok(stops
+            .into_iter()
+            .map(|stops| BoardQuery {
+                stops,
+                count,
+                window_s,
+                kind,
+            })
+            .collect())
+    }
 }
 
 /// Get upcoming departures for a stop
@@ -492,10 +510,23 @@ impl BoardRequest {
             )));
         }
         if !self.stop_ids.is_empty() {
+            // A position beside the ids says where the stop is, should no id be known.
+            self.position()?;
             return Ok(self.stop_ids.iter().cloned().map(BoardStops::Id).collect());
         }
-        let (Some(lat), Some(lon)) = (self.lat, self.lon) else {
+        let Some(position) = self.position()? else {
             return Err(invalid("Give at least one `stop`, or `lat` and `lon`."));
+        };
+        Ok(vec![BoardStops::Near {
+            point: position.point,
+            radius_m: position.radius_m,
+        }])
+    }
+
+    /// Where the board is about, when the request says.
+    fn position(&self) -> Result<Option<BoardPosition>, ApiProblem> {
+        let (Some(lat), Some(lon)) = (self.lat, self.lon) else {
+            return Ok(None);
         };
         if !valid_point([lon, lat]) {
             return Err(invalid("`lat` and `lon` must be a position on Earth."));
@@ -506,10 +537,10 @@ impl BoardRequest {
                 "`radius` must be between 1 and {MAX_NEAR_RADIUS_M} metres."
             )));
         }
-        Ok(vec![BoardStops::Near {
+        Ok(Some(BoardPosition {
             point: [lon, lat],
             radius_m,
-        }])
+        }))
     }
 }
 
@@ -517,6 +548,10 @@ impl BoardRequest {
 ///
 /// Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a
 /// station with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.
+///
+/// Give `lat` and `lon` beside `stop` too, and a stop the local timetables don't know is looked
+/// up by position: on Transitous in `hybrid` and `transitous` modes (`answered_by`). When nobody
+/// asked has a timetable for it, the board is empty with `no_timetable` set.
 #[utoipa::path(
     get,
     path = "/api/wayline/v1/transit/departures",
@@ -534,22 +569,45 @@ impl BoardRequest {
         (status = 200, description = "Departure board with grouped lines", body = DeparturesResponse),
         (status = 400, description = "Invalid query parameter", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such stop", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Transitous limit reached", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The transit planner didn't answer", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn get_board(
     State(transit): State<Arc<Transit>>,
+    visitor: Option<Extension<Visitor>>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiProblem> {
     let request = BoardRequest::parse(query.as_deref().unwrap_or_default())?;
-    let (place, departures) = transit
-        .departures(request.stops()?, &request.size, request.kind)
+    let queries = request.size.queries(request.stops()?, request.kind)?;
+    let visitor_ip = visitor
+        .map(|Extension(v)| v.0.into_inner())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let board = transit
+        .gateway
+        .board(&queries, request.position()?, visitor_ip)
         .await?;
-    Ok(no_store(Json(transit.departures_response(
-        request.stop_ids,
-        place.as_ref(),
-        departures,
-    ))))
+    let response = match board {
+        Board::Local(boards) => {
+            let (place, departures) = merge(boards);
+            transit.departures_response(request.stop_ids, place.as_ref(), departures)
+        }
+        Board::Transitous(board) => {
+            let (place, departures) = merge(vec![*board]);
+            // The local alerts are about local stop and route ids, which mean something else here.
+            DeparturesResponse {
+                providers: transit.gateway.transitous().providers(),
+                answered_by: Some(TransitSource::Transitous),
+                alerts: Vec::new(),
+                ..transit.departures_response(request.stop_ids, place.as_ref(), departures)
+            }
+        }
+        Board::NoTimetable => DeparturesResponse {
+            no_timetable: true,
+            ..transit.departures_response(request.stop_ids, None, Vec::new())
+        },
+    };
+    Ok(no_store(Json(response)))
 }
 
 /// Get details for a single transit trip

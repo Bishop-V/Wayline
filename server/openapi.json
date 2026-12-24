@@ -2890,7 +2890,7 @@
           "transit"
         ],
         "summary": "Get one departure board for a station",
-        "description": "Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a\nstation with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.",
+        "description": "Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a\nstation with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.\n\nGive `lat` and `lon` beside `stop` too, and a stop the local timetables don't know is looked\nup by position: on Transitous in `hybrid` and `transitous` modes (`answered_by`). When nobody\nasked has a timetable for it, the board is empty with `no_timetable` set.",
         "operationId": "get_board",
         "parameters": [
           {
@@ -2991,6 +2991,16 @@
           },
           "404": {
             "description": "No such stop",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Transitous limit reached",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4192,6 +4202,17 @@
             },
             "description": "Service alerts in force for this stop or for the departures below, when the server reads\nthe agency's alerts."
           },
+          "answered_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitSource",
+                "description": "Set to `transitous` when Transitous gave the board, for a stop the local timetables don't\nknow. Credit it where the board is shown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "departures": {
             "type": "array",
             "items": {
@@ -4209,6 +4230,10 @@
               "$ref": "#/components/schemas/TransitLineGroup"
             },
             "description": "Lines serving this stop, grouped by kind of service."
+          },
+          "no_timetable": {
+            "type": "boolean",
+            "description": "True when no timetable that may be asked knows this stop, so the board is empty for want\nof data and not because nothing is coming."
           },
           "providers": {
             "type": "array",

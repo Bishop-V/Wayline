@@ -595,6 +595,8 @@
 }
 .place-detail:is([data-tab="reviews"], [data-tab="about"]) .detail-heading { display: var(--detail-pane-nav-display, none); }
 .place-detail[data-tab="departures"] { --detail-subview-title-height: minmax(48px, auto); }
+/* The board's header is the only place a long stop name shows, so it wraps rather than being cut off. */
+.place-detail[data-tab="departures"] .detail-heading h2 { overflow-wrap: anywhere; white-space: normal; }
 .detail-photo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: var(--soft); }
 .detail-photo img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: center top; }
 .detail-photo img:not([data-loaded]) { visibility: hidden; }
