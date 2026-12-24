@@ -93,18 +93,6 @@ test('searching a category puts its places on the map', async ({ page }) => {
     .toBeGreaterThan(20);
 });
 
-test('a new search takes the last selected place off the map', async ({ page }) => {
-  await openTown(page, `17/${cafe.lat}/${cafe.lon}`);
-  await openCafe(page);
-  // The red of the pin that the selected place has.
-  const selectedPin = () => mapPixels(page, '#ea4335', undefined, 8);
-  await expect.poll(selectedPin).toBeGreaterThan(20);
-  await page.locator('#search-input').fill('nothing by this name');
-  await page.locator('#search-input').press('Enter');
-  await expect(page.locator('#explore-status')).toContainText('No matching places');
-  await expect.poll(selectedPin).toBe(0);
-});
-
 test('choosing a search result opens the place without zooming', async ({ page }) => {
   await openTown(page, `15/${cafe.lat}/${cafe.lon}`);
   const before = await scale(page);
@@ -337,6 +325,18 @@ test('the lists in the Saved panel have their icon beside the name, not lower or
     expect(label.x - (badge.x + badge.width), 'a clear gap before the text').toBeGreaterThanOrEqual(6);
   }
   await page.screenshot({ path: testInfo.outputPath('saved-lists.png') });
+});
+
+test('a new search takes the last selected place off the map', async ({ page }) => {
+  await openTown(page, `17/${cafe.lat}/${cafe.lon}`);
+  await openCafe(page);
+  // The red of the pin that the selected place has.
+  const selectedPin = () => mapPixels(page, '#ea4335', undefined, 8);
+  await expect.poll(selectedPin).toBeGreaterThan(20);
+  await page.locator('#search-input').fill('nothing by this name');
+  await page.locator('#search-input').press('Enter');
+  await expect(page.locator('#explore-status')).toContainText('No matching places');
+  await expect.poll(selectedPin).toBe(0);
 });
 
 test('the account menu opens on screen', async ({ page }) => {
