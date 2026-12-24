@@ -85,7 +85,8 @@ test('items are encrypted, bound to their id, and named so the server can’t te
 
 /** The server's sync endpoints, in memory: a change log per account with the newest change per item. */
 function fakeServer() {
-  const key = Buffer.alloc(32, 3).toString('base64url');
+  let key = Buffer.alloc(32, 3).toString('base64url');
+  let passkeys: { credential_id: string; wrapped: string }[] = [];
   const items = new Map<string, { seq: number; data: string | null }>();
   let seq = 0;
   const seen: string[] = [];
@@ -96,7 +97,16 @@ function fakeServer() {
   };
   const fetch = async (input: URL | RequestInfo, init: RequestInit = {}) => {
     const url = new URL(String(input));
-    if (url.pathname.endsWith('/account/sync-key')) return Response.json({ key, holder: 'server' });
+    if (url.pathname.endsWith('/account/sync-key')) {
+      return passkeys.length ? Response.json({ title: 'Private sync is on' }, { status: 409 }) : Response.json({ key, holder: 'server' });
+    }
+    if (url.pathname.endsWith('/account/sync-privacy')) {
+      if (init.method === 'DELETE') {
+        key = (JSON.parse(String(init.body)) as { key: string }).key;
+        passkeys = [];
+      }
+      return Response.json({ private: passkeys.length > 0, passkeys });
+    }
     const since = Number(url.searchParams.get('since') ?? 0);
     if (init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { changes: { item: string; data: string | null }[] };
@@ -107,23 +117,33 @@ function fakeServer() {
     }
     return Response.json(page(since));
   };
-  return { fetch: fetch as typeof globalThis.fetch, seen };
+  /** What turning private sync on does on the server: the key is gone, and every item becomes a removal. */
+  const goPrivate = (wrapped: string) => {
+    key = '';
+    passkeys = [{ credential_id: 'cred', wrapped }];
+    for (const [item, value] of items) if (value.data !== null) items.set(item, { seq: ++seq, data: null });
+  };
+  return { fetch: fetch as typeof globalThis.fetch, seen, goPrivate };
 }
 
 function device(server: ReturnType<typeof fakeServer>) {
   const storage = new Map<string, unknown>();
   let state = start();
+  let mode = 'off';
   const runner = sync.createListSync({
     api: new URL('https://wayline.test/api/wayline/v1/'),
     current: () => state,
     replace: (next) => { state = next; },
     read: (key) => storage.get(key) ?? null,
     store: (key, value) => { storage.set(key, JSON.parse(JSON.stringify(value))); },
-    syncing: () => {},
+    syncing: (next) => { mode = next; },
     fetch: server.fetch,
   });
   runner.signedIn(1);
   return {
+    runner,
+    storage,
+    get mode() { return mode; },
     get state() { return state; },
     set state(next) { state = next; },
     run: async () => { await runner.sync(); await runner.sync(); },
@@ -166,4 +186,65 @@ test('a new device that signs in takes the account’s lists and adds what only 
   assert.deepEqual(names(phone.state), ['Place 1']);
   assert.deepEqual(names(laptop.state, 'want-to-go'), ['Place 9']);
   assert.deepEqual(laptop.state, phone.state);
+});
+
+test('private sync: the lists survive the switch, a device without the key waits, and turning it off keeps them', async () => {
+  const shared = fakeServer();
+  const laptop = device(shared);
+  const phone = device(shared);
+  laptop.state = lists.togglePlace(laptop.state, 'favourites', place(1), 2000);
+  await laptop.run();
+  await phone.run();
+  assert.equal(laptop.mode, 'server');
+  // The laptop turns private sync on: it holds a new key, and the server forgets its key and its copy.
+  const privateKey = Buffer.alloc(32, 9).toString('base64url');
+  laptop.storage.set('list-sync-key:1', { key: privateKey, wrapped: ['copy-1'] });
+  shared.goPrivate('copy-1');
+  await laptop.run();
+  assert.equal(laptop.mode, 'private');
+  assert.deepEqual(names(laptop.state), ['Place 1']);
+  // The phone can't read the lists until it unlocks the key, and keeps its own in the meantime.
+  await phone.run();
+  assert.equal(phone.mode, 'locked');
+  assert.deepEqual(names(phone.state), ['Place 1']);
+  laptop.state = lists.togglePlace(laptop.state, 'favourites', place(2), 3000);
+  await laptop.run();
+  phone.storage.set('list-sync-key:1', { key: privateKey, wrapped: ['copy-1'] });
+  await phone.run();
+  assert.equal(phone.mode, 'private');
+  assert.deepEqual(phone.state, laptop.state);
+  // Turning it off hands the same key back, so nothing needs sending again and the devices stay in step.
+  await laptop.runner.turnOffPrivate();
+  assert.equal(laptop.mode, 'server');
+  assert.equal(laptop.storage.get('list-sync-key:1'), null);
+  phone.state = lists.togglePlace(phone.state, 'favourites', place(3), 4000);
+  await phone.run();
+  await laptop.run();
+  assert.equal(phone.mode, 'server');
+  assert.deepEqual(names(laptop.state).sort(), ['Place 1', 'Place 2', 'Place 3']);
+  assert.deepEqual(phone.state, laptop.state);
+  for (const data of shared.seen) assert.ok(!Buffer.from(data, 'base64url').toString('latin1').includes('Place'));
+});
+
+test('a key unlocked before stops counting once private sync was turned on again with a new key', async () => {
+  const shared = fakeServer();
+  const phone = device(shared);
+  phone.storage.set('list-sync-key:1', { key: Buffer.alloc(32, 9).toString('base64url'), wrapped: ['old-copy'] });
+  shared.goPrivate('new-copy');
+  await phone.run();
+  assert.equal(phone.mode, 'locked');
+  assert.equal(phone.storage.get('list-sync-key:1'), null);
+});
+
+test('a passkey’s copy of the key opens only with that passkey’s secret', async () => {
+  const passkey = await server.ssrLoadModule('/src/passkey-key.ts') as typeof import('../src/passkey-key.ts');
+  const key = Buffer.alloc(32, 5).toString('base64url');
+  const id = new Uint8Array([1, 2, 3, 4]);
+  const secret = new Uint8Array(32).fill(6);
+  const copy = await passkey.wrapKey(key, id, secret);
+  assert.equal(copy.credential_id, 'AQIDBA');
+  assert.ok(!copy.wrapped.includes(key));
+  assert.equal(await passkey.unwrapKey(copy, secret), key);
+  await assert.rejects(passkey.unwrapKey(copy, new Uint8Array(32).fill(7)));
+  await assert.rejects(passkey.unwrapKey({ ...copy, credential_id: 'AQIDBQ' }, secret));
 });

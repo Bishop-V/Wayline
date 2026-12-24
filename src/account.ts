@@ -17,6 +17,7 @@ import {
   loginAvailable, onSessionChange, ownPreferences, signedInUser, signIn as signInToOsm, signOut as signOutOfOsm, testServer,
 } from './osm-api';
 import { element, externalLink, icon, message } from './ui';
+import type { ListSync } from './list-sync';
 
 type Field = { name: string; label: string; type?: 'text' | 'password'; autocomplete: AutoFill; hint?: string };
 
@@ -34,6 +35,13 @@ let shownAccount: WaylineAccount | null | undefined;
 export function onAccountChange(listener: AccountListener) {
   accountListeners.add(listener);
   listener(shownAccount);
+}
+
+let listSyncSettings: (() => Promise<ListSync>) | undefined;
+
+/** Lets account settings show and change how saved lists sync; the sync code loads only when it's needed. */
+export function setListSyncSettings(load: () => Promise<ListSync>) {
+  listSyncSettings = load;
 }
 
 function button(text: string, click: () => void, className = 'text-button') {
@@ -390,9 +398,25 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
     return section;
   }
 
-  /** Account settings: picture, OpenStreetMap, reviews, password, deleting the account. */
+  /**
+   * Synced lists: by default the server holds the key, and says so. Private sync is off until the person turns it on,
+   * and the screen that turns it on says first what it costs.
+   */
+  function listSyncSection(current: WaylineAccount) {
+    const section = element('section', 'account-section account-list-sync');
+    section.hidden = true;
+    const load = listSyncSettings;
+    if (!load) return section;
+    // Loaded with the sync code, so it costs nothing at startup.
+    void import('./list-sync-settings').then(({ listSyncSettingsSection }) => listSyncSettingsSection(section, {
+      load, setStatus, button, name: accountName(current),
+    }), () => section.remove());
+    return section;
+  }
+
+  /** Account settings: picture, OpenStreetMap, reviews, synced lists, password, deleting the account. */
   function settings(current: WaylineAccount) {
-    const parts: HTMLElement[] = [...pictureSection(current), osmSection(current), reviewSection(current)];
+    const parts: HTMLElement[] = [...pictureSection(current), osmSection(current), reviewSection(current), listSyncSection(current)];
     if (current.username) {
       const password = element('details', 'account-section');
       password.append(element('summary', '', 'Change password'),
