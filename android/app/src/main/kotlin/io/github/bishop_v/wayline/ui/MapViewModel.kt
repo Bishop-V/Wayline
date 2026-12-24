@@ -45,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -250,11 +251,17 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            offlineManager.online.collect { onlineNow ->
+            offlineManager.online.collectLatest { onlineNow ->
                 isOnline = onlineNow
-                if (onlineNow && archiveUrl == null) {
+                // Keep trying until the server answers, so the map doesn't stay blank after one failed request.
+                var wait = 1_000L
+                while (onlineNow && archiveUrl == null) {
                     archiveUrl = runCatching { api.mapArchiveUrl(region.config.archive) }.getOrNull()
                     archiveUrl?.let { offlineManager.lastArchiveUrl = it }
+                    if (archiveUrl == null) {
+                        delay(wait)
+                        wait = minOf(wait * 2, 15_000L)
+                    }
                 }
             }
         }

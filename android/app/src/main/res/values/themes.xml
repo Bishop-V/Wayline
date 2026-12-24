@@ -4,5 +4,5 @@
         <item name="android:windowBackground">@color/wayline_canvas</item>
     </style>
     <color name="wayline_canvas">#EDF0F2</color>
-    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="ic_launcher_background">#20272A</color>
 </resources>
