@@ -26,6 +26,13 @@ export type ArrivalGuidance = {
 };
 
 export const arrivalApproachMetres = 350;
+/** How much farther than that the trip must get before the arrival details are dropped. */
+const arrivalLeaveMetres = 100;
+
+/** Whether to show arrival details this far out. Once shown, a distance that wavers at the edge doesn't reload them. */
+export function nearArrival(remainingMetres: number, showing: boolean) {
+  return remainingMetres <= arrivalApproachMetres + (showing ? arrivalLeaveMetres : 0);
+}
 export const arrivalParkingRadiusMetres = 250;
 export const maxArrivalParking = 5;
 

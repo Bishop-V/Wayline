@@ -70,3 +70,8 @@ test('transit and biking lines draw over the satellite pictures, whichever is tu
   map.show({});
   assert.deepEqual(map.shown(), ['background', 'water', 'roads', 'route', 'names']);
 });
+
+test('transit lines start at a city’s own zoom, not where they would cover its name', async () => {
+  const { overlay } = await server.ssrLoadModule('/src/map-overlay-style.ts') as typeof import('../src/map-overlay-style.ts');
+  for (const { spec } of overlay('transit', 'light')!.layers) assert.equal(spec.minzoom, 10, spec.id);
+});

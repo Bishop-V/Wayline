@@ -261,6 +261,7 @@ async function saveApp(signal?: AbortSignal) {
   const cache = await caches.open(appCache(version));
   const waiting = files.filter((file) => !file.startsWith('maps/'));
   // Six at once, as browsers do for a page.
+  let failure: unknown;
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let file = waiting.pop(); file !== undefined; file = waiting.pop()) {
       const url = new URL(file, site).href;
@@ -275,7 +276,12 @@ async function saveApp(signal?: AbortSignal) {
       }
       await cache.put(url, copy);
     }
-  }));
+  }).map((worker) => worker.catch((error: unknown) => {
+    // One failure ends the save: start no more files, and let those under way finish before giving up the lock.
+    failure ??= error;
+    waiting.length = 0;
+  })));
+  if (failure !== undefined) throw failure;
   await (await caches.open(recordCache)).put(appRecord, Response.json({ version }));
   if (previous !== undefined) await caches.delete(appCache(previous));
 }
