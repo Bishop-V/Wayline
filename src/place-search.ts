@@ -214,6 +214,20 @@ function rankPlaces(input: string, center: Point, places: Place[], limit: number
   return rankMatches(input, center, places).slice(0, limit).map(({ place }) => place);
 }
 
+/** How far from the view a place in the server's own region still counts as near, when the view is outside it. */
+const nearbyReachMetres = 50_000;
+
+/**
+ * The results a search may move the map to. Seen from outside the region this server indexes, its own far-off places
+ * are only there because the server has nothing nearer, so they are listed but the map doesn't go to them.
+ */
+export function placesToFrame(center: Point, places: Place[]) {
+  if (coverageAt(center, 'search')) return places;
+  const distanceTo = proximityTo(center);
+  return places.filter((place) => place.source === 'world' || !coverageAt(place.point, 'search')
+    || metres(distanceTo(place.point)) <= nearbyReachMetres);
+}
+
 const withoutThe = (value: string) => value.replace(/^the /, '');
 const metres = (squared: number) => Math.sqrt(squared) * 111_195;
 

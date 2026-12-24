@@ -70,7 +70,7 @@ import { creditButton } from './credit-button';
 import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
-import { saveLocation, saveView, startView } from './start-view';
+import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
 import {
@@ -1991,7 +1991,8 @@ function clickMap(point: Point, place?: Place, fly = true, keyboard = false) {
   selectPlace(place, fly, undefined, keyboard);
 }
 function biasPoint(): Point {
-  return mapView?.center() ?? [region.center[0], region.center[1]];
+  // Until the map is up, a search goes from where it is about to open, not from the middle of the region.
+  return mapView?.center() ?? savedLocation() ?? savedView()?.center ?? [region.center[0], region.center[1]];
 }
 /** Places anywhere with this name, nearest the map's view first, for what the region's own search can't reach. */
 const placesWorldwide = (query: string, center: Point) => worldSearch(query, center, mapView?.browseViewport().zoom);

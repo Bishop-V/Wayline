@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mapPalette } from '../../src/map-palette';
 import { poiSymbol } from '../../src/poi-symbols';
+import region from '../../config/region.json' with { type: 'json' };
 import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
@@ -91,6 +92,39 @@ test('searching a category puts its places on the map', async ({ page }) => {
   await page.locator('button[data-category="coffee"]').click();
   await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, cafePin), { message: 'the café’s pin' })
     .toBeGreaterThan(20);
+});
+
+test('a search from somewhere else does not carry the map to the server’s own region', async ({ page }) => {
+  await openTown(page, '15/0/0');
+  const [lon, lat] = region.center;
+  // Two branches of one chain, known only in the server's own region, far from what the map shows.
+  await page.route(/\/api\/wayline\/v1\/search(\?|\/suggest)/, (route) => route.fulfill({
+    json: {
+      results: [0, 0.01].map((step, index) => ({ id: `osm:node:${900 + index}`, name: 'Parcel Shop', type: 'place', kind: 'shop', lat: lat + step, lon, areas: [] })),
+      attribution: [],
+    },
+  }));
+  const asked = page.waitForResponse(/\/api\/wayline\/v1\/search\?/);
+  await page.locator('#search-input').fill('Parcel Shop');
+  await page.locator('#search-input').press('Enter');
+  await asked;
+  await expect(page.locator('#explore-status')).toHaveText('No matches near here. These are farther away.');
+  // Give a camera move, if one were coming, time to happen.
+  await page.waitForTimeout(1500);
+  const [, , at] = /map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(page.url())!;
+  expect(Math.abs(Number(at))).toBeLessThan(1);
+});
+
+test('a search typed before the map has loaded looks from where the person last was', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('wayline:last-view', JSON.stringify({ center: [20, 10], zoom: 12 })));
+  // The map's code never arrives, so the search is made without a map.
+  await page.route(/\/map-view[^/]*\.js$/, () => {});
+  await page.route((url) => url.hostname !== '127.0.0.1', (route) => route.abort());
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  const asked = page.waitForRequest(/\/api\/wayline\/v1\/search\/suggest\?/);
+  await page.locator('#search-input').fill('Parcel Shop');
+  const params = new URL((await asked).url()).searchParams;
+  expect([params.get('lat'), params.get('lon')]).toEqual(['10.0', '20.0']);
 });
 
 test('choosing a search result opens the place without zooming', async ({ page }) => {
