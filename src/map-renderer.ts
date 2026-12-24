@@ -339,6 +339,8 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
   let layoutFrame: number | undefined;
   let panTimer: number | undefined;
   let lastLayoutAttempt = -Infinity;
+  // The view the last settled layout was made for, until something other than the view changes what it shows.
+  let settledView: string | undefined;
   let layoutZoom: number | undefined;
   let panCoverage: PlaceBounds | undefined;
   let groupsWithAreaLabels = new Set<string>();
@@ -746,6 +748,13 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     refreshLabelMetrics();
     const resultKeys = new Set(results.map(placeKey));
     const selectedKey = selected && placeKey(selected);
+    // The map lays out again each time it comes to rest, which includes after its own labels answer to the names
+    // drawn last time. Where nothing has moved since then, every pin keeps what it had: checking its name against
+    // those labels again could move it, and moving it would move the labels, without end.
+    const viewKey = [zoom, westEdge, southEdge, eastEdge, northEdge, width, height, labelFont].join(' ');
+    const still = !panning && viewKey === settledView;
+    settledView = panning ? undefined : viewKey;
+    const hold = still || (panning && sameZoom);
     if (!panning) {
       groupsWithAreaLabels = new Set(displayGroups.size
         ? areaLabelIds().map((id) => displayGroups.get(id)).filter((group): group is string => group !== undefined)
@@ -777,7 +786,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const id = placeKey(place);
       const pin = { place, ...project(place.point) };
       if (!inBuffer(pin)) continue;
-      const previous = panning && sameZoom ? markers.get(id) : undefined;
+      const previous = hold ? markers.get(id) : undefined;
       if (previous && previous.selected === (id === selectedKey) && (!previous.dot || severalResults)) {
         // While panning, a result keeps the pin or dot it had, so nothing swaps under the pointer.
         if (previous.dot) foreground.addDot(dotPin(pin));
@@ -801,7 +810,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       if (id === selectedKey || resultKeys.has(id) || !foreground.canPlace(id)) continue;
       const pin = { place, ...project(place.point) };
       if (!inBuffer(pin)) continue;
-      const previous = panning && sameZoom ? markers.get(id) : undefined;
+      const previous = hold ? markers.get(id) : undefined;
       if (previous && !previous.selected && !previous.result) {
         const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
         if ((!bounds || foreground.space.fits(bounds)) && foreground.space.fits(pinBounds(pin.x, pin.y))) {
@@ -831,7 +840,14 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         carried.push({ ...pin, id, label });
       }
     }
-    foreground.placeSettledPins(carried, false, true);
+    if (still) {
+      for (const pin of carried) {
+        const bounds = pin.label.bounds && translatedBounds(pin.label.bounds, pin.x, pin.y);
+        if ((!bounds || foreground.space.fits(bounds)) && (pin.label.side === 'center' || foreground.space.fits(pinBounds(pin.x, pin.y)))) {
+          foreground.keep(pin);
+        }
+      }
+    } else foreground.placeSettledPins(carried, false, true);
     const pendingPins: PlacedPoi[] = [];
     if (placeIndex && zoom >= poiOverlayZoom) {
       const band = Math.floor(zoom * poiLayoutZoomSteps) / poiLayoutZoomSteps;
@@ -846,7 +862,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
             if (!isOrdinaryPin(id) || !foreground.canPlace(id)) continue;
             const pin = { place, ...project(place.point) };
             if (!inBuffer(pin)) continue;
-            const previous = panning && sameZoom ? markers.get(id) : undefined;
+            const previous = hold ? markers.get(id) : undefined;
             if (previous && !previous.selected) {
               const bounds = previous.layout.bounds && translatedBounds(previous.layout.bounds, pin.x, pin.y);
               if ((!bounds || foreground.space.fits(bounds)) &&
@@ -898,11 +914,13 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     schedulePan,
     setIndoorRooms(places?: ReadonlySet<string>) {
       indoorRooms = places;
+      settledView = undefined;
       scheduleLayout();
     },
     setStopNames(visible: boolean) {
       if (stopNames === visible) return;
       stopNames = visible;
+      settledView = undefined;
       // Forget earlier layouts so every stop's name is placed or dropped afresh.
       tileLayouts.clear();
       carriedPins.clear();
@@ -912,16 +930,19 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     setResults(next: Place[], emphasize = false) {
       results = next.filter((place) => !isLocality(place));
       emphasizeResults = emphasize;
+      settledView = undefined;
       scheduleLayout();
     },
     select(place?: Place) {
       selected = place;
+      settledView = undefined;
       scheduleLayout();
     },
     /** Places on lists shown on the map, with the look their pins take. */
     setSaved(next: { place: Place; mark: SavedMark }[]) {
       saved = next.filter(({ place }) => !isLocality(place));
       savedMarks = new Map(saved.map(({ place, mark }) => [placeKey(place), mark]));
+      settledView = undefined;
       carriedPins.clear();
       scheduleLayout();
     },
