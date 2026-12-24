@@ -3,7 +3,7 @@
 //! whole as GeoJSON.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
@@ -59,51 +59,133 @@ fn mib(bytes: u64) -> u64 {
     bytes.div_ceil(1 << 20)
 }
 
-/// Stops when `folder`'s disk can't hold what a sync of these downloads needs: the files still
-/// to download, and two more copies of everything for the join.
-fn check_space(
-    folder: &Path,
-    downloads: &[(String, PathBuf)],
-    joining: bool,
-) -> anyhow::Result<()> {
-    let mut total = 0;
-    let mut missing = 0;
-    for (url, file) in downloads {
-        let have = fs::metadata(file).map(|meta| meta.len()).ok();
-        let size = match content_length(url) {
-            Ok(Some(size)) => size,
-            Ok(None) => have.unwrap_or(0),
-            // A copy on disk may do; without one the download says what's wrong.
-            Err(error) => {
-                tracing::warn!(%error, url, "couldn't ask for the download's size");
-                have.unwrap_or(0)
-            }
-        };
-        total += size;
-        if have != Some(size) {
-            missing += size;
+/// Stops when `folder`'s disk can't hold what a sync of `wanted` needs.
+fn check_space(wanted: &[Wanted], folder: &Path) -> anyhow::Result<()> {
+    let mut sizes = BTreeMap::new();
+    for area in wanted {
+        if sizes.contains_key(&area.path) {
+            continue;
         }
-        tracing::info!(url, mib = mib(size), "extract");
+        let url = format!("{SOURCE}/{}-latest.osm.pbf", area.path);
+        let size = content_length(&url).unwrap_or_else(|error| {
+            // A copy on disk may do; without one the download says what's wrong.
+            tracing::warn!(%error, url, "couldn't ask for the download's size");
+            None
+        });
+        if let Some(size) = size {
+            tracing::info!(url, mib = mib(size), "extract");
+        }
+        sizes.insert(area.path.clone(), size);
     }
-    let needed = missing + if joining { total * 2 } else { 0 };
+    let room = room_needed(wanted, folder, &sizes);
     let free = fs4::available_space(folder)
         .with_context(|| format!("asking how much room {} has", folder.display()))?;
     tracing::info!(
-        download_mib = mib(missing),
-        needed_mib = mib(needed),
+        download_mib = mib(room.download),
+        needed_mib = mib(room.total),
         free_mib = mib(free),
         "the areas' downloads"
     );
     anyhow::ensure!(
-        needed <= free,
+        room.total <= free,
         "not enough room in {}: the areas need at least {} MiB ({} MiB of it to download) and {} MiB \
          is free. Free some space or name fewer areas",
         folder.display(),
-        mib(needed),
-        mib(missing),
+        mib(room.total),
+        mib(room.download),
         mib(free)
     );
     Ok(())
+}
+
+/// The disk space a sync of the areas needs before its stages, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    /// What is still to download.
+    pub download: u64,
+    /// That, and the room for cutting and joining when either has to be done.
+    pub total: u64,
+}
+
+/// What a sync of `wanted` needs in `folder`, given each province's download size where its
+/// server says. A cut or a join takes two more copies of the downloads, and counts only when a
+/// download is new or changed, or what was made before is missing or out of date.
+pub fn room_needed(
+    wanted: &[Wanted],
+    folder: &Path,
+    sizes: &BTreeMap<String, Option<u64>>,
+) -> Room {
+    let (mut all, mut download) = (0, 0);
+    for (path, size) in sizes {
+        let have = fs::metadata(extract_file(folder, path))
+            .map(|meta| meta.len())
+            .ok();
+        let size = size.or(have).unwrap_or(0);
+        all += size;
+        if have != Some(size) {
+            download += size;
+        }
+    }
+    let (whole, cities) = chosen(wanted);
+    let makes_something = !cities.is_empty() || whole.len() > 1;
+    let to_make = makes_something && (download > 0 || !is_made(wanted, folder));
+    Room {
+        download,
+        total: download + if to_make { all * 2 } else { 0 },
+    }
+}
+
+/// Where a city's cut, its boundary and what they were made from are kept.
+struct CityFiles {
+    extract: PathBuf,
+    rings: PathBuf,
+    from: PathBuf,
+    province: PathBuf,
+}
+
+impl CityFiles {
+    fn of(area: &Wanted, folder: &Path) -> Self {
+        let name = slug(&format!("{}-{}", area.path, area.name));
+        Self {
+            extract: folder.join(format!("{name}.osm.pbf")),
+            rings: folder.join(format!("{name}.rings.json")),
+            from: folder.join(format!("{name}.from")),
+            province: extract_file(folder, &area.path),
+        }
+    }
+
+    fn is_current(&self) -> bool {
+        self.extract.is_file()
+            && self.rings.is_file()
+            && made_from(&self.from, std::slice::from_ref(&self.province))
+    }
+}
+
+/// Whether `record` says that what it stands beside was made from `files` as they are now.
+fn made_from(record: &Path, files: &[PathBuf]) -> bool {
+    stamp(files).is_ok_and(|now| fs::read_to_string(record).is_ok_and(|then| then == now))
+}
+
+fn join_is_current(folder: &Path, parts: &[PathBuf]) -> bool {
+    folder.join(JOINED_FILE).is_file()
+        && made_from(&folder.join(format!("{JOINED_FILE}.from")), parts)
+}
+
+/// Whether the cuts and the join made before still hold.
+fn is_made(wanted: &[Wanted], folder: &Path) -> bool {
+    let (whole, cities) = chosen(wanted);
+    let mut parts: Vec<PathBuf> = whole
+        .iter()
+        .map(|path| extract_file(folder, path))
+        .collect();
+    for area in cities {
+        let files = CityFiles::of(area, folder);
+        if !files.is_current() {
+            return false;
+        }
+        parts.push(files.extract);
+    }
+    parts.len() < 2 || join_is_current(folder, &parts)
 }
 
 /// The provinces built whole, and the cities cut out of the others.
@@ -137,20 +219,14 @@ pub fn prepare(wanted: &[Wanted], inputs: &Path) -> anyhow::Result<PathBuf> {
 /// Downloads each province's extract, again only when it changed, and the outline of each one
 /// built whole.
 fn download(wanted: &[Wanted], folder: &Path) -> anyhow::Result<()> {
-    let (whole, cities) = chosen(wanted);
+    let (whole, _) = chosen(wanted);
     let paths: BTreeSet<&str> = wanted.iter().map(|area| area.path.as_str()).collect();
-    let downloads: Vec<(String, PathBuf)> = paths
-        .iter()
-        .map(|path| {
-            let url = format!("{SOURCE}/{path}-latest.osm.pbf");
-            (url, extract_file(folder, path))
-        })
-        .collect();
-    check_space(folder, &downloads, !cities.is_empty() || whole.len() > 1)?;
+    check_space(wanted, folder)?;
 
-    for (path, (url, _)) in paths.iter().zip(&downloads) {
+    for path in paths {
+        let url = format!("{SOURCE}/{path}-latest.osm.pbf");
         let name = |ending| format!("{}{ending}", slug(path));
-        download_cached(url, folder, &name(".osm.pbf"), &name(".json"))?;
+        download_cached(&url, folder, &name(".osm.pbf"), &name(".json"))?;
     }
     for path in whole {
         let url = format!("{SOURCE}/{path}.poly");
@@ -186,27 +262,22 @@ pub fn assemble(wanted: &[Wanted], folder: &Path) -> anyhow::Result<PathBuf> {
     }
     for area in cities {
         let city = area.city.as_deref().unwrap_or_default();
+        let files = CityFiles::of(area, folder);
         let name = slug(&format!("{}-{}", area.path, area.name));
-        let out = folder.join(format!("{name}.osm.pbf"));
-        let rings = folder.join(format!("{name}.rings.json"));
-        let stamped = folder.join(format!("{name}.from"));
         keep.extend([".osm.pbf", ".rings.json", ".from"].map(|end| format!("{name}{end}")));
-        let province = extract_file(folder, &area.path);
-        let stamp = stamp(std::slice::from_ref(&province))?;
-        let current = fs::read_to_string(&stamped).ok() == Some(stamp.clone());
-        if !current || !out.is_file() || !rings.is_file() {
+        if !files.is_current() {
             tracing::info!(city = area.name, "cutting the city out of its province");
-            let found = cut_city(&province, city, &out)
+            let found = cut_city(&files.province, city, &files.extract)
                 .with_context(|| format!("cutting out {}", area.name))?;
-            write_atomically(&rings, |part| {
+            write_atomically(&files.rings, |part| {
                 Ok(fs::write(part, serde_json::to_vec(&found)?)?)
             })?;
-            fs::write(&stamped, stamp)?;
+            fs::write(&files.from, stamp(std::slice::from_ref(&files.province))?)?;
         }
-        parts.push(out);
         outline.extend(serde_json::from_slice::<Vec<Vec<Point>>>(&fs::read(
-            &rings,
+            &files.rings,
         )?)?);
+        parts.push(files.extract);
     }
 
     let extract = match parts.as_slice() {
@@ -216,11 +287,10 @@ pub fn assemble(wanted: &[Wanted], folder: &Path) -> anyhow::Result<PathBuf> {
             let joined = folder.join(JOINED_FILE);
             let stamped = folder.join(format!("{JOINED_FILE}.from"));
             keep.extend([JOINED_FILE.to_owned(), format!("{JOINED_FILE}.from")]);
-            let stamp = stamp(several)?;
-            if !joined.is_file() || fs::read_to_string(&stamped).ok() != Some(stamp.clone()) {
+            if !join_is_current(folder, several) {
                 tracing::info!(parts = several.len(), "joining the areas");
                 join(several, &joined)?;
-                fs::write(&stamped, stamp)?;
+                fs::write(&stamped, stamp(several)?)?;
             }
             joined
         }

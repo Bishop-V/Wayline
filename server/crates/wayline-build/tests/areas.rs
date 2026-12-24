@@ -8,7 +8,7 @@ use std::{
 };
 
 use osmpbf::{Element, ElementReader};
-use wayline_build::areas::{OUTLINE_FILE, Wanted, assemble, outline_rings};
+use wayline_build::areas::{OUTLINE_FILE, Room, Wanted, assemble, outline_rings, room_needed};
 
 /// Whether `osmium` is here. CI installs it; elsewhere the tests that need it pass untried.
 fn osmium() -> bool {
@@ -249,6 +249,74 @@ fn a_city_is_cut_out_of_its_province_and_joins_a_neighbour() {
         error.contains("no municipal boundary called Nowhere"),
         "{error}"
     );
+    fs::remove_dir_all(folder).expect("clean up");
+}
+
+#[test]
+fn room_for_the_join_is_asked_only_when_there_is_one_to_make() {
+    if !osmium() {
+        return;
+    }
+    let folder = tempfolder("room");
+    neighbours(&folder);
+    let both = [
+        wanted("Testville", "north/west", Some("Testville")),
+        wanted("East", "north/east", None),
+    ];
+    let size = |name: &str| fs::metadata(folder.join(name)).expect("size").len();
+    let (west, east) = (size("north-west.osm.pbf"), size("north-east.osm.pbf"));
+    let sizes = BTreeMap::from([
+        ("north/west".to_owned(), Some(west)),
+        ("north/east".to_owned(), Some(east)),
+    ]);
+    let join = 2 * (west + east);
+    let only_join = Room {
+        download: 0,
+        total: join,
+    };
+    let nothing = Room {
+        download: 0,
+        total: 0,
+    };
+
+    // Downloaded, but neither cut nor joined yet.
+    assert_eq!(room_needed(&both, &folder, &sizes), only_join);
+    assemble(&both, &folder).expect("assembled");
+    // As a scheduled sync finds it: nothing new, so no room is asked for.
+    assert_eq!(room_needed(&both, &folder, &sizes), nothing);
+    assert_eq!(
+        room_needed(
+            &both,
+            &folder,
+            &BTreeMap::from([("north/east".to_owned(), None)])
+        ),
+        nothing,
+        "a server that doesn't say its size"
+    );
+
+    let changed = BTreeMap::from([
+        ("north/west".to_owned(), Some(west)),
+        ("north/east".to_owned(), Some(east + 1)),
+    ]);
+    assert_eq!(
+        room_needed(&both, &folder, &changed),
+        Room {
+            download: east + 1,
+            total: east + 1 + join + 2,
+        }
+    );
+
+    for missing in ["joined.osm.pbf", "north-west-testville.osm.pbf"] {
+        let kept = fs::read(folder.join(missing)).expect("read");
+        fs::remove_file(folder.join(missing)).expect("remove");
+        assert_eq!(room_needed(&both, &folder, &sizes), only_join, "{missing}");
+        fs::write(folder.join(missing), kept).expect("put back");
+        assemble(&both, &folder).expect("made again");
+    }
+
+    // A new copy of a province, the same size, makes the cut out of date.
+    neighbours(&folder);
+    assert_eq!(room_needed(&both, &folder, &sizes), only_join);
     fs::remove_dir_all(folder).expect("clean up");
 }
 
