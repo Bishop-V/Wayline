@@ -84,7 +84,7 @@ export function tarGz(files: Record<string, string>) {
   return new Uint8Array(gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)])));
 }
 
-type Files = { map: Uint8Array; assets: Uint8Array };
+type Files = { map: Uint8Array; assets: Uint8Array; places?: Uint8Array };
 
 /** A site whose server offers areas. `asked` lists what was fetched, by path, with the range for a part of a file. */
 export class Site {
@@ -104,13 +104,14 @@ export class Site {
     this.files.set('offline-assets.json', new TextEncoder().encode(JSON.stringify({ version, files: [...Object.keys(files), 'maps/old.pmtiles'], hashes })));
   }
 
-  offer(id: string, name: string, bounds: [number, number, number, number], { map, assets }: Files) {
+  offer(id: string, name: string, bounds: [number, number, number, number], { map, assets, places }: Files) {
     const part = (kind: 'map' | 'map-assets' | 'places', bytes: Uint8Array, extension: string) => {
       const file = sha256(bytes) + '.' + extension;
       this.files.set('api/wayline/v1/packs/files/' + file, bytes);
       return { kind, file, sha256: sha256(bytes), size_bytes: bytes.length };
     };
     const parts = [part('map', map, 'pmtiles'), part('map-assets', assets, 'tar.gz')];
+    if (places) parts.push(part('places', places, 'sqlite.gz'));
     this.packs.set(id, {
       format: 1, id, name, version: sha256(parts.map(({ file }) => file).join()).slice(0, 12), bounds, offers: ['map', 'map-assets'],
       size_bytes: parts.reduce((total, { size_bytes: size }) => total + size, 0), parts,

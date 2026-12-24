@@ -136,6 +136,13 @@ async function readAnswer<T>(url: URL, sendRequest: () => Promise<Response>): Pr
   return body as T;
 }
 
+type SavedAnswers = (question: { path: string; params?: Options['params']; query?: Options['query'] }, signal?: AbortSignal) => Promise<unknown>;
+let savedAnswers: SavedAnswers | undefined;
+/** Where to look for what this site's server would have answered when it can't be reached (src/offline-menu.ts). */
+export function useSavedAnswers(answers: SavedAnswers) {
+  savedAnswers = answers;
+}
+
 /**
  * GETs a JSON path from a Wayline server. `server` is the server's root, such as
  * `https://maps.example.org/`; `path` is a full API path such as `/api/wayline/v1/meta`.
@@ -143,8 +150,15 @@ async function readAnswer<T>(url: URL, sendRequest: () => Promise<Response>): Pr
 export async function getJson<P extends JsonGetPath>(server: string | URL, path: P, options: Options = {}): Promise<GetAnswer<P>> {
   const url = buildUrl(server, path, options);
   const send = options.fetch ?? fetch;
-  return readAnswer<GetAnswer<P>>(url, () =>
+  const ask = () => readAnswer<GetAnswer<P>>(url, () =>
     send(url, { credentials: 'omit', headers: { Accept: 'application/json' }, signal: options.signal, cache: options.cache }));
+  if (!savedAnswers || String(server) !== thisSite().href) return ask();
+  return ask().catch(async (error: unknown) => {
+    if (!(error instanceof ServerUnreachable)) throw error;
+    const saved = await savedAnswers!({ path, params: options.params, query: options.query }, options.signal).catch(() => undefined);
+    if (saved === undefined) throw error;
+    return saved as GetAnswer<P>;
+  });
 }
 
 /**

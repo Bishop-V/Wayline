@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { cafe, openCafe, openTown } from './town';
+import { mapPalette } from '../../src/map-palette';
+import { poiSymbol } from '../../src/poi-symbols';
+import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
@@ -17,6 +19,104 @@ async function onScreen(page: Page, locator: Locator) {
   expect(box.x + box.width, 'right edge on screen').toBeLessThanOrEqual(viewport.width + 1);
   expect(box.y + box.height, 'bottom edge on screen').toBeLessThanOrEqual(viewport.height + 1);
 }
+
+/**
+ * Counts the pixels of one colour that the map canvas draws, with everything else on the page hidden, in the whole
+ * window or in one element's box. `slack` is how far off each channel may be.
+ */
+async function mapPixels(page: Page, colour: string, within?: Locator, slack = 2) {
+  const box = await within?.boundingBox();
+  if (within && !box) return 0;
+  const shot = await page.screenshot({
+    scale: 'css', ...(box ? { clip: box } : {}),
+    style: 'body * { visibility: hidden !important } canvas.maplibregl-canvas { visibility: visible !important }',
+  });
+  return page.evaluate(async ({ png, colour, slack }) => {
+    const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    const wanted = [1, 3, 5].map((start) => parseInt(colour.slice(start, start + 2), 16));
+    let found = 0;
+    for (let at = 0; at < data.length; at += 4) {
+      if (wanted.every((value, part) => Math.abs(data[at + part] - value) <= slack)) found++;
+    }
+    return found;
+  }, { png: shot.toString('base64'), colour, slack });
+}
+
+/** The invisible button over one of the map's pins, there for the keyboard. */
+const pin = (page: Page, name: string) => page.locator(`.map-pin-key[aria-label="${name}"]`);
+
+/** The scale bar's text and length, which change with the zoom. */
+const scale = (page: Page) => page.locator('#map-scale').evaluate((node) =>
+  `${node.textContent} ${Math.round(node.firstElementChild!.getBoundingClientRect().width)}`);
+
+test('main roads between towns show on the zoomed-out map', async ({ page }) => {
+  // The demo basemap is blank, so these can only come from the server's main roads file.
+  for (const zoom of [5, 6, 7]) {
+    await openTown(page, `${zoom}/0.3/0`);
+    // The line is so thin here that its edges blend into the land, hence the wider match.
+    await expect.poll(() => mapPixels(page, mapPalette('light').highway, undefined, 24), { message: `a highway at zoom ${zoom}` })
+      .toBeGreaterThan(150);
+  }
+});
+
+test('place pins show once the page has loaded, without moving the map', async ({ page }) => {
+  await openTown(page);
+  const cafePin = pin(page, 'Harbour Light Cafe');
+  await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, cafePin)).toBeGreaterThan(20);
+});
+
+test('pins reach every corner of a crowded district', async ({ page }) => {
+  // 2,500 shops share one square of the server's place list, which answers with at most 500 at once.
+  await openTown(page, '14.5/0.125/0.125');
+  const view = page.viewportSize()!;
+  // The corners are the furthest from the middle of the square, so they empty first if only one answer is used.
+  await expect.poll(() => page.locator('.map-pin-key').evaluateAll((pins, { width, height }) => {
+    const boxes = pins.map((node) => node.getBoundingClientRect());
+    return ['top left', 'top right', 'bottom left', 'bottom right'].filter((corner) => !boxes.some((box) =>
+      (corner.endsWith('left') ? box.x < 200 : box.right > width - 200) &&
+      (corner.startsWith('top') ? box.y < 200 : box.bottom > height - 200)));
+  }, view), { message: 'corners of the view with no pin' }).toEqual([]);
+  await expect.poll(() => mapPixels(page, poiSymbol('supermarket').color)).toBeGreaterThan(500);
+});
+
+test('searching a category puts its places on the map', async ({ page }) => {
+  // Too far out for a café to have a pin of its own.
+  await openTown(page, `13/${cafe.lat}/${cafe.lon}`);
+  const cafePin = pin(page, 'Harbour Light Cafe');
+  await expect(cafePin).toHaveCount(0);
+  await page.locator('button[data-category="coffee"]').click();
+  await expect.poll(() => mapPixels(page, poiSymbol('cafe').color, cafePin), { message: 'the café’s pin' })
+    .toBeGreaterThan(20);
+});
+
+test('choosing a search result opens the place without zooming', async ({ page }) => {
+  await openTown(page, `15/${cafe.lat}/${cafe.lon}`);
+  const before = await scale(page);
+  const detail = await openCafe(page);
+  await page.evaluate(() => window.__waylineReady?.());
+  await expect(detail).toBeVisible();
+  // A zoom is animated, so give one time to show before reading the scale again.
+  await page.waitForTimeout(1500);
+  expect(await scale(page), 'after a suggestion').toBe(before);
+});
+
+test('choosing a place in the list of results opens it without zooming', async ({ page }) => {
+  await openTown(page, `15/${cafe.lat}/${cafe.lon}`);
+  await page.locator('button[data-category="coffee"]').click();
+  const card = page.locator('#results-panel').getByText('Harbour Light Cafe', { exact: true }).filter({ visible: true }).first();
+  await expect(card).toBeVisible();
+  await page.evaluate(() => window.__waylineReady?.());
+  await page.waitForTimeout(1500);
+  const listed = await scale(page);
+  await card.click();
+  await expect(page.locator('#place-detail').getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await scale(page), 'after a result in the list').toBe(listed);
+});
 
 test('search suggestions open on screen', async ({ page }) => {
   await openTown(page);
@@ -229,21 +329,123 @@ test('the lists in the Saved panel have their icon beside the name, not lower or
 
 test('the account menu opens on screen', async ({ page }) => {
   await openTown(page);
-  const username = 'checker' + Math.random().toString(36).slice(2, 8);
-  const created = await page.request.post('api/account/register', {
-    data: { username, password: 'a long enough password' },
-  });
-  expect(created.ok()).toBe(true);
-  await page.reload();
-  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await signUp(page);
   const button = page.locator('#account-button');
-  await expect(button).toHaveAccessibleName(`Account: ${username}`);
   await button.click();
   const menu = page.locator('#account');
   await onScreen(page, menu);
-  await expect(menu.getByRole('button', { name: 'Manage your account' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Account settings' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+});
+
+test('account settings are a page with sections, and Back leaves them one step at a time', async ({ page }, testInfo) => {
+  await openTown(page);
+  await signUp(page);
+  // The address follows the map a moment after it settles.
+  let map = '';
+  await expect.poll(async () => {
+    const before = page.url();
+    await page.waitForTimeout(500);
+    map = page.url();
+    return map === before && map.includes('#map=');
+  }).toBe(true);
+  const phone = page.viewportSize()!.width <= 600;
+  await page.locator('#account-button').click();
+  const dialog = page.locator('#account');
+  await dialog.getByRole('button', { name: 'Account settings' }).click();
+  await expect(page).toHaveURL(/#account$/);
+  const sections = dialog.getByRole('navigation', { name: 'Account settings' });
+  await expect(sections.getByRole('link')).toHaveText(['Profile', 'Connected accounts', 'Synced lists', 'Sign-in and security']);
+  // A phone shows the list first; a wide screen has room for the first section beside it.
+  const heading = (name: string) => dialog.getByRole('heading', { name, level: 3 });
+  await expect(heading('Profile')).toBeVisible({ visible: !phone });
+  await sections.getByRole('link', { name: 'Connected accounts' }).click();
+  await expect(page).toHaveURL(/#account=connections$/);
+  await expect(heading('Connected accounts')).toBeVisible();
+  await expect(sections).toBeVisible({ visible: !phone });
+  await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await dialog.getByText('Use a key you already have').click();
+  await expect(dialog.getByRole('button', { name: 'Use a Mangrove key file' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('connected-accounts.png') });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#account$/);
+  await expect(sections).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(map);
+
+  // Closed from inside, the settings take their steps out of the history with them.
+  await page.goForward();
+  await expect(sections).toBeVisible();
+  await sections.getByRole('link', { name: 'Sign-in and security' }).click();
+  await expect(heading('Sign-in and security')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(map);
+
+  // Each section opens from its address alone, and the page's own Back button leads out of it.
+  await page.goto('./#account=security');
+  await page.reload();
+  await expect(heading('Sign-in and security')).toBeVisible();
+  if (phone) {
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await expect(sections).toBeVisible();
+  }
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).not.toHaveURL(/account/);
+});
+
+test('a Mangrove account is linked from the account settings, and unlinked at Mangrove', async ({ page, context }, testInfo) => {
+  // Mangrove itself, made up: it takes the claim only once the account page has listed the key.
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const mangrove = { listed: false, linked: false, claims: [] as Record<string, unknown>[] };
+  await openTown(page);
+  await signUp(page);
+  await context.route('https://signer.mangrove.reviews/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Your account</h1>' }));
+  await page.route('https://api.mangrove.reviews/issuer/**', (route) => route.fulfill({ json: { count: 0, did: mangrove.linked ? did : null } }));
+  await page.route('https://api.mangrove.reviews/submit/**', (route) => {
+    const [, payload] = new URL(route.request().url()).pathname.split('/').at(-1)!.split('.');
+    mangrove.claims.push(JSON.parse(Buffer.from(payload, 'base64url').toString()) as Record<string, unknown>);
+    mangrove.linked = mangrove.listed;
+    return mangrove.listed ? route.fulfill({ json: true })
+      : route.fulfill({ status: 400, body: `The DID document of ${did} does not list the signing key zDn` });
+  });
+  await page.goto('./#account=connections');
+  const dialog = page.locator('#account');
+  await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await page.screenshot({ path: testInfo.outputPath('mangrove-not-linked.png') });
+  const [accountPage] = await Promise.all([
+    context.waitForEvent('page'),
+    dialog.getByRole('button', { name: 'Link your Mangrove account' }).click(),
+  ]);
+  await accountPage.waitForURL(/^https:\/\/signer\.mangrove\.reviews\/manage#add_key=did%3Akey%3AzDn\w+$/);
+  await accountPage.close();
+
+  const identity = dialog.getByLabel('Your Mangrove identity');
+  await expect(identity).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('mangrove-linking.png') });
+  await identity.fill(` ${did} `);
+  await dialog.getByRole('button', { name: 'Finish linking' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Press Add the key');
+  await page.screenshot({ path: testInfo.outputPath('mangrove-key-not-added.png') });
+
+  mangrove.listed = true;
+  await dialog.getByRole('button', { name: 'Finish linking' }).click();
+  await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Your reviews on Mangrove' })).toHaveAttribute('href', `https://mangrove.reviews/list?did=${encodeURIComponent(did)}`);
+  await page.screenshot({ path: testInfo.outputPath('mangrove-linked.png') });
+  expect(mangrove.claims).toHaveLength(2);
+  expect(mangrove.claims[1]).toMatchObject({ sub: did, action: 'identity' });
+
+  // Mangrove is asked each time, so an account unlinked there shows as it is.
+  await page.reload();
+  await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  mangrove.linked = false;
+  await page.reload();
+  await expect(dialog.getByText(/^You review as /)).toBeVisible();
 });
 
 test('the copy message shows in full', async ({ page }) => {
@@ -353,6 +555,28 @@ test('on a phone a place opens as a sheet over the map, and its handle drags it 
   await expect.poll(top, { message: 'dragging it down settles it at half height' }).toBeGreaterThan(viewport.height * 0.4);
 });
 
+test('without WebGL a notice takes the map’s place, and search, places and directions still work', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: unknown) {
+      return /webgl/.test(type) ? null : getContext.call(this, type, options);
+    } as typeof getContext;
+  });
+  await openTownWithoutMap(page);
+  const notice = page.getByText('This browser can’t show the map because WebGL is turned off or not supported.');
+  await onScreen(page, notice);
+  await expect(page.locator('.map-navigation')).toBeHidden();
+
+  const detail = await openCafe(page);
+
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ latitude: 0.003, longitude: 0.003 });
+  await detail.getByRole('button', { name: 'Directions' }).click();
+  await page.locator('#route-from').click();
+  await page.locator('#route-location').click();
+  await expect(page.locator('#route-results')).toContainText('Via Harbour Road');
+});
+
 test('an area downloaded from the menu opens the map without a connection', async ({ page, context }, testInfo) => {
   await openTown(page);
   await page.getByRole('button', { name: 'Open menu' }).first().click();
@@ -373,6 +597,9 @@ test('an area downloaded from the menu opens the map without a connection', asyn
   await page.evaluate(() => window.__waylineReady?.());
   await expect(page.locator('#map-status')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('offline.png') });
+  const detail = await openCafe(page);
+  await expect(detail).toContainText('Harbour Light Cafe');
+  await page.screenshot({ path: testInfo.outputPath('offline-place.png') });
   await page.getByRole('button', { name: 'Open menu' }).first().click();
   await page.getByRole('button', { name: 'Offline maps' }).click();
   await expect(dialog.getByRole('status')).toHaveText('You’re offline. The areas above are on this device.');

@@ -331,6 +331,7 @@ fn packs_hold_their_own_area_and_keep_files_that_did_not_change() {
                 [cafe, "12 Main Road"]
             );
             assert!(find(&mut database, other).await.is_empty());
+            assert_eq!(find(&mut database, "cafe").await.len(), 1, "by what it is");
             // The city is found once, as its area and not also as its label.
             assert_eq!(find(&mut database, "name : (ber* OR nai*)").await, [city]);
             assert_eq!(
@@ -358,6 +359,23 @@ fn packs_hold_their_own_area_and_keep_files_that_did_not_change() {
             assert!(store.ping().await);
         }
     });
+
+    // The web app's tests search these same files. WAYLINE_PACK_FIXTURES=<repository>/tests/fixtures
+    // writes them again after a change to what a pack holds.
+    if let Some(to) = std::env::var_os("WAYLINE_PACK_FIXTURES") {
+        for pack in &first.packs {
+            let part = pack
+                .parts
+                .iter()
+                .find(|part| part.kind == PackPartKind::Places)
+                .expect("places");
+            fs::copy(
+                context.work_file("packs/files").join(&part.file),
+                Path::new(&to).join(format!("{}.sqlite.gz", pack.pack.id)),
+            )
+            .expect("a fixture");
+        }
+    }
 
     // Nothing changed, so even a forced run gives the same files.
     assert_eq!(run(true)[4], ("packs", Outcome::Ran));

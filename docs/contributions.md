@@ -66,7 +66,7 @@ These questions are on for the live map (`placeQuestions: true`).
 
 If someone else changed the same feature in the meantime, OpenStreetMap refuses the save and the editor says so, keeping the edits. As with adding places, every save is one person's own reviewed edit, so these are not automated edits.
 
-The kinds of feature and their fields come from iD's tagging schema: 1,661 kinds and 522 fields, built into `src/editor-presets.json` by `node scripts/build-editor-presets.mjs` after updating `@openstreetmap/id-tagging-schema`. They load only when the editor opens (about 120 KB compressed). The editor needs WebGL; on the canvas map the menu item is still there and the editor draws with WebGL on its own.
+The kinds of feature and their fields come from iD's tagging schema: 1,661 kinds and 522 fields, built into `src/editor-presets.json` by `node scripts/build-editor-presets.mjs` after updating `@openstreetmap/id-tagging-schema`. They load only when the editor opens (about 120 KB compressed). The editor draws its own map, so it needs WebGL.
 
 The full editor is on for the live map (`fullEditor: true`). With `?osm=test` it is always on.
 

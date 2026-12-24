@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import type { AxeResults } from 'axe-core';
-import { openCafe, openTown } from './town';
+import { openCafe, openTown, signUp } from './town';
 
 // Runs axe, an automatic accessibility checker, on the main screens in light and dark: missing names, wrong roles,
 // low contrast and the like. It can't judge everything, so a pass here doesn't replace trying a screen reader.
@@ -41,6 +41,18 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
     await expect(page.locator('#account')).toBeVisible();
   },
 };
+
+// Each section of the account settings, with everything in it opened.
+for (const [address, name] of [['profile', 'profile settings'], ['connections', 'connected accounts'], ['sync', 'synced lists'], ['security', 'sign-in settings']]) {
+  screens[name] = async (page) => {
+    await signUp(page);
+    await page.evaluate((section) => { location.hash = `account=${section}`; }, address);
+    await expect(page.locator('.account-settings-section > h3')).toBeVisible();
+    if (address === 'connections') await expect(page.getByRole('button', { name: 'Set up Mangrove' })).toBeVisible();
+    if (address === 'sync') await expect(page.locator('.account-sync').getByText('Your saved lists sync')).toBeVisible();
+    await page.locator('.account-row-action[aria-controls]').evaluateAll((buttons) => buttons.forEach((button) => (button as HTMLElement).click()));
+  };
+}
 
 for (const [name, open] of Object.entries(screens)) {
   test(`the ${name} has no accessibility problems axe can find`, async ({ page }) => {

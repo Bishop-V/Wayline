@@ -115,6 +115,8 @@ fun YouTabContent(
     lists: SavedLists,
     openList: SavedList?,
     recentPlaces: List<RecentSearch>,
+    /** How the lists sync with an account, for the list page's note. */
+    syncMode: ListSyncMode = ListSyncMode.OFF,
     expanded: Boolean,
     onOpenList: (String?) -> Unit,
     onNewList: (String) -> Unit,
@@ -127,7 +129,7 @@ fun YouTabContent(
 ) {
     if (openList != null) {
         BackHandler { onOpenList(null) }
-        ListContent(openList, onBack = { onOpenList(null) }, onSetShown = onSetShown, onDelete = onDeleteList,
+        ListContent(openList, syncMode, onBack = { onOpenList(null) }, onSetShown = onSetShown, onDelete = onDeleteList,
             onRemovePlace = onRemovePlace, onSelectPlace = onSelectPlace)
         return
     }
@@ -204,6 +206,7 @@ fun YouTabContent(
 @Composable
 private fun ListContent(
     list: SavedList,
+    syncMode: ListSyncMode,
     onBack: () -> Unit,
     onSetShown: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
@@ -221,11 +224,27 @@ private fun ListContent(
                 Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             Text(
-                SavedListRules.summary(list) + " · only on this device",
+                SavedListRules.summary(list) + when (syncMode) {
+                    ListSyncMode.SERVER -> " · synced to your account"
+                    ListSyncMode.PRIVATE -> " · not syncing on this phone"
+                    ListSyncMode.OFF -> " · only on this device"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
+            if (syncMode != ListSyncMode.OFF) {
+                Text(
+                    if (syncMode == ListSyncMode.SERVER) {
+                        "Whoever runs this Wayline server could read your synced lists."
+                    } else {
+                        "Private sync is on for your account. This phone can't unlock it yet, so your lists don't sync here."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                )
+            }
             if (list.description.isNotBlank()) {
                 Text(list.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             }

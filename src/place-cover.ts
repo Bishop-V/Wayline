@@ -1,5 +1,6 @@
 // The top of a place page: its cover photo, or a placeholder sign for a business with none, and its description,
-// a first-sentence preview with Read more, taken from OpenStreetMap or else from Wikipedia, Wikivoyage or Wikidata.
+// a first-sentence preview with Read more. place-description.ts says where the text comes from.
+import { ownDescription } from './place-description';
 import { descriptionPreview } from './place-rows';
 import { setPlacePhoto } from './place-photos';
 import { isBusiness } from './places';
@@ -54,7 +55,7 @@ export function createPlaceCover(host: PlaceCoverHost) {
   }
 
   function renderPlaceDescription(preview: HTMLElement, full: HTMLElement, place: Place, overview: PlaceOverview | undefined, readMore: () => void) {
-    let description = place.description?.trim();
+    let description = ownDescription(place);
     let credit: HTMLElement | undefined;
     if (!description) {
       if (!overview) return;

@@ -1,5 +1,4 @@
-// Use MapLibre zoom levels throughout. Leaflet uses 256 px tiles.
-export const leafletZoomOffset = 1;
+// Use MapLibre zoom levels throughout.
 export const mapDetail = {
   rail: 12,
   neighbourhood: 12,
@@ -31,7 +30,7 @@ export const roadLabelSpacing = {
 export type WidthStops = readonly (readonly [zoom: number, width: number])[];
 
 /**
- * Road fill widths in CSS pixels at MapLibre zooms, shared by both renderers. Casings add about a pixel on each side.
+ * Road fill widths in CSS pixels at MapLibre zooms. Casings add about a pixel on each side.
  * Local streets are wide enough to read as lines from the overview, as on Google Maps; main roads and motorways
  * stay a step wider at every zoom so the hierarchy holds. From zoom 17 widths double with each zoom, as the ground
  * does, so a road keeps its true size up close and a divided road's two sides meet in one shape at junctions, as on
@@ -49,7 +48,7 @@ export const roadWidth = {
   service: [[15.5, 2.5], [16, 3.5], [17, 6.5], [18, 13], [20, 52]],
 } satisfies Record<string, WidthStops>;
 
-/** The same exponential (base 1.6) curve MapLibre draws between `stops`, for the 2D renderer. */
+/** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
 export function widthAt(stops: WidthStops, zoom: number) {
   if (zoom <= stops[0][0]) return stops[0][1];
   for (let i = 1; i < stops.length; i++) {
@@ -66,15 +65,6 @@ export const sidewalkKinds = ['sidewalk', 'crossing'];
 export const trailKinds = ['cycleway', 'bridleway', 'path'];
 export const hiddenTrailKinds = [...sidewalkKinds, 'corridor', 'pier'];
 export const mainRoadKinds = ['highway', 'major_road'];
-
-export function localRoadBand(kind: unknown, detail: unknown, name?: unknown) {
-  if (kind === 'other' || (kind === 'minor_road' && detail === 'service')) return roadBands.access;
-  if (kind === 'minor_road') return roadBands.local;
-  if (kind !== 'path' || detail === 'corridor' || detail === 'pier') return;
-  if (sidewalkKinds.includes(String(detail))) return roadBands.sidewalk;
-  if (trailKinds.includes(String(detail)) || (detail !== 'steps' && typeof name === 'string' && name)) return roadBands.trail;
-  return roadBands.walkway;
-}
 
 // Lower numbers get first choice of space for labels.
 export const labelPriority = {

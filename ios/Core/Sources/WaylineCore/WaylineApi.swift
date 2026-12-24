@@ -702,3 +702,106 @@ public func defaultNavigationLanguage() -> String {
     normalizeLanguageTag(Locale.preferredLanguages.first ?? Locale.current.identifier)
 }
 
+/// The server no longer knows this device's sign-in, so the app forgets it.
+public struct SignedOutError: Error, Equatable {}
+
+/// A device's sign-in: the token it sends, and which account it is.
+public struct DeviceSignIn: Codable, Equatable, Sendable {
+    public var token: String
+    public var accountId: Int64
+    public var username: String?
+
+    public init(token: String, accountId: Int64, username: String?) {
+        self.token = token
+        self.accountId = accountId
+        self.username = username
+    }
+}
+
+private struct AccountStateDto: Decodable {
+    struct Account: Decodable { let id: Int64; let username: String? }
+    let account: Account?
+    let device_token: String?
+}
+
+private struct SyncKeyDto: Decodable { let key: String }
+
+private struct SyncChangesRequest: Encodable { let changes: [SyncChange] }
+
+extension WaylineApi {
+    private func account(_ method: String, _ path: String, token: String?, body: Data? = nil, params: [(String, String)] = []) async throws -> (Int, Data) {
+        var request = URLRequest(url: resolve(base, path, params))
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw WaylineError("Can't reach the server. Check your connection.")
+        }
+    }
+
+    private func accountFailure(_ code: Int) -> Error {
+        switch code {
+        case 401: return SignedOutError()
+        case 404: return WaylineError("This server doesn't have accounts.")
+        case 429: return WaylineError("Too many tries. Wait a moment and try again.")
+        default: return WaylineError("The server couldn't do that just now. Try again later.")
+        }
+    }
+
+    /// Signs in with a username and password, for a token this device keeps.
+    public func signIn(username: String, password: String, deviceName: String) async throws -> DeviceSignIn {
+        let body = try JSONEncoder().encode(["username": username, "password": password, "device_name": deviceName])
+        let (code, data) = try await account("POST", "api/wayline/v1/account/sessions", token: nil, body: body)
+        if code == 401 { throw WaylineError("That username and password don't match.") }
+        guard (200..<300).contains(code) else { throw accountFailure(code) }
+        guard let state = try? JSONDecoder().decode(AccountStateDto.self, from: data), let token = state.device_token,
+              let signedIn = state.account else { throw WaylineError("This server can't sign in apps yet.") }
+        return DeviceSignIn(token: token, accountId: signedIn.id, username: signedIn.username)
+    }
+
+    /// Ends this device's sign-in on the server.
+    public func signOut(token: String) async {
+        _ = try? await account("DELETE", "api/wayline/v1/account/sessions/current", token: token)
+    }
+
+    /// The account's sync key, or nil while private sync is on and only the person's own devices hold it.
+    public func syncKey(token: String) async throws -> String? {
+        let (code, data) = try await account("GET", "api/wayline/v1/account/sync-key", token: token)
+        if code == 409 { return nil }
+        guard (200..<300).contains(code) else { throw accountFailure(code) }
+        guard let key = try? JSONDecoder().decode(SyncKeyDto.self, from: data).key else {
+            throw WaylineError("The server couldn't do that just now. Try again later.")
+        }
+        return key
+    }
+
+    /// The server's change log for the signed-in account's synced lists.
+    public func listSyncServer(token: String) -> ListSyncServer { AccountSyncServer(api: self, token: token) }
+
+    fileprivate func changes(token: String, since: Int64, send: [SyncChange]?) async throws -> SyncChanges {
+        let body = try send.map { try JSONEncoder().encode(SyncChangesRequest(changes: $0)) }
+        let (code, data) = try await account(send == nil ? "GET" : "POST", "api/wayline/v1/sync/changes", token: token, body: body, params: [("since", String(since))])
+        guard (200..<300).contains(code) else { throw accountFailure(code) }
+        return try JSONDecoder().decode(SyncChanges.self, from: data)
+    }
+}
+
+private struct AccountSyncServer: ListSyncServer {
+    let api: WaylineApi
+    let token: String
+    func changes(since: Int64) async throws -> SyncChanges { try await api.changes(token: token, since: since, send: nil) }
+    func send(since: Int64, changes: [SyncChange]) async throws -> SyncChanges {
+        try await api.changes(token: token, since: since, send: changes)
+    }
+}

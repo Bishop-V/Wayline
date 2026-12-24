@@ -481,6 +481,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                     lists = vm.savedLists,
                                     openList = vm.openList,
                                     recentPlaces = recentPlaces(vm.recentSearches),
+                                    syncMode = if (vm.deviceSignIn == null) ListSyncMode.OFF else vm.listSyncMode,
                                     expanded = home.detent != SheetDetent.SMALL,
                                     onOpenList = { id ->
                                         vm.openSavedList(id)
@@ -552,6 +553,16 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                         vm.openOfflineAreas(controller?.visibleBounds)
                     },
                     onClose = { vm.closeAccount() },
+                    accountContent = {
+                        AccountSyncSection(
+                            signedIn = vm.deviceSignIn,
+                            mode = vm.listSyncMode,
+                            busy = vm.accountBusy,
+                            error = vm.accountError,
+                            onSignIn = vm::signIn,
+                            onSignOut = vm::signOut,
+                        )
+                    },
                 )
             }
         }

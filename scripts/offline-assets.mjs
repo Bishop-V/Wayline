@@ -33,12 +33,12 @@ await copyFile('LICENSE', join(root, 'LICENSE.txt'));
 const licenses = [
   ['Mapbox Point Geometry', 'node_modules/@mapbox/point-geometry/LICENSE'],
   ['MapLibre GL JS', 'node_modules/maplibre-gl/LICENSE.txt'],
-  ['Leaflet', 'node_modules/leaflet/LICENSE'],
   ['Protomaps for Leaflet', 'node_modules/protomaps-leaflet/LICENSE'],
   ['Lucide', 'node_modules/lucide/LICENSE'],
   ['libphonenumber-js', 'node_modules/libphonenumber-js/LICENSE'],
   ['country-coder', 'node_modules/@rapideditor/country-coder/LICENSE.md'],
   ['PMTiles', 'licenses/pmtiles.txt'],
+  ['SQLite Wasm', 'node_modules/@sqlite.org/sqlite-wasm/LICENSE.md'],
   ['Protomaps Basemaps', 'licenses/protomaps-basemaps.md'],
 ];
 const notices = await Promise.all(licenses.map(async ([name, file]) => name + '\n\n' + (await readFile(file, 'utf8')).trim()));

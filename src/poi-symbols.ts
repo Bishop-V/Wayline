@@ -473,7 +473,7 @@ function pinShadowParts() {
   return [defs, shadow] as const;
 }
 
-/** The selected place's red pin: a slimmer head on a longer point with a dark red dot, shown by `.selected-map-pin`. */
+/** The selected place's red pin: a slimmer head on a longer point with a dark red dot, played over the map as a place is picked. */
 function selectedPinMarker() {
   const selected = document.createElementNS(svgNamespace, 'g');
   selected.setAttribute('class', 'selected-pin-marker');
@@ -485,7 +485,7 @@ function selectedPinMarker() {
   return selected;
 }
 
-/** The red pin alone in the pins' 30 by 36 frame, for the grow and shrink played over the WebGL map. */
+/** The red pin alone in the pins' 30 by 36 frame, for the grow and shrink played over the map. */
 export function selectedPinSymbol(shadow: boolean) {
   const frame = document.createElementNS(svgNamespace, 'svg');
   frame.setAttribute('viewBox', '0 0 30 36');
@@ -495,7 +495,7 @@ export function selectedPinSymbol(shadow: boolean) {
   return frame;
 }
 
-export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
+function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph = poiIcon(place)) {
   const frame = document.createElementNS(svgNamespace, 'svg');
   frame.setAttribute('viewBox', '0 0 30 36');
   frame.setAttribute('aria-hidden', 'true');
@@ -507,33 +507,11 @@ export function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>,
   glyph.setAttribute('y', '6.5');
   glyph.setAttribute('width', '16');
   glyph.setAttribute('height', '16');
-  frame.append(defs, shadow, outline, glyph, selectedPinMarker());
-  if (place.kind === 'parking') {
-    const badge = document.createElementNS(svgNamespace, 'circle');
-    badge.setAttribute('class', 'parking-pin-badge');
-    badge.setAttribute('cx', '15');
-    badge.setAttribute('cy', '14.5');
-    badge.setAttribute('r', '10');
-    frame.insertBefore(badge, glyph);
-  }
-  if (place.kind === 'bus_stop') {
-    const badge = document.createElementNS(svgNamespace, 'rect');
-    badge.setAttribute('class', 'bus-stop-badge');
-    badge.setAttribute('x', '4.5');
-    badge.setAttribute('y', '4');
-    badge.setAttribute('width', '21');
-    badge.setAttribute('height', '21');
-    badge.setAttribute('rx', '5');
-    frame.insertBefore(badge, glyph);
-  }
+  frame.append(defs, shadow, outline, glyph);
   return frame;
 }
 
-/**
- * The markup for a tile pin's image. An image has no page styles, so anything the stylesheet hides or colours on
- * page-element pins has to be removed or coloured here: the selected marker in particular would otherwise draw as a
- * black pin over the coloured one.
- */
+/** The markup for a tile pin's image. An image has no page styles, so the pin is coloured here. */
 export function tilePoiSvg(kind: string, pixelRatio = 2) {
   const { glyph, color } = poiSymbol(kind);
   const icon = createElement(glyph, { color: '#fff', stroke: '#fff', 'stroke-width': 2.25 });
@@ -544,8 +522,6 @@ export function tilePoiSvg(kind: string, pixelRatio = 2) {
   outline.setAttribute('stroke-width', '2');
   outline.setAttribute('stroke-linejoin', 'round');
   // Tile pins use the same silhouette for each category, anchored at the mapped point.
-  pin.querySelector('.bus-stop-badge, .parking-pin-badge')?.remove();
-  pin.querySelector('.selected-pin-marker')?.remove();
   // The image is rastered at the map's pixel density, so the map draws it pixel for pixel.
   pin.setAttribute('width', String(Math.round(22 * pixelRatio)));
   pin.setAttribute('height', String(Math.round(26 * pixelRatio)));

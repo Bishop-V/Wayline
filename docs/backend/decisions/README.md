@@ -20,3 +20,4 @@ To change a decision, add a new record that replaces the old one and say so in b
 | [0012: Wayline as a federated system](0012-federation.md) | 16 December 2026 |
 | [0013: Generators for modules and endpoints](0013-module-generators.md) | 16 December 2026 |
 | [0014: SQLite by default, PostgreSQL as an option for bigger servers](0014-sqlite-default-postgresql-option.md) | 18 December 2026, replaces 0006 |
+| [0015: The browser reads a pack's places with SQLite](0015-packs-in-the-browser.md) | 23 December 2026 |

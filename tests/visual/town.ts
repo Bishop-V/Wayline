@@ -9,7 +9,7 @@ const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'));
 export const cafe = { lat: 0.0006, lon: 0.001 };
 
 /** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
-export async function openTown(page: Page) {
+export async function openTown(page: Page, view = `17/${cafe.lat}/${cafe.lon}`) {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
     json: {
@@ -26,7 +26,7 @@ export async function openTown(page: Page) {
   }));
   await page.route(/^https:\/\/(upload|thumb)\.wikimedia\.org\//, (route) => route.fulfill({ body: photo, contentType: 'image/png' }));
   await page.route((url) => url.hostname !== '127.0.0.1' && !/wikimedia\.org$/.test(url.hostname), (route) => route.abort());
-  await page.goto(`./#map=17/${cafe.lat}/${cafe.lon}`);
+  await page.goto(`./#map=${view}`);
   await page.waitForFunction(() => typeof window.__waylineReady === 'function');
   await page.evaluate(() => window.__waylineReady?.());
 }
@@ -39,4 +39,26 @@ export async function openCafe(page: Page) {
   const detail = page.locator('#place-detail');
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
   return detail;
+}
+
+/** Makes a Wayline account on the demo server and signs the page in to it. */
+export async function signUp(page: Page) {
+  const username = 'checker' + crypto.randomUUID().slice(0, 8);
+  const created = await page.request.post('api/account/register', {
+    data: { username, password: 'a long enough password' },
+  });
+  expect(created.ok()).toBe(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+  await expect(page.locator('#account-button')).toHaveAccessibleName(`Account: ${username}`);
+  return username;
+}
+
+/** Opens the town in a browser where the map can't start, so there is no map to wait for. */
+export async function openTownWithoutMap(page: Page) {
+  // The map replaces this stand-in when it starts, so openTown's wait ends at once only without one.
+  await page.addInitScript(() => { window.__waylineReady = async () => {}; });
+  await openTown(page);
+  await expect(page.locator('#map[data-renderer="none"]')).toBeAttached();
 }

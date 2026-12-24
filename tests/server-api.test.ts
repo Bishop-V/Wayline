@@ -10,6 +10,8 @@ import {
   serverMeta,
   serverNavigationRoutes,
   serverSearchSuggest,
+  thisSite,
+  useSavedAnswers,
 } from '../src/server-api.ts';
 
 const document = {
@@ -142,4 +144,18 @@ test('turns outside-coverage and no-route POST errors into ServerProblem', async
       },
     );
   }
+});
+
+test('what is saved on the device answers only when this site can’t be reached', async () => {
+  const unreachable: typeof fetch = async () => { throw new TypeError('Failed to fetch'); };
+  const asked: unknown[] = [];
+  useSavedAnswers(async (question) => { asked.push(question); return question.query?.q === 'cafe' ? { results: ['saved'] } : undefined; });
+  const found = await serverSearchSuggest(thisSite(), { q: 'cafe' }, { fetch: unreachable });
+  assert.deepEqual(found, { results: ['saved'] });
+  assert.deepEqual(asked, [{ path: '/api/wayline/v1/search/suggest', params: undefined, query: { q: 'cafe' } }]);
+  await assert.rejects(serverSearchSuggest(thisSite(), { q: 'park' }, { fetch: unreachable }), ServerUnreachable, 'nothing saved, so the failure stands');
+  await assert.rejects(serverSearchSuggest('https://other.example/', { q: 'cafe' }, { fetch: unreachable }), ServerUnreachable, 'another server is another matter');
+  const refused = answering(404, { type: 'x', title: 'Not found', status: 404 });
+  await assert.rejects(serverSearchSuggest(thisSite(), { q: 'cafe' }, { fetch: refused }), ServerProblem, 'an answer is an answer');
+  assert.equal(asked.length, 2);
 });

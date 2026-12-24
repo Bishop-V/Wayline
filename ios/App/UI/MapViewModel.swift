@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 import WaylineCore
 
@@ -132,6 +133,108 @@ final class MapViewModel {
     private func changeLists(_ next: SavedLists) {
         savedLists = next
         savedListStore.save(next)
+        listsEdited()
+    }
+
+    // Signing in is optional. While signed in, saved lists sync with the account's other devices.
+    @ObservationIgnored private let accountStore = DeviceAccountStore()
+    private(set) var deviceSignIn: DeviceSignIn?
+    private(set) var listSyncMode = ListSyncMode.off
+    private(set) var accountBusy = false
+    private(set) var accountError: String?
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
+    @ObservationIgnored private var syncAgain = false
+    @ObservationIgnored private var editTask: Task<Void, Never>?
+
+    func signIn(username: String, password: String) {
+        guard !accountBusy else { return }
+        accountBusy = true
+        accountError = nil
+        Task { @MainActor in
+            defer { accountBusy = false }
+            do {
+                let signIn = try await services.api.signIn(username: username, password: password, deviceName: "Wayline on " + UIDevice.current.model)
+                accountStore.saveSignIn(signIn)
+                deviceSignIn = signIn
+                syncLists()
+            } catch {
+                accountError = (error as? WaylineError)?.message ?? "Couldn't sign in. Try again."
+            }
+        }
+    }
+
+    /// Signs this phone out. Its lists stay on it.
+    func signOut() {
+        guard let signIn = deviceSignIn else { return }
+        syncTask?.cancel()
+        accountStore.forget(accountId: signIn.accountId)
+        deviceSignIn = nil
+        listSyncMode = .off
+        accountError = nil
+        let api = services.api
+        Task { await api.signOut(token: signIn.token) }
+    }
+
+    private func listsEdited() {
+        guard deviceSignIn != nil else { return }
+        editTask?.cancel()
+        editTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { syncLists() }
+        }
+    }
+
+    /// Syncs the lists with the account, when signed in; a sync asked for during one runs after it.
+    func syncLists() {
+        guard let signIn = deviceSignIn else { return }
+        if syncTask != nil {
+            syncAgain = true
+            return
+        }
+        let api = services.api
+        syncTask = Task { @MainActor in
+            defer {
+                syncTask = nil
+                if syncAgain {
+                    syncAgain = false
+                    syncLists()
+                }
+            }
+            do {
+                guard let key = try await api.syncKey(token: signIn.token) else {
+                    accountStore.saveSyncKey(nil)
+                    listSyncMode = .private
+                    return
+                }
+                if accountStore.syncKey() != key { accountStore.saveSyncKey(key) }
+                guard let crypto = ListSyncCrypto(key: key) else { return }
+                let before = savedLists
+                let result = try await ListSync.sync(
+                    server: api.listSyncServer(token: signIn.token), crypto: crypto,
+                    saved: accountStore.syncState(accountId: signIn.accountId), current: before
+                )
+                if savedLists != before {
+                    // Edited while this sync ran: keep the edit, and sync again from where the last sync got to.
+                    syncAgain = true
+                    return
+                }
+                if result.changed {
+                    savedLists = result.lists
+                    savedListStore.save(result.lists)
+                }
+                accountStore.saveSyncState(accountId: signIn.accountId, result.state)
+                listSyncMode = .server
+                if result.again { syncAgain = true }
+            } catch is SignedOutError {
+                // The server no longer knows this sign-in, such as after a password change elsewhere.
+                accountStore.forget(accountId: signIn.accountId)
+                deviceSignIn = nil
+                listSyncMode = .off
+                accountError = "You were signed out on the server. Sign in again to sync your lists."
+            } catch {
+                // Offline or the server is busy: the lists stay as they are, and the next sync tries again.
+            }
+        }
     }
 
     func openSavePicker() { savePickerOpen = selected != nil }
@@ -216,6 +319,8 @@ final class MapViewModel {
         cameraCenter = { center }
         recentSearches = recentSearchStore.load()
         savedLists = savedListStore.load()
+        deviceSignIn = accountStore.signIn()
+        syncLists()
         offlineAreas = services.offlineManager.listAreas()
         allowMobileData = services.offlineManager.allowMobileData
         mapLayers = services.layerCatalog.read(UserDefaults.standard.string(forKey: Self.layersKey))
@@ -569,6 +674,7 @@ final class MapViewModel {
 
     func selectTab(_ tab: HomeTab) {
         homeState = homeState.selectTab(tab)
+        if tab == .you { syncLists() }
     }
 
     func setSheetDetent(_ detent: SheetDetent) {

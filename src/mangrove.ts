@@ -100,19 +100,26 @@ export function reviewDeletion(signature: string) {
   return { sub: `urn:maresi:${signature}`, action: 'delete', iat: now() };
 }
 
-/** Sends a signed review to Mangrove and answers its signature, which identifies it there. */
-export async function submitReview(jwt: string, options: { fetch?: typeof fetch } = {}) {
+/** Sends something signed to Mangrove. Answers whether it was taken, and if not, what Mangrove said, if it's short. */
+export async function sendToMangrove(jwt: string, options: { fetch?: typeof fetch } = {}) {
   let response: Response;
   try {
     response = await (options.fetch ?? fetch)(`${mangroveApi}/submit/${jwt}`, { method: 'PUT' });
   } catch {
     throw new Error('Mangrove couldn’t be reached. Check your connection and try again.');
   }
-  const answer = await response.json().catch(() => undefined) as unknown;
-  if (!response.ok || answer !== true) {
-    const said = typeof answer === 'string' && answer.length < 200 ? ` Mangrove said: ${answer}` : '';
-    throw new Error(`Mangrove didn’t take the review.${said}`);
-  }
+  // Taken, it answers `true`; a refusal is plain text.
+  const text = await response.text().catch(() => '');
+  let answer: unknown = text;
+  try { answer = JSON.parse(text); } catch { /* Plain text it is. */ }
+  const taken = response.ok && answer === true;
+  return { taken, said: !taken && typeof answer === 'string' && answer.length < 400 ? answer : '' };
+}
+
+/** Sends a signed review to Mangrove and answers its signature, which identifies it there. */
+export async function submitReview(jwt: string, options: { fetch?: typeof fetch } = {}) {
+  const { taken, said } = await sendToMangrove(jwt, options);
+  if (!taken) throw new Error(`Mangrove didn’t take the review.${said ? ` Mangrove said: ${said}` : ''}`);
   return jwt.slice(jwt.lastIndexOf('.') + 1);
 }
 

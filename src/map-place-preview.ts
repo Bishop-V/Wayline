@@ -30,7 +30,6 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
   function hide() {
     window.clearTimeout(showTimer);
     window.clearTimeout(dismissTimer);
-    if (current instanceof HTMLElement) current.classList.remove('preview-map-pin');
     current = undefined;
     localityUnderPointer = undefined;
     preview.hidden = true;
@@ -173,7 +172,6 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
         hide();
         return;
       }
-      if (trigger?.matches('.poi-map-pin')) trigger.classList.add('preview-map-pin');
       preview.hidden = false;
       position(anchor, ready);
     }, 160);

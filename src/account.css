@@ -11,11 +11,6 @@
 .account-or { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); font-size: 0.8125rem; }
 .account-or::before, .account-or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 .account-note { color: var(--muted); font-size: 0.8125rem; }
-.account-section { padding-top: 0.85rem; border-top: 1px solid var(--border); }
-.account-section h3 { margin: 0; font-size: 0.9375rem; }
-.account-section p { margin-top: 0.4rem; }
-.account-section > .account-form, .account-section > .primary-button { margin-top: 0.75rem; }
-.account-section summary { cursor: pointer; font-weight: 600; font-size: 0.9375rem; }
 .account-status:empty { display: none; }
 .account-status { font-size: 0.875rem; }
 
@@ -89,13 +84,6 @@
 .account-picture > img { width: 100%; height: 100%; object-fit: cover; }
 .account-picture-large > .account-picture, .account-picture-large.account-picture { width: 3rem; height: 3rem; font-size: 1.375rem; }
 
-/* The linked OpenStreetMap account. */
-.account-osm-profile { display: inline-flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; color: var(--ink); font-weight: 600; text-decoration: none; }
-.account-osm-profile:hover .account-osm-name, .account-osm-profile:focus-visible .account-osm-name { text-decoration: underline; }
-.account-osm-name { color: var(--detail-icon); }
-.account-osm-logo { flex: none; width: 2rem; height: 2rem; }
-
-
 /* Opened with show() rather than showModal() (see account.ts), so it places itself and draws its own backdrop. */
 #account[open] {
   position: fixed;
@@ -118,7 +106,28 @@
 .account-back { margin-inline-end: -0.25rem; }
 .account-back:not([hidden]) + h2 { margin-inline-end: auto; }
 
-/* The menu: picture, name, Manage your account, Sign out. */
+/* The settings fill the window as a page of their own. Their content is styled in account-settings.css. */
+#account[open][data-view="settings"] {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+#account[data-view="settings"] > * { max-width: 54rem; margin-inline: auto; }
+#account[data-view="settings"] form[method="dialog"] { display: none; }
+#account[data-view="settings"] .account-body { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 3rem; margin-top: 1.5rem; }
+#account[data-view="settings"] .account-body > * { margin-top: 0; }
+/* What a change said stays in view, however long the page is. */
+#account[data-view="settings"] .account-status { position: sticky; bottom: 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+@media (max-width: 600px) {
+  #account[data-view="settings"] .account-body { grid-template-columns: minmax(0, 1fr); margin-top: 0.75rem; }
+}
+
+/* The menu: picture, name, Account settings, Sign out. */
 .account-card { display: flex; align-items: center; gap: 0.85rem; }
 .account-card-picture { position: relative; flex: none; }
 .account-picture-edit {
@@ -160,10 +169,4 @@
 .account-menu-row { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 42px; padding: 0.55rem 0.65rem; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
 .account-body > .account-privacy { display: flex; margin-inline: auto; color: var(--muted); font-weight: 400; font-size: 0.8125rem; }
 
-/* Settings: the picture and what can be done with it. */
-.account-picture-row { display: flex; align-items: center; gap: 0.85rem; margin-top: 0.6rem; }
-.account-picture-actions, .account-review-actions { display: grid; justify-items: start; gap: 0.1rem; min-width: 0; }
-.account-picture-settings[inert] { opacity: 0.7; }
 .account-card .account-picture-large.account-picture { width: 4rem; height: 4rem; font-size: 1.75rem; }
-.account-list-sync-risks { margin: 0.5rem 0 0; padding-left: 1.25rem; }
-.account-list-sync-risks li + li { margin-top: 0.35rem; }
