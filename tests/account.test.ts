@@ -39,6 +39,7 @@ async function answer(path: string, method: string, body: string): Promise<Respo
     fake.signedIn = account(values.username);
     return json({ account: fake.signedIn });
   }
+  if (path === 'review-key') return json({ current: null, old: [] });
   if (path === 'sign-out') {
     fake.signedIn = null;
     return json({ account: null });
@@ -49,7 +50,7 @@ async function answer(path: string, method: string, body: string): Promise<Respo
 before(async () => {
   win = new Window({ url: 'https://wayline.test/wayline/' });
   const globals = globalThis as Record<string, unknown>;
-  for (const key of ['window', 'document', 'location', 'localStorage', 'sessionStorage', 'BroadcastChannel', 'HTMLElement',
+  for (const key of ['window', 'document', 'location', 'history', 'localStorage', 'sessionStorage', 'BroadcastChannel', 'HTMLElement',
     'Element', 'Node', 'Event', 'SVGElement', 'FormData', 'Image', 'getComputedStyle', 'requestAnimationFrame']) {
     globals[key] = (win as unknown as Record<string, unknown>)[key];
   }
@@ -86,6 +87,7 @@ beforeEach(() => {
   fake.online = true;
   fake.signedIn = null;
   fake.sent = [];
+  win.history.replaceState(null, '', '/wayline/');
   win.localStorage.clear();
   win.sessionStorage.clear();
 });
@@ -99,10 +101,10 @@ function mount() {
     <h2 id="account-title">Account</h2></div><div class="account-body"></div><p class="account-status" role="status"></p></dialog>`;
   const dialog = doc.getElementById('account') as unknown as HTMLDialogElement;
   const topButton = doc.getElementById('account-button') as unknown as HTMLButtonElement;
-  const open = panel.setupAccount(dialog, topButton);
+  const { toggle: open, followAddress } = panel.setupAccount(dialog, topButton);
   const body = dialog.querySelector('.account-body')!;
   const status = dialog.querySelector('.account-status')!;
-  return { dialog, topButton, open, body, status };
+  return { dialog, topButton, open, followAddress, body, status };
 }
 
 function fill(form: Element, values: Record<string, string>) {
@@ -231,4 +233,83 @@ test('panel: signing out closes the menu and shows Sign in again', async () => {
   assert.equal(dialog.open, false);
   assert.equal(topButton.getAttribute('aria-label'), 'Sign in');
   assert.ok(fake.sent.some((sent) => sent.path === '/api/account/sign-out' && sent.method === 'POST'));
+});
+
+const named = (root: Element, name: string) => [...root.querySelectorAll<HTMLElement>('button, a')]
+  .find((node) => (node.getAttribute('aria-label') ?? node.textContent ?? '').trim() === name)!;
+const shown = (body: Element) => body.querySelector('.account-settings-section > h3')?.textContent;
+
+test('settings: each section has its own address, and opens from it', async () => {
+  fake.signedIn = account('ash');
+  const { open, body, dialog } = mount();
+  await settle();
+  open();
+  await settle();
+  named(body, 'Account settings').click();
+  // The page's code loads the first time.
+  for (let tries = 0; tries < 100 && !shown(body); tries++) await settle();
+  assert.equal(win.location.hash, '#account');
+  assert.equal(dialog.dataset.view, 'settings');
+  named(body, 'Connected accounts').click();
+  assert.equal(win.location.hash, '#account=connections');
+  assert.equal(shown(body), 'Connected accounts');
+  await settle();
+  assert.deepEqual([...body.querySelectorAll('.account-row h4')].map((node) => node.textContent), ['OpenStreetMap', 'Mangrove']);
+
+  win.history.replaceState(null, '', '/wayline/#account=security');
+  const linked = mount();
+  await settle();
+  assert.equal(linked.dialog.open, true);
+  assert.equal(shown(linked.body), 'Sign-in and security');
+});
+
+test('settings: leaving the address closes them, and closing them leaves the address', async () => {
+  fake.signedIn = account('ash');
+  win.history.replaceState(null, '', '/wayline/#account=profile');
+  const { body, dialog, followAddress } = mount();
+  await settle();
+  assert.equal(shown(body), 'Profile');
+  win.history.replaceState(null, '', '/wayline/#map=3/1/2');
+  followAddress();
+  assert.equal(dialog.open, false);
+  assert.equal(win.location.hash, '#map=3/1/2');
+  win.history.replaceState(null, '', '/wayline/#account=profile');
+  followAddress();
+  assert.equal(dialog.open, true);
+  dialog.close();
+  await settle();
+  assert.equal(win.location.hash, '');
+});
+
+test('settings: a server without accounts clears their address', async () => {
+  fake.accounts = false;
+  win.history.replaceState(null, '', '/wayline/#account=connections');
+  const { dialog } = mount();
+  await settle();
+  assert.equal(dialog.open, false);
+  assert.equal(win.location.hash, '');
+});
+
+test('settings: signed out, their address asks to sign in and then opens them', async () => {
+  win.history.replaceState(null, '', '/wayline/#account=security');
+  const { body } = mount();
+  await settle();
+  fill(body.querySelector('form.account-form')!, { username: 'ash', current: password });
+  await settle();
+  assert.equal(shown(body), 'Sign-in and security');
+});
+
+test('settings: a row’s button opens its details and says so', async () => {
+  fake.signedIn = account('ash');
+  win.history.replaceState(null, '', '/wayline/#account=security');
+  const { body } = mount();
+  await settle();
+  const change = named(body, 'Change Password');
+  const details = win.document.getElementById(change.getAttribute('aria-controls')!)!;
+  assert.equal(change.getAttribute('aria-expanded'), 'false');
+  assert.equal(details.hidden, true);
+  change.click();
+  assert.equal(change.getAttribute('aria-expanded'), 'true');
+  assert.equal(details.hidden, false);
+  assert.ok(details.querySelector('input[autocomplete="new-password"]'));
 });
