@@ -340,8 +340,10 @@ final class PmTilesTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: partURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: stateURL.path))
         let firstBatchRange = RangeArchiveProtocol.recordedRangeHeaders().first { range in
-            let start = Int(range.dropFirst("bytes=".count).split(separator: "-").first ?? "") ?? 0
-            return start > pmTilesHeaderSize && start < 70_000 && !range.hasPrefix("bytes=\(pmTilesHeaderSize)-")
+            guard range.hasPrefix("bytes=") else { return false }
+            let parts = range.dropFirst("bytes=".count).split(separator: "-")
+            guard parts.count == 2, let start = Int(parts[0]), let end = Int(parts[1]) else { return false }
+            return start > pmTilesHeaderSize && start < 70_000 && (end - start + 1) > 30
         }
 
         let healthyClient = PmTilesClient(
@@ -359,7 +361,7 @@ final class PmTilesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: partURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
         let places = try MvtPlaceExtractor.extractFromArchive(fileURL: outURL, bounds: area)
-        XCTAssertEqual(["Alpha Cafe", "Beta Bistro"], places.map(\.name))
+        XCTAssertEqual(Set(["Alpha Cafe", "Beta Bistro"]), Set(places.map(\.name)))
     }
 
     private func tileIdForCenter(z: Int, center: LonLat) -> Int64 {

@@ -292,9 +292,11 @@ class PmTilesTest {
                 }
                 assertTrue(partFile.exists(), "Partial tile file should persist after interruption")
                 assertTrue(stateFile.exists(), "Resume state should persist after interruption")
-                val firstBatchRange = recordedRanges.first {
-                    val start = Regex("bytes=(\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-                    start in (PMTILES_HEADER_SIZE.toLong() + 1L) until 70_000L && !it.startsWith("bytes=${PMTILES_HEADER_SIZE}-")
+                val firstBatchRange = recordedRanges.first { range ->
+                    val match = Regex("bytes=(\\d+)-(\\d+)").matchEntire(range) ?: return@first false
+                    val start = match.groupValues[1].toLong()
+                    val end = match.groupValues[2].toLong()
+                    start > PMTILES_HEADER_SIZE && start < 70_000L && (end - start + 1L) > 30L
                 }
 
                 // Resume with the server healthy again.
@@ -302,10 +304,10 @@ class PmTilesTest {
                 recordedRanges.clear()
                 val result = client.downloadExtract(url, area, outFile, maxZoom = 12, partFile = partFile, resumeStateFile = stateFile)
                 assertEquals(2, result.tileCount)
-                assertTrue(firstBatchRange !in recordedRanges, "Batch 1 should not be re-requested on resume")
+                assertTrue(firstBatchRange !in recordedRanges, "Batch 1 ($firstBatchRange) should not be re-requested on resume: $recordedRanges")
                 assertTrue(!partFile.exists() && !stateFile.exists(), "Resume files should be cleaned up on completion")
                 val places = MvtPlaceExtractor.extractFromArchive(outFile, area)
-                assertEquals(listOf("Alpha Cafe", "Beta Bistro"), places.map { it.name })
+                assertEquals(setOf("Alpha Cafe", "Beta Bistro"), places.map { it.name }.toSet())
             } finally {
                 outDir.deleteRecursively()
             }

@@ -158,7 +158,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var isOnline by mutableStateOf(offlineManager.isOnline())
         private set
+    var serverReachable by mutableStateOf(true)
+        private set
     var activeOfflineAreaId by mutableStateOf<String?>(null)
+        private set
+    var selectingOfflineArea by mutableStateOf(false)
+        private set
+    var selectionBox by mutableStateOf(OfflineSelectionBox())
+        private set
+    var pendingResumeName by mutableStateOf(offlineManager.pendingResumeName())
         private set
     private var offlineTargetBounds: Bounds? = null
 
