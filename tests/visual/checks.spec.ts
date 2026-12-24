@@ -242,8 +242,14 @@ test('the account menu opens on screen', async ({ page }) => {
 test('account settings are a page with sections, and Back leaves them one step at a time', async ({ page }, testInfo) => {
   await openTown(page);
   await signUp(page);
-  await expect(page).toHaveURL(/#map=/);
-  const map = page.url();
+  // The address follows the map a moment after it settles.
+  let map = '';
+  await expect.poll(async () => {
+    const before = page.url();
+    await page.waitForTimeout(500);
+    map = page.url();
+    return map === before && map.includes('#map=');
+  }).toBe(true);
   const phone = page.viewportSize()!.width <= 600;
   await page.locator('#account-button').click();
   const dialog = page.locator('#account');
