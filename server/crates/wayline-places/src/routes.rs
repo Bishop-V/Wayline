@@ -422,7 +422,8 @@ pub(crate) async fn photos(
     let links = crate::photos::Links::of(
         place.wikidata.as_deref(),
         place.tags.get("wikimedia_commons").map(String::as_str),
-    );
+    )
+    .for_kind(&place.kind);
     let photos = places.photos.of(&place.id, &links).await?;
     Ok(cached(
         PHOTOS_MAX_AGE,

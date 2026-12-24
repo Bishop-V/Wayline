@@ -105,3 +105,34 @@ test('a place with no Wikidata item leads with the photo the server has for it',
     globalThis.fetch = before;
   }
 });
+
+test('a named area shows photographs only, from the server and from Commons', async () => {
+  const names = ['Skyline.jpg', 'Jobs_by_city.png', 'Old_town_map.jpg', 'Flag_of_Atlantis.jpg', 'Harbour.jpeg'];
+  const city = { id: 'city', osm: 'node/7', kind: 'city' };
+  const fromServer = await live.liveCommonsPhotos(city, undefined, [], undefined,
+    answering(200, { source: { id: 'maps.example.org', name: 'Example maps' }, id: 'osm:node:7', photos: names.map(photo), attribution: [] }));
+  const kept = ['https://commons.wikimedia.org/wiki/File:Skyline.jpg', 'https://commons.wikimedia.org/wiki/File:Harbour.jpeg'];
+  assert.deepEqual(fromServer.map((shown) => shown.source), kept);
+
+  const page = (name: string) => ({ title: 'File:' + name.replaceAll('_', ' '), imageinfo: [{
+    thumburl: photo(name).url, descriptionurl: photo(name).page,
+    extmetadata: { LicenseShortName: { value: 'CC0' } },
+  }] });
+  const limits: string[] = [];
+  const before = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    const limit = url.searchParams.get('gsrlimit');
+    if (limit) limits.push(limit);
+    return Response.json(url.searchParams.get('action') === 'wbgetentities'
+      ? { entities: {} }
+      : { query: { pages: url.searchParams.get('gsrsearch') ? names.map(page) : [] } });
+  };
+  try {
+    const direct = await live.liveCommonsPhotos({ kind: 'country', wikidata: 'Q1000' }, undefined, []);
+    assert.deepEqual(direct.map((shown) => shown.source), kept);
+    assert.deepEqual(limits, ['40']);
+  } finally {
+    globalThis.fetch = before;
+  }
+});
