@@ -7,6 +7,7 @@ use wayline_model::Source;
 use crate::{
     AlertSource, Metrics, Validate,
     http::{HttpClient, Upstream, UpstreamSettings},
+    redirect::Elsewhere,
 };
 
 /// One feature area of the server: search, places, routing, transit and so on.
@@ -173,6 +174,26 @@ impl Shared {
         Ok(Upstream::new(
             name,
             self.http.get()?,
+            None,
+            settings,
+            Arc::clone(&self.metrics),
+        ))
+    }
+
+    /// Like [`Shared::upstream`], for a service that hands its downloads to another host, as
+    /// open data sites do with file storage. A `GET` follows a few redirects from https to https
+    /// on public hosts. Headers the module sets, such as an API key, stay with the first host,
+    /// but for `Accept`, `If-None-Match` and `If-Modified-Since`. Any other redirect is
+    /// [`UpstreamError::Redirect`](crate::UpstreamError::Redirect).
+    pub fn redirecting_upstream(
+        &self,
+        name: &'static str,
+        settings: &UpstreamSettings,
+    ) -> anyhow::Result<Upstream> {
+        Ok(Upstream::new(
+            name,
+            self.http.get()?,
+            Some(Elsewhere::new(self.http.elsewhere()?)),
             settings,
             Arc::clone(&self.metrics),
         ))
