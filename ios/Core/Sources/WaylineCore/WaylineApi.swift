@@ -118,7 +118,7 @@ public final class WaylineApi: @unchecked Sendable {
     public func geocode(_ text: String, near: LonLat) async throws -> [Place] {
         let matches: [GeocodeMatch] = try await get(
             "api/v1/geocode",
-            [("text", text), ("place", near.toLatLonParam()), ("language", "en"), ("numResults", "10")],
+            [("text", text), ("place", near.toLatLonParam()), ("language", defaultNavigationLanguage()), ("numResults", "10")],
             unavailable: "Search is unavailable right now."
         )
         return matches.compactMap { $0.toPlace() }
@@ -317,7 +317,7 @@ public final class WaylineApi: @unchecked Sendable {
         mode: TravelMode,
         heading: Double? = nil,
         units: String = "metric",
-        language: String = "en"
+        language: String = defaultNavigationLanguage()
     ) async throws -> [OsrmRoute] {
         try await navigationRoutes(stops: [from, to], mode: mode, heading: heading, units: units, language: language)
     }
@@ -330,7 +330,7 @@ public final class WaylineApi: @unchecked Sendable {
         options: TripOptions = TripOptions(),
         alternatives: Bool = false,
         units: String = "metric",
-        language: String = "en"
+        language: String = defaultNavigationLanguage()
     ) async throws -> [OsrmRoute] {
         let serverMode: String
         let costing: String
@@ -410,6 +410,10 @@ public final class WaylineApi: @unchecked Sendable {
                 "language": language,
             ],
         ]
+        if mode == .car {
+            // Guidance shows the speed limit along the way.
+            valhallaPayload["filters"] = ["action": "include", "attributes": ["shape_attributes.speed_limit"]] as [String: Any]
+        }
         if !costingOptions.isEmpty { valhallaPayload["costing_options"] = [costing: costingOptions] }
         if alternatives && stops.count == 2 { valhallaPayload["alternates"] = 2 }
         let valhallaBody = try JSONSerialization.data(withJSONObject: valhallaPayload)
@@ -561,3 +565,40 @@ extension SearchResultDto {
         )
     }
 }
+
+/// Normalizes a locale or language tag to BCP 47 shape accepted by the server, falling back to `en-US`.
+public func normalizeLanguageTag(_ raw: String?) -> String {
+    guard let raw else { return "en-US" }
+    let cleaned = raw
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        .replacingOccurrences(of: "_", with: "-")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !cleaned.isEmpty, cleaned.count <= 35 else { return "en-US" }
+    let parts = cleaned.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+    guard let primaryRaw = parts.first,
+          (2...3).contains(primaryRaw.count),
+          primaryRaw.allSatisfy({ $0.isASCII && $0.isLetter }) else { return "en-US" }
+    for part in parts.dropFirst() {
+        guard (1...8).contains(part.count),
+              part.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return "en-US" }
+    }
+    let primary = primaryRaw.lowercased()
+    let rest = parts.dropFirst().map { part -> String in
+        if part.count == 2 && part.allSatisfy({ $0.isLetter }) {
+            return part.uppercased()
+        } else if part.count == 4 && part.allSatisfy({ $0.isLetter }) {
+            let lower = part.lowercased()
+            return lower.prefix(1).uppercased() + lower.dropFirst()
+        } else {
+            return part.lowercased()
+        }
+    }
+    return ([primary] + rest).joined(separator: "-")
+}
+
+/// Returns the device's default language as a normalized BCP 47 tag.
+public func defaultNavigationLanguage() -> String {
+    normalizeLanguageTag(Locale.preferredLanguages.first ?? Locale.current.identifier)
+}
+

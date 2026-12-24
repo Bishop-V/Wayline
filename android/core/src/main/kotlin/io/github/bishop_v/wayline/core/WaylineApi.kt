@@ -1,6 +1,8 @@
 package io.github.bishop_v.wayline.core
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -106,13 +108,20 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use {
-            when {
-                it.code == 400 -> throw WaylineException("The server couldn't use these places.")
-                it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
-                !it.isSuccessful -> throw WaylineException(unavailable)
-                it.header("Content-Type")?.contains("json") != true -> throw WaylineException(unavailable)
-                else -> it.body?.string() ?: throw WaylineException(unavailable)
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                when {
+                    it.code == 400 -> throw WaylineException("The server couldn't use these places.")
+                    it.code == 429 -> throw WaylineException("The server is busy. Try again in a moment.")
+                    !it.isSuccessful -> throw WaylineException(unavailable)
+                    it.header("Content-Type")?.contains("json") != true -> throw WaylineException(unavailable)
+                    else -> try {
+                        it.body?.string()
+                    } catch (error: IOException) {
+                        throw WaylineException(unavailable, error)
+                    } ?: throw WaylineException(unavailable)
+                }
             }
         }
     }
@@ -130,7 +139,12 @@ class WaylineApi(
     suspend fun geocode(text: String, near: LonLat): List<Place> {
         val matches = get<List<GeocodeMatch>>(
             "api/v1/geocode",
-            mapOf("text" to text, "place" to near.toLatLonParam(), "language" to "en", "numResults" to "10"),
+            mapOf(
+                "text" to text,
+                "place" to near.toLatLonParam(),
+                "language" to defaultNavigationLanguage(),
+                "numResults" to "10",
+            ),
             "Search is unavailable right now.",
         )
         return matches.filter { it.name.isNotBlank() && it.lat.isFinite() && it.lon.isFinite() }.map { it.toPlace() }
@@ -354,7 +368,17 @@ class WaylineApi(
         } catch (error: IOException) {
             throw WaylineException(unavailable, error)
         }
-        return response.use { it.code to (it.body?.string() ?: "") }
+        // The body can still be arriving, so read it off the main thread.
+        return withContext(Dispatchers.IO) {
+            response.use {
+                val text = try {
+                    it.body?.string() ?: ""
+                } catch (error: IOException) {
+                    throw WaylineException(unavailable, error)
+                }
+                it.code to text
+            }
+        }
     }
 
     /**
@@ -368,7 +392,7 @@ class WaylineApi(
         mode: TravelMode,
         heading: Double? = null,
         units: String = "metric",
-        language: String = "en",
+        language: String = defaultNavigationLanguage(),
     ): List<OsrmRoute> = navigationRoutes(listOf(from, to), mode, heading, units = units, language = language)
 
     /** Street routes through every stop in order, with alternatives when asked for and there are just two stops. */
@@ -379,7 +403,7 @@ class WaylineApi(
         options: TripOptions = TripOptions(),
         alternatives: Boolean = false,
         units: String = "metric",
-        language: String = "en",
+        language: String = defaultNavigationLanguage(),
     ): List<OsrmRoute> {
         val (serverMode, costing) = when (mode) {
             TravelMode.CAR -> "drive" to "auto"
@@ -446,6 +470,16 @@ class WaylineApi(
             put("shape_format", "polyline6")
             put("banner_instructions", true)
             put("voice_instructions", true)
+            if (mode == TravelMode.CAR) {
+                // Guidance shows the speed limit along the way.
+                put(
+                    "filters",
+                    buildJsonObject {
+                        put("action", "include")
+                        put("attributes", buildJsonArray { add(JsonPrimitive("shape_attributes.speed_limit")) })
+                    },
+                )
+            }
             put(
                 "directions_options",
                 buildJsonObject {
@@ -554,3 +588,26 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
     })
     continuation.invokeOnCancellation { cancel() }
 }
+
+private val bcp47Tag = Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
+
+/** Normalizes a locale or language tag to BCP 47 shape accepted by the server, falling back to `en-US`. */
+fun normalizeLanguageTag(raw: String?): String {
+    val cleaned = raw?.trim()?.substringBefore('@')?.replace('_', '-')?.trim() ?: return "en-US"
+    if (cleaned.isEmpty() || cleaned.length > 35 || !bcp47Tag.matches(cleaned)) return "en-US"
+    val parts = cleaned.split('-')
+    val primary = parts[0].lowercase(java.util.Locale.ROOT)
+    val rest = parts.drop(1).map { part ->
+        when {
+            part.length == 2 && part.all { it.isLetter() } -> part.uppercase(java.util.Locale.ROOT)
+            part.length == 4 && part.all { it.isLetter() } ->
+                part.lowercase(java.util.Locale.ROOT).replaceFirstChar { it.uppercaseChar() }
+            else -> part.lowercase(java.util.Locale.ROOT)
+        }
+    }
+    return (listOf(primary) + rest).joinToString("-")
+}
+
+/** Returns the device's default language as a normalized BCP 47 tag. */
+fun defaultNavigationLanguage(): String = normalizeLanguageTag(java.util.Locale.getDefault().toLanguageTag())
+

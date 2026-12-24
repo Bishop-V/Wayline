@@ -280,6 +280,11 @@ pub fn hash_file(path: &Path) -> anyhow::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
+/// The SHA-256 of a text, in lower-case hex.
+pub(crate) fn hash_text(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
+}
+
 /// Removes a temporary file when dropped unless disarmed after renaming it into place.
 pub(crate) struct RemoveFileOnDrop(Option<PathBuf>);
 

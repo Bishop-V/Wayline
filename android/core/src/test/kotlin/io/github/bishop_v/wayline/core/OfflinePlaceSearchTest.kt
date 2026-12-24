@@ -83,4 +83,36 @@ class OfflinePlaceSearchTest {
         assertEquals("10 KB", FormatBytes.format(10_240))
         assertEquals("2.5 MB", FormatBytes.format(2_621_440))
     }
+
+    @Test
+    fun boundsHandleAntimeridian() {
+        val fiji = Bounds(west = 179.5, south = -18.5, east = -179.5, north = -16.5)
+        assertTrue(fiji.contains(LonLat(179.8, -17.5)))
+        assertTrue(fiji.contains(LonLat(-179.8, -17.5)))
+        assertFalse(fiji.contains(LonLat(0.0, -17.5)))
+        assertEquals(180.0, Math.abs(fiji.center.lon), 1e-6)
+        assertEquals(-17.5, fiji.center.lat, 1e-6)
+    }
+
+    @Test
+    fun checksOfflineStorageSpace() {
+        val estimated = 5L * 1024L * 1024L
+        val required = OfflineStorageCheck.requiredBytes(estimated)
+        assertEquals(20L * 1024L * 1024L, required)
+        assertEquals(null, OfflineStorageCheck.insufficientSpaceMessage(estimated, required))
+        val error = OfflineStorageCheck.insufficientSpaceMessage(estimated, required - 1L)
+        assertTrue(error != null && error.contains("Not enough free storage"))
+    }
+
+    @Test
+    fun clampsAndDragsSelectionBox() {
+        val initial = OfflineSelectionBox()
+        val shrunk = initial.dragged(SelectionHandle.TOP_LEFT, dx = 0.9, dy = 0.9)
+        assertTrue(shrunk.right - shrunk.left >= OfflineSelectionBox.MIN_SPAN - 1e-9)
+        assertTrue(shrunk.bottom - shrunk.top >= OfflineSelectionBox.MIN_SPAN - 1e-9)
+        val moved = initial.dragged(SelectionHandle.MOVE, dx = -1.0, dy = 1.0)
+        assertEquals(OfflineSelectionBox.MIN_MARGIN, moved.left, 1e-9)
+        assertEquals(OfflineSelectionBox.MAX_MARGIN, moved.bottom, 1e-9)
+        assertEquals(initial.right - initial.left, moved.right - moved.left, 1e-9)
+    }
 }

@@ -1,8 +1,12 @@
 package io.github.bishop_v.wayline.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -19,9 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -53,10 +61,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.bishop_v.wayline.core.FormatBytes
 import io.github.bishop_v.wayline.core.OfflineArea
+import io.github.bishop_v.wayline.core.OfflineSelectionBox
 import io.github.bishop_v.wayline.core.PmTilesEstimate
+import io.github.bishop_v.wayline.core.SelectionHandle
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,11 +88,15 @@ fun OfflineAreasScreen(
     estimating: Boolean,
     downloading: Boolean,
     downloadProgress: Pair<Long, Long>?,
+    pendingResumeName: String?,
     error: String?,
     onBack: () -> Unit,
     onToggleMobileData: (Boolean) -> Unit,
+    onAdjustAreaOnMap: () -> Unit,
     onDownload: (String) -> Unit,
     onCancelDownload: () -> Unit,
+    onResumeDownload: () -> Unit,
+    onDiscardPendingDownload: () -> Unit,
     onOpenArea: (OfflineArea) -> Unit,
     onRenameArea: (String, String) -> Unit,
     onDeleteArea: (String) -> Unit,
@@ -183,6 +205,40 @@ fun OfflineAreasScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
+                            }
+
+                            if (pendingResumeName != null && !downloading) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Paused download: $pendingResumeName",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = onResumeDownload, modifier = Modifier.weight(1f)) {
+                                                Text("Resume download")
+                                            }
+                                            OutlinedButton(onClick = onDiscardPendingDownload) {
+                                                Text("Discard")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = onAdjustAreaOnMap,
+                                enabled = !downloading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Filled.CropFree, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Adjust area on map")
                             }
 
                             if (downloading) {
@@ -369,3 +425,138 @@ fun OfflineAreasScreen(
         )
     }
 }
+
+@Composable
+fun OfflineAreaPickerOverlay(
+    box: OfflineSelectionBox,
+    estimate: PmTilesEstimate?,
+    estimating: Boolean,
+    error: String?,
+    onDrag: (SelectionHandle, Double, Double) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val handleSize = 28.dp
+    val handleHalfPx = with(density) { (handleSize / 2).toPx() }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val leftPx = (box.left * widthPx).toFloat()
+        val topPx = (box.top * heightPx).toFloat()
+        val rightPx = (box.right * widthPx).toFloat()
+        val bottomPx = (box.bottom * heightPx).toFloat()
+
+        Canvas(Modifier.fillMaxSize()) {
+            val scrim = Color.Black.copy(alpha = 0.42f)
+            drawRect(scrim, topLeft = Offset.Zero, size = Size(size.width, topPx))
+            drawRect(scrim, topLeft = Offset(0f, bottomPx), size = Size(size.width, size.height - bottomPx))
+            drawRect(scrim, topLeft = Offset(0f, topPx), size = Size(leftPx, bottomPx - topPx))
+            drawRect(scrim, topLeft = Offset(rightPx, topPx), size = Size(size.width - rightPx, bottomPx - topPx))
+            drawRect(
+                color = primary,
+                topLeft = Offset(leftPx, topPx),
+                size = Size(rightPx - leftPx, bottomPx - topPx),
+                style = Stroke(width = 3.dp.toPx()),
+            )
+        }
+
+        // Dragging inside the selection box moves the box across the map.
+        Box(
+            Modifier
+                .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                .size(
+                    width = with(density) { (rightPx - leftPx).toDp() },
+                    height = with(density) { (bottomPx - topPx).toDp() },
+                )
+                .pointerInput(widthPx, heightPx) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onDrag(SelectionHandle.MOVE, (dragAmount.x / widthPx).toDouble(), (dragAmount.y / heightPx).toDouble())
+                    }
+                },
+        )
+
+        val corners = listOf(
+            SelectionHandle.TOP_LEFT to Offset(leftPx, topPx),
+            SelectionHandle.TOP_RIGHT to Offset(rightPx, topPx),
+            SelectionHandle.BOTTOM_LEFT to Offset(leftPx, bottomPx),
+            SelectionHandle.BOTTOM_RIGHT to Offset(rightPx, bottomPx),
+        )
+        for ((handle, pos) in corners) {
+            Box(
+                Modifier
+                    .offset { IntOffset((pos.x - handleHalfPx).roundToInt(), (pos.y - handleHalfPx).roundToInt()) }
+                    .size(handleSize)
+                    .background(primary, CircleShape)
+                    .pointerInput(handle, widthPx, heightPx) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            onDrag(handle, (dragAmount.x / widthPx).toDouble(), (dragAmount.y / heightPx).toDouble())
+                        }
+                    },
+            )
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Cancel selection")
+                }
+                Text(
+                    "Select area to download",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when {
+                    estimating -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Calculating download size…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    estimate != null -> Text(
+                        "Estimated size: ${FormatBytes.format(estimate.tileBytes)} (${estimate.tileCount} tiles)",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    else -> Text(
+                        "Drag corners to resize or drag the box to move.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(onClick = onConfirm, modifier = Modifier.fillMaxWidth()) {
+                    Text("Use this area")
+                }
+            }
+        }
+    }
+}
+
