@@ -3286,6 +3286,9 @@ async function startMap() {
   const finish = beginSearchLoading();
   showMapStatus(onlineBasemap ? 'Loading the ' + onlineBasemap.name + ' map…' : 'Loading the map…');
   void loadAreas();
+  // Fetch the map code while the start view is worked out (which can wait on the device's position), not after it.
+  const mapCode = import('./map-view');
+  mapCode.catch(() => undefined);
   const start = await chooseStartView();
   const container = byId('map');
   container.addEventListener('pointerdown', cancelInitialLocationCentering, { capture: true, once: true });
@@ -3322,7 +3325,7 @@ async function startMap() {
     clickMap(point, place, true, keyboard);
   };
   try {
-    const { createMap } = await import('./map-view');
+    const { createMap } = await mapCode;
     mapView = createMap(theme, click, hover, start);
   } catch (error) {
     console.warn('Wayline could not start the map.', error);
