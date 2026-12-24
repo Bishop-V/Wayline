@@ -43,12 +43,13 @@ const screens: Record<string, (page: Page) => Promise<unknown>> = {
 };
 
 // Each section of the account settings, with everything in it opened.
-for (const [address, name] of [['profile', 'profile settings'], ['connections', 'connected accounts'], ['security', 'sign-in settings']]) {
+for (const [address, name] of [['profile', 'profile settings'], ['connections', 'connected accounts'], ['sync', 'synced lists'], ['security', 'sign-in settings']]) {
   screens[name] = async (page) => {
     await signUp(page);
     await page.evaluate((section) => { location.hash = `account=${section}`; }, address);
     await expect(page.locator('.account-settings-section > h3')).toBeVisible();
     if (address === 'connections') await expect(page.getByRole('button', { name: 'Set up Mangrove' })).toBeVisible();
+    if (address === 'sync') await expect(page.locator('.account-sync').getByText('Your saved lists sync')).toBeVisible();
     await page.locator('.account-row-action[aria-controls]').evaluateAll((buttons) => buttons.forEach((button) => (button as HTMLElement).click()));
   };
 }

@@ -370,6 +370,7 @@
           <button type="button" id="edit-map" hidden><i data-lucide="pencil"></i> Edit the map</button>
           <button type="button" id="share-map" aria-haspopup="dialog" aria-controls="share-dialog"><i data-lucide="share-2"></i> Share or embed map</button>
           <button type="button" id="reset-map"><i data-lucide="rotate-ccw"></i> Reset map view</button>
+          <button id="open-offline-maps" type="button" aria-haspopup="dialog" aria-controls="offline-maps" hidden><i data-lucide="download"></i> Offline maps</button>
           <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings"><i data-lucide="settings"></i> Settings</button>
           <button id="open-shortcuts" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog"><i data-lucide="keyboard"></i> Keyboard shortcuts</button>
           <button type="button" data-about><i data-lucide="info"></i> About this map</button>
@@ -380,6 +381,12 @@
           <a href="https://github.com/Bishop-V/Wayline/wiki" target="_blank" rel="noopener noreferrer" aria-label="Project wiki" data-tooltip="Project wiki"><i data-lucide="book-open"></i></a>
         </footer>
       </div>
+    </dialog>
+    <dialog id="offline-maps" aria-labelledby="offline-maps-title">
+      <div class="dialog-head"><h2 id="offline-maps-title">Offline maps</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close offline maps"><i data-lucide="x"></i></button></form></div>
+      <p>Download an area to use its map in this browser without a connection.</p>
+      <ul id="offline-list" class="offline-list"></ul>
+      <p id="offline-status" role="status"></p>
     </dialog>
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close settings"><i data-lucide="x"></i></button></form></div>
@@ -454,14 +461,6 @@
       <p>Saved places, recently viewed places, recent searches and your map layer choices stay in your browser. Search suggestions for this area run locally. Address searches, dropped-pin address lookups, and directions go to this site’s server when MOTIS is available. Searches for places beyond this area go to this site’s server, which asks <a href="https://photon.komoot.io/">Photon</a> with only the search words and a rounded map position, never your IP address. Weather requests use the approximate map center.</p>
       <p>Place pages ask Wikimedia Commons for newer photos of places linked to Wikidata, and Panoramax for street-level pictures near the place. Photo uploads go from your browser to Wikimedia Commons with your own Wikimedia account.</p>
       <p>Map layers you turn on load their pictures straight from their providers, which see the area you're looking at: satellite from EOX, terrain shading from Mapzen's tiles on Amazon, fire hotspots from NASA, air quality from Open-Meteo, and street-level coverage from Panoramax. Travel time sends the chosen place to this site's routing server.</p>
-      <section id="offline-area" class="offline-area" aria-label="Offline map" hidden>
-        <h3>Offline map</h3>
-        <p id="offline-status" role="status"></p>
-        <div class="detail-actions">
-          <button id="offline-download" type="button">Download map</button>
-          <button id="offline-remove" type="button" hidden>Remove download</button>
-        </div>
-      </section>
     </dialog>
     <dialog id="photo-viewer" class="photo-viewer" aria-labelledby="photo-viewer-title">
       <nav id="photo-viewer-rail" class="map-sidebar photo-viewer-rail" aria-label="Map sidebar" hidden>

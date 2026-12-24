@@ -62,6 +62,15 @@
 .account-row-actions[inert] { opacity: 0.7; }
 .account-row-actions .text-button { min-height: var(--control-height); }
 .account-danger { color: var(--closed-status); }
+/* Synced lists: a few paragraphs, then what can be done. */
+.account-sync { border-top: 1px solid var(--border); padding-top: 0.9rem; font-size: 0.875rem; line-height: 1.48; }
+.account-sync > * { margin: 0; }
+.account-sync > * + * { margin-top: 0.75rem; }
+.account-sync > h4 { font-size: 0.9375rem; }
+.account-sync > .account-row-actions { margin-inline-start: -0.5rem; }
+.account-sync > .account-row-actions > .primary-button { margin-inline-start: 0.5rem; }
+.account-list-sync-risks { padding-inline-start: 1.25rem; }
+.account-list-sync-risks li + li { margin-top: 0.35rem; }
 /* What can't be undone sits apart from the rest. */
 .account-row-apart { margin-top: 2.5rem; }
 

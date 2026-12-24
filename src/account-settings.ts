@@ -6,6 +6,8 @@ import {
   addCredentials, changePassword, deleteAccount, maximumPictureBytes, pictureTypes, retireReviewKey, setPicture,
   unlinkOsm, uploadPicture, useReviewKey, type AccountReviewKeys, type WaylineAccount,
 } from './account-api';
+import type { ListSync } from './list-sync';
+import { listSyncSettingsSection } from './list-sync-settings';
 import { drawAccountPicture, osmProfileUrl } from './account-picture';
 import { accountName } from './account-picture-rules';
 import { accountAddress, accountSections, type AccountSection } from './address';
@@ -22,6 +24,8 @@ type Page = {
   section?: AccountSection;
   /** Whether people can sign in to this server with OpenStreetMap. */
   osmAccounts: boolean;
+  /** Loads what syncs the saved lists, where the page has it. */
+  listSync?: () => Promise<ListSync>;
   go: (section?: AccountSection) => void;
   setStatus: (text?: string) => void;
   form: (fields: Field[], submit: string, run: (values: Record<string, string>) => Promise<WaylineAccount | null>,
@@ -35,6 +39,7 @@ type Page = {
 const names: Record<AccountSection, string> = {
   profile: 'Profile',
   connections: 'Connected accounts',
+  sync: 'Synced lists',
   security: 'Sign-in and security',
 };
 
@@ -261,6 +266,13 @@ function wikimediaRow(page: Page): HTMLElement[] {
   })];
 }
 
+/** How the saved lists reach the person's other devices, and private sync. */
+function sync({ account, listSync, setStatus }: Page) {
+  const holder = element('div', 'account-sync');
+  if (listSync) listSyncSettingsSection(holder, { load: listSync, setStatus, button, name: accountName(account) });
+  return [holder];
+}
+
 function security({ account, setStatus, form, forgetOsm, changed }: Page) {
   const password = account.username
     ? settingsRow({
@@ -325,7 +337,7 @@ export function settingsPage(page: Page): HTMLElement[] {
   content.setAttribute('aria-labelledby', heading.id);
   content.append(heading, ...(open === 'profile' ? profile(page)
     : open === 'connections' ? [osmRow(page), mangroveRow(page), ...wikimediaRow(page)]
-      : security(page)));
+      : open === 'sync' ? sync(page) : security(page)));
   for (const part of [nav, content]) part.toggleAttribute('data-chosen', Boolean(page.section));
   return [nav, content];
 }

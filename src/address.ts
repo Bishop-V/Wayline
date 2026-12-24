@@ -103,7 +103,7 @@ export function parseAddress(hash: string): { panel: AddressPanel; camera?: Addr
 }
 
 /** The sections of the account settings, in the order they show. */
-export const accountSections = ['profile', 'connections', 'security'] as const;
+export const accountSections = ['profile', 'connections', 'sync', 'security'] as const;
 export type AccountSection = typeof accountSections[number];
 
 /** The hash (with its `#`) for a section of the account settings, or for the settings as a whole. */

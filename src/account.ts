@@ -13,6 +13,7 @@ import {
   loginAvailable, onSessionChange, signedInUser, signIn as signInToOsm, signOut as signOutOfOsm, testServer,
 } from './osm-api';
 import { element, icon, message } from './ui';
+import type { ListSync } from './list-sync';
 
 export type Field = { name: string; label: string; type?: 'text' | 'password'; autocomplete: AutoFill; hint?: string };
 
@@ -30,6 +31,13 @@ let shownAccount: WaylineAccount | null | undefined;
 export function onAccountChange(listener: AccountListener) {
   accountListeners.add(listener);
   listener(shownAccount);
+}
+
+let listSyncSettings: (() => Promise<ListSync>) | undefined;
+
+/** Lets account settings show and change how saved lists sync; the sync code loads only when it's needed. */
+export function setListSyncSettings(load: () => Promise<ListSync>) {
+  listSyncSettings = load;
 }
 
 export function button(text: string, click: () => void, className = 'text-button') {
@@ -206,7 +214,7 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
       return [element('p', 'muted', 'Loading…')];
     }
     return settingsPage({
-      account: current, section, osmAccounts, go: goToSettings, setStatus, form, osmButton, forgetOsm,
+      account: current, section, osmAccounts, listSync: listSyncSettings, go: goToSettings, setStatus, form, osmButton, forgetOsm,
       changed: (result) => {
         account = result;
         render();

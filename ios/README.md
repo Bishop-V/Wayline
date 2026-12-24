@@ -55,4 +55,4 @@ The app has no proprietary SDKs, analytics or tracking. Location comes from Core
 
 ## Not yet
 
-Saved lists, layers and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.
+Layers and editing. See [Native apps](../docs/native-apps.md) for feature parity with Android.

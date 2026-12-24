@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SmokeFree
 import androidx.compose.material.icons.filled.SmokingRooms
@@ -112,6 +114,9 @@ fun PlaceSheet(
     onDirections: () -> Unit,
     onStart: () -> Unit = {},
     onShare: () -> Unit,
+    /** The lists this place is on, to show Saved instead of Save. */
+    savedIn: List<String> = emptyList(),
+    onSave: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -385,6 +390,20 @@ fun PlaceSheet(
                     Spacer(Modifier.width(8.dp))
                     Text("Start")
                 }
+            }
+            OutlinedButton(
+                onClick = onSave,
+                modifier = Modifier.semantics {
+                    contentDescription = if (savedIn.isEmpty()) "Save to a list" else "Saved in " + savedIn.joinToString(", ")
+                },
+            ) {
+                Icon(
+                    if (savedIn.isEmpty()) Icons.Outlined.BookmarkBorder else Icons.Filled.Bookmark,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (savedIn.isEmpty()) "Save" else "Saved")
             }
             if (dial != null) {
                 OutlinedButton(onClick = { dialNumber(context, dial) }) {

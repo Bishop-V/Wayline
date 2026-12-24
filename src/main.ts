@@ -8,7 +8,7 @@ import { onPlaceRefreshed } from './place-refresh';
 import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt } from './contribute';
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
-import { onAccountChange, setupAccount } from './account';
+import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
@@ -46,7 +46,7 @@ import { createRouteSearchPanel, journeyRouteLine } from './route-search';
 import { planRoute } from './routing';
 import type { StreetMode } from './valhalla';
 import type { Journey, Mode } from './motis';
-import { setupOffline } from './offline';
+import { setupOfflineMenu } from './offline-menu';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
@@ -55,7 +55,7 @@ import { localitySubtitle, placeRating, renderGoodToKnow, wheelchairLabels } fro
 import { resultRow } from './place-results';
 import { savedListsView } from './saved-lists-ui';
 import { shownSavedPlaces } from './saved-lists';
-import type { createListSync } from './list-sync';
+import type { ListSync, SyncMode } from './list-sync';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
 import { worldSearch } from './world-search';
 import {
@@ -285,13 +285,13 @@ let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let routeAlongPins: Place[] = [];
 let mapView: MapView | undefined;
-/** Whether the lists are in step with the signed-in account's home server. */
-let listsSynced = false;
+/** How the lists are kept in step with the signed-in account's home server. */
+let listsSynced: SyncMode = 'off';
 const savedLists = savedListsView({
   read: () => ({ stored: readLocal<unknown>('saved-lists', null), legacy: readLocal<unknown>('saved', []) }),
   store: (state) => storeLocal('saved-lists', state),
   edited: () => listSync?.edited(),
-  synced: () => listsSynced,
+  syncMode: () => listsSynced,
   panel: byId('saved-lists'),
   status: savedStatus,
   open: (place) => selectPlace(place),
@@ -306,30 +306,37 @@ const savedLists = savedListsView({
 });
 // Signed in, the lists follow the account to its other devices, encrypted here before they're sent (list-sync.ts).
 // The code loads only once someone signs in.
-let listSync: ReturnType<typeof createListSync> | undefined;
+let listSync: ListSync | undefined;
 let listSyncAccount: number | undefined;
-function syncListsFor(account: number | undefined) {
-  listSyncAccount = account;
-  if (listSync || account === undefined) {
-    listSync?.signedIn(account);
-    return;
-  }
-  void import('./list-sync').then(({ createListSync }) => {
+let listSyncLoading: Promise<ListSync> | undefined;
+function loadListSync() {
+  listSyncLoading ??= import('./list-sync').then(({ createListSync }) => {
     listSync ??= createListSync({
       api: new URL('api/wayline/v1/', new URL(import.meta.env.BASE_URL, document.baseURI)),
       current: () => savedLists.state,
       replace: (next) => savedLists.replace(next),
       read: (key) => readLocal<unknown>(key, null),
       store: (key, value) => { storeLocal(key, value); },
-      syncing(on) {
-        if (on === listsSynced) return;
-        listsSynced = on;
+      syncing(mode) {
+        if (mode === listsSynced) return;
+        listsSynced = mode;
         savedLists.refresh();
       },
     });
     listSync.signedIn(listSyncAccount);
+    return listSync;
   });
+  return listSyncLoading;
 }
+function syncListsFor(account: number | undefined, signedOut: boolean) {
+  listSyncAccount = account;
+  if (listSync || account === undefined) {
+    listSync?.signedIn(account, signedOut);
+    return;
+  }
+  void loadListSync();
+}
+setListSyncSettings(loadListSync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void listSync?.sync(); });
 window.setInterval(() => { if (!document.hidden) void listSync?.sync(); }, 5 * 60_000);
 // Places on lists shown on the map keep their list's pin at every zoom.
@@ -2734,7 +2741,7 @@ const { toggle: openAccount, followAddress: followAccountAddress } = setupAccoun
 onAccountChange((account) => {
   if (account?.id !== reviewAccount?.id) forgetReviewKeys();
   reviewAccount = account;
-  syncListsFor(account?.id ?? undefined);
+  syncListsFor(account?.id ?? undefined, account === null);
   const writeReview = account ? reviewAfterSignIn : undefined;
   if (!writeReview) return;
   reviewAfterSignIn = undefined;
@@ -2745,7 +2752,7 @@ onAccountChange((account) => {
   } else writeReview();
 });
 accountButton.addEventListener('click', () => openAccount());
-for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog, byId<HTMLDialogElement>('offline-maps')]) dialog.addEventListener('close', focusRecentSearchInput);
 // Closing the account panel without signing in drops the review that sent them there.
 accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterSignIn = undefined; });
 accountDialog.addEventListener('close', scheduleAddressSync);
@@ -3404,7 +3411,10 @@ if ('ResizeObserver' in window) {
   observer.observe(resultsPanel);
   observer.observe(footer);
 }
-if (!onlineBasemap) setupOffline();
+setupOfflineMenu(byId<HTMLDialogElement>('offline-maps'), byId<HTMLButtonElement>('open-offline-maps'), {
+  open: (show) => closeMapMenu(show),
+  center: biasPoint,
+});
 syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));

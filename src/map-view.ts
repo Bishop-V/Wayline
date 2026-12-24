@@ -23,6 +23,7 @@ import { measureLabelElement, measurePointElement } from './map-renderer';
 import type { Place, Point } from './places';
 import { areaBounds, areaOutlineColor, areaOutlineWidth, centredNeighbourhoods, neighbourhoodKinds } from './areas';
 import type { MapArea } from './areas';
+import { Basemap } from './offline-map';
 import { arrivalGeoJson } from './arrival';
 import type { ArrivalGuidance } from './arrival';
 import { indoorColors } from './indoor';
@@ -66,6 +67,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let navigationMarker: Marker | undefined;
   setWorkerUrl(workerUrl);
   const protocol = new Protocol();
+  protocol.add(new Basemap(basemapArchive));
   addProtocol('pmtiles', onlineBasemap?.wrap ? sparseProtocol(protocol.tilev4 as AddProtocolAction, basemapArchive) : protocol.tile);
   const map = new Map({
     container: 'map',

@@ -1432,9 +1432,12 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
     }
   }
 }
-.offline-area { margin-top: 0.95rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
-.offline-area h3 { font-size: 1rem; margin: 0; }
-.offline-area p { margin-top: 0.4rem; color: var(--muted); font-size: 0.875rem; }
+.offline-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.offline-list li { display: flex; align-items: center; gap: 0.5rem; min-height: 60px; padding-block: 0.4rem; }
+.offline-list li + li { border-top: 1px solid var(--border); }
+.offline-list div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.offline-list small { display: block; color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+#offline-status:empty { display: none; }
 
 @media (max-width: 600px) {
   :root { --edge: 0.65rem; --sidebar-width: 3.5rem; }
@@ -2004,3 +2007,4 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   .save-picker-row { min-height: 3rem; }
   .saved-list-tools > button:not(.icon-button) { min-height: 2.75rem; }
 }
+.saved-sync-note { font-size: 0.8125rem; }

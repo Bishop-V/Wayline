@@ -21,6 +21,7 @@ use utoipa::IntoParams;
 use wayline_kit::ApiProblem;
 use wayline_model::{
     Problem, ProblemKind, SyncChange, SyncChanges, SyncChangesRequest, SyncKey, SyncKeyHolder,
+    SyncKeyReturn, SyncPasskey, SyncPrivacy,
 };
 
 use crate::{
@@ -28,7 +29,7 @@ use crate::{
     service::{Refusal, Service, Session},
     store::{AccountStore, SyncStored},
     time::now_ms,
-    v1::{problem_from_refusal, require_json, send_json, session_for},
+    v1::{problem_from_refusal, reject_cross_site, require_json, send_json, session_for},
 };
 
 /// The most changes one request may carry.
@@ -79,6 +80,7 @@ fn valid_data(data: &str) -> bool {
     responses(
         (status = 200, description = "The account's sync key", body = SyncKey),
         (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Private sync is on, so the server holds no key", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn get_sync_key<S: AccountStore, O: OsmServer>(
@@ -88,11 +90,17 @@ pub(crate) async fn get_sync_key<S: AccountStore, O: OsmServer>(
     let session = signed_in(&service, &headers).await?;
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).map_err(|_| problem_from_refusal(Refusal::went_wrong(500)))?;
-    let key = service
+    let Some(key) = service
         .store()
         .sync_key(session.account_id, &URL_SAFE_NO_PAD.encode(bytes), now_ms())
         .await
-        .map_err(|error| problem_from_refusal(error.into()))?;
+        .map_err(|error| problem_from_refusal(error.into()))?
+    else {
+        return Err(problem_from_refusal(Refusal::new(
+            409,
+            "Private sync is on, so this server holds no key. Unlock it with a passkey.",
+        )));
+    };
     send_json(
         StatusCode::OK,
         &SyncKey {
@@ -227,4 +235,180 @@ pub(crate) async fn post_changes<S: AccountStore, O: OsmServer>(
         }
     }
     get_changes(State(service), since, headers).await
+}
+
+/// The longest passkey credential id or wrapped key taken, in base64url characters.
+const MAX_PASSKEY_CHARS: usize = 1_400;
+
+fn read_passkey(passkey: SyncPasskey) -> Result<(String, String), ApiProblem> {
+    let ok = |value: &str| {
+        !value.is_empty()
+            && value.len() <= MAX_PASSKEY_CHARS
+            && URL_SAFE_NO_PAD.decode(value).is_ok()
+    };
+    if !ok(&passkey.credential_id) || !ok(&passkey.wrapped) {
+        return Err(invalid("A passkey's id and wrapped key must be base64url."));
+    }
+    Ok((passkey.credential_id, passkey.wrapped))
+}
+
+async fn read_body<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<T, ApiProblem> {
+    require_json(headers)?;
+    let bytes = to_bytes(body, 16_384).await.map_err(|_| {
+        ApiProblem(Problem::of(ProblemKind::TooLarge).with_detail("That request is too large."))
+    })?;
+    serde_json::from_slice(&bytes).map_err(|_| invalid("That request could not be read."))
+}
+
+async fn privacy_answer<S: AccountStore, O: OsmServer>(
+    service: &Service<S, O>,
+    session: &Session,
+) -> Result<Response, ApiProblem> {
+    let (private, passkeys) = service
+        .store()
+        .sync_privacy(session.account_id)
+        .await
+        .map_err(|error| problem_from_refusal(error.into()))?;
+    let passkeys = passkeys
+        .into_iter()
+        .map(|(credential_id, wrapped)| SyncPasskey {
+            credential_id,
+            wrapped,
+        })
+        .collect();
+    send_json(StatusCode::OK, &SyncPrivacy { private, passkeys }, None)
+}
+
+/// Read whether private sync is on
+///
+/// While private sync is on, only the person's devices hold the sync key, and each passkey listed
+/// keeps a copy of it that only that passkey can open.
+#[utoipa::path(
+    get,
+    path = "/api/wayline/v1/account/sync-privacy",
+    tag = "accounts",
+    responses(
+        (status = 200, description = "Whether private sync is on, with its passkeys", body = SyncPrivacy),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn get_privacy<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiProblem> {
+    let session = signed_in(&service, &headers).await?;
+    privacy_answer(&service, &session).await
+}
+
+/// Turn private sync on
+///
+/// The server forgets its sync key and removes every synced item, as they were encrypted with a key it
+/// held. The device that turns it on chose a new key, keeps it encrypted with the passkey given here,
+/// and sends its lists again under that key. The server can't open the passkey's copy.
+#[utoipa::path(
+    put,
+    path = "/api/wayline/v1/account/sync-privacy",
+    tag = "accounts",
+    request_body = SyncPasskey,
+    responses(
+        (status = 200, description = "Private sync is on", body = SyncPrivacy),
+        (status = 400, description = "The passkey could not be read", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn put_privacy<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    let passkey = read_passkey(read_body(&headers, body).await?)?;
+    let session = signed_in(&service, &headers).await?;
+    service
+        .store()
+        .go_private(session.account_id, (&passkey.0, &passkey.1), now_ms())
+        .await
+        .map_err(|error| problem_from_refusal(error.into()))?;
+    privacy_answer(&service, &session).await
+}
+
+/// Add a passkey to private sync
+///
+/// Lets another passkey, such as one in a different passkey manager, unlock private sync. The device
+/// already holds the key and sends it encrypted for the new passkey.
+#[utoipa::path(
+    post,
+    path = "/api/wayline/v1/account/sync-privacy/passkeys",
+    tag = "accounts",
+    request_body = SyncPasskey,
+    responses(
+        (status = 200, description = "The passkey can unlock private sync", body = SyncPrivacy),
+        (status = 400, description = "The passkey could not be read", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Private sync is off", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn post_passkey<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    let passkey = read_passkey(read_body(&headers, body).await?)?;
+    let session = signed_in(&service, &headers).await?;
+    let added = service
+        .store()
+        .add_sync_passkey(session.account_id, (&passkey.0, &passkey.1), now_ms())
+        .await
+        .map_err(|error| problem_from_refusal(error.into()))?;
+    if !added {
+        return Err(problem_from_refusal(Refusal::new(
+            409,
+            "Private sync is off.",
+        )));
+    }
+    privacy_answer(&service, &session).await
+}
+
+/// Turn private sync off
+///
+/// The device hands the sync key back, so the server holds it again and forgets the passkeys. From then
+/// on whoever runs the server could read the synced lists.
+#[utoipa::path(
+    delete,
+    path = "/api/wayline/v1/account/sync-privacy",
+    tag = "accounts",
+    request_body = SyncKeyReturn,
+    responses(
+        (status = 200, description = "Private sync is off", body = SyncPrivacy),
+        (status = 400, description = "The key could not be read", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Sign-in needed", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Request refused (must be JSON from this site)", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn delete_privacy<S: AccountStore, O: OsmServer>(
+    State(service): State<Arc<Service<S, O>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiProblem> {
+    reject_cross_site(&headers)?;
+    let request: SyncKeyReturn = read_body(&headers, body).await?;
+    let key_ok = URL_SAFE_NO_PAD
+        .decode(&request.key)
+        .is_ok_and(|bytes| bytes.len() == 32);
+    if !key_ok {
+        return Err(invalid("The key must be 32 bytes, base64url."));
+    }
+    let session = signed_in(&service, &headers).await?;
+    service
+        .store()
+        .go_server_held(session.account_id, &request.key, now_ms())
+        .await
+        .map_err(|error| problem_from_refusal(error.into()))?;
+    privacy_answer(&service, &session).await
 }
