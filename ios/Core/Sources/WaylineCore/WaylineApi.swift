@@ -5,8 +5,15 @@ let noRouteMessage = "No route found between these points."
 
 public struct WaylineError: Error, LocalizedError, Equatable {
     public let message: String
+    /// The server doesn't have what was asked for: an endpoint of a module that isn't running, or an id it doesn't know.
+    let notServed: Bool
 
-    public init(_ message: String) { self.message = message }
+    public init(_ message: String) { self.init(message, notServed: false) }
+
+    init(_ message: String, notServed: Bool) {
+        self.message = message
+        self.notServed = notServed
+    }
 
     public var errorDescription: String? { message }
 }
@@ -55,10 +62,21 @@ struct SearchResultDto: Decodable {
     var lon: Double?
     var areas: [String]?
     var found_in: String?
+    var estimated: Bool?
 }
 
 struct SearchResultsResponse: Decodable {
     var results: [SearchResultDto]?
+}
+
+struct ReverseResponse: Decodable {
+    var address: SearchResultDto?
+    var covered: Bool?
+}
+
+struct PlaceDetailsResponse: Decodable {
+    var address: String?
+    var tags: [String: String]?
 }
 
 /// Talks to a Wayline server: the same endpoints the web and Android apps use, relative to the site's address
@@ -99,8 +117,12 @@ public final class WaylineApi: @unchecked Sendable {
         case 400: throw WaylineError("The server couldn't use these places.")
         case 429: throw WaylineError("The server is busy. Try again in a moment.")
         case 200..<300:
-            guard http.value(forHTTPHeaderField: "Content-Type")?.contains("json") == true else { throw WaylineError(unavailable) }
+            guard http.value(forHTTPHeaderField: "Content-Type")?.contains("json") == true else {
+                // A site without the server answers unknown addresses with its own page.
+                throw WaylineError(unavailable, notServed: true)
+            }
             return data
+        case 404, 501: throw WaylineError(unavailable, notServed: true)
         default: throw WaylineError(unavailable)
         }
     }
@@ -125,16 +147,13 @@ public final class WaylineApi: @unchecked Sendable {
     }
 
     /// Live suggestions while typing via `api/wayline/v1/search/suggest` (server-ranked, index-only).
-    /// Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+    /// Falls back to `api/v1/geocode` only where the server has no search module.
     public func suggest(_ query: String, near: LonLat?, limit: Int = 5) async throws -> [Place] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         let clampedLimit = min(max(limit, 1), 10)
         var params: [(String, String)] = [("q", trimmed), ("limit", String(clampedLimit))]
-        if let near {
-            params.append(("lat", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lat)))
-            params.append(("lon", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lon)))
-        }
+        if let near { params += position(near, decimals: 4) }
         do {
             let response: SearchResultsResponse = try await get(
                 "api/wayline/v1/search/suggest",
@@ -142,14 +161,14 @@ public final class WaylineApi: @unchecked Sendable {
                 unavailable: "Search is unavailable right now."
             )
             return (response.results ?? []).compactMap { $0.toPlace() }
-        } catch let error as WaylineError {
+        } catch let error as WaylineError where error.notServed {
             if let near { return Array(try await geocode(trimmed, near: near).prefix(clampedLimit)) }
             throw error
         }
     }
 
     /// Full search via `api/wayline/v1/search` (server-ranked, worldwide fallback handled server-side).
-    /// Falls back to `api/v1/geocode` when the v1 search module is not enabled.
+    /// Falls back to `api/v1/geocode` only where the server has no search module.
     public func search(_ query: String, near: LonLat?, category: String? = nil, limit: Int = 20) async throws -> [Place] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let cat = category?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,10 +177,7 @@ public final class WaylineApi: @unchecked Sendable {
         var params: [(String, String)] = [("limit", String(clampedLimit))]
         if !trimmed.isEmpty { params.append(("q", trimmed)) }
         if let cat, !cat.isEmpty { params.append(("category", cat)) }
-        if let near {
-            params.append(("lat", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lat)))
-            params.append(("lon", String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), near.lon)))
-        }
+        if let near { params += position(near, decimals: 4) }
         do {
             let response: SearchResultsResponse = try await get(
                 "api/wayline/v1/search",
@@ -169,19 +185,29 @@ public final class WaylineApi: @unchecked Sendable {
                 unavailable: "Search is unavailable right now."
             )
             return (response.results ?? []).compactMap { $0.toPlace() }
-        } catch let error as WaylineError {
+        } catch let error as WaylineError where error.notServed {
             let fallbackQuery = trimmed.isEmpty ? (cat ?? "") : trimmed
             if let near, !fallbackQuery.isEmpty { return try await geocode(fallbackQuery, near: near) }
             throw error
         }
     }
 
-    /// The street address at a point, when one is within 80 metres.
+    /// The street address at a point, when one is close, from `api/wayline/v1/reverse`. "Near" marks a house number
+    /// worked out from the houses beside it. Falls back to `api/v1/reverse-geocode` where the server has no search data.
     public func nearbyAddress(_ point: LonLat) async throws -> String? {
+        let unavailable = "Address lookup is unavailable right now."
+        var found = ReverseResponse()
+        do {
+            found = try await get("api/wayline/v1/reverse", position(point, decimals: 5), unavailable: unavailable)
+        } catch let error as WaylineError where error.notServed {}
+        if found.covered == true {
+            guard let address = found.address, let name = address.name, !name.isEmpty else { return nil }
+            return address.estimated == true ? "Near \(name)" : name
+        }
         let matches: [GeocodeMatch] = try await get(
             "api/v1/reverse-geocode",
             [("place", point.toLatLonParam()), ("type", "ADDRESS"), ("numResults", "1")],
-            unavailable: "Address lookup is unavailable right now."
+            unavailable: unavailable
         )
         guard let match = matches.first, let street = match.street, let number = match.houseNumber,
               let lat = match.lat, let lon = match.lon
@@ -189,8 +215,53 @@ public final class WaylineApi: @unchecked Sendable {
         return approximateMeters(point, LonLat(lon, lat)) <= 80 ? "\(number) \(street)" : nil
     }
 
+    private func position(_ point: LonLat, decimals: Int) -> [(String, String)] {
+        let format = "%.\(decimals)f", locale = Locale(identifier: "en_US_POSIX")
+        return [
+            ("lat", String(format: format, locale: locale, point.lat)),
+            ("lon", String(format: format, locale: locale, point.lon)),
+        ]
+    }
+
+    /// How far a map label may stand from the place it names.
+    private static let samePlaceMeters = 100.0
+
+    /// A place's opening hours, contact and access details from `api/wayline/v1/places/{id}`. A label tapped on the map
+    /// has no id, so the server's search finds it by name first. Nil when the server doesn't have the place or can't be
+    /// reached: the details are extra, and OpenStreetMap itself can still answer.
+    public func placeDetails(_ place: Place) async -> PlaceDetails? {
+        let unavailable = "Details are unavailable right now."
+        var known = serverPlaceId(place)
+        if known == nil { known = await idOnServer(place) }
+        guard let id = known,
+              let found: PlaceDetailsResponse = try? await get("api/wayline/v1/places/\(id)", [], unavailable: unavailable)
+        else { return nil }
+        let osmId = id.dropFirst("osm:".count).replacingOccurrences(of: ":", with: "/")
+        var details = placeDetailsFromTags(found.tags ?? [:], osmId: osmId)
+        if let address = found.address, !address.isEmpty { details.address = address }
+        return details
+    }
+
+    private func idOnServer(_ place: Place) async -> String? {
+        let name = OsmApi.normalizeName(place.name)
+        guard !place.isDroppedPin, !name.isEmpty,
+              let found: SearchResultsResponse = try? await get(
+                  "api/wayline/v1/search/suggest",
+                  [("q", place.name), ("limit", "5")] + position(place.point, decimals: 4),
+                  unavailable: "Details are unavailable right now."
+              )
+        else { return nil }
+        let near = (found.results ?? []).compactMap { result -> (id: String, metres: Double)? in
+            guard result.type == "place", let id = result.id, id.hasPrefix("osm:"), OsmApi.normalizeName(result.name) == name,
+                  let lat = result.lat, let lon = result.lon
+            else { return nil }
+            return (id, approximateMeters(place.point, LonLat(lon, lat)))
+        }
+        return near.filter { $0.metres <= Self.samePlaceMeters }.min { $0.metres < $1.metres }?.id
+    }
+
     /// Notable places near `near` from open data. Tries `api/wayline/v1/places` first and falls back to
-    /// `api/v1/reverse-geocode` when the server does not serve v1 places yet.
+    /// `api/v1/reverse-geocode` where the server has no places module.
     public func nearbyPlaces(near: LonLat, limit: Int = 10) async throws -> [Place] {
         let clampedLimit = min(max(limit, 1), 50)
         let deltaLat = 0.015
@@ -221,7 +292,7 @@ public final class WaylineApi: @unchecked Sendable {
                 let address = dto.address.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0 == name ? nil : $0 }
                 return Place(id: id, name: name, point: LonLat(lon, lat), kind: kind, area: area, address: address)
             }
-        } catch is WaylineError {
+        } catch let error as WaylineError where error.notServed {
             let matches: [GeocodeMatch] = try await get(
                 "api/v1/reverse-geocode",
                 [("place", near.toLatLonParam())],
@@ -544,7 +615,9 @@ extension SearchResultDto {
             ? String(rawId.dropFirst(4)).replacingOccurrences(of: ":", with: "/")
             : nil
         let resolvedKind: String
-        if let kind, !kind.isEmpty {
+        if estimated == true {
+            resolvedKind = "approximate_location"
+        } else if let kind, !kind.isEmpty {
             resolvedKind = kind
         } else if type == "area" {
             resolvedKind = "area"

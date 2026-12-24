@@ -988,7 +988,9 @@ final class MapViewModel {
         if !place.isDroppedPin {
             detailsTask = Task {
                 defer { if selected?.id == requestId { detailsLoadingState = false } }
-                guard let details = await osmApi.fetchDetails(place), !Task.isCancelled,
+                var found = await api.placeDetails(place)
+                if found == nil, !Task.isCancelled { found = await osmApi.fetchDetails(place) }
+                guard let details = found, !Task.isCancelled,
                       let current = selected, current.id == requestId
                 else { return }
                 let updated = current.mergeDetails(details)
