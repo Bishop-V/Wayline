@@ -198,6 +198,8 @@ function mangroveRow({ account, setStatus }: Page) {
   let identity: string | undefined;
   /** Whether the person is off adding the key to their Mangrove account. */
   let linking = false;
+  /** Whether the account was linked just now, which the row says once. */
+  let justLinked = false;
   let shown: AccountReviewKeys | undefined;
 
   const opened = () => holder.querySelector('.account-row-action')?.getAttribute('aria-expanded') === 'true';
@@ -207,8 +209,12 @@ function mangroveRow({ account, setStatus }: Page) {
     holder.inert = true;
     work().catch((error: unknown) => setStatus(message(error))).finally(() => {
       holder.inert = false;
-      // Whatever was pressed may be gone, so the keyboard carries on from the row.
-      if (document.activeElement === document.body) holder.querySelector<HTMLElement>('.account-row-action')?.focus({ preventScroll: true });
+      const success = holder.querySelector<HTMLElement>('.account-success');
+      success?.scrollIntoView({ block: 'nearest' });
+      // Whatever was pressed may be gone, so the keyboard carries on from what it did, or from the row.
+      if (document.activeElement === document.body) {
+        (success ?? holder.querySelector<HTMLElement>('.account-row-action'))?.focus({ preventScroll: true });
+      }
     });
   };
   const change = (work: () => Promise<AccountReviewKeys>) => run(async () => {
@@ -231,6 +237,15 @@ function mangroveRow({ account, setStatus }: Page) {
     }, () => { /* Without an answer the row offers to link it, which does no harm if it already is. */ });
   }
 
+  /** Draws the account as linked, and says so under the row, where the person pressed. */
+  const linked = (did: string, known: AccountReviewKeys) => {
+    identity = did;
+    linking = false;
+    justLinked = true;
+    draw(known);
+    justLinked = false;
+  };
+
   /** Linking, step one: a key to link, and the Mangrove account page opened with it filled in. */
   const startLinking = () => {
     // Opened straight from the press, or the browser would block it; the address follows once there's a key.
@@ -238,24 +253,36 @@ function mangroveRow({ account, setStatus }: Page) {
     run(async () => {
       try {
         const { key } = await signingKey(account.id);
+        const known = await accountReviewKeys(account.id);
+        // It may be linked already, such as from another device, and then there's nothing to do on that page.
+        const did = known.current && await linkedIdentity(known.current.publicKey).catch(() => undefined);
+        if (did) {
+          tab?.close();
+          linked(did, known);
+          return;
+        }
         if (tab) {
           tab.opener = null;
           tab.location.href = mangroveAccountPage(key);
         }
+        linking = true;
+        draw(known);
       } catch (error) {
         tab?.close();
         throw error;
       }
-      linking = true;
-      draw(await accountReviewKeys(account.id));
     });
   };
 
   /** Linking, step two: what to do on that page, and the identity to bring back from it. */
   const linkingSteps = (current: AccountReviewKey, known: AccountReviewKeys) => {
     const steps = element('ol', 'account-steps');
-    const add = element('li', '', 'On your Mangrove account page, sign in and press “Add the key”. ');
-    add.append(externalLink('Open that page again', mangroveAccountPage(current.key)));
+    // Mangrove's page only offers to add a key it doesn't list yet.
+    const add = element('li', '', 'On your Mangrove account page, sign in. If it asks to “Add the key an app proposes”, press “Add the key”. '
+      + 'If Wayline’s key, ending in ');
+    add.append(element('code', '', didKey(current.key).slice(-6)),
+      ', is already listed under “Keys of your own”, there’s nothing to add. ',
+      externalLink('Open your Mangrove account page', mangroveAccountPage(current.key)));
     const bring = element('li', '', 'Copy the Identity at the top of that page and paste it here.');
     const form = element('form', 'account-form');
     const label = element('label', 'account-field', 'Your Mangrove identity');
@@ -281,10 +308,7 @@ function mangroveRow({ account, setStatus }: Page) {
       run(async () => {
         const did = await findIdentity(input.value);
         await claimIdentity(current.key, did);
-        identity = did;
-        linking = false;
-        draw(known);
-        setStatus('Your Mangrove account is linked.');
+        linked(did, known);
       });
     });
     bring.append(form);
@@ -347,6 +371,13 @@ function mangroveRow({ account, setStatus }: Page) {
     const line = element('p');
     const details: Node[] = [line];
     if (current && identity) {
+      if (justLinked) {
+        const success = element('p', 'account-success');
+        success.setAttribute('role', 'status');
+        success.tabIndex = -1;
+        success.append(icon('check'), 'Your Mangrove account is linked.');
+        details.unshift(success);
+      }
       line.append('Reviews you write here and with your Mangrove account count as one reviewer. ',
         externalLink('Your reviews on Mangrove', identityPage(identity)));
       const unlink = element('p', '', 'To unlink it, remove the key ending in ');

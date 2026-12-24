@@ -460,14 +460,20 @@ test('a Mangrove account is linked from the account settings, and unlinked at Ma
   const identity = dialog.getByLabel('Your Mangrove identity');
   await expect(identity).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('mangrove-linking.png') });
+  // A key that's already listed needs nothing added, and the steps say so.
+  await expect(dialog.getByText(/is already listed under “Keys of your own”, there’s nothing to add/)).toBeVisible();
   await identity.fill(` ${did} `);
   await dialog.getByRole('button', { name: 'Finish linking' }).click();
-  await expect(dialog.getByRole('status')).toContainText('Press Add the key');
+  await expect(dialog.getByRole('status')).toContainText(/doesn’t list Wayline’s key \(ending in \w{6}\)/);
   await page.screenshot({ path: testInfo.outputPath('mangrove-key-not-added.png') });
 
   mangrove.listed = true;
   await dialog.getByRole('button', { name: 'Finish linking' }).click();
   await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  // It says so where the person pressed, and the keyboard is there too.
+  const success = dialog.getByRole('status').filter({ hasText: 'Your Mangrove account is linked.' });
+  await expect(success).toBeInViewport();
+  await expect(success).toBeFocused();
   await expect(dialog.getByRole('link', { name: 'Your reviews on Mangrove' })).toHaveAttribute('href', `https://mangrove.reviews/list?did=${encodeURIComponent(did)}`);
   await page.screenshot({ path: testInfo.outputPath('mangrove-linked.png') });
   expect(mangrove.claims).toHaveLength(2);
@@ -479,6 +485,13 @@ test('a Mangrove account is linked from the account settings, and unlinked at Ma
   mangrove.linked = false;
   await page.reload();
   await expect(dialog.getByText(/^You review as /)).toBeVisible();
+
+  // Linked since the page asked, such as from another device: pressing the button says so and leaves no tab open.
+  mangrove.linked = true;
+  await dialog.getByRole('button', { name: 'Manage Mangrove' }).click();
+  await dialog.getByRole('button', { name: 'Link your Mangrove account' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Your Mangrove account is linked.' })).toBeVisible();
+  await expect.poll(() => context.pages().length).toBe(1);
 });
 
 test('the copy message shows in full', async ({ page }) => {

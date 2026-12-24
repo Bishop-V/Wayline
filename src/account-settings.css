@@ -72,6 +72,7 @@
 .account-key > summary { padding: 0.5rem 0; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
 .account-key > .account-row-actions { margin-inline-start: 0.5rem; }
 .account-danger { color: var(--closed-status); }
+.account-success { display: flex; align-items: center; gap: 0.4rem; color: var(--open-status); font-weight: 600; }
 /* Synced lists: a few paragraphs, then what can be done. */
 .account-sync { border-top: 1px solid var(--border); padding-top: 0.9rem; font-size: 0.875rem; line-height: 1.48; }
 .account-sync > * { margin: 0; }
