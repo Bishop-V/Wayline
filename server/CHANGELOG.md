@@ -26,6 +26,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- Live vehicles whose own time in the feed is more than a year before the feed's time were all left out without a word. They now show with the feed's time, and the log warns once for each such feed.
 - `wayline data sync` stops before it starts when `data.stages` leaves out a stage that another needs, and names both, instead of failing part way with a missing file. `wayline doctor` reports it too.
 - `wayline data sync` refuses a local basemap archive that is cut short, such as a half-copied one, instead of publishing it. The release already being served stays.
 - `wayline data sync` no longer waits forever when the server it downloads the extract from stops sending. It gives up after two minutes of silence.

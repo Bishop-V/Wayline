@@ -392,6 +392,50 @@ async fn answers_the_fresh_vehicles_of_every_feed_in_view() {
     }
 }
 
+#[tokio::test]
+async fn a_vehicle_time_that_cannot_be_right_gives_way_to_the_feeds() {
+    // 8 June 1989, long before any live feed.
+    const LONG_AGO: u64 = 613_283_072;
+    let agencies = Agencies::default();
+    let time = now();
+    agencies.publish(
+        "broken",
+        feed(
+            time - 5,
+            vec![
+                vehicle("a", "1", -9.13, 38.71, LONG_AGO),
+                vehicle("b", "1", -9.14, 38.71, LONG_AGO + 31),
+                vehicle("hour", "1", -9.12, 38.71, time - 3600),
+                vehicle("days", "1", -9.11, 38.71, time - 3 * 24 * 3600),
+            ],
+        ),
+    );
+    // With no time of its own, there is nothing to put in the vehicles' place.
+    let mut unstated =
+        FeedMessage::decode(feed(0, vec![vehicle("c", "1", -9.1, 38.7, LONG_AGO)]).as_slice())
+            .unwrap();
+    unstated.header.as_mut().unwrap().timestamp = None;
+    agencies.publish("unstated", unstated.encode_to_vec());
+    let base = agencies.serve().await;
+    let one = |path: &str| FeedConfig {
+        vehicles: format!("{base}/{path}"),
+        ..FeedConfig::default()
+    };
+    let live = start(config(&[
+        ("broken", one("broken")),
+        ("unstated", one("unstated")),
+    ]))
+    .await;
+
+    let (_, answer) = ask(&live, "/live/vehicles?bbox=-9.3,38.6,-9.0,38.9").await;
+    assert_eq!(ids(&answer), ["broken_a", "broken_b"]);
+    let reported = answer["feeds"][0]["updated_at"].as_str().unwrap();
+    for shown in answer["vehicles"].as_array().unwrap() {
+        assert_eq!(shown["observed_at"], reported);
+    }
+    assert_eq!(answer["feeds"][1]["stale"], true);
+}
+
 /// Feeds may redirect to another host, but only over https. A module that didn't allow it at all
 /// would count the 303 as an answer, not as a failure.
 #[tokio::test]
