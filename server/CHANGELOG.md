@@ -19,6 +19,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 - The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
 
+### Fixed
+
+- Live vehicles and service alerts work with agencies whose feed address redirects to another host, as open data sites do with file storage. The server used to stop there with `the upstream answered with status 303`. It follows such redirects only from https to https and to public addresses, and the log says when it refuses one.
+
 ## 0.5.0 - 2026-12-23
 
 ### Upgrade steps

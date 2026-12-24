@@ -66,7 +66,7 @@ impl Module for Live {
             .feeds
             .into_iter()
             .map(|(id, feed)| {
-                let upstream = shared.upstream("gtfs-realtime", &config.http)?;
+                let upstream = shared.redirecting_upstream("gtfs-realtime", &config.http)?;
                 Ok(Arc::new(Feed::new(id, feed, upstream, reports.clone())))
             })
             .collect::<anyhow::Result<_>>()?;

@@ -16,7 +16,7 @@ use axum::{
     body::{Body, to_bytes},
     extract::{Path, State},
     http::{HeaderMap, Request, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::get,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -390,6 +390,42 @@ async fn answers_the_fresh_vehicles_of_every_feed_in_view() {
         let (status, _) = ask(&live, &format!("/live/vehicles{bad}")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     }
+}
+
+/// Feeds may redirect to another host, but only over https. A module that didn't allow it at all
+/// would count the 303 as an answer, not as a failure.
+#[tokio::test]
+async fn refuses_a_feed_that_redirects_without_https() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let away = format!("http://localhost:{}/file", address.port());
+    let app = Router::new().route(
+        "/alerts",
+        get(move || async move { Redirect::to(&away).into_response() }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let shared = Shared::new();
+    let config = config(&[(
+        "city-bus",
+        FeedConfig {
+            alerts: format!("http://{address}/alerts"),
+            ..FeedConfig::default()
+        },
+    )]);
+    let live = Arc::new(Live::build(config, &shared).await.unwrap());
+    for task in live.tasks() {
+        tokio::spawn(task.run);
+    }
+    let refused =
+        "wayline_upstream_requests_total{upstream=\"gtfs-realtime\",outcome=\"failure\"} 1";
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !shared.metrics().render().contains(refused) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
