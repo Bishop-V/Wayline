@@ -32,6 +32,7 @@ Messages are JSON text. The client sends `LiveRequest` and gets `LiveMessage`, b
 - **Vehicles** only while someone is watching: an open connection whose view touches the feed, or a snapshot request in the last minute. Agencies publish at a steady pace, so after each new report the next look comes just before the next one is due, then every `vehicle_poll_secs` until it arrives. A feed that stops changing is asked less often, down to once a minute.
 - **Alerts** every `alert_poll_secs`, whether or not anyone is looking, so a departure board never waits for one.
 - Requests carry `If-None-Match` and `If-Modified-Since`, so an unchanged feed isn't sent again.
+- A feed may redirect to another host, as open data sites do with file storage: up to five times, from https to https and never to a private address. The log says when a redirect was refused.
 - **Stale means not live.** A feed whose last report is `stale_after_secs` old is marked `stale` and its vehicles are left out; so is a single vehicle that hasn't moved its timestamp. Alerts are dropped when their feed hasn't answered for 10 minutes.
 - A feed that is down is logged once and doesn't make the server unready.
 - Alert text is cut down to plain lines: agencies often paste HTML into it. English is used where there is a choice, then the text without a language, then the first.

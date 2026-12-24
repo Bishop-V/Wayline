@@ -10,6 +10,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 - `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
 
+### Fixed
+
+- Live vehicles and service alerts work with agencies whose feed address redirects to another host, as open data sites do with file storage. The server used to stop there with `the upstream answered with status 303`. It follows such redirects only from https to https and to public addresses, and the log says when it refuses one.
+
 ## 0.5.0 - 2026-12-23
 
 ### Upgrade steps
