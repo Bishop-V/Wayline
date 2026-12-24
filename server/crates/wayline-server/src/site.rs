@@ -11,11 +11,17 @@
 //! the main roads archive, are served from `current/site/` in front of the web app's own, so a
 //! new release reaches visitors as soon as `current` points at it.
 //!
+//! When the server's settings name its own OpenStreetMap or Wikimedia app, the pages that need it
+//! carry its client id, so one build of the web app works on every site. The files themselves
+//! aren't changed: only a browser opening the page gets it that way, and the offline download,
+//! which checks each file's hash, gets the file as built.
+//!
 //! Files that neither has are looked for in the `web.fallback` folders, in order: map files that
 //! sync doesn't build yet, kept from an older build of the web app.
 
 use std::{
     convert::Infallible,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
 };
 
@@ -23,8 +29,8 @@ use axum::{
     Router,
     body::Body,
     extract::Request,
-    http::{HeaderValue, StatusCode, Uri, header},
-    response::{IntoResponse as _, Response},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
+    response::{Html, IntoResponse as _, Response},
 };
 use tower::{ServiceBuilder, ServiceExt as _};
 use tower_http::{
@@ -34,12 +40,66 @@ use tower_http::{
     },
     services::{ServeDir, ServeFile},
 };
-use wayline_kit::WebSettings;
+use wayline_kit::{Settings, WebSettings};
 
 /// A year, for files whose names change whenever their contents do.
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// Pages and files with fixed names: the browser may keep them but asks again each time.
 const REVALIDATE: &str = "no-cache";
+
+/// The client ids of the site's own apps at the services people sign in to. They aren't secret.
+#[derive(Debug, Clone, Default)]
+pub struct ClientIds {
+    /// OpenStreetMap, for editing the map and signing in to accounts.
+    pub osm: String,
+    /// Wikimedia, for uploading photos.
+    pub wikimedia: String,
+}
+
+impl ClientIds {
+    /// The ids in the settings of the modules that are switched on. Read before the modules are
+    /// built, which takes their settings.
+    #[must_use]
+    pub fn from_settings(settings: &Settings) -> Self {
+        let id = |module: &str, setting: &str| {
+            settings
+                .modules
+                .get(module)
+                .filter(|section| {
+                    section.get("enabled").and_then(toml::Value::as_bool) != Some(false)
+                })
+                .and_then(|section| section.get(setting))
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        Self {
+            osm: id("accounts", "osm_client_id"),
+            wikimedia: id("context", "wikimedia_client_id"),
+        }
+    }
+
+    /// The tags the web app reads them from, or nothing when there are none.
+    fn tags(&self) -> String {
+        [("osm", &self.osm), ("wikimedia", &self.wikimedia)]
+            .into_iter()
+            .filter(|(_, id)| !id.is_empty())
+            .map(|(service, id)| {
+                format!(
+                    "<meta name=\"wayline-{service}-client-id\" content=\"{}\">",
+                    attribute(id)
+                )
+            })
+            .collect()
+    }
+}
+
+/// Text that is safe between double quotes in HTML.
+fn attribute(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+}
 
 /// Paths that belong to the server, whatever the base path.
 fn is_server_path(path: &str) -> bool {
@@ -55,6 +115,7 @@ pub fn with_site(
     api: Router,
     web: &WebSettings,
     data_folder: Option<&Path>,
+    client_ids: &ClientIds,
 ) -> anyhow::Result<Router> {
     let root = PathBuf::from(&web.root);
     let index = root.join("index.html");
@@ -78,6 +139,8 @@ pub fn with_site(
         fallback,
         data: data_folder.map(|folder| serve_dir(folder.join("current").join("site"))),
         index: ServeFile::new(index),
+        root,
+        tags: client_ids.tags(),
     };
     // Text the build didn't compress ahead is compressed here; map archives are already
     // compressed and are read in ranges.
@@ -184,6 +247,29 @@ struct Site {
     /// Folders tried, in order, when neither the release nor the web app has the file.
     fallback: Vec<ServeDir>,
     index: ServeFile,
+    /// The web app's folder, to read the pages that get `tags`.
+    root: PathBuf,
+    /// What to add to those pages. Empty leaves them as they are.
+    tags: String,
+}
+
+/// The page a path opens, when it is one that signs people in. Any other path without an
+/// extension is a link into the app, once no file is found for it.
+fn sign_in_page(path: &str) -> Option<&'static str> {
+    match path {
+        "/" | "/index.html" => Some("index.html"),
+        "/osm-login.html" => Some("osm-login.html"),
+        _ => None,
+    }
+}
+
+/// Whether a browser is opening the address, rather than a script reading the file.
+fn opens_page(method: &Method, headers: &HeaderMap) -> bool {
+    (method == Method::GET || method == Method::HEAD)
+        && headers
+            .get(header::ACCEPT)
+            .and_then(|accept| accept.to_str().ok())
+            .is_some_and(|accept| accept.contains("text/html"))
 }
 
 /// A copy of a request with no body, which is all a file request needs.
@@ -205,8 +291,34 @@ async fn found_in(folder: &ServeDir, request: Request) -> Option<Response> {
 }
 
 impl Site {
+    /// A page with the site's client ids in it, or nothing when it has none to add or the file
+    /// can't be read.
+    async fn page_with_ids(&self, page: &str, headers: &HeaderMap) -> Option<Response> {
+        if self.tags.is_empty() {
+            return None;
+        }
+        let html = tokio::fs::read_to_string(self.root.join(page)).await.ok()?;
+        let html = html.replacen("</head>", &format!("{}</head>", self.tags), 1);
+        let mut hash = DefaultHasher::new();
+        html.hash(&mut hash);
+        // Weak, since the page is compressed in more than one way after this.
+        let etag = format!("W/\"{:016x}\"", hash.finish());
+        let unchanged = headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|known| known.to_str().ok())
+            .is_some_and(|known| known.split(',').any(|known| known.trim() == etag));
+        let etag = [(header::ETAG, etag)];
+        Some(if unchanged {
+            (StatusCode::NOT_MODIFIED, etag).into_response()
+        } else {
+            (etag, Html(html)).into_response()
+        })
+    }
+
     async fn serve(&self, request: Request) -> Response {
         let path = request.uri().path().to_owned();
+        let headers =
+            opens_page(request.method(), request.headers()).then(|| request.headers().clone());
         let versioned = request
             .uri()
             .query()
@@ -214,7 +326,13 @@ impl Site {
         let app_link = Path::new(&path).extension().is_none();
         let mut request = Some(request);
         let mut found = None;
-        if let Some(data) = &self.data
+        if let Some(page) = sign_in_page(&path)
+            && let Some(headers) = &headers
+        {
+            found = self.page_with_ids(page, headers).await;
+        }
+        if found.is_none()
+            && let Some(data) = &self.data
             && let Some(req) = request.as_ref()
         {
             found = found_in(data, copy_of(req)).await;
@@ -238,12 +356,17 @@ impl Site {
             }
         }
         let (mut response, page) = if found.is_none() && app_link {
-            let page = match request {
-                Some(req) => match self.index.clone().oneshot(req).await {
+            let page = match &headers {
+                Some(headers) => self.page_with_ids("index.html", headers).await,
+                None => None,
+            };
+            let page = match (page, request) {
+                (Some(page), _) => page,
+                (None, Some(req)) => match self.index.clone().oneshot(req).await {
                     Ok(response) => response.map(Body::new),
                     Err(never) => match never {},
                 },
-                None => (StatusCode::NOT_FOUND, "not found").into_response(),
+                (None, None) => (StatusCode::NOT_FOUND, "not found").into_response(),
             };
             (page, true)
         } else {
@@ -275,7 +398,13 @@ impl Site {
             let binary = headers
                 .get(header::CONTENT_TYPE)
                 .is_some_and(|kind| kind.as_bytes() == b"application/octet-stream");
-            if !binary && !headers.contains_key(header::VARY) {
+            if page && !self.tags.is_empty() {
+                // A browser opening the page and a script reading it get different answers.
+                headers.insert(
+                    header::VARY,
+                    HeaderValue::from_static("accept, accept-encoding"),
+                );
+            } else if !binary && !headers.contains_key(header::VARY) {
                 headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
             }
         }
@@ -301,7 +430,26 @@ fn hashed_name(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Route, hashed_name, is_server_path, route, site_path};
+    use wayline_kit::Settings;
+
+    use super::{ClientIds, Route, hashed_name, is_server_path, route, site_path};
+
+    #[test]
+    fn client_ids_come_from_the_modules_that_are_on() {
+        let ids = |text: &str| {
+            ClientIds::from_settings(&Settings::from_toml(text).expect("valid settings"))
+        };
+        let both = ids(
+            "[modules.accounts]\nosm_client_id = \"a\\\"b\"\n[modules.context]\nwikimedia_client_id = \"c\"\n",
+        );
+        assert_eq!(
+            both.tags(),
+            "<meta name=\"wayline-osm-client-id\" content=\"a&quot;b\"><meta name=\"wayline-wikimedia-client-id\" content=\"c\">"
+        );
+        let off = ids("[modules.accounts]\nenabled = false\nosm_client_id = \"a\"\n");
+        assert_eq!(off.tags(), "");
+        assert_eq!(ids("").tags(), "");
+    }
 
     #[test]
     fn finds_names_that_carry_a_hash() {

@@ -6,8 +6,8 @@ use std::{path::PathBuf, process::ExitCode};
 use wayline_build::{
     stage::{Outcome, Stage},
     stages::{
-        self, Basemap, BasemapPlan, MainRoads, MapAssets, PlaceReviews, Routing, RoutingPlan,
-        Transit, TransitPlan,
+        self, Basemap, BasemapPlan, MainRoads, MapAssets, PackPlan, Packs, PacksPlan, PlaceReviews,
+        Routing, RoutingPlan, Transit, TransitPlan,
     },
     sync::{Extract, Plan, Report, sync},
 };
@@ -53,7 +53,9 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
 
 /// The stages named in the settings, in the build's order, or every stage. The stages that
 /// download, `place-reviews` (Mangrove reviews of the places) and `map-assets` (the map's fonts
-/// and icons), come after the stages that read the extract, and the `basemap` stage is last when `[data.basemap]` names a source.
+/// and icons), come after the stages that read the extract, and the
+/// `basemap` stage after them when `[data.basemap]` names a source. The `packs` stage is last,
+/// because it cuts what the others made, when `[data.packs]` names areas.
 pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stage>, String> {
     let names = &data.stages;
     let mut all = stages::all();
@@ -92,6 +94,26 @@ pub(crate) fn chosen_stages(data: &DataSettings) -> Result<Vec<&'static dyn Stag
             boundaries: basemap.boundaries.clone(),
             bbox: basemap.bbox,
             max_zoom: basemap.max_zoom,
+        })));
+        all.push(stage);
+    }
+    if !data.packs.is_empty() {
+        let packs = data
+            .packs
+            .iter()
+            .map(|(id, pack)| {
+                let plan = PackPlan {
+                    name: pack.name.clone(),
+                    areas: pack.areas.clone(),
+                    bbox: pack.bbox,
+                    max_zoom: pack.max_zoom,
+                };
+                (id.clone(), plan)
+            })
+            .collect();
+        let stage: &'static Packs = Box::leak(Box::new(Packs::new(PacksPlan {
+            archive: data.basemap.archive.clone(),
+            packs,
         })));
         all.push(stage);
     }
@@ -261,6 +283,10 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(tools, ["pmtiles"]);
+        data.packs
+            .insert("town".into(), wayline_kit::PackSettings::default());
+        assert_eq!(names(&data).last(), Some(&"packs"));
+        data.packs.clear();
         data.stages = vec!["basemap".into()];
         assert_eq!(names(&data), ["basemap"]);
     }

@@ -46,7 +46,6 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Server | `GET /meta` | Server and API versions, data release, enabled modules, limits, and the server document |
 | | `GET /.well-known/wayline-server` | The server document on its own, outside the versioned path: who runs the server, its kind (`region` or `overlay`), coverage, the modules it offers (each with its own coverage when smaller), access and privacy promise. [Federation](federation.md) explains how apps use many servers |
 | | `GET /openapi.json` | This API's OpenAPI description |
-| | `GET /coverage` | Areas and what each offers (search, routing modes, transit, live data, packs) as GeoJSON, with versions and source dates |
 | Search | `GET /search` | Text search (`q`) with optional focus point, `bbox`, category, filters (open now, cuisine, price) and `cursor` |
 | | `GET /search/suggest` | Search as you type: places, addresses, categories. Kept small and fast |
 | | `GET /search/categories` | Category list with icons and filter options, so every client shows the same chips |
@@ -67,8 +66,10 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | | `GET /transit/alerts` | Every service alert in force. Departure boards carry their own in `alerts` |
 | Live | `GET /live/vehicles` | Vehicle positions in a map view (snapshot) |
 | | `GET /live` (WebSocket) | Subscribe to a map view or a stop and receive updates |
-| Packs | `GET /packs` | Offline packs, with areas, parts, sizes and versions |
-| | `GET /packs/{id}/manifest` | One pack's files with hashes, source dates and attribution |
+| Packs ([module](../../server/crates/wayline-packs/README.md)) | `GET /packs` | The areas people can keep on their device, with sizes and versions |
+| | `GET /packs/{id}/manifest` | One pack's outline, and its files with hashes, source dates and attribution |
+| | `GET /packs/files/{file}` | One file of a pack, whole or in ranges |
+| | `GET /coverage` | The same areas as GeoJSON, with what each offers, versions and source dates |
 | Context | `GET /weather`, `GET /air-quality`, `POST /oauth/wikimedia/token` | Cached forecasts and readings for rounded positions, and the Wikimedia sign-in token exchange ([wayline-context](../../server/crates/wayline-context/README.md)) |
 | Accounts | `GET/POST/PATCH/DELETE /account`, `POST /account/sessions`, `DELETE /account/sessions/current`, `POST /account/password` | Create account, sign in, sign out, account settings |
 | | `POST /account/osm`, `DELETE /account/osm` | Finish OpenStreetMap sign-in, link or unlink |
