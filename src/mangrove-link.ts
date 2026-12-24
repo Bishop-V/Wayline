@@ -73,6 +73,7 @@ export async function claimIdentity(key: ReviewJwk, did: string, options: Option
   const { taken, said } = await sendToMangrove(await signPayload(key, claim), options);
   if (taken) return;
   throw new Error(/does not list/.test(said)
-    ? 'Your Mangrove account doesn’t have Wayline’s key yet. Press Add the key on your Mangrove account page, then try again.'
+    ? `Your Mangrove account doesn’t list Wayline’s key (ending in ${didKey(key).slice(-6)}) yet. `
+      + 'Add it on your Mangrove account page, then try again.'
     : `Mangrove didn’t link your account.${said ? ` It said: ${said}` : ''}`);
 }

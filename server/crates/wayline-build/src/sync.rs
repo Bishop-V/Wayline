@@ -115,6 +115,49 @@ pub fn missing_tools(stages: &[&dyn Stage]) -> Vec<&'static str> {
     missing
 }
 
+/// The stages `chosen` can't run without: each pair is a stage of `all` that isn't chosen and
+/// a stage that reads what it writes, when no earlier sync left that file in the data folder's
+/// work folder. Includes what a missing stage needs in turn.
+pub fn missing_stages(
+    folder: &Path,
+    chosen: &[&dyn Stage],
+    all: &[&dyn Stage],
+) -> Vec<(&'static str, &'static str)> {
+    // Only the work folder matters here; no stage writes the extract.
+    let context = Context {
+        extract: PathBuf::new(),
+        work: folder.join(WORK_FOLDER),
+    };
+    let mut wanted = chosen.to_vec();
+    let mut missing = Vec::new();
+    let mut next = 0;
+    while let Some(&stage) = wanted.get(next) {
+        next += 1;
+        for input in stage.inputs(&context) {
+            if input.exists() {
+                continue;
+            }
+            let Some(&maker) = all
+                .iter()
+                .find(|maker| maker.outputs(&context).contains(&input))
+            else {
+                continue;
+            };
+            if chosen.iter().any(|stage| stage.name() == maker.name()) {
+                continue;
+            }
+            let pair = (maker.name(), stage.name());
+            if !missing.contains(&pair) {
+                missing.push(pair);
+            }
+            if !wanted.iter().any(|stage| stage.name() == maker.name()) {
+                wanted.push(maker);
+            }
+        }
+    }
+    missing
+}
+
 /// Runs a sync. Blocking: run it on its own thread, outside any async runtime.
 pub fn sync(plan: &Plan, stages: &[&dyn Stage]) -> anyhow::Result<Report> {
     anyhow::ensure!(!stages.is_empty(), "no stages to run");
