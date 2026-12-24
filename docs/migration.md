@@ -9,6 +9,7 @@ This guide is for a server that already runs Wayline 0.2.0 or later. Each sectio
 | 0.3.0 | [`wayline data sync`](#building-the-data-with-wayline-data-sync) builds the data in place of `wayline-build`. Optional: [accounts](#accounts-in-the-rust-server), [the site](#serving-the-site-from-the-wayline-server-optional), and [routing and transit](#routing-and-transit-from-the-data-release-030) from the Wayline server. |
 | 0.4.0 | On NixOS, [updates come through Nix again](#back-to-updates-through-nix-040). |
 | 0.5.0 | [Transit](#transit-in-the-rust-server) and [live vehicles and alerts](#live-vehicles-and-alerts-in-the-rust-server) come from the Wayline server only, so its `transit` and `live` modules have to be on. On NixOS, [moving to 0.5.0](#moving-to-050-on-nixos) does both in one switch. |
+| `unstable` | A server that follows the [continuous release](backend/releases.md#branches) also does the dated **Upgrade steps** under **Unreleased** in the [changelog](https://github.com/Bishop-V/Wayline/blob/unstable/server/CHANGELOG.md). To move a NixOS host onto a branch, see [following a branch](#following-a-branch-on-nixos). |
 
 Steps for a server older than 0.2.0, or one that still serves the site with Node, are in [older moves](migrations-old.md).
 
@@ -234,7 +235,7 @@ From 0.3.0, the NixOS module runs Valhalla and MOTIS itself, serving the graph a
 
 From then on:
 
-- New versions: change the tag in `inputs.wayline.url`, `nix flake update wayline` and `sudo nixos-rebuild switch`. `sudo nixos-rebuild switch --rollback` goes back.
+- New versions: `nix flake update wayline` (after changing the tag in `inputs.wayline.url`, on a host that pins one) and `sudo nixos-rebuild switch`. `sudo nixos-rebuild switch --rollback` goes back.
 - `sudo wayline data sync` rebuilds whatever changed and reloads or restarts what serves it. A new graph built elsewhere is picked up when its file changes.
 - Settings changes go in `services.wayline.settings`, followed by `sudo nixos-rebuild switch`, which restarts the server when its settings file changes.
 
@@ -332,7 +333,7 @@ The feed should say `"stale":false` with vehicles after it while service is runn
 
 These steps move a NixOS host on 0.4.0 that runs `wayline-routing` and `wayline-transit` (the setup in [Routing and transit from the data release](#routing-and-transit-from-the-data-release-030)) to 0.5.0 in one switch. They do the two sections above in Nix, and the data sync that the new data stages need.
 
-1. **Pin 0.5.0** in the host's flake: `inputs.wayline.url = "github:Bishop-V/Wayline/v0.5.0";`, then `nix flake update wayline`.
+1. **Point the host's flake at 0.5.0 or later:** `inputs.wayline.url = "github:Bishop-V/Wayline/stable";` (or `/unstable`, or `/v0.5.0` to pin it), then `nix flake update wayline`.
 2. **Switch the transit and live modules on** in the host's configuration:
 
    ```nix
@@ -369,7 +370,7 @@ These steps move a NixOS host on 0.4.0 that runs `wayline-routing` and `wayline-
 6. **Check:**
 
    ```sh
-   wayline version                                     # 0.5.0
+   wayline version                                     # 0.5.0 or later
    sudo wayline doctor
    curl -s http://127.0.0.1:8100/api/wayline/v1/trips -H 'content-type: application/json' \
      -d '{"from": [-114.0719, 51.0447], "to": [-114.1300, 51.0782]}' | head -c 300
@@ -391,3 +392,13 @@ sudo systemctl start wayline
 ```
 
 Anything people did with their accounts on 0.5.0 is lost that way, such as sign-ins, new devices and synced lists.
+
+## Following a branch on NixOS
+
+A host that pins a release tag can follow `stable` (the newest release) or `unstable` (the newest `main` commit that passed every check) instead, so updating needs no change to its flake ([the branches](backend/releases.md#branches)). `unstable` is at 0.5.0 or later, and so is `stable` once 0.5.0 is published, so from 0.4.0 do [moving to 0.5.0](#moving-to-050-on-nixos) in the same switch.
+
+1. **Change the input** in the host's `flake.nix`: `inputs.wayline.url = "github:Bishop-V/Wayline/unstable";`, or `/stable`.
+2. **Read the Upgrade steps** between the version the host runs and the branch, in the [changelog](../server/CHANGELOG.md).
+3. **Update and switch:** `nix flake update wayline`, then `sudo nixos-rebuild switch`.
+
+Each later update is steps 2 and 3. To go back, run `sudo nixos-rebuild switch --rollback` and put the old `flake.lock` back. To pin a release again, name its tag in place of the branch.

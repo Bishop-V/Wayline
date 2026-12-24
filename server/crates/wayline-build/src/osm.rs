@@ -12,7 +12,7 @@ use std::{
 };
 
 use anyhow::Context as _;
-use osmpbf::{Element, ElementReader, RelMemberType};
+use osmpbf::{BlobDecode, BlobReader, Element, ElementReader, RelMemberType};
 
 use crate::geometry::{Point, Polygon, Ring, Shape, ring_contains};
 
@@ -239,6 +239,22 @@ pub fn read_where(
         }
     }
     Ok(counts)
+}
+
+/// The day of the data in an extract, as `YYYY-MM-DD`, when its header says.
+pub fn extract_date(path: &Path) -> anyhow::Result<Option<String>> {
+    let first = BlobReader::from_path(path)
+        .with_context(|| format!("opening {}", path.display()))?
+        .next();
+    let Some(blob) = first else { return Ok(None) };
+    let blob = blob.with_context(|| format!("reading {}", path.display()))?;
+    let BlobDecode::OsmHeader(header) = blob.decode()? else {
+        return Ok(None);
+    };
+    Ok(header
+        .osmosis_replication_timestamp()
+        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+        .map(|time| time.format("%Y-%m-%d").to_string()))
 }
 
 fn reader(path: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<std::fs::File>>> {

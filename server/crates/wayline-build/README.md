@@ -2,7 +2,7 @@
 
 Builds Wayline's data from an OpenStreetMap extract, as a set of stages. Layer 3: a library under the `wayline` program, which runs it as `wayline data sync`, and the older `wayline-build` program. Neither runs inside a serving server. The plan for the whole build is in [data](../../../docs/backend/data.md).
 
-It has seven stages so far, and an eighth, `basemap`, when its settings name a source:
+Two stages run only when their settings ask for them: `basemap` when they name a source, and `packs` when they name areas:
 
 | Stage | Reads | Writes |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ It has seven stages so far, and an eighth, `basemap`, when its settings name a s
 | `place-reviews` | `places.jsonl` and Mangrove | `site/maps/place-reviews.json`: the Mangrove reviews inside the box around the places, matched by OpenStreetMap id or by name within 50 m, for the ratings in the web app's lists. When Mangrove can't be reached it keeps the earlier file, or writes an empty one. Only `wayline data sync` runs it |
 | `map-assets` | Nothing (downloads) | `site/maps/fonts/` and `site/maps/sprites/`: every glyph range of the map's label fonts and the light and dark icon sheets, from Protomaps' basemap assets. `wayline data sync` runs it; `wayline-build` does not |
 | `basemap` | `[data.basemap]` settings | `site/maps/basemap/<archive>`: the basemap, cut from a larger PMTiles archive with `pmtiles` |
+| `packs` | The basemap, `places.sqlite`, `areas.jsonl` and `[data.packs]` settings | `packs/`: the areas people can keep on their device, each a map and a place database, with `catalog.json` listing them |
 
 ## Data sync
 
@@ -90,6 +91,23 @@ The `map-details` stage replaces the grid cells of `scripts/prepare-map-details.
 ## Basemap
 
 With `[data.basemap] source` set, the `basemap` stage keeps the union of the `boundaries` outlines (downloaded as GeoJSON), or the `bbox`, up to `max_zoom`. When `source` is a local file whose PMTiles v3 header bounds and `max_zoom` already cover or fit the requested area and zoom (or when none are set), it hard-links or atomically copies the archive directly without running `pmtiles extract`, and local sources do not require `pmtiles` on `PATH` upfront. Otherwise it runs `pmtiles extract` and `pmtiles verify` from `PATH`, removing any `.part` file if extraction or verification fails. For remote sources its input is `basemap.json` in the work folder, written only when settings change; for local sources it also tracks the local file itself. It owns `site/maps/basemap/` and empties it before each cut; a release keeps its own link to the archive it was made with.
+
+## Packs
+
+With areas under `[data.packs]`, the `packs` stage cuts a map and a place database for each one. An area is one or more administrative areas from the extract, by OpenStreetMap id, or a box:
+
+```toml
+[data.packs.berlin]
+name = "Berlin"
+areas = ["osm:relation:62422"]
+```
+
+- **Map.** `pmtiles extract` cuts the area's outline out of the `basemap` stage's archive, up to `max_zoom`.
+- **Fonts and icons.** What the `map-assets` stage downloaded, as one archive that all the packs share.
+- **Places.** The rows of `places.sqlite` whose point is inside the outline, in the same tables, with a text index added. [What a pack holds](../wayline-packs/README.md#what-a-pack-holds) describes the file.
+- **Names from contents.** Each file is named after its SHA-256, and the same data always makes the same file, so an area that didn't change keeps its files and its version.
+
+The stage makes the whole folder under another name and moves it into place, so a run that stops keeps the packs from before.
 
 ## Places
 

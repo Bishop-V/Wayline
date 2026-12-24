@@ -498,11 +498,39 @@ pub fn read_pmtiles_header(path: &Path) -> anyhow::Result<PmtilesHeader> {
     })
 }
 
+/// Reads the description a PMTiles v3 archive carries, such as who made it and when.
+pub fn read_pmtiles_metadata(path: &Path) -> anyhow::Result<serde_json::Value> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+
+    /// Far more than any archive's description takes.
+    const LIMIT: u64 = 16 << 20;
+    read_pmtiles_header(path)?;
+    let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut header = [0_u8; 127];
+    file.read_exact(&mut header)?;
+    let number = |start: usize| {
+        let bytes: [u8; 8] = header[start..start + 8].try_into().expect("8 bytes");
+        u64::from_le_bytes(bytes)
+    };
+    file.seek(SeekFrom::Start(number(24)))?;
+    let stored = file.take(number(32).min(LIMIT));
+    let mut text = Vec::new();
+    // Compressed as the directories are: 1 is not at all, 2 is gzip.
+    match header[97] {
+        1 => stored.take(LIMIT).read_to_end(&mut text)?,
+        2 => flate2::read::GzDecoder::new(stored)
+            .take(LIMIT)
+            .read_to_end(&mut text)?,
+        other => anyhow::bail!("{}: compression {other} isn't read", path.display()),
+    };
+    serde_json::from_slice(&text).with_context(|| format!("the metadata of {}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        ArchiveInfo, Tile, clip_line, js_round, read_pmtiles_header, simplify, tile_id,
-        write_pmtiles,
+        ArchiveInfo, Tile, clip_line, js_round, read_pmtiles_header, read_pmtiles_metadata,
+        simplify, tile_id, write_pmtiles,
     };
 
     #[test]
@@ -554,6 +582,10 @@ mod tests {
             &info,
         )
         .expect("write pmtiles");
+        assert_eq!(
+            read_pmtiles_metadata(&path).expect("read metadata"),
+            info.metadata
+        );
         let header = read_pmtiles_header(&path).expect("read header");
         assert_eq!(header.min_zoom, 2);
         assert_eq!(header.max_zoom, 11);

@@ -17,7 +17,7 @@ use std::{
 use clap::{Parser, Subcommand};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use wayline_kit::{Metrics, Release, Settings, Shared};
-use wayline_server::{App, build_modules, logging, metrics_router, router, with_site};
+use wayline_server::{App, ClientIds, build_modules, logging, metrics_router, router, with_site};
 
 use crate::cli::{data, doctor, init, say, show, update};
 
@@ -178,6 +178,7 @@ async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
         None => tracing::info!("no settings file, so every setting is at its default"),
     }
 
+    let client_ids = ClientIds::from_settings(&settings);
     let shared = Shared::new();
     let modules = match build_modules(&mut settings, &shared, false).await {
         Ok(modules) => modules,
@@ -186,7 +187,7 @@ async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match run(settings, modules).await {
+    match run(settings, modules, &client_ids).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %error, "stopped");
@@ -195,7 +196,11 @@ async fn serve(mut settings: Settings, path: Option<PathBuf>) -> ExitCode {
     }
 }
 
-async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Result<()> {
+async fn run(
+    settings: Settings,
+    modules: wayline_server::Modules,
+    client_ids: &ClientIds,
+) -> anyhow::Result<()> {
     let server = settings.server;
     let data_folder = PathBuf::from(&settings.data.folder);
     let tasks = modules.take_tasks();
@@ -215,7 +220,12 @@ async fn run(settings: Settings, modules: wayline_server::Modules) -> anyhow::Re
         tracing::info!(base_path = %settings.web.base_path, "serving the web app");
         let data = (!settings.data.folder.is_empty())
             .then(|| std::path::PathBuf::from(&settings.data.folder));
-        with_site(router(Arc::clone(&app)), &settings.web, data.as_deref())?
+        with_site(
+            router(Arc::clone(&app)),
+            &settings.web,
+            data.as_deref(),
+            client_ids,
+        )?
     };
 
     let api = TcpListener::bind(server.listen)
