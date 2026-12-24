@@ -117,7 +117,8 @@
   border-radius: 0;
   box-shadow: none;
 }
-#account[data-view="settings"] > * { max-width: 54rem; margin-inline: auto; }
+/* At the start edge, like the map's rail and panels. */
+#account[data-view="settings"] > * { max-width: 54rem; margin-inline: 0 auto; }
 #account[data-view="settings"] form[method="dialog"] { display: none; }
 #account[data-view="settings"] .account-body { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 3rem; margin-top: 1.5rem; }
 #account[data-view="settings"] .account-body > * { margin-top: 0; }

@@ -17,7 +17,9 @@
 # `settings` takes every key of server/config/wayline.example.toml.
 #
 # Nix installs the program, the web app and /etc/wayline/wayline.toml, so a new Wayline version
-# comes with a flake update and a rebuild. `wayline data sync` refreshes the map data.
+# comes with a flake update and a rebuild, which `follow` (follow.nix) can do from the
+# machine that deploys the server.
+# `wayline data sync` refreshes the map data.
 {
   config,
   lib,
@@ -102,6 +104,7 @@ let
 in
 {
   imports = [
+    ./follow.nix
     (lib.mkRemovedOptionModule [ "services" "wayline" "manageWithCli" ] ''
       Wayline on NixOS is updated through Nix: update the flake input that provides it and
       rebuild. Remove `manageWithCli` from the configuration; the next switch puts the program,
