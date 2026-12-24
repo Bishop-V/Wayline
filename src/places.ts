@@ -484,6 +484,9 @@ export function summaryPlace(summary: PlaceSummary): Place | undefined {
   };
 }
 
+/** What `browseCandidates` answers with when the server could not, as against an area with nothing in it. */
+export const unansweredBrowse: readonly Place[] = Object.freeze([]);
+
 /**
  * The places this site's server has in the bounds, of the given kinds, when the site has no place list of its own.
  * The box is cut to the server's widest around the centre; nothing when the server can't answer.
@@ -499,7 +502,7 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
     }, { signal: AbortSignal.timeout(8000) });
     return answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
   } catch {
-    return [];
+    return unansweredBrowse as Place[];
   }
 }
 
@@ -514,6 +517,7 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
   const local = (await loadCatalog()).places.length > 0;
   const candidates = local ? await indexedBrowse(kind ? [kind] : kinds, searchBounds)
     : await serverBrowse(kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
+  if (candidates === unansweredBrowse) return candidates;
   return candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
     && (!area || area.contains(place.point))
     && (!kind || place.kind === kind)

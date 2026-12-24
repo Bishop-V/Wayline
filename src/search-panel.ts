@@ -5,8 +5,7 @@ import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, normalize,
-  parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces,
-} from './places';
+  parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, suggestionSubtitle } from './place-results';
@@ -523,7 +522,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         if (frame && host.isExploreView() && !host.resultsPanel.hidden && placeDetail.hidden && !host.finishPlaceLoading()
           && (result.length || area)) frameResults(result);
         const statusText = [browse.nearMe && (location ? 'Near your location' : 'Location unavailable, showing this area'),
-          !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
+          !shown.length && candidates === unansweredBrowse ? 'Places couldn’t be loaded. Check your connection and try again.'
+            : !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
             : bounds ? 'No matching places found.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
         const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
         if (!shown.length && hasActiveFilters) {
