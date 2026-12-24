@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createExpression } from '@maplibre/maplibre-gl-style-spec';
-import { shortStreetName, shortStreetNameExpression, withShortStreetNames } from '../src/street-names.ts';
+import { shortStreetNameExpression, withShortStreetNames } from '../src/street-names.ts';
 
 // Google Maps labels, as drawn over northwest Calgary and in other English-speaking cities.
 const examples: [string, string][] = [
@@ -30,17 +30,13 @@ const examples: [string, string][] = [
   ['', ''],
 ];
 
-test('road names shorten the way Google Maps labels them', () => {
-  for (const [name, label] of examples) assert.equal(shortStreetName(name), label, name);
-});
-
-test('the map style expression shortens names exactly like the 2D map', () => {
+test('the map style expression shortens road names the way Google Maps labels them', () => {
   const parsed = createExpression(shortStreetNameExpression(['get', 'name']), 'layers[0].layout.text-field');
   assert.equal(parsed.result, 'success', JSON.stringify(parsed.value));
   if (parsed.result !== 'success') return;
-  for (const [name] of examples) {
+  for (const [name, label] of examples) {
     const value = parsed.value.evaluate({ zoom: 15 }, { type: 'LineString', properties: { name } } as never);
-    assert.equal(value, shortStreetName(name), name);
+    assert.equal(value, label, name);
   }
 });
 

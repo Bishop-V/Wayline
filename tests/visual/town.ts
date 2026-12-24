@@ -9,7 +9,7 @@ const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'));
 export const cafe = { lat: 0.0006, lon: 0.001 };
 
 /** Opens the map over the town, with everything outside this server answered here, so no check needs the internet. */
-export async function openTown(page: Page) {
+export async function openTown(page: Page, { map = true } = {}) {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
     json: {
@@ -27,6 +27,10 @@ export async function openTown(page: Page) {
   await page.route(/^https:\/\/(upload|thumb)\.wikimedia\.org\//, (route) => route.fulfill({ body: photo, contentType: 'image/png' }));
   await page.route((url) => url.hostname !== '127.0.0.1' && !/wikimedia\.org$/.test(url.hostname), (route) => route.abort());
   await page.goto(`./#map=17/${cafe.lat}/${cafe.lon}`);
+  if (!map) {
+    await expect(page.locator('#map[data-renderer="none"]')).toBeAttached();
+    return;
+  }
   await page.waitForFunction(() => typeof window.__waylineReady === 'function');
   await page.evaluate(() => window.__waylineReady?.());
 }

@@ -902,6 +902,12 @@
 
 .map-shell { position: absolute; inset: 0; background: var(--canvas); }
 #map { position: absolute; inset: 0; z-index: 0; }
+/* Where the map would be, when it can't start (no-map.ts). Clear of the side panel, and its controls go away. */
+#map[data-renderer="none"] { display: grid; place-items: center; box-sizing: border-box; padding: 1rem 1rem 1rem calc(var(--map-content-left, 0px) + 1rem); text-align: center; }
+.no-map { max-width: 22rem; margin: 0; color: var(--ink); }
+/* Near the top on phones, where the bottom sheet doesn't cover it. */
+@media (max-width: 600px) { #map[data-renderer="none"] { place-items: start center; align-content: start; padding-top: 10rem; } }
+:root:has(#map[data-renderer="none"]) :is(.map-navigation, .map-layers-control, #map-scale, #add-place, #edit-map, #reset-map, label:has(> #refresh-search)) { display: none !important; }
 #map .location-marker {
   display: block;
   width: 14px;
@@ -913,41 +919,30 @@
   pointer-events: none;
   z-index: 3;
 }
-#map .maplibregl-canvas-container.maplibregl-interactive, #map.leaflet-grab { cursor: default; }
-.maplibregl-canvas.neighbourhood-hover, #map.leaflet-container.neighbourhood-hover { cursor: pointer; }
-#map .maplibregl-canvas-container.maplibregl-interactive:active, .leaflet-dragging #map.leaflet-grab { cursor: move; }
-.leaflet-pane.leaflet-area-label-highlight-pane { z-index: 250; pointer-events: none; }
-.area-label-highlight { position: absolute; }
-.picking .maplibregl-canvas, .picking #map.leaflet-container { cursor: crosshair; }
+#map .maplibregl-canvas-container.maplibregl-interactive { cursor: default; }
+.maplibregl-canvas.neighbourhood-hover { cursor: pointer; }
+#map .maplibregl-canvas-container.maplibregl-interactive:active { cursor: move; }
+.picking .maplibregl-canvas { cursor: crosshair; }
 /* Invisible buttons over the pins the map draws itself, so each pin can be reached with Tab. */
 .map-pin-keys { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .map-pin-key { position: absolute; left: 0; top: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: transparent; pointer-events: none; }
 .map-pin-key:focus { outline: none; }
 .map-pin-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-/* A copy of the selected pin over the WebGL map while it grows in or shrinks away (map-pin-layer.ts). */
+/* A copy of the selected pin over the map while it grows in or shrinks away (map-pin-layer.ts). */
 .map-pin-motion { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .map-pin-motion > span { position: absolute; left: 0; top: 0; }
 .map-pin-motion svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.poi-map-pin { width: var(--poi-pin-width); height: var(--poi-pin-height); display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; position: relative; font-family: var(--ui-font); contain: layout style; }
-#map .maplibregl-marker.poi-map-pin { position: absolute; }
-.map-pin-symbol { position: absolute; inset: 0; display: block; color: #fff; }
-.map-pin-symbol > svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.map-pin-outline { fill: var(--poi-color); stroke: #fff; stroke-width: 2px; stroke-linejoin: round; }
 .map-pin-shadow { fill: #000; fill-opacity: 0.28; }
 :root[data-theme="dark"] .map-pin-shadow { fill-opacity: 0.45; }
-/* The selected place swaps its pin for a red map pin in the same frame, so it changes look but never size. */
-.selected-pin-marker { display: none; }
+/* The selected place's red pin, drawn here while it grows or shrinks. The map draws it the rest of the time. */
 .selected-pin-marker path { fill: var(--pin-selected); stroke: var(--pin-selected-edge); stroke-width: 1px; stroke-linejoin: round; }
 .selected-pin-marker circle { fill: var(--pin-selected-dot); }
-.selected-map-pin .selected-pin-marker { display: inline; }
-.selected-map-pin .map-pin-symbol > svg > :is(.map-pin-outline, .lucide, svg, text, .parking-pin-badge, .bus-stop-badge) { display: none; }
 /*
  * The red pin grows out of the place's point when the place is picked, overshoots a little and settles, and shrinks
  * back into the point when the place is let go, as in Google Maps (pin-animation.ts has the timings). It scales from
  * its tip, so the tip never leaves the place.
  */
 .selected-pin-marker { transform-box: view-box; transform-origin: 15px 34.5px; }
-.pin-leaving .selected-pin-marker { display: inline; }
 @media (prefers-reduced-motion: no-preference) {
   .pin-entering .selected-pin-marker { animation: selected-pin-grow 300ms both; }
   .pin-leaving .selected-pin-marker { animation: selected-pin-shrink 160ms cubic-bezier(0.4, 0, 1, 1) both; }
@@ -959,72 +954,6 @@
   }
   @keyframes selected-pin-shrink { to { transform: scale(0); opacity: 0; } }
 }
-.parking-pin-badge { display: none; fill: var(--panel); stroke: var(--poi-color); stroke-width: 1.3px; }
-.parking-map-pin:not(.selected-map-pin) .map-pin-symbol { color: var(--poi-color); }
-:root[data-theme="dark"] .parking-map-pin:not(.selected-map-pin) .map-pin-symbol { color: color-mix(in srgb, var(--poi-color) 45%, white); }
-.parking-map-pin:not(.selected-map-pin) .map-pin-outline { display: none; }
-.parking-map-pin:not(.selected-map-pin) .parking-pin-badge { display: inline; }
-.bus-stop-badge { display: none; fill: var(--poi-color); stroke: var(--panel); stroke-width: 1.4px; }
-.bus-stop-map-pin:not(.selected-map-pin) .map-pin-outline { display: none; }
-.bus-stop-map-pin:not(.selected-map-pin) .bus-stop-badge { display: inline; }
-.map-pin-symbol .lucide { width: 16px; height: 16px; stroke-width: 2.25; }
-.result-map-pin { z-index: 1; }
-/* With several results each is Google's red marker, centred on the place rather than standing on it. */
-.result-dot-map-pin { translate: 0 var(--result-dot-drop); }
-.place-marker:has(> .result-map-pin) { z-index: 99999 !important; }
-#map:has(.highlighted-result-map-pin) .poi-map-pin:where(:not(.result-map-pin, .selected-map-pin, :focus-visible)) { opacity: 0.45; }
-.poi-map-pin:is(:hover, :focus-visible, .selected-map-pin, .preview-map-pin) { z-index: 2; }
-.place-marker:has(> .poi-map-pin:is(:hover, :focus-visible, .selected-map-pin, .preview-map-pin)) { z-index: 100000 !important; }
-.map-pin-label {
-  position: absolute;
-  display: none;
-  width: max-content;
-  white-space: pre;
-  color: color-mix(in srgb, var(--poi-color) 92%, #171717);
-  /* --label-scale draws an inner area's name, such as an off-leash area inside a park, smaller (map-renderer.ts). */
-  font-size: calc(0.8125rem * var(--label-scale, 1));
-  font-weight: 500;
-  line-height: calc(1rem * var(--label-scale, 1));
-  paint-order: stroke fill;
-  /* A soft glow rather than a hard outline, like the WebGL map's labels (labelGlow in map-palette.ts). */
-  -webkit-text-stroke: 2px var(--poi-label-halo);
-  text-shadow: 0 0 2px var(--poi-label-halo), 0 0 3px var(--poi-label-halo);
-}
-:root[data-theme="dark"] .map-pin-label { color: color-mix(in srgb, var(--poi-color) 38%, white); }
-.map-pin-label small { display: block; font-size: 0.85em; line-height: 0.85rem; font-weight: 400; }
-.selected-map-pin .map-pin-label { color: var(--pin-selected-label); }
-.poi-map-pin[data-label]:not([data-label=""]) .map-pin-label { display: block; }
-.poi-map-pin[data-label="right"] .map-pin-label { left: calc(100% + var(--poi-label-gap)); top: var(--poi-pin-head); transform: translateY(-50%); }
-.poi-map-pin[data-label="left"] .map-pin-label { right: calc(100% + var(--poi-label-gap)); top: var(--poi-pin-head); transform: translateY(-50%); text-align: right; }
-.poi-map-pin[data-label="below"] .map-pin-label { top: calc(100% + var(--poi-label-gap)); left: 50%; transform: translateX(-50%); text-align: center; }
-.poi-map-pin[data-label="above"] .map-pin-label { bottom: calc(100% + var(--poi-label-gap)); left: 50%; transform: translateX(-50%); text-align: center; }
-/* Extend the label's hit area across the gap to its pin. */
-.poi-map-pin:is([data-label="left"], [data-label="right"]) .map-pin-label::before {
-  content: ''; position: absolute; inset-block: 0; width: var(--poi-label-gap);
-}
-.poi-map-pin:is([data-label="above"], [data-label="below"]) .map-pin-label::before {
-  content: ''; position: absolute; inset-inline: 0; height: var(--poi-label-gap);
-}
-.poi-map-pin[data-label="right"] .map-pin-label::before { right: 100%; }
-.poi-map-pin[data-label="left"] .map-pin-label::before { left: 100%; }
-.poi-map-pin[data-label="below"] .map-pin-label::before { bottom: 100%; }
-.poi-map-pin[data-label="above"] .map-pin-label::before { top: 100%; }
-.poi-map-pin[data-label="center"]:not(.selected-map-pin) .map-pin-symbol { display: none; }
-.poi-map-pin[data-label="center"] .map-pin-label {
-  top: 100%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  text-align: center;
-}
-.poi-map-pin[data-label="center"].selected-map-pin .map-pin-label {
-  left: calc(100% + var(--poi-label-gap));
-  top: var(--poi-pin-head);
-  transform: translateY(-50%);
-  text-align: start;
-}
-.poi-map-pin:is(:hover, :focus-visible, .preview-map-pin):not(.selected-map-pin) .map-pin-label { color: var(--poi-label-highlight); }
-.poi-map-pin[data-label="center"]:focus-visible { outline: none; }
-.poi-map-pin[data-label="center"]:focus-visible .map-pin-label { outline: 2px solid var(--focus); outline-offset: 3px; }
 .dropped-pin {
   position: absolute;
   z-index: 1;
@@ -1079,8 +1008,6 @@
 .map-controls button .lucide { display: block; }
 .indoor-floor { display: grid; gap: 0.15rem; padding: 0.25rem; border-radius: 7px; background: var(--panel); box-shadow: var(--shadow); text-align: center; font-size: 0.72rem; }
 .indoor-floor select { border: 1px solid var(--border); border-radius: 4px; background: var(--soft); color: var(--ink); font: inherit; }
-.indoor-map-label { pointer-events: none; }
-.indoor-map-label span { display: block; width: max-content; max-width: 7rem; overflow: hidden; translate: -50% -50%; color: var(--ink); font: 0.72rem var(--ui-font); text-overflow: ellipsis; white-space: nowrap; paint-order: stroke fill; -webkit-text-stroke: 2px var(--poi-label-halo); }
 .map-navigation > button, .map-zoom { border-radius: 7px; background: var(--panel); box-shadow: var(--shadow); }
 .map-zoom { padding: 1px; }
 .map-navigation > button { width: 100%; height: calc(var(--control-size) + 2px); }
