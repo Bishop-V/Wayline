@@ -37,6 +37,7 @@ chrono-tz = "0.10"
 httpdate = "1"
 clap = { version = "4", features = ["derive", "env"] }
 # Gzip for the map archives the data build writes. Pure Rust (miniz_oxide).
+fs4 = "0.13"
 flate2 = "1"
 getrandom = "0.3"
 opening-hours = { version = "2", default-features = false }

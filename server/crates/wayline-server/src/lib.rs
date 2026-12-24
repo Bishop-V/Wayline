@@ -9,6 +9,7 @@ pub mod logging;
 mod middleware;
 mod modules;
 mod routes;
+mod shared_check;
 mod site;
 
 use std::sync::Arc;
@@ -41,7 +42,7 @@ pub const API_VERSION: &str = "v1";
 /// Middleware, from the outside in: request id, the visitor's address, logs and metrics (route
 /// template only), compression, problem bodies for every error, panic catcher, overall
 /// timeout, CORS, rate limit, body size limit. Compatibility routes (`legacy.rs`) sit outside
-/// the API base, so the rate limit leaves them to their module.
+/// the API base; the rate limit covers the account ones and leaves the others to their module.
 pub fn router(app: Arc<App>) -> Router {
     let mut api = Router::new()
         .route("/meta", get(routes::meta))

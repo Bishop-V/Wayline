@@ -120,7 +120,9 @@ impl Attempts {
                         .seen
                         .iter()
                         .filter(|(key, _)| **key != hashed)
-                        .min_by_key(|(_, entry)| entry.start)
+                        // The fewest attempts go first, so many new keys don't push out
+                        // the count of a key that has been tried again and again.
+                        .min_by_key(|(_, entry)| (entry.count, entry.start))
                         .map(|(key, _)| *key)
                 {
                     state.seen.remove(&oldest);
@@ -184,6 +186,19 @@ mod tests {
         assert!(!attempts.blocked_at("carmen", start));
         assert!(attempts.reserve_at("carmen", start));
         assert!(attempts.reserve_at("carmen", start + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn many_new_keys_do_not_push_out_a_count() {
+        let attempts = Attempts::new(3, Duration::from_secs(600));
+        let start = Instant::now();
+        for _ in 0..3 {
+            attempts.count_at("carmen", start);
+        }
+        for other in 0..super::MOST_KEYS + 10 {
+            attempts.count_at(&other, start + Duration::from_secs(1));
+        }
+        assert!(attempts.blocked_at("carmen", start + Duration::from_secs(2)));
     }
 
     #[test]

@@ -58,6 +58,18 @@ A sync gets the extract, runs the stages that are out of date in `work/`, and pu
 
 `wayline data sync` runs in the foreground and exits; a systemd timer or cron runs it on a schedule. After it publishes a release, send SIGHUP to the running server (for example, `sudo systemctl kill --signal=HUP wayline`) to load it without interrupting service. On a host that also serves the site, run sync at low priority, for example `nice -n 19 ionice -c 3 wayline data sync`.
 
+## Areas
+
+With `data.areas` set, sync makes its extract first (`areas.rs`), in `inputs/areas/`:
+
+1. It asks each province's download for its size, and stops if the disk can't hold what is still to download, with room for the cut and the join when either has to be made. A sync that finds everything current asks for neither.
+2. It downloads each province's extract from download.geofabrik.de, again only when it changed, and the `.poly` outline of each province built whole.
+3. It cuts each city out of its province: `osmium tags-filter` finds the boundaries, the program picks the municipal one of the city's name, and `osmium extract --strategy smart` cuts inside it.
+4. It joins the parts with `osmium merge`, then `osmium time-filter`, so an object two downloads share is kept once, as its newest version.
+5. It writes `coverage.json`, the simplified outline, which the `coverage` stage puts into the release and the server states.
+
+A part or a join is made again only when a file it came from changed. Files of areas no longer named are removed; releases keep their own files.
+
 ## Running the stages alone
 
 `wayline-build` runs the stages in a work folder without making a release, as before `data sync`:

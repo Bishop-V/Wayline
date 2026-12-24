@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use axum::{body::Bytes, http::HeaderValue};
 use wayline_kit::{Metrics, RateLimiter, ServerSettings};
+use wayline_model::NotReady;
 
-use crate::{Modules, routes};
+use crate::{Modules, routes, shared_check::SharedCheck};
 
 /// Everything the routes and middleware share for one running server.
 #[derive(Debug)]
@@ -15,6 +16,7 @@ pub struct App {
     rate_limit_policy: Option<HeaderValue>,
     meta_json: Bytes,
     server_document_json: Bytes,
+    readiness: SharedCheck<Vec<NotReady>>,
 }
 
 fn to_json_bytes<T: serde::Serialize>(value: &T) -> Bytes {
@@ -43,6 +45,7 @@ impl App {
             rate_limit_policy,
             meta_json,
             server_document_json,
+            readiness: SharedCheck::default(),
         }
     }
 
@@ -59,6 +62,12 @@ impl App {
     /// Request metrics.
     pub fn metrics(&self) -> &Arc<Metrics> {
         &self.metrics
+    }
+
+    /// The modules that can't answer. `/readyz` asks engines and databases for this, so
+    /// requests that arrive together share one round of asking.
+    pub(crate) async fn not_ready(&self) -> Vec<NotReady> {
+        self.readiness.get(self.modules.not_ready()).await
     }
 
     pub(crate) fn limiter(&self) -> &RateLimiter {

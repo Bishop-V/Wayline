@@ -24,6 +24,7 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    areas::{self, Wanted},
     fetch::{Fetched, download_extract},
     stage::{Context, Outcome, Stage, fingerprint, hash_file, run_all, write_atomically},
 };
@@ -46,6 +47,8 @@ pub enum Extract {
     File(PathBuf),
     /// An address to download it from.
     Url(String),
+    /// Provinces and cities to download and join.
+    Areas(Vec<Wanted>),
 }
 
 /// What to sync.
@@ -177,6 +180,7 @@ pub fn sync(plan: &Plan, stages: &[&dyn Stage]) -> anyhow::Result<Report> {
     clean_partial_files(&plan.folder.join(INPUTS_FOLDER))?;
 
     let extract = match &plan.extract {
+        Extract::Areas(wanted) => areas::prepare(wanted, &plan.folder.join(INPUTS_FOLDER))?,
         Extract::File(path) => {
             anyhow::ensure!(
                 path.is_file(),

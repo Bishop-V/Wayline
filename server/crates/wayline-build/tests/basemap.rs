@@ -12,6 +12,7 @@ fn plan(max_zoom: Option<u8>) -> BasemapPlan {
         source: "https://build.example.org/20261201.pmtiles".into(),
         archive: "area-20261201.pmtiles".into(),
         boundaries: Vec::new(),
+        outline: None,
         bbox: Some([-10.0, 40.0, 5.0, 52.0]),
         max_zoom,
     }
@@ -113,6 +114,7 @@ fn local_basemap_is_linked_when_it_already_fits() {
         source: source.display().to_string(),
         archive: "region.pmtiles".into(),
         boundaries: Vec::new(),
+        outline: None,
         bbox: None,
         max_zoom: None,
     });
@@ -131,6 +133,7 @@ fn local_basemap_is_linked_when_it_already_fits() {
         source: source.display().to_string(),
         archive: "fitting.pmtiles".into(),
         boundaries: Vec::new(),
+        outline: None,
         bbox: Some([-12.0, 38.0, 8.0, 54.0]),
         max_zoom: Some(15),
     });
@@ -149,6 +152,7 @@ fn local_basemap_is_linked_when_it_already_fits() {
         source: wide_source.display().to_string(),
         archive: "covering.pmtiles".into(),
         boundaries: Vec::new(),
+        outline: None,
         bbox: Some([-120.0, 45.0, -100.0, 60.0]),
         max_zoom: Some(15),
     });
@@ -179,6 +183,7 @@ fn local_basemap_that_is_cut_short_is_refused() {
         source: source.display().to_string(),
         archive: "region.pmtiles".into(),
         boundaries: Vec::new(),
+        outline: None,
         bbox: None,
         max_zoom: None,
     });
@@ -249,6 +254,7 @@ fn failed_extract_cleans_up_part_and_oversized_local_calls_pmtiles() {
         source: source.display().to_string(),
         archive: "cut.pmtiles".into(),
         boundaries: Vec::new(),
+        outline: None,
         bbox: Some([-10.0, 40.0, 5.0, 52.0]),
         max_zoom: Some(12),
     });

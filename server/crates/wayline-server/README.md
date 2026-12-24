@@ -7,7 +7,7 @@ The `wayline` program. Layer 4: it reads the settings, builds the modules that a
 | Endpoint | What it does |
 | --- | --- |
 | `GET /healthz` | Answers `ok` while the process can serve requests |
-| `GET /readyz` | `200` when every module is ready, `503` with the modules that aren't and why |
+| `GET /readyz` | `200` when every module is ready, `503` with the modules that aren't and why. Requests that arrive together share one check |
 | `GET /api/wayline/v1/meta` | Server and API versions, the modules switched on, the limits and the server document |
 | `GET /.well-known/wayline-server` | The server document on its own: who runs the server, what it covers and offers, who may use it |
 | `GET /api/wayline/v1/openapi.json` | The API's OpenAPI description, the same as `server/openapi.json` |

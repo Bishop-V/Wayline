@@ -137,6 +137,8 @@ async fn main() -> ExitCode {
         }
     };
 
+    data::coverage_from_areas(&mut settings);
+
     match command {
         Command::Check => match build_modules(&mut settings, &Shared::new(), true).await {
             Ok(_) => {

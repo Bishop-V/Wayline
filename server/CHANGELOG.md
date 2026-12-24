@@ -14,6 +14,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `[data] areas` names the Canadian provinces, territories and cities a server covers. `wayline data sync` downloads them, joins them with `osmium` (the `osmium-tool` package, which the NixOS module brings) and states their coverage: [Change the area](RUNNING.md#change-the-area). `data.extract` and `data.extract_url` work as before.
 - On NixOS, `services.wayline.follow` (off by default) on the machine that deploys a server builds it with the newest Wayline on a timer and switches it over SSH; the server runs `wayline data sync` and rolls back when `/readyz` fails: [Updating a server by itself](RUNNING.md#updating-a-server-by-itself-from-the-machine-that-deploys-it).
 - Servers can offer areas for people to keep on their device, with the map and places to search. Name the areas under `[data.packs]`, switch on the new `packs` module, and `wayline data sync` cuts them out of the basemap and the place store. `GET /api/wayline/v1/packs`, `/packs/{id}/manifest` and `/coverage` list them, and `/packs/files/{file}` hands out their files. Files are named by their contents, so an update downloads only what changed. ([#344](https://github.com/Bishop-V/Wayline/pull/344))
 - `POST /api/wayline/v1/routes/navigation` answers the posted speed limit along a drive, in `legs[].annotation.maxspeed`, and each step's `speedLimitUnit` and `speedLimitSign`, for apps that show it beside the driver's speed. It is there where OpenStreetMap has `maxspeed`, and needs no new setting or data.
@@ -21,12 +22,14 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- A host that installs Wayline with Nix no longer runs the server's tests while building it, and an update that leaves `Cargo.lock` and the manifests alone builds only Wayline's own crates. A garbage collection removes the built libraries, so the build after one takes them again.
 - The web app's account settings are a page of their own, with an address for each section, such as `#account=connections`. People can link the Mangrove account they already have there, so their reviews count as one reviewer. Neither needs a setting, a registration or a database change.
 - The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
 
 ### Fixed
 
 - A boundary or other area whose outline is only partly in the extract is left out, as documented, instead of being kept as whichever parts closed. Near the edge of a download, a place no longer takes a region from such a fragment. `wayline data sync` counts these in its log.
+- The server limits how many password checks run at once, counts `/api/account/` requests toward each visitor's rate limit, shares one readiness check between requests that arrive together, and keeps the count of a much-tried name when it has to drop some.
 - Live vehicles whose own time in the feed is more than a year before the feed's time were all left out without a word. They now show with the feed's time, and the log warns once for each such feed.
 - `wayline data sync` stops before it starts when `data.stages` leaves out a stage that another needs, and names both, instead of failing part way with a missing file. `wayline doctor` reports it too.
 - `wayline data sync` refuses a local basemap archive that is cut short, such as a half-copied one, instead of publishing it. The release already being served stays.

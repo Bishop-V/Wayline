@@ -35,7 +35,7 @@ pub(crate) async fn healthz() -> &'static str {
     ),
 )]
 pub(crate) async fn readyz(State(app): State<Arc<App>>) -> Response {
-    let not_ready = app.modules().not_ready().await;
+    let not_ready = app.not_ready().await;
     let ready = not_ready.is_empty();
     let status = if ready {
         StatusCode::OK
