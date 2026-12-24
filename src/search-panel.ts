@@ -1,5 +1,6 @@
 // Explore search and browse results: running searches, loading typing suggestions, ranking and paging
 // browse cards, refreshing results as the map moves, and fitting the map to the matches.
+import { serverHolds } from './server-area';
 import { browseHoursLabel } from './browse-hours';
 import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
@@ -521,8 +522,13 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         categoryViewport = frame ? host.map()?.browseViewport() : requestedViewport;
         if (frame && host.isExploreView() && !host.resultsPanel.hidden && placeDetail.hidden && !host.finishPlaceLoading()
           && (result.length || area)) frameResults(result);
+        // A server that says which area it has places for has nothing to list anywhere else, which isn't the same as
+        // there being no such place there.
+        const notHeld = !shown.length && !await serverHolds(center);
+        if (controller.signal.aborted) return;
         const statusText = [browse.nearMe && (location ? 'Near your location' : 'Location unavailable, showing this area'),
           !shown.length && candidates === unansweredBrowse ? 'Places couldn’t be loaded. Check your connection and try again.'
+            : notHeld ? 'This server has no places for this area.'
             : !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
             : bounds ? 'No matching places found.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
         const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);

@@ -626,6 +626,13 @@ test('a search that can’t be reached says so, not that nothing matches', async
   await expect(page.locator('#explore-status')).toHaveText('Search couldn’t be reached. Check your connection and try again.');
 });
 
+test('a category where the server has no places says so, not that nothing matches', async ({ page }) => {
+  // Well outside the area the demo server says it covers.
+  await openTown(page, '13/10/20');
+  await page.locator('button[data-category="coffee"]').click();
+  await expect(page.locator('#explore-status')).toHaveText('This server has no places for this area.');
+});
+
 test('a category that can’t be loaded says so, not that nothing matches', async ({ page }) => {
   await openTown(page);
   await page.route(/\/api\/wayline\/v1\/places\?/, (route) => route.fulfill({ status: 500 }));
