@@ -23,6 +23,7 @@
     "@photostructure/tz-lookup": "11.8.0",
     "@protomaps/basemaps": "5.7.2",
     "@rapideditor/country-coder": "6.0.0",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "leaflet": "1.9.4",
     "libphonenumber-js": "1.13.18",
     "lucide": "0.577.0",

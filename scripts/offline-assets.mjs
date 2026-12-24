@@ -39,6 +39,7 @@ const licenses = [
   ['libphonenumber-js', 'node_modules/libphonenumber-js/LICENSE'],
   ['country-coder', 'node_modules/@rapideditor/country-coder/LICENSE.md'],
   ['PMTiles', 'licenses/pmtiles.txt'],
+  ['SQLite Wasm', 'node_modules/@sqlite.org/sqlite-wasm/LICENSE.md'],
   ['Protomaps Basemaps', 'licenses/protomaps-basemaps.md'],
 ];
 const notices = await Promise.all(licenses.map(async ([name, file]) => name + '\n\n' + (await readFile(file, 'utf8')).trim()));
