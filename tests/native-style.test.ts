@@ -21,6 +21,18 @@ for (const theme of themes) {
   });
 }
 
+test('the apps start with every extra layer hidden, and their menu only names layers the styles have', async () => {
+  const read = async (name: string) => JSON.parse(await readFile(new URL(`../android/app/src/main/assets/styles/${name}.json`, import.meta.url), 'utf8'));
+  const menu = await read('layers');
+  const extra: string[] = [...menu.types, ...menu.details].flatMap(({ layers }: { layers: string[] }) => layers);
+  assert.ok(extra.length > 0);
+  for (const theme of themes) {
+    const layers = new Map<string, any>((await read(theme)).layers.map((layer: any) => [layer.id, layer]));
+    for (const id of extra) assert.equal(layers.get(id)?.layout?.visibility, 'none', `${theme}: ${id}`);
+    for (const id of [...menu.shapes, ...menu.names]) assert.ok(layers.has(id), `${theme}: ${id}`);
+  }
+});
+
 /** Font names in a text-font value: a plain list, or the literal lists inside an expression. */
 function fontNames(value: unknown, top = true): string[] {
   if (!Array.isArray(value)) return [];

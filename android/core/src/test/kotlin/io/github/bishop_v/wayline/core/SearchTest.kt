@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -145,6 +146,31 @@ class SearchTest {
             assertEquals("/wayline/api/v1/geocode", server.takeRequest().requestUrl?.encodedPath)
             assertEquals(1, suggestions.size)
             assertEquals("Harbour Park", suggestions[0].name)
+        }
+    }
+
+    @Test
+    fun aBusyServerIsReportedInsteadOfAskingElsewhere() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(429))
+            server.enqueue(MockResponse().setResponseCode(503))
+            val api = WaylineApi(server.url("/wayline/").toString())
+            assertFailsWith<WaylineException> { api.search("harbour", near = LonLat(-123.12, 49.28)) }
+            assertFailsWith<WaylineException> { api.suggest("harbour", near = LonLat(-123.12, 49.28)) }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aHouseNumberWorkedOutFromItsNeighboursIsMarked() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"results":[{"id":"x","type":"address","name":"14 Rua Nova","lat":41.14,"lon":-8.61,"areas":["Porto"],"found_in":"local","estimated":true}]}"""),
+            )
+            val found = WaylineApi(server.url("/wayline/").toString()).search("14 rua nova", near = null)
+            assertEquals("Approximate location · Porto", found[0].subtitle)
         }
     }
 }

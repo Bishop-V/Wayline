@@ -1,6 +1,7 @@
 package io.github.bishop_v.wayline.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bishop_v.wayline.BuildConfig
 import io.github.bishop_v.wayline.WaylineApplication
+import io.github.bishop_v.wayline.core.AirMap
 import io.github.bishop_v.wayline.core.Bounds
 import io.github.bishop_v.wayline.core.Departure
 import io.github.bishop_v.wayline.core.GuidanceSession
@@ -18,7 +20,9 @@ import io.github.bishop_v.wayline.core.HomeNavigationState
 import io.github.bishop_v.wayline.core.HomeTab
 import io.github.bishop_v.wayline.core.Journey
 import io.github.bishop_v.wayline.core.LocationFix
+import io.github.bishop_v.wayline.core.LayerCatalog
 import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.MapLayerState
 import io.github.bishop_v.wayline.core.NativeStyle
 import io.github.bishop_v.wayline.core.OfflineArea
 import io.github.bishop_v.wayline.core.OfflineSelectionBox
@@ -137,6 +141,21 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     var message by mutableStateOf<String?>(null)
         private set
     private var archiveUrl by mutableStateOf<String?>(null)
+
+    val layerCatalog = app.layerCatalog
+    private val layerStore = application.getSharedPreferences("map_layers", Context.MODE_PRIVATE)
+
+    /** What the layers sheet is set to. */
+    var mapLayers by mutableStateOf(layerCatalog.read(layerStore.getString("choices", null)))
+        private set
+
+    /** What the map can draw of that right now. Guidance keeps to the default map, which is the clearest to follow. */
+    val shownLayers: MapLayerState
+        get() = if (guidance != null) MapLayerState() else layerCatalog.usable(mapLayers, isOnline)
+    var airMap by mutableStateOf(AirMap())
+        private set
+    private var airJob: Job? = null
+    private var airFailureShown = false
 
     var offlineAreas by mutableStateOf(offlineManager.listAreas())
         private set
@@ -307,6 +326,37 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
      * The online map, or the downloaded area in view when there's no connection or the server can't be reached.
      * Where no area reaches, the online map stays, since the phone still holds the parts of it seen lately.
      */
+    fun chooseMapType(type: String) = keepLayers(mapLayers.choose(type))
+
+    fun toggleMapDetail(detail: String) {
+        airFailureShown = false
+        keepLayers(mapLayers.toggle(detail))
+    }
+
+    private fun keepLayers(next: MapLayerState) {
+        mapLayers = next
+        layerStore.edit().putString("choices", next.saved()).apply()
+    }
+
+    /** Reads the air quality over the map view, a [width] by [height] dp rectangle, while that layer is on. */
+    fun loadAirQuality(view: Bounds, width: Double, height: Double) {
+        airJob?.cancel()
+        if (LayerCatalog.AIR_QUALITY !in shownLayers.details) {
+            airMap = AirMap()
+            return
+        }
+        airJob = viewModelScope.launch {
+            val grid = LayerCatalog.airGrid(view, width, height)
+            try {
+                airMap = AirMap(layerCatalog.readings(grid.points, api.airQuality(grid.points)), grid.radius)
+            } catch (error: WaylineException) {
+                // Once is enough: the map asks again every time it moves.
+                if (!airFailureShown) message = error.message
+                airFailureShown = true
+            }
+        }
+    }
+
     fun style(dark: Boolean): String? {
         val center = viewCenter ?: cameraCenter()
         val useOffline = !isOnline || !serverReachable
@@ -1005,7 +1055,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         if (!place.isDroppedPin) {
             detailsJob = viewModelScope.launch {
                 try {
-                    val details = osmApi.fetchDetails(place)
+                    val details = api.placeDetails(place) ?: osmApi.fetchDetails(place)
                     if (details != null && selected?.id == requestId) {
                         val updated = selected!!.mergeDetails(details)
                         selected = updated
