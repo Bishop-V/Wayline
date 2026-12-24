@@ -5,8 +5,7 @@ import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, normalize,
-  parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces,
-} from './places';
+  parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, suggestionSubtitle } from './place-results';
@@ -87,7 +86,7 @@ export type SearchPanelHost = {
   areaAt: (point: Point) => Promise<{ properties: { place: { name: string } } } | undefined>;
   firstPhoneNumber: (value: string) => string | undefined;
   placesWorldwide: (query: string, center: Point) => Promise<Place[]>;
-  geocodeEverywhere: (query: string, center: Point, signal: AbortSignal) => { local: Promise<Place[]>; all: Promise<Place[]> };
+  geocodeEverywhere: (query: string, center: Point, signal: AbortSignal) => { local: Promise<Place[]>; all: Promise<Place[]>; unreachable?: Promise<boolean> };
   searchPlaces?: typeof defaultSearchPlaces;
   browseCandidates?: typeof defaultBrowseCandidates;
   loadBrowseTerms?: typeof defaultLoadBrowseTerms;
@@ -523,7 +522,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         if (frame && host.isExploreView() && !host.resultsPanel.hidden && placeDetail.hidden && !host.finishPlaceLoading()
           && (result.length || area)) frameResults(result);
         const statusText = [browse.nearMe && (location ? 'Near your location' : 'Location unavailable, showing this area'),
-          !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
+          !shown.length && candidates === unansweredBrowse ? 'Places couldn’t be loaded. Check your connection and try again.'
+            : !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
             : bounds ? 'No matching places found.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
         const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
         if (!shown.length && hasActiveFilters) {
@@ -636,7 +636,11 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         if (frame && host.isExploreView() && !host.resultsPanel.hidden && placeDetail.hidden && !host.finishPlaceLoading()
           && (result.length || area)) frameResults(result);
       }
-      exploreStatus.textContent = result.length ? '' : bounds ? 'No matching places in this area.' : 'No matching places or addresses.';
+      // Finding nothing only counts when the search beyond this device answered.
+      const unreachable = !result.length && await remote.unreachable;
+      if (controller.signal.aborted) return;
+      exploreStatus.textContent = result.length ? '' : unreachable ? 'Search couldn’t be reached. Check your connection and try again.'
+        : bounds ? 'No matching places in this area.' : 'No matching places or addresses.';
     } catch (error) {
       if (!controller.signal.aborted) exploreStatus.textContent = message(error);
     } finally {
