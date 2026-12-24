@@ -110,6 +110,29 @@ fn the_demo_town_matches_its_file() {
             &[("name", "Lantern Street"), ("highway", "residential")],
         ),
     ]);
+    // A highway far longer than the town, north of it, for the zoomed-out map.
+    objects.extend([
+        node(301, -3.0, 0.3, &[]),
+        node(302, 3.0, 0.3, &[]),
+        way(303, &[301, 302], &[("highway", "trunk")]),
+    ]);
+    // A crowded district well away from the town: 2,500 shops in one 0.05° square, more than the
+    // server lists in a single answer.
+    let stalls: Vec<(i64, String)> = (0..2500)
+        .map(|i| (10_000 + i, format!("Stall {}", i + 1)))
+        .collect();
+    objects.extend(stalls.iter().map(|(id, name)| {
+        let i = id - 10_000;
+        let at = |step: i64| 0.1006 + step as f64 * 0.000995;
+        node(
+            *id,
+            at(i % 50),
+            at(i / 50),
+            &[("name", name), ("shop", "supermarket")],
+        )
+    }));
+    // Nodes come before ways in an OpenStreetMap file.
+    objects.sort_by_key(|object| matches!(object, support::Object::Way { .. }));
     let written = std::env::temp_dir().join(format!("wayline-demo-{}.osm.pbf", std::process::id()));
     support::write(&written, &objects);
     let fresh = std::fs::read(&written).expect("the written file");
