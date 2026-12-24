@@ -28,6 +28,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- With `services.wayline.follow`, the deploying machine keeps the server's built libraries through a garbage collection, so the next update doesn't build them again.
 - The server limits how many password checks run at once, counts `/api/account/` requests toward each visitor's rate limit, shares one readiness check between requests that arrive together, and keeps the count of a much-tried name when it has to drop some.
 - Live vehicles whose own time in the feed is more than a year before the feed's time were all left out without a word. They now show with the feed's time, and the log warns once for each such feed.
 - `wayline data sync` stops before it starts when `data.stages` leaves out a stage that another needs, and names both, instead of failing part way with a missing file. `wayline doctor` reports it too.

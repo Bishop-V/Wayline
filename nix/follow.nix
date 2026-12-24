@@ -272,6 +272,12 @@ let
         --override-input "$input" "$pinned" --no-write-lock-file \
         --out-link "$PWD/$output" --print-out-paths
     done
+    # The server's outside crates are no part of the system, so a garbage collection here would
+    # remove them and the next update would build them again. A link keeps them. A package of
+    # your own may have none.
+    nix_ build "$source#nixosConfigurations.\"$name\".config.services.wayline.package.dependencies" \
+      --override-input "$input" "$pinned" --no-write-lock-file \
+      --out-link "$PWD/dependencies" 2>/dev/null || true
   '';
 in
 {
