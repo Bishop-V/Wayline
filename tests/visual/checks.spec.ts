@@ -339,6 +339,16 @@ test('the account menu opens on screen', async ({ page }) => {
   await expect(menu).toBeHidden();
 });
 
+test('closing the sign-in dialog gives keyboard focus back', async ({ page }) => {
+  await openTown(page);
+  const button = page.locator('#account-button');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#account')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+});
+
 test('account settings are a page with sections, and Back leaves them one step at a time', async ({ page }, testInfo) => {
   await openTown(page);
   await signUp(page);
