@@ -256,8 +256,6 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         }
         return map.queryRenderedFeatures([[left, top], [right, bottom]], { layers: basemapLabels }).length > 0;
       },
-      // The pin layer sits above the map's labels and takes part in collisions, so any label under a pin name is hidden.
-      basemapYields: true,
       areaLabelIds: () => {
         const layers = shownAreaLabelLayers();
         return layers.length ? map.queryRenderedFeatures({ layers }).flatMap(({ id }) =>

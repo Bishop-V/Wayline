@@ -5,8 +5,7 @@ import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
 import type { PinFrame, PoiViewport, Rect } from '../src/map-renderer.ts';
 
-// The 2D backup map draws its own labels into tiles, so pin names have to keep clear of them.
-// The WebGL map hides its labels under pin names, so there a name may go where a map label was.
+// The map hides its own labels under pin names, so a pin's name may go where a map label was.
 let server: ViteDevServer;
 let win: Window;
 let renderer: typeof import('../src/map-renderer.ts');
@@ -35,13 +34,12 @@ const cafe = { id: 'nodes:2', name: 'Corner Café', point: [-114.07, 51.05] as [
 const district: Rect = { left: 250, top: 285, right: 550, bottom: 315 };
 const overlaps = (a: Rect, b: Rect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-async function layout(basemapYields: boolean, show: (placement: ReturnType<typeof renderer.poiPlacement>) => void) {
+async function layout(show: (placement: ReturnType<typeof renderer.poiPlacement>) => void) {
   const viewport = (): PoiViewport => ({
     zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [-114.2, 51.0, -114.0, 51.1], width: 800, height: 600,
     project: () => ({ x: 400, y: 300 }),
     labelCollides: (rect) => overlaps(rect, district),
-    basemapYields,
     areaLabelIds: () => [],
   });
   const frame = await new Promise<PinFrame>((resolve) => show(renderer.poiPlacement(viewport, resolve)));
@@ -52,18 +50,8 @@ async function layout(basemapYields: boolean, show: (placement: ReturnType<typeo
   return { side: label.side, bounds: { left: x + left, top: y + top, right: x + right, bottom: y + bottom } };
 }
 
-test('in the 2D map a campus name moves off a district name it would cover', async () => {
-  const { bounds } = await layout(false, (placement) => placement.setResults([campus]));
-  assert.ok(!overlaps(bounds, district));
-});
-
-test('in the 2D map the selected place\'s name avoids map labels when it can', async () => {
-  const { bounds } = await layout(false, (placement) => placement.select(cafe));
-  assert.ok(!overlaps(bounds, district));
-});
-
-test('in the WebGL map a campus name stays centred, and the map hides the district name under it', async () => {
-  const { side } = await layout(true, (placement) => placement.setResults([campus]));
+test('a campus name stays centred, and the map hides the district name under it', async () => {
+  const { side } = await layout((placement) => placement.setResults([campus]));
   assert.equal(side, 'center');
 });
 
@@ -86,7 +74,7 @@ test('zooming out while tiles are still loading immediately re-lays out pins so 
   const placement = renderer.poiPlacement(() => ({
     zoom, moving, canReusePanBuffer: true, labelsReady,
     bounds: [-0.2, 51.4, -0.05, 51.6], width: 800, height: 600,
-    project, labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+    project, labelCollides: () => false, areaLabelIds: () => [],
   }), (frame) => {
     latest = frame;
     resolveFrame?.(frame);
@@ -132,7 +120,7 @@ test('crowded results show as red pins where they fit and small dots elsewhere, 
   const placement = renderer.poiPlacement(() => ({
     zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
-    project, labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+    project, labelCollides: () => false, areaLabelIds: () => [],
   }), (frame) => {
     resolveFrame?.(frame);
     resolveFrame = undefined;
@@ -163,7 +151,7 @@ test('a single result never becomes a dot', async () => {
   const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(() => ({
     zoom: 15, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
-    project: () => ({ x: 400, y: 300 }), labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+    project: () => ({ x: 400, y: 300 }), labelCollides: () => false, areaLabelIds: () => [],
   }), resolve).setResults([lone]));
   assert.equal(frame.dotKeys.size, 0);
   assert.equal(frame.pins.length, 1);
@@ -178,7 +166,7 @@ test('saved places show from the zoom other place pins show at, unless one is se
   const placement = renderer.poiPlacement(() => ({
     zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
     bounds: [9.9, 49.9, 10.1, 50.1], width: 800, height: 600,
-    project: () => ({ x: 400, y: 300 }), labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+    project: () => ({ x: 400, y: 300 }), labelCollides: () => false, areaLabelIds: () => [],
   }), (frame) => {
     resolveFrame?.(frame);
     resolveFrame = undefined;

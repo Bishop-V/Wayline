@@ -43,11 +43,6 @@ for (const theme of ['light', 'dark'] as const) {
   test(`the ${theme} palette separates road classes`, () => {
     const palette = mapPalette(theme);
     assert.equal(new Set([palette.highway, palette.major, palette.minor_b, palette.other]).size, 4);
-    // The 2D renderer finds rules by colour, so these must not be shared with other road or land classes.
-    const roads = [palette.minor_a, palette.minor_b, palette.minor_service, palette.other, palette.link, palette.highway, palette.railway];
-    assert.ok(!roads.includes(palette.major));
-    const land = [palette.school, palette.industrial, palette.pedestrian, palette.hospital, palette.earth, palette.park_a, palette.park_b];
-    assert.equal(new Set(land).size, land.length);
   });
 }
 

@@ -67,7 +67,7 @@ Start with full rebuilds, as [the architecture doc](../architecture.md#worldwide
 - **A pack is one area's set of parts:** a PMTiles extract, a place database, and later Valhalla tiles and transit data. People can install several packs and update them separately.
 - **Parts are reused between versions.** A pack manifest lists files by hash, so an update downloads only changed parts, as today's offline downloads already do.
 - **The pack's place database** is the same SQLite schema as the server's place store, with an FTS5 text index added ([what a pack holds](../../server/crates/wayline-packs/README.md#what-a-pack-holds)). Clients check the `format` number in the list before they install one.
-- **Same answers offline.** Offline search and place details run `wayline-core` against the pack, with the same normalisation, ranking and filters as the server. CI checks that the server and a pack give the same top results for the same queries in the same area.
+- **Same answers offline.** Offline search and place details will run `wayline-core` against the pack, with the same normalisation, ranking and filters as the server. Until there is a core, the web app reads the pack [with SQLite](decisions/0015-packs-in-the-browser.md) and a simpler ranking of its own. CI checks that the server and a pack give the same top results for the same queries in the same area.
 - **Offline routing comes later**, after offline search, once pack size and battery use are measured on real phones, as [the native plan](../architecture.md#native-mobile-and-desktop) says.
 
 ## Code shared with the clients

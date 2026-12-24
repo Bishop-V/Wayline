@@ -420,7 +420,6 @@
   font: 650 0.78rem var(--ui-font);
 }
 .route-choice-badge[aria-pressed="true"] { border-color: var(--detail-icon); color: var(--detail-icon); }
-.route-choice-leaflet-icon .route-choice-badge { translate: -50% -50%; }
 .picking .route-choice-badge { visibility: hidden; }
 .route-stop-marker {
   display: grid;

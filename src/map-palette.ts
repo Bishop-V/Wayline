@@ -42,7 +42,6 @@ const day = {
   minor_casing: '#b8c3d1',
   link: '#a9bbd3',
   link_casing: '#8ba1c1',
-  // Kept one step off pure white: the 2D renderer finds the major-road rule by this colour.
   major: '#fefefe',
   major_casing_early: '#bfc7d2',
   major_casing_late: '#b4bdca',

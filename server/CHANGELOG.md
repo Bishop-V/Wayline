@@ -9,8 +9,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Upgrade steps
 
 - **2026-12-24:** The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
-- **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
 - **2026-12-24:** The accounts database moves to schema version 7 at the next start, which adds a `private` column to the `sync_keys` table and a `sync_passkeys` table. It happens by itself, and going back to 0.5.0 also means going back to a copy of the file from before.
+- **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
 
 ### Added
 
@@ -20,6 +20,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- The web app's account settings are a page of their own, with an address for each section, such as `#account=connections`. People can link the Mangrove account they already have there, so their reviews count as one reviewer. Neither needs a setting, a registration or a database change.
 - The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
 
 ### Fixed

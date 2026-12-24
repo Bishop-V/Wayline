@@ -40,3 +40,25 @@ export async function openCafe(page: Page) {
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
   return detail;
 }
+
+/** Makes a Wayline account on the demo server and signs the page in to it. */
+export async function signUp(page: Page) {
+  const username = 'checker' + crypto.randomUUID().slice(0, 8);
+  const created = await page.request.post('api/account/register', {
+    data: { username, password: 'a long enough password' },
+  });
+  expect(created.ok()).toBe(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+  await expect(page.locator('#account-button')).toHaveAccessibleName(`Account: ${username}`);
+  return username;
+}
+
+/** Opens the town in a browser where the map can't start, so there is no map to wait for. */
+export async function openTownWithoutMap(page: Page) {
+  // The map replaces this stand-in when it starts, so openTown's wait ends at once only without one.
+  await page.addInitScript(() => { window.__waylineReady = async () => {}; });
+  await openTown(page);
+  await expect(page.locator('#map[data-renderer="none"]')).toBeAttached();
+}

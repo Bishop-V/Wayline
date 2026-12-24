@@ -8,7 +8,7 @@
 
 ## Place overviews
 
-Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
+Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. Countries, regions, cities, neighbourhoods, islands and Indigenous lands are the exception: their text comes from Wikipedia only, and they have none without an article. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
 
 ## Area outlines
 
@@ -24,7 +24,7 @@ The `street-markings` stage in `wayline data sync` builds view cells for lane li
 
 ## Main roads when zoomed out
 
-The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. `wayline data sync` builds the `main-roads.pmtiles` archive from the OpenStreetMap extract for zooms 3 to 8. Both maps draw it below zoom 9, and regional offline packs include it. To cover more than the region, see [Main roads when zoomed out](migrations-old.md#main-roads-when-zoomed-out).
+The Protomaps basemap keeps only motorways below map zoom 6, so the trunk and primary highways between towns are missing when the map is zoomed out. `wayline data sync` builds the `main-roads.pmtiles` archive from the OpenStreetMap extract for zooms 3 to 8. The map draws it below zoom 9, and regional offline packs include it. To cover more than the region, see [Main roads when zoomed out](migrations-old.md#main-roads-when-zoomed-out).
 
 ## Search filters
 

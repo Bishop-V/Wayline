@@ -36,7 +36,7 @@ How every part of today's Wayline moves onto the Rust server, in what order, and
 | Photos | Commons and Panoramax from the browser | `GET /places/{id}/photos` for the list; images still load from their hosts | 4 |
 | OpenStreetMap edits and notes | Browser to OpenStreetMap with the person's token ([osm-api.ts](../../src/osm-api.ts)) | Unchanged. After a save, the client calls `POST /places/{id}/refresh` so the server's copy is fresh | 4 |
 | Commons uploads | Browser to Commons with the person's token | Unchanged | none |
-| Offline downloads | Several areas from `/packs`, kept by the page ([offline-store.ts](../../src/offline-store.ts)) | `/packs` and pack manifests; several packs at once | 5 |
+| Offline downloads | Several areas from `/packs`, kept by the page ([offline-store.ts](../../src/offline-store.ts)) and searched with SQLite in WebAssembly ([offline-answers.ts](../../src/offline-answers.ts)) | `/packs` and pack manifests; several packs at once | 5 |
 | Saved places, lists, Recents | On the device only | Still on the device; opt-in sync through `/sync` | 6 |
 | Embeds | Static pages using the same data | Use the API like the main app | 4 |
 | Android app | MOTIS endpoints and `offline-assets.json` through `WaylineApi.kt` | Generated Kotlin client and UniFFI core | 2 to 6 |
@@ -165,7 +165,6 @@ A phase is done when all of these hold:
 ## Open questions
 
 - Whether the worldwide index fits the live host, or needs its own machine. Answered by measuring in phase 4.
-- How the browser reads an offline pack: SQLite compiled to WebAssembly, or a compact file the core reads from bytes. Settled with a prototype at the start of phase 5.
 - Whether to keep MOTIS's geocoder as a fallback for addresses where our own index is thin.
 - Whether saved places should be encrypted on the device before sync, so the server can never read them.
 - When live tile layers (closures, fresh edits) become worth serving through Martin.

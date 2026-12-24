@@ -1,6 +1,7 @@
 import './style.css';
 
 import region from '../config/region.json';
+import { findOverview } from './place-description';
 import { areaAt, areaByReference, areaForPlace, isNameOnly, isPopulatedPlace, loadAreas } from './areas';
 import { liveOverview, remoteArea } from './admin-areas';
 import type { MapArea } from './areas';
@@ -38,7 +39,7 @@ import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
 import type { DriveAvoidOption } from './drive-options';
-import { addressHash, panelKey, parseAddress } from './address';
+import { addressHash, panelKey, parseAccountAddress, parseAddress } from './address';
 import type { AddressPanel } from './address';
 import { parseRouteLink, routeLinkHash } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
@@ -67,6 +68,7 @@ import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
 import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
+import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
@@ -97,7 +99,7 @@ import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 declare global {
   interface Window {
-    __waylineRenderer?: 'maplibre' | 'leaflet';
+    __waylineRenderer?: 'maplibre';
     __waylineReady?: () => Promise<void>;
   }
 }
@@ -1694,9 +1696,8 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
     if (!stillSelected()) return;
     const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
-      record.description?.trim() ? undefined : placeOverview(record).catch(() => undefined)
-        // Places the overview file doesn't cover (or a site with no overview file) read theirs live, as photos do.
-        .then((overview) => overview ?? liveOverview(record.wikidata).catch(() => undefined)),
+      // Places the overview file doesn't cover (or a site with no overview file) read theirs live, as photos do.
+      findOverview(record, placeOverview, liveOverview),
     ]);
     if (!stillSelected()) return;
     // Places outside the photo index lead with their own Commons photos, as soon as they arrive.
@@ -1815,16 +1816,17 @@ function currentPanel(): AddressPanel {
 
 const safeDecode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 const editorInAddress = () => new URLSearchParams(location.hash.slice(1)).has('edit');
+const accountInAddress = () => parseAccountAddress(location.hash) !== undefined;
 
 function syncAddress() {
-  if (!mapView || addressRestores || editorInAddress()) return;
+  if (addressRestores || editorInAddress() || accountInAddress()) return;
   // Wait for a place, search or directions that is still loading, so the address never shows the gap before it.
   if (finishPlaceLoading || searchLoads.size) {
     scheduleAddressSync();
     return;
   }
   const panel = currentPanel();
-  const hash = addressHash(panel, mapView.browseViewport());
+  const hash = addressHash(panel, mapView?.browseViewport());
   // Compare unescaped, since a browser may show the same address with different escapes.
   if (safeDecode(location.hash) === safeDecode('#' + hash)) return;
   const url = location.pathname + location.search + '#' + hash;
@@ -1875,6 +1877,9 @@ async function restoreAddress() {
     openEditorFromAddress();
     return;
   }
+  if (accountInAddress()) return;
+  // Back from the account settings, the map is still where it was.
+  if (mapView && safeDecode(location.hash) === safeDecode('#' + addressHash(currentPanel(), mapView.browseViewport()))) return;
   const { panel, camera } = parseAddress(location.hash);
   addressSettling = true;
   addressRestores++;
@@ -2733,7 +2738,7 @@ mapMenu.addEventListener('close', () => {
 const accountDialog = byId<HTMLDialogElement>('account');
 const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
 const accountButton = byId<HTMLButtonElement>('account-button');
-const openAccount = setupAccount(accountDialog, accountButton);
+const { toggle: openAccount, followAddress: followAccountAddress } = setupAccount(accountDialog, accountButton);
 onAccountChange((account) => {
   if (account?.id !== reviewAccount?.id) forgetReviewKeys();
   reviewAccount = account;
@@ -2751,6 +2756,9 @@ accountButton.addEventListener('click', () => openAccount());
 for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog, byId<HTMLDialogElement>('offline-maps')]) dialog.addEventListener('close', focusRecentSearchInput);
 // Closing the account panel without signing in drops the review that sent them there.
 accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterSignIn = undefined; });
+accountDialog.addEventListener('close', scheduleAddressSync);
+// Apart from the map's own part of the address, so the settings open even while the map is still loading.
+window.addEventListener('popstate', followAccountAddress);
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
 });
@@ -3316,29 +3324,20 @@ async function startMap() {
   try {
     const { createMap } = await import('./map-view');
     mapView = createMap(theme, click, hover, start);
-    pushSavedPins();
-    container.dataset.renderer = 'webgl';
   } catch (error) {
-    console.warn('Wayline is switching to the 2D map.', error);
-    showMapStatus('Loading the 2D map…');
-    try {
-      const { createCanvasMap } = await import('./canvas-map');
-      const initialTheme = theme;
-      mapView = await createCanvasMap(initialTheme, click, hover, start);
-      if (theme !== initialTheme) mapView.setTheme(theme);
-      pushSavedPins();
-      container.dataset.renderer = 'canvas';
-    } catch (fallbackError) {
-      console.error('Wayline could not start the 2D map.', fallbackError);
-      showMapStatus('The map could not load. Reload the page or check that the map data is available.');
-      finish();
-      return;
-    }
+    console.warn('Wayline could not start the map.', error);
+    showNoMap(container);
+    showMapStatus('');
+    finish();
+    openFromAddress();
+    return;
   }
-  window.__waylineRenderer = container.dataset.renderer === 'webgl' ? 'maplibre' : 'leaflet';
+  pushSavedPins();
+  container.dataset.renderer = 'webgl';
+  window.__waylineRenderer = 'maplibre';
   window.__waylineReady = async () => {
     await document.fonts.ready;
-    if (window.__waylineRenderer === 'maplibre') await mapView?.waitUntilIdle?.();
+    await mapView?.waitUntilIdle?.();
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   };
   const scale = container.querySelector('.map-scale-bar');
@@ -3366,25 +3365,30 @@ async function startMap() {
   }
   mapView.whenReady(() => {
     finish();
-    window.addEventListener('popstate', () => { void restoreAddress(); });
-    const opened = parseAddress(location.hash);
-    if (opened.camera && onMap(opened.camera.center)) cancelInitialLocationCentering();
-    if (parseRouteLink(location.hash)) void openSharedRoute();
-    else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
-      void showAddressPanel(opened.panel, !opened.camera);
-    }
-    openEditorFromAddress();
-    const panelWatch = new MutationObserver(scheduleAddressSync);
-    panelWatch.observe(resultsPanel, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
-    panelWatch.observe(droppedPin.element, { attributes: true, attributeFilter: ['hidden'] });
+    openFromAddress();
     mapView?.onMoveEnd(scheduleAddressSync);
-    scheduleAddressSync();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
     if (activeBrowse) void searchPanel.run(false, true);
     if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
   });
+}
+
+/** Opens the place, search or directions in the address, and keeps the address following what's open. */
+function openFromAddress() {
+  window.addEventListener('popstate', () => { void restoreAddress(); });
+  const opened = parseAddress(location.hash);
+  if (opened.camera && onMap(opened.camera.center)) cancelInitialLocationCentering();
+  if (parseRouteLink(location.hash)) void openSharedRoute();
+  else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
+    void showAddressPanel(opened.panel, !opened.camera);
+  }
+  openEditorFromAddress();
+  const panelWatch = new MutationObserver(scheduleAddressSync);
+  panelWatch.observe(resultsPanel, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+  panelWatch.observe(droppedPin.element, { attributes: true, attributeFilter: ['hidden'] });
+  scheduleAddressSync();
 }
 setupTooltips(byId('control-tooltip'));
 showTheme();

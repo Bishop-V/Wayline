@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mapPalette } from '../../src/map-palette';
 import { poiSymbol } from '../../src/poi-symbols';
-import { cafe, openCafe, openTown } from './town';
+import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
@@ -329,21 +329,123 @@ test('the lists in the Saved panel have their icon beside the name, not lower or
 
 test('the account menu opens on screen', async ({ page }) => {
   await openTown(page);
-  const username = 'checker' + Math.random().toString(36).slice(2, 8);
-  const created = await page.request.post('api/account/register', {
-    data: { username, password: 'a long enough password' },
-  });
-  expect(created.ok()).toBe(true);
-  await page.reload();
-  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await signUp(page);
   const button = page.locator('#account-button');
-  await expect(button).toHaveAccessibleName(`Account: ${username}`);
   await button.click();
   const menu = page.locator('#account');
   await onScreen(page, menu);
-  await expect(menu.getByRole('button', { name: 'Manage your account' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Account settings' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+});
+
+test('account settings are a page with sections, and Back leaves them one step at a time', async ({ page }, testInfo) => {
+  await openTown(page);
+  await signUp(page);
+  // The address follows the map a moment after it settles.
+  let map = '';
+  await expect.poll(async () => {
+    const before = page.url();
+    await page.waitForTimeout(500);
+    map = page.url();
+    return map === before && map.includes('#map=');
+  }).toBe(true);
+  const phone = page.viewportSize()!.width <= 600;
+  await page.locator('#account-button').click();
+  const dialog = page.locator('#account');
+  await dialog.getByRole('button', { name: 'Account settings' }).click();
+  await expect(page).toHaveURL(/#account$/);
+  const sections = dialog.getByRole('navigation', { name: 'Account settings' });
+  await expect(sections.getByRole('link')).toHaveText(['Profile', 'Connected accounts', 'Synced lists', 'Sign-in and security']);
+  // A phone shows the list first; a wide screen has room for the first section beside it.
+  const heading = (name: string) => dialog.getByRole('heading', { name, level: 3 });
+  await expect(heading('Profile')).toBeVisible({ visible: !phone });
+  await sections.getByRole('link', { name: 'Connected accounts' }).click();
+  await expect(page).toHaveURL(/#account=connections$/);
+  await expect(heading('Connected accounts')).toBeVisible();
+  await expect(sections).toBeVisible({ visible: !phone });
+  await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await dialog.getByText('Use a key you already have').click();
+  await expect(dialog.getByRole('button', { name: 'Use a Mangrove key file' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('connected-accounts.png') });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#account$/);
+  await expect(sections).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(map);
+
+  // Closed from inside, the settings take their steps out of the history with them.
+  await page.goForward();
+  await expect(sections).toBeVisible();
+  await sections.getByRole('link', { name: 'Sign-in and security' }).click();
+  await expect(heading('Sign-in and security')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(map);
+
+  // Each section opens from its address alone, and the page's own Back button leads out of it.
+  await page.goto('./#account=security');
+  await page.reload();
+  await expect(heading('Sign-in and security')).toBeVisible();
+  if (phone) {
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await expect(sections).toBeVisible();
+  }
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).not.toHaveURL(/account/);
+});
+
+test('a Mangrove account is linked from the account settings, and unlinked at Mangrove', async ({ page, context }, testInfo) => {
+  // Mangrove itself, made up: it takes the claim only once the account page has listed the key.
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const mangrove = { listed: false, linked: false, claims: [] as Record<string, unknown>[] };
+  await openTown(page);
+  await signUp(page);
+  await context.route('https://signer.mangrove.reviews/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Your account</h1>' }));
+  await page.route('https://api.mangrove.reviews/issuer/**', (route) => route.fulfill({ json: { count: 0, did: mangrove.linked ? did : null } }));
+  await page.route('https://api.mangrove.reviews/submit/**', (route) => {
+    const [, payload] = new URL(route.request().url()).pathname.split('/').at(-1)!.split('.');
+    mangrove.claims.push(JSON.parse(Buffer.from(payload, 'base64url').toString()) as Record<string, unknown>);
+    mangrove.linked = mangrove.listed;
+    return mangrove.listed ? route.fulfill({ json: true })
+      : route.fulfill({ status: 400, body: `The DID document of ${did} does not list the signing key zDn` });
+  });
+  await page.goto('./#account=connections');
+  const dialog = page.locator('#account');
+  await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await page.screenshot({ path: testInfo.outputPath('mangrove-not-linked.png') });
+  const [accountPage] = await Promise.all([
+    context.waitForEvent('page'),
+    dialog.getByRole('button', { name: 'Link your Mangrove account' }).click(),
+  ]);
+  await accountPage.waitForURL(/^https:\/\/signer\.mangrove\.reviews\/manage#add_key=did%3Akey%3AzDn\w+$/);
+  await accountPage.close();
+
+  const identity = dialog.getByLabel('Your Mangrove identity');
+  await expect(identity).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('mangrove-linking.png') });
+  await identity.fill(` ${did} `);
+  await dialog.getByRole('button', { name: 'Finish linking' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Press Add the key');
+  await page.screenshot({ path: testInfo.outputPath('mangrove-key-not-added.png') });
+
+  mangrove.listed = true;
+  await dialog.getByRole('button', { name: 'Finish linking' }).click();
+  await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Your reviews on Mangrove' })).toHaveAttribute('href', `https://mangrove.reviews/list?did=${encodeURIComponent(did)}`);
+  await page.screenshot({ path: testInfo.outputPath('mangrove-linked.png') });
+  expect(mangrove.claims).toHaveLength(2);
+  expect(mangrove.claims[1]).toMatchObject({ sub: did, action: 'identity' });
+
+  // Mangrove is asked each time, so an account unlinked there shows as it is.
+  await page.reload();
+  await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  mangrove.linked = false;
+  await page.reload();
+  await expect(dialog.getByText(/^You review as /)).toBeVisible();
 });
 
 test('the copy message shows in full', async ({ page }) => {
@@ -453,6 +555,28 @@ test('on a phone a place opens as a sheet over the map, and its handle drags it 
   await expect.poll(top, { message: 'dragging it down settles it at half height' }).toBeGreaterThan(viewport.height * 0.4);
 });
 
+test('without WebGL a notice takes the map’s place, and search, places and directions still work', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: unknown) {
+      return /webgl/.test(type) ? null : getContext.call(this, type, options);
+    } as typeof getContext;
+  });
+  await openTownWithoutMap(page);
+  const notice = page.getByText('This browser can’t show the map because WebGL is turned off or not supported.');
+  await onScreen(page, notice);
+  await expect(page.locator('.map-navigation')).toBeHidden();
+
+  const detail = await openCafe(page);
+
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ latitude: 0.003, longitude: 0.003 });
+  await detail.getByRole('button', { name: 'Directions' }).click();
+  await page.locator('#route-from').click();
+  await page.locator('#route-location').click();
+  await expect(page.locator('#route-results')).toContainText('Via Harbour Road');
+});
+
 test('an area downloaded from the menu opens the map without a connection', async ({ page, context }, testInfo) => {
   await openTown(page);
   await page.getByRole('button', { name: 'Open menu' }).first().click();
@@ -473,6 +597,9 @@ test('an area downloaded from the menu opens the map without a connection', asyn
   await page.evaluate(() => window.__waylineReady?.());
   await expect(page.locator('#map-status')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('offline.png') });
+  const detail = await openCafe(page);
+  await expect(detail).toContainText('Harbour Light Cafe');
+  await page.screenshot({ path: testInfo.outputPath('offline-place.png') });
   await page.getByRole('button', { name: 'Open menu' }).first().click();
   await page.getByRole('button', { name: 'Offline maps' }).click();
   await expect(dialog.getByRole('status')).toHaveText('You’re offline. The areas above are on this device.');

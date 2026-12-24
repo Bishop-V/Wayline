@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { earlyKinds, earlyKindsZoom, glyphIcon, hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPinSymbol, poiPriority, poiSymbol, resultDotSvg, resultPinColors } from './poi-symbols';
+import { earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPriority } from './poi-symbols';
 import type { SavedMark } from './saved-lists';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
@@ -15,7 +15,6 @@ import type { MapArea } from './areas';
 import type { ArrivalGuidance } from './arrival';
 import type { IndoorPlan } from './indoor';
 import type { MapLayerState } from './map-layers';
-import { playPinMotion, selectionMotion } from './pin-animation';
 import { labelSpots, placeLabels } from './route-badges';
 
 export type MapClick = (point: Point, place?: Place, keyboard?: boolean) => void;
@@ -126,7 +125,7 @@ const labelPadding = 3;
 export const labelGap = pinPadding + labelPadding;
 /**
  * How far a search result's small red dot sits below where a pin's head would be. The dot is centred on the place,
- * so placement lays it out as a pin standing this much lower, and the renderers move the drawing down to match.
+ * so placement lays it out as a pin standing this much lower, and the pin layer moves the drawing down to match.
  */
 export const resultDotDrop = poiMarkerHeight - pinHeadCenter;
 /** Room kept round a result dot: its radius and white edge, and a pixel to spare. */
@@ -177,11 +176,6 @@ export type PoiViewport = {
   height: number;
   project: (point: Point) => { x: number; y: number };
   labelCollides: (rect: Rect) => boolean;
-  /**
-   * True when the map hides its own labels where a pin's name is drawn, as the WebGL map does for its pin layer.
-   * The 2D backup map draws its labels into tiles that can't make way, so there pin names must avoid them instead.
-   */
-  basemapYields: boolean;
   areaLabelIds: () => string[];
 };
 
@@ -426,7 +420,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       Number(!!b.place.wikidata) - Number(!!a.place.wikidata) || a.order - b.order);
   }
 
-  function makeLayout(zoom: number, labelCollides: PoiViewport['labelCollides'], basemapYields: boolean,
+  function makeLayout(zoom: number, labelCollides: PoiViewport['labelCollides'],
     groupsWithAreaLabels: Set<string>, resultKeys = new Set<string>(), selectedKey?: string) {
     const textWidth = (text: string) => measure?.measureText(text).width ?? text.length * rem * 0.4875;
     const placedGroups = new Set<string>();
@@ -582,11 +576,8 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     function placeLabel(pin: PositionedPlace, required = false, centered = false, overBasemap = false): PlaceLabel {
       const id = placeKey(pin.place);
       const selected = id === selectedKey;
-      // Where the map hides its own labels under pin names, some names may go over them. Where it can't, a name
-      // never covers a map label: the selected place still gets one, but only once every free spot is taken.
-      if (basemapYields) return fitLabel(pin, required, centered, !(overBasemap || selected || (required && centered)));
-      const label = fitLabel(pin, required, centered, true);
-      return label.side || !selected ? label : fitLabel(pin, required, centered, false);
+      // The map hides its own labels under pin names, so some names may go over them.
+      return fitLabel(pin, required, centered, !(overBasemap || selected || (required && centered)));
     }
     function placeNewLabels() {
       for (const [id, pin] of visible) {
@@ -681,7 +672,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       longitudeAt((left + size) / scale), latitudeAt(top / scale), zoom);
     const pins: PlacedPoi[] = [];
     if (candidates.length) {
-      const layout = makeLayout(zoom, () => false, true, new Set());
+      const layout = makeLayout(zoom, () => false, new Set());
       // Adjacent tiles use different priorities. Reserve earlier neighbors before laying out this tile.
       // Dependency depth is at most three, even across tile boundaries.
       const priority = chunkPriority(column, row);
@@ -710,7 +701,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
 
   function update(panFrame: boolean) {
     lastLayoutAttempt = performance.now();
-    const { zoom, moving, canReusePanBuffer, labelsReady, bounds: [westEdge, southEdge, eastEdge, northEdge], width, height, project, labelCollides, basemapYields, areaLabelIds } = viewport();
+    const { zoom, moving, canReusePanBuffer, labelsReady, bounds: [westEdge, southEdge, eastEdge, northEdge], width, height, project, labelCollides, areaLabelIds } = viewport();
     if (!width || !height) return;
     const panning = panFrame || moving || !labelsReady;
     const sameZoom = zoom === layoutZoom;
@@ -775,7 +766,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       placeIndex.want?.([[west, south], [east, north]], zoom, zoom < earlyKindsZoom ? earlyKinds : undefined);
     }
     const inBuffer = ({ x, y }: PositionedPlace) => x >= -buffer && x <= width + buffer && y >= -buffer && y <= height + buffer;
-    const foreground = makeLayout(zoom, labelCollides, basemapYields, groupsWithAreaLabels, resultKeys, selectedKey);
+    const foreground = makeLayout(zoom, labelCollides, groupsWithAreaLabels, resultKeys, selectedKey);
     // The selected place first, then results in their ranked order, so the best results get the pins.
     const required = selected ? [selected, ...results] : results;
     const severalResults = resultKeys.size > 1;
@@ -934,143 +925,6 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       carriedPins.clear();
       scheduleLayout();
     },
-  };
-}
-
-/** Place pins as page elements over the map, used by the 2D backup map. */
-export function poiOverlay<Marker>(
-  viewport: () => PoiViewport,
-  add: (point: Point, element: HTMLButtonElement) => Marker,
-  move: (marker: Marker, point: Point) => void,
-  remove: (marker: Marker) => void,
-  click: MapClick,
-  hover: MapPlaceHover,
-  onReady?: () => void,
-) {
-  const markers = new Map<string, {
-    place: Place; point: Point; marker: Marker; button: HTMLButtonElement; symbol: HTMLSpanElement;
-    label: HTMLSpanElement; layout: PlaceLabel; mark?: string;
-  }>();
-
-  const motion = selectionMotion();
-
-  function drawMarkers(frame: PinFrame) {
-    const { pins, width, height, resultKeys, dotKeys, selectedKey, emphasize: emphasizeResults, savedMarks } = frame;
-    const { enter, leave } = motion({ pins, width, height, selectedKey });
-    const visible = new Map(pins.map((pin) => [pin.id, pin]));
-    for (const [id, entry] of markers) {
-      if (!visible.has(id)) {
-        hover.leave(entry.button);
-        remove(entry.marker);
-        markers.delete(id);
-      }
-    }
-    for (const [id, { place, x, y, label: layout }] of visible) {
-      let entry = markers.get(id);
-      if (!entry) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'poi-map-pin';
-        button.style.setProperty('--poi-pin-width', `${poiMarkerSize}px`);
-        button.style.setProperty('--poi-pin-height', `${poiMarkerHeight}px`);
-        button.style.setProperty('--poi-pin-head', `${pinHeadCenter}px`);
-        button.style.setProperty('--poi-label-gap', `${labelGap}px`);
-        button.style.setProperty('--result-dot-drop', `${resultDotDrop}px`);
-        const symbol = document.createElement('span');
-        symbol.className = 'map-pin-symbol';
-        const label = document.createElement('span');
-        label.className = 'map-pin-label';
-        label.setAttribute('aria-hidden', 'true');
-        button.append(symbol, label);
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          const current = markers.get(id)?.place;
-          if (current) {
-            hover.hide();
-            click(current.point, current, event.detail === 0);
-          }
-        });
-        button.addEventListener('pointerenter', (event) => {
-          const current = markers.get(id)?.place;
-          if (event.pointerType === 'touch' || !current) return;
-          hover.show(current, button, label.matches(':hover') || button.dataset.label === 'center' ? label : button);
-        });
-        button.addEventListener('pointerleave', () => hover.leave(button));
-        entry = { place, point: place.point, button, symbol, label, layout, marker: add(place.point, button) };
-        markers.set(id, entry);
-      }
-      if (place.point[0] !== entry.point[0] || place.point[1] !== entry.point[1]) {
-        move(entry.marker, place.point);
-        entry.point = place.point;
-      }
-      const dot = dotKeys.has(id);
-      const red = isResultPin(id, frame);
-      const mark = dot || red ? undefined : savedMarks.get(id);
-      if (!entry.symbol.firstChild || entry.place.kind !== place.kind || entry.place.campus !== place.campus
-        || entry.place.religion !== place.religion || entry.button.classList.contains('result-dot-map-pin') !== dot
-        || entry.button.classList.contains('red-result-map-pin') !== red || entry.mark !== mark?.key) {
-        entry.mark = mark?.key;
-        entry.button.classList.toggle('result-dot-map-pin', dot);
-        entry.button.classList.toggle('red-result-map-pin', red);
-        entry.button.classList.toggle('saved-map-pin', Boolean(mark));
-        entry.symbol.replaceChildren(dot ? resultDotSvg() : mark ? poiPinSymbol({ kind: 'saved' }, glyphIcon(mark.glyph)) : poiPinSymbol(place));
-        // A result pin is red whatever kind of place it is, with its category's icon, as on Google Maps.
-        entry.button.style.setProperty('--poi-color', red ? resultPinColors.fill : mark?.color ?? poiSymbol(place.kind, place.campus).color);
-        entry.button.classList.toggle('parking-map-pin', !red && !mark && place.kind === 'parking');
-        entry.button.classList.toggle('bus-stop-map-pin', !red && !mark && place.kind === 'bus_stop');
-      }
-      if (entry.button.getAttribute('aria-label') !== place.name) entry.button.setAttribute('aria-label', place.name);
-      const tabIndex = x >= 0 && x <= width && y >= 0 && y <= height ? 0 : -1;
-      if (entry.button.tabIndex !== tabIndex) entry.button.tabIndex = tabIndex;
-      entry.place = place;
-      entry.layout = layout;
-      if (entry.label.dataset.text !== layout.text || entry.label.dataset.detail !== (layout.detail ?? '')) {
-        entry.label.dataset.text = layout.text;
-        entry.label.dataset.detail = layout.detail ?? '';
-        const detail = layout.detail ? document.createElement('small') : undefined;
-        if (detail) detail.textContent = layout.detail!;
-        entry.label.replaceChildren(layout.text, ...(detail ? [detail] : []));
-      }
-      if (entry.button.dataset.label !== layout.side) entry.button.dataset.label = layout.side;
-      const labelScale = layout.side === 'center' && layout.scale ? String(layout.scale) : '';
-      if (entry.button.style.getPropertyValue('--label-scale') !== labelScale) {
-        if (labelScale) entry.button.style.setProperty('--label-scale', labelScale);
-        else entry.button.style.removeProperty('--label-scale');
-      }
-      entry.button.classList.toggle('result-map-pin', resultKeys.has(id));
-      entry.button.classList.toggle('highlighted-result-map-pin', emphasizeResults && resultKeys.has(id));
-      highlightPin(entry.button, selectedKey === id);
-    }
-    // The red pin grows in on the place just picked and shrinks away on the one let go (pin-animation.ts).
-    const leaving = leave && markers.get(leave.key);
-    if (leaving) playPinMotion(leaving.button, 'leave');
-    const entering = enter && markers.get(enter.key);
-    if (entering) playPinMotion(entering.button, 'enter');
-  }
-
-  function highlightPin(button: HTMLButtonElement, highlighted: boolean) {
-    if (highlighted === button.hasAttribute('aria-current')) return;
-    button.classList.toggle('selected-map-pin', highlighted);
-    if (highlighted) button.setAttribute('aria-current', 'true');
-    else button.removeAttribute('aria-current');
-  }
-
-  const placement = poiPlacement(viewport, drawMarkers, onReady);
-  return {
-    scheduleLayout: placement.scheduleLayout,
-    schedulePan: placement.schedulePan,
-    setIndoorRooms: placement.setIndoorRooms,
-    setStopNames: placement.setStopNames,
-    setResults: placement.setResults,
-    select: placement.select,
-    /** Where a place's pin is on the page, when it is drawn and in view. */
-    pinAnchor(place: Place) {
-      const entry = markers.get(poiPlaceKey(place));
-      if (!entry || entry.button.tabIndex !== 0) return;
-      const rect = entry.button.getBoundingClientRect();
-      return inUncoveredMap(rect) ? rect : undefined;
-    },
-    setSaved: placement.setSaved,
   };
 }
 
