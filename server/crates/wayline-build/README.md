@@ -61,7 +61,7 @@ A sync gets the extract, runs the stages that are out of date in `work/`, and pu
 
 With `data.areas` set, sync makes its extract first (`areas.rs`), in `inputs/areas/`:
 
-1. It asks each province's download for its size, and stops if the disk can't hold the downloads and the join.
+1. It asks each province's download for its size, and stops if the disk can't hold what is still to download, with room for the cut and the join when either has to be made. A sync that finds everything current asks for neither.
 2. It downloads each province's extract from download.geofabrik.de, again only when it changed, and the `.poly` outline of each province built whole.
 3. It cuts each city out of its province: `osmium tags-filter` finds the boundaries, the program picks the municipal one of the city's name, and `osmium extract --strategy smart` cuts inside it.
 4. It joins the parts with `osmium merge`, then `osmium time-filter`, so an object two downloads share is kept once, as its newest version.
