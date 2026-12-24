@@ -158,6 +158,8 @@ let
       pkgs.jq
       pkgs.openssh
     ];
+    # `flake`, `name` and `input` are only read by the two commands, which the test replaces.
+    excludeShellChecks = [ "SC2034" ];
     text = ''
       flake=${lib.escapeShellArg follow.flake}
       name=${lib.escapeShellArg follow.configuration}
