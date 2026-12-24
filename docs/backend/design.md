@@ -86,7 +86,7 @@ server/
     wayline-server/       the binary: loads config, builds enabled modules, serves
     wayline-build/        the data build: stages, releases and `data sync`
     wayline-ffi/          UniFFI and WebAssembly bindings for wayline-core
-  fixtures/               small test area data, recorded engine answers, search quality cases (planned)
+  fixtures/               shared test data (planned; each crate keeps its own in tests/fixtures/)
   xtask/                  cargo xtask: check, boundaries, spec, new-module, new-endpoint, release, release-notes
 clients/
   typescript/             present today: generated API types in schema.d.ts

@@ -23,11 +23,11 @@ The server is built so that common changes are additions in one place, with a ge
 | --- | --- | --- | --- |
 | An endpoint in an existing area | A handler with `#[utoipa::path]` in that module's `routes.rs` | `server/crates/wayline-<module>/` | `cargo xtask new-endpoint` |
 | A feature area | The `Module` trait | A new `server/crates/wayline-<name>/` | `cargo xtask new-module` |
-| A table the server writes | A migration in the owning module | That module's `migrations/` folder | `cargo xtask new-migration` |
+| A table the server writes | A schema step in the owning module | That module's `store.rs` | none |
 | A data source in the build | The `Stage` trait | `server/crates/wayline-build/src/stages/` | none |
 | A routing or transit engine, geocoder, realtime feed, photo or review source | The matching trait in `wayline-kit` | An adapter file in the module that uses it | none |
-| A search category or filter | The category table and filter list in `wayline-core` | `server/crates/wayline-core/src/categories/` | none |
-| An error the clients can tell apart | The error catalogue | `server/crates/wayline-model/src/problems.rs` | none |
+| A search category or filter | The category table in `wayline-search` | `server/crates/wayline-search/src/categories.rs` | none |
+| An error the clients can tell apart | The error catalogue | `server/crates/wayline-model/src/problem.rs` | none |
 | A setting | The module's `Config` type | That module's `config.rs` and `server/config/wayline.example.toml` | none |
 | A client platform | A generator configuration | `clients/<language>/` | none |
 
@@ -50,12 +50,12 @@ Example: `GET /places/{id}/hours`, returning a place's opening hours for the nex
 
 1. **Generate the skeleton.** `cargo xtask new-endpoint places get /places/{id}/hours` adds a handler stub, `get_places_id_hours`, with its `#[utoipa::path]` description, registers it in the module's router and API description, and adds a test. The stub answers 404 until it's written, and the test says so; change both. Path parameters use `{name}` with letters, digits and `_`.
 2. **Add the types** in `wayline-model` (`PlaceHours`, `DayHours`), with doc comments, which become the spec's descriptions, and an example.
-3. **Write the service function** in `wayline-places/src/service.rs`. It takes the place ID and a clock, calls `wayline-core`'s opening-hours code, and returns `PlaceHours` or a module error.
+3. **Write the service function** in `wayline-places/src/service.rs`. It takes the place ID and a clock, works out the hours, and returns `PlaceHours` or a module error.
 4. **Fill in the handler**: parse the ID, call the service, return JSON with `Cache-Control` for an hour.
-5. **Test.** A unit test for the service with a fixed clock, and a snapshot test for the endpoint on the fixture area.
-6. **Regenerate.** `cargo xtask spec` updates `openapi.json`, and `cargo xtask clients` updates the TypeScript types.
+5. **Test.** A unit test for the service with a fixed clock, and a test of the endpoint on fixture data.
+6. **Regenerate.** `cargo xtask spec` updates `openapi.json`, and `npm run api:types` at the root updates the TypeScript types.
 7. **Document** the endpoint in `wayline-places/README.md`.
-8. **Check.** `cargo xtask check` runs everything CI runs, including the breaking-change check (a new endpoint is additive, so it passes).
+8. **Check.** `cargo xtask check` runs the format, lint, test and boundary checks. CI also checks for breaking changes; a new endpoint is additive, so it passes.
 
 ## Add a module
 
@@ -71,7 +71,7 @@ Example: OpenAddresses house numbers.
 1. Add a type implementing `Stage` in `wayline-build/src/stages/`, declaring its inputs (the OpenAddresses download and the `places` stage output), its outputs and a version number.
 2. Record the source's licence and attribution in the `inputs` stage, so it appears in `release.json` and in API attribution.
 3. Make the stages that should use it declare it as an input. Stages that don't are untouched and won't rerun.
-4. Add a small sample of the source to `server/fixtures/` and a test that the stage's output on the fixture is what you expect.
+4. Add a small sample of the source to `server/crates/wayline-build/tests/fixtures/` and a test that the stage's output on the fixture is what you expect.
 5. Bump the version of any stage whose output changes, so builds rerun it.
 6. Note it in [data](data.md#the-data-build).
 
@@ -79,12 +79,13 @@ Example: OpenAddresses house numbers.
 
 Example: lists of saved places shared between people.
 
-1. `cargo xtask new-migration accounts shared-lists` creates a numbered file in `server/crates/wayline-accounts/migrations/`. Only the owning module touches its tables.
-2. Migrations only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
-3. Write SQL that both SQLite and PostgreSQL accept, so the planned PostgreSQL option needs no rewrite: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
-4. Use sqlx's checked queries, and run `cargo xtask db-prepare` to refresh the committed query data so builds without a database still compile.
-5. Test with a fresh database per test.
-6. If the data is personal, say so in the crate's guide, and hold it in `Private<T>` in code.
+Only `accounts` writes tables so far. Its schema is a list of numbered steps in `server/crates/wayline-accounts/src/store.rs`, tracked with SQLite's `PRAGMA user_version`.
+
+1. Add the next step to that list. Only the owning module touches its tables.
+2. Steps only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
+3. Write SQL that both SQLite and PostgreSQL accept, so the planned PostgreSQL option needs little rewriting: no SQLite-only types or functions, timestamps as UTC text in ISO 8601, and IDs generated in Rust.
+4. Test with a fresh database per test.
+5. If the data is personal, say so in the crate's guide, and hold it in `Private<T>` in code.
 
 ## Add an engine or upstream service
 
@@ -92,21 +93,21 @@ Example: GraphHopper as a second routing engine.
 
 1. Implement `RoutingEngine` in `wayline-routing/src/engines/graphhopper.rs`, converting GraphHopper's answers into `wayline-model` routes at the edge.
 2. Use the shared HTTP client from `wayline-kit`: get an `Upstream` with `shared.upstream("graphhopper", &config.http)` in `Module::build`, where `http` is an `UpstreamSettings` field in the module's config with the adapter's own timeout, concurrency limit and circuit breaker settings. Never build a client of your own. The [`wayline-kit` guide](../../server/crates/wayline-kit/README.md#calling-an-outside-service) shows the calls and the privacy rules.
-3. Record a few real answers as fixtures in `server/fixtures/graphhopper/`, and test the conversion against them. CI never calls the real engine.
+3. Record a few real answers as fixtures in `server/crates/wayline-routing/tests/fixtures/`, and test the conversion against them. CI never calls the real engine.
 4. Add the `kind = "graphhopper"` option to the module's config and to the example config.
 5. If the service is a public one run by someone else, write down its terms (limits, contact header, credits) in the adapter's doc comment and enforce them in code, as the Photon and Transitous adapters do.
 
 ## Add a search category or ranking signal
 
-1. Add the category to the table in `wayline-core/src/categories/`, with the OpenStreetMap tags it matches, its icon name and filter options.
-2. Add search quality cases for it in `server/fixtures/search/` in at least two countries.
-3. For a ranking signal, add it as a field computed in the `places` build stage and a weight in the ranking settings in `wayline-core`, then run `cargo xtask search-quality` and include the before and after scores in the pull request.
+1. Add the category to the table in `wayline-search/src/categories.rs`, with its kinds and icon name, and keep the web app's lists in `src/places.ts` and `src/place-search.ts` the same.
+2. Add search quality cases for it in `server/crates/wayline-build/tests/fixtures/cities.json` in at least two countries.
+3. For a ranking signal, add it as a field computed in the `places` build stage and a weight in `wayline-search/src/index.rs`, then run `cargo test -p wayline-build --test search_quality` and include the before and after scores in the pull request.
 
-Because the same core runs on the server, phones and the web, the change reaches every client.
+Once the shared core exists, one change will reach the server, phones and the web.
 
 ## Add an error
 
-Add a variant to the catalogue in `wayline-model/src/problems.rs` with its type name, status and a one-line description. Regenerate the spec and clients. Clients that don't know the new type fall back to the status code, so adding one is additive.
+Add a variant to the catalogue in `wayline-model/src/problem.rs` with its type name, status and a one-line description. Regenerate the spec and TypeScript types. Clients that don't know the new type fall back to the status code, so adding one is additive.
 
 ## Add a setting
 
@@ -115,7 +116,7 @@ Add a field with a default and a doc comment to the module's `Config` type, add 
 ## Add a client
 
 1. Add `clients/<language>/` with the generator's configuration and a README with the one command that regenerates it.
-2. Add the generation and a compile check to `cargo xtask clients` and to CI.
+2. Add the generation and a compile check to CI.
 3. Nothing in the API changes for a new client. If the client needs something the API doesn't offer, that's an additive change through the normal endpoint steps.
 
 ## Change something in v1 that isn't additive

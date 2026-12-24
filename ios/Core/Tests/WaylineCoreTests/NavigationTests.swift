@@ -246,18 +246,20 @@ final class NavigationTests: XCTestCase {
         }
     }
 
-    func testMuteAndOverviewTogglesBehaveProperly() {
+    func testSoundAndOverviewButtonsBehaveProperly() {
         let session = GuidanceSession()
-        let start = session.start(route: recordedRoute(), destination: destination, mode: .walk, muted: false)
-        XCTAssertFalse(start.muted)
+        let start = session.start(route: recordedRoute(), destination: destination, mode: .walk)
+        XCTAssertEqual(start.sound, .all)
         XCTAssertFalse(start.overview)
 
-        let muted = session.toggleMute()!
-        XCTAssertTrue(muted.muted)
+        XCTAssertEqual(session.nextSound()?.sound, .alerts)
 
         let update = session.onLocation(LocationFix(point: LonLat(10.0000, 45.0002), accuracy: 5))!
         XCTAssertNil(update.spokenAnnouncement)
         XCTAssertNotNil(update.state.lastAnnouncement)
+        XCTAssertNil(update.state.drive, "lanes and limits are for driving")
+        XCTAssertEqual(session.nextSound()?.sound, .muted)
+        XCTAssertEqual(session.nextSound()?.sound, .all)
 
         let overview = session.toggleOverview()!
         XCTAssertTrue(overview.overview)

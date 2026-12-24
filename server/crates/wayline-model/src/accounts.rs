@@ -432,3 +432,35 @@ pub struct SyncChanges {
     /// Whether more changes follow; ask again with `since` set to `latest`.
     pub more: bool,
 }
+
+/// A passkey that unlocks private sync: the sync key, encrypted with a secret only that passkey can give.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncPasskey {
+    /// The passkey's credential id, base64url without padding.
+    pub credential_id: String,
+    /// The sync key, encrypted on the device with the passkey's PRF output, base64url without padding.
+    /// The server can't open it.
+    pub wrapped: String,
+}
+
+/// Whether private sync is on, and the passkeys that unlock it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncPrivacy {
+    /// True when only the person's devices hold the sync key.
+    pub private: bool,
+    /// The passkeys that unlock the key; empty when private sync is off.
+    pub passkeys: Vec<SyncPasskey>,
+}
+
+/// Turns private sync off: the device hands the sync key back to the server.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SyncKeyReturn {
+    /// The sync key the account's devices use now, base64url without padding.
+    pub key: String,
+}
+
+impl fmt::Debug for SyncKeyReturn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncKeyReturn").finish_non_exhaustive()
+    }
+}

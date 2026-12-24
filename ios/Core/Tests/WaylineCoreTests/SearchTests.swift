@@ -105,4 +105,26 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(1, suggestions.count)
         XCTAssertEqual("Harbour Park", suggestions[0].name)
     }
+
+    func testABusyServerIsReportedInsteadOfAskingElsewhere() async throws {
+        let api = WaylineApi(serverBase: "https://wayline.test/wayline", session: StubServer.session())
+        StubServer.enqueue("", status: 429)
+        // Would answer if the app asked the old search.
+        StubServer.enqueue("[]")
+        do {
+            _ = try await api.search("harbour", near: LonLat(-123.12, 49.28))
+            XCTFail("expected an error")
+        } catch let error as WaylineError {
+            XCTAssertEqual("The server is busy. Try again in a moment.", error.message)
+        }
+        let request = StubServer.takeRequest()
+        XCTAssertEqual("/wayline/api/wayline/v1/search", request.path)
+    }
+
+    func testAHouseNumberWorkedOutFromItsNeighboursIsMarked() async throws {
+        let api = WaylineApi(serverBase: "https://wayline.test/wayline", session: StubServer.session())
+        StubServer.enqueue(#"{"results":[{"id":"x","type":"address","name":"14 Rua Nova","lat":41.14,"lon":-8.61,"areas":["Porto"],"found_in":"local","estimated":true}]}"#)
+        let found = try await api.search("14 rua nova", near: nil)
+        XCTAssertEqual("Approximate location · Porto", found[0].subtitle)
+    }
 }

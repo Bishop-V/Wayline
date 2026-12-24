@@ -79,4 +79,33 @@ final class OfflinePlaceSearchTests: XCTestCase {
         XCTAssertEqual("10 KB", FormatBytes.format(10_240))
         XCTAssertEqual("2.5 MB", FormatBytes.format(2_621_440))
     }
+
+    func testBoundsHandleAntimeridian() {
+        let fiji = Bounds(west: 179.5, south: -18.5, east: -179.5, north: -16.5)
+        XCTAssertTrue(fiji.contains(LonLat(179.8, -17.5)))
+        XCTAssertTrue(fiji.contains(LonLat(-179.8, -17.5)))
+        XCTAssertFalse(fiji.contains(LonLat(0.0, -17.5)))
+        XCTAssertEqual(180.0, abs(fiji.center.lon), accuracy: 1e-6)
+        XCTAssertEqual(-17.5, fiji.center.lat, accuracy: 1e-6)
+    }
+
+    func testChecksOfflineStorageSpace() {
+        let estimated: Int64 = 5 * 1024 * 1024
+        let required = OfflineStorageCheck.requiredBytes(estimatedBytes: estimated)
+        XCTAssertEqual(20 * 1024 * 1024, required)
+        XCTAssertNil(OfflineStorageCheck.insufficientSpaceMessage(estimatedBytes: estimated, availableBytes: required))
+        let message = OfflineStorageCheck.insufficientSpaceMessage(estimatedBytes: estimated, availableBytes: required - 1)
+        XCTAssertTrue(message?.contains("Not enough free storage") == true)
+    }
+
+    func testClampsAndDragsSelectionBox() {
+        let initial = OfflineSelectionBox()
+        let shrunk = initial.dragged(handle: .topLeft, dx: 0.9, dy: 0.9)
+        XCTAssertGreaterThanOrEqual(shrunk.right - shrunk.left, OfflineSelectionBox.minSpan - 1e-9)
+        XCTAssertGreaterThanOrEqual(shrunk.bottom - shrunk.top, OfflineSelectionBox.minSpan - 1e-9)
+        let moved = initial.dragged(handle: .move, dx: -1.0, dy: 1.0)
+        XCTAssertEqual(OfflineSelectionBox.minMargin, moved.left, accuracy: 1e-9)
+        XCTAssertEqual(OfflineSelectionBox.maxMargin, moved.bottom, accuracy: 1e-9)
+        XCTAssertEqual(initial.right - initial.left, moved.right - moved.left, accuracy: 1e-9)
+    }
 }

@@ -14,6 +14,7 @@ mod module;
 mod private;
 mod problem;
 mod rate_limit;
+mod redirect;
 mod settings;
 mod visitor;
 

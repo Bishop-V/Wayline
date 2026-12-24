@@ -52,9 +52,73 @@ class WaylineApiTest {
     }
 
     @Test
-    fun nearbyAddressIgnoresFarMatches() = runTest {
+    fun nearbyAddressComesFromTheServersOwnData() = runTest {
+        json("""{"covered":true,"areas":["Porto"],"address":{"id":"osm:node:5","type":"address","name":"12 Rua Nova","lat":41.14,"lon":-8.61,"areas":[],"found_in":"local","distance_m":9}}""")
+        assertEquals("12 Rua Nova", api.nearbyAddress(LonLat(-8.612347, 41.143219)))
+        val request = server.takeRequest().requestUrl!!
+        assertEquals("/wayline/api/wayline/v1/reverse", request.encodedPath)
+        assertEquals("41.14322", request.queryParameter("lat"))
+        assertEquals("-8.61235", request.queryParameter("lon"))
+        json("""{"covered":true,"areas":[],"address":{"id":"x","type":"address","name":"14 Rua Nova","lat":41.14,"lon":-8.61,"areas":[],"found_in":"local","estimated":true,"distance_m":9}}""")
+        assertEquals("Near 14 Rua Nova", api.nearbyAddress(LonLat(-8.61, 41.14)))
+        json("""{"covered":true,"areas":[]}""")
+        assertNull(api.nearbyAddress(LonLat(-8.61, 41.14)))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun nearbyAddressUsesTheOldLookupOnlyWithoutSearchData() = runTest {
+        json("""{"covered":false,"areas":[]}""")
         json("""[{"name":"x","lat":51.0,"lon":-114.0,"type":"ADDRESS","street":"Main St","houseNumber":"12"}]""")
         assertEquals("12 Main St", api.nearbyAddress(LonLat(-114.0003, 51.0)))
+        server.takeRequest()
+        assertEquals("/wayline/api/v1/reverse-geocode", server.takeRequest().requestUrl!!.encodedPath)
+        json("{}", code = 503)
+        assertFailsWith<WaylineException> { api.nearbyAddress(LonLat(-114.0003, 51.0)) }
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun placeDetailsComeFromTheServer() = runTest {
+        json("""{"id":"osm:way:7","name":"Casa do Mar","kind":"restaurant","address":"3 Rua do Cais, Porto","tags":{"opening_hours":"Mo-Su 12:00-22:00","phone":"+351 1","wheelchair":"yes"}}""")
+        val place = Place("osm:way:7", "Casa do Mar", LonLat(-8.61, 41.14), "restaurant")
+        val details = api.placeDetails(place)!!
+        assertEquals("/wayline/api/wayline/v1/places/osm:way:7", server.takeRequest().requestUrl!!.encodedPath)
+        assertEquals("way/7", details.osmId)
+        assertEquals("3 Rua do Cais, Porto", details.address)
+        assertEquals("Mo-Su 12:00-22:00", details.openingHours)
+        assertEquals("+351 1", details.phone)
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(api.placeDetails(place))
+    }
+
+    @Test
+    fun aTappedMapLabelIsFoundByNameCloseBy() = runTest {
+        val label = Place("map:9", "Café Central", LonLat(-8.61, 41.14), "cafe")
+        json(
+            """{"results":[
+                {"id":"osm:node:1","type":"place","name":"Cafe Central","kind":"cafe","lat":41.2,"lon":-8.61,"areas":[],"found_in":"local"},
+                {"id":"osm:node:2","type":"place","name":"Cafe Central","kind":"cafe","lat":41.1401,"lon":-8.61,"areas":[],"found_in":"local"},
+                {"id":"osm:node:3","type":"place","name":"Central","kind":"bar","lat":41.14,"lon":-8.61,"areas":[],"found_in":"local"}
+            ]}""",
+        )
+        json("""{"id":"osm:node:2","tags":{"cuisine":"coffee_shop"}}""")
+        val details = api.placeDetails(label)!!
+        assertEquals("Café Central", server.takeRequest().requestUrl!!.queryParameter("q"))
+        assertEquals("/wayline/api/wayline/v1/places/osm:node:2", server.takeRequest().requestUrl!!.encodedPath)
+        assertEquals("node/2", details.osmId)
+        assertEquals("coffee_shop", details.cuisine)
+        json("""{"results":[]}""")
+        assertNull(api.placeDetails(label))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun nearbyAddressIgnoresFarMatches() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        json("""[{"name":"x","lat":51.0,"lon":-114.0,"type":"ADDRESS","street":"Main St","houseNumber":"12"}]""")
+        assertEquals("12 Main St", api.nearbyAddress(LonLat(-114.0003, 51.0)))
+        server.enqueue(MockResponse().setResponseCode(404))
         json("""[{"name":"x","lat":51.01,"lon":-114.0,"type":"ADDRESS","street":"Main St","houseNumber":"12"}]""")
         assertNull(api.nearbyAddress(LonLat(-114.0, 51.0)))
     }
@@ -189,5 +253,17 @@ class WaylineApiTest {
         assertEquals(2, places.size)
         assertEquals("Market Square", places[0].name)
         assertEquals("River Walk", places[1].name)
+    }
+
+    @Test
+    fun normalizesDeviceLanguageTags() {
+        assertEquals("fr-CA", normalizeLanguageTag("fr-CA"))
+        assertEquals("en-US", normalizeLanguageTag("en_US"))
+        assertEquals("pt-PT", normalizeLanguageTag("pt-pt"))
+        assertEquals("zh-Hant-TW", normalizeLanguageTag("zh_hant_tw"))
+        assertEquals("en-US", normalizeLanguageTag("en_US@calendar=gregorian"))
+        assertEquals("en-US", normalizeLanguageTag(""))
+        assertEquals("en-US", normalizeLanguageTag("invalid language!"))
+        assertEquals("en-US", normalizeLanguageTag(null))
     }
 }

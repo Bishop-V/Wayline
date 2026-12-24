@@ -105,7 +105,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 
 ```nix
 {
-  inputs.wayline.url = "github:Bishop-V/Wayline/v0.2.0";
+  inputs.wayline.url = "github:Bishop-V/Wayline/stable";
 
   outputs = { nixpkgs, wayline, ... }: {
     nixosConfigurations.maps = nixpkgs.lib.nixosSystem {
@@ -120,7 +120,7 @@ The repository is a Nix flake with the `wayline` package and a `services.wayline
 }
 ```
 
-The `/v0.2.0` at the end pins the server to that release. Leave it off to follow the newest work on the main branch instead.
+`stable` is the newest release. Use `unstable` for the continuous release, which gets each change once it has passed every check, or a tag such as `v0.5.0` to stay on one release ([the branches](../docs/backend/releases.md#branches)).
 
 Then in `configuration.nix`:
 
@@ -153,7 +153,7 @@ Read the release's section in [CHANGELOG.md](CHANGELOG.md) first. Anything under
 
 - **Containers:** change `WAYLINE_VERSION` in `.env`, then `docker compose pull && docker compose up -d`. To go back, set the old version and run the same commands.
 - **Without containers:** `sudo wayline update`. It downloads the latest release (and the web app for `update.web`), checks both against the release's `SHA256SUMS` and the checksums GitHub records, makes sure the new program accepts the settings, points `/opt/wayline/current` at it and restarts `update.service` (`wayline`). If the server isn't ready within three minutes, it puts the last release back and restarts that. `sudo wayline update --to 0.3.0` installs or goes back to a given version, `wayline update --check` only says whether a newer release is out, and `--no-restart` leaves the restart to you. The last `update.keep` releases (3) stay installed.
-- **NixOS:** change the tag in `inputs.wayline.url`, then `nix flake update wayline` and `sudo nixos-rebuild switch`; `sudo nixos-rebuild switch --rollback` goes back. `wayline update` changes nothing on a program Nix installed, and says this.
+- **NixOS:** `nix flake update wayline`, then `sudo nixos-rebuild switch`. On `unstable`, the steps to read first are under **Unreleased**, each with its date. A host that pins a tag changes the tag first. `sudo nixos-rebuild switch --rollback` goes back; put the old `flake.lock` back too. `wayline update` changes nothing on a program Nix installed, and says this.
 
 The server updates its own database files when it starts, and refuses to start with a file made by a newer release, so going back after a release that changed a database needs a copy of the file from before. The changelog says when that is the case.
 

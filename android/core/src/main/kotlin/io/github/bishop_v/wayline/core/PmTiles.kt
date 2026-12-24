@@ -2,6 +2,9 @@ package io.github.bishop_v.wayline.core
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -322,25 +325,59 @@ object PmTiles {
         return minX..maxX to minY..maxY
     }
 
+    /** Returns one or two X tile ranges (split at 180° when west > east) and the Y tile range. */
+    fun tileRangesForBounds(z: Int, bounds: Bounds): Pair<List<LongRange>, LongRange> {
+        val n = 1L shl z
+        fun lonToX(lon: Double): Long {
+            val clamped = lon.coerceIn(-180.0, 179.999999)
+            return floor((clamped + 180.0) / 360.0 * n).toLong().coerceIn(0L, n - 1L)
+        }
+        fun latToY(lat: Double): Long {
+            val clamped = lat.coerceIn(-85.05112878, 85.05112878)
+            val rad = Math.toRadians(clamped)
+            val y = (1.0 - ln(tan(rad) + 1.0 / cos(rad)) / PI) / 2.0 * n
+            return floor(y).toLong().coerceIn(0L, n - 1L)
+        }
+        val minY = latToY(bounds.north)
+        val maxY = maxOf(minY, latToY(bounds.south))
+        val xRanges = if (bounds.west <= bounds.east) {
+            val minX = lonToX(bounds.west)
+            val maxX = maxOf(minX, lonToX(bounds.east))
+            listOf(minX..maxX)
+        } else {
+            val westX = lonToX(bounds.west)
+            val eastX = lonToX(bounds.east)
+            if (eastX + 1L >= westX) {
+                listOf(0L..(n - 1L))
+            } else {
+                listOf(westX..(n - 1L), 0L..eastX)
+            }
+        }
+        return xRanges to (minY..maxY)
+    }
+
     fun targetTileIds(bounds: Bounds, minZoom: Int, maxZoom: Int): LongArray {
         val clippedMax = maxOf(minZoom, maxZoom)
         var total = 0L
-        val zoomRanges = ArrayList<Triple<Int, LongRange, LongRange>>(clippedMax - minZoom + 1)
+        val zoomRanges = ArrayList<Triple<Int, List<LongRange>, LongRange>>(clippedMax - minZoom + 1)
         for (z in minZoom..clippedMax) {
-            val (xs, ys) = tileRangeForBounds(z, bounds)
-            val count = (xs.last - xs.first + 1L) * (ys.last - ys.first + 1L)
+            val (xRanges, ys) = tileRangesForBounds(z, bounds)
+            val xCount = xRanges.sumOf { it.last - it.first + 1L }
+            val count = xCount * (ys.last - ys.first + 1L)
             total += count
             if (total > MAX_GRID_CELLS) {
                 throw WaylineException("Zoom in closer before downloading an offline area.")
             }
-            zoomRanges += Triple(z, xs, ys)
+            zoomRanges += Triple(z, xRanges, ys)
         }
         val ids = LongArray(total.toInt())
         var idx = 0
-        for ((z, xs, ys) in zoomRanges) {
-            for (x in xs) {
-                for (y in ys) {
-                    ids[idx++] = zxyToTileId(z, x, y)
+        for ((z, xRanges, ys) in zoomRanges) {
+            for (xs in xRanges) {
+                for (x in xs) {
+                    for (y in ys) {
+                        ids[idx++] = zxyToTileId(z, x, y)
+                    }
                 }
             }
         }
@@ -642,6 +679,8 @@ class PmTilesClient(
         bounds: Bounds,
         outFile: File,
         maxZoom: Int,
+        partFile: File? = null,
+        resumeStateFile: File? = null,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): PmTilesExtractResult {
         val archive = ArchiveReader(archiveUrl)
@@ -653,17 +692,51 @@ class PmTilesClient(
         }
 
         val uniqueTotalBytes = plan.uniqueChunks.sumOf { it.length.toLong() }.coerceAtLeast(1L)
-        onProgress(0L, uniqueTotalBytes)
+        val batches = PmTiles.coalesce(plan.uniqueChunks)
 
         outFile.parentFile?.mkdirs()
-        val tileDataTemp = File.createTempFile("pmtiles_extract_", ".tmp", outFile.parentFile ?: File("."))
-        try {
-            val remappedOffset = HashMap<PmTiles.ChunkRange, Long>(plan.uniqueChunks.size)
-            var writtenDataLength = 0L
-            val batches = PmTiles.coalesce(plan.uniqueChunks)
+        val resumable = partFile != null && resumeStateFile != null
+        val tileDataTemp = partFile ?: File.createTempFile("pmtiles_extract_", ".tmp", outFile.parentFile ?: File("."))
+        val remappedOffset = HashMap<PmTiles.ChunkRange, Long>(plan.uniqueChunks.size)
+        var writtenDataLength = 0L
+        var startBatchIndex = 0
 
-            FileOutputStream(tileDataTemp).use { dataOut ->
-                for (batch in batches) {
+        if (resumable && tileDataTemp.exists() && resumeStateFile!!.exists()) {
+            val saved = PmTilesResumeState.decode(resumeStateFile.readText())
+            if (saved != null &&
+                saved.matches(archiveUrl, bounds, maxZoom) &&
+                saved.nextBatchIndex in 0..batches.size &&
+                tileDataTemp.length() == saved.writtenDataLength
+            ) {
+                var offsetCheck = 0L
+                for (i in 0 until saved.nextBatchIndex) {
+                    for (chunk in batches[i].chunks) {
+                        remappedOffset[chunk] = offsetCheck
+                        offsetCheck += chunk.length.toLong()
+                    }
+                }
+                if (offsetCheck == saved.writtenDataLength) {
+                    writtenDataLength = saved.writtenDataLength
+                    startBatchIndex = saved.nextBatchIndex
+                } else {
+                    remappedOffset.clear()
+                }
+            }
+        }
+
+        if (startBatchIndex == 0 && resumable) {
+            tileDataTemp.parentFile?.mkdirs()
+            tileDataTemp.delete()
+            resumeStateFile?.delete()
+        }
+
+        onProgress(writtenDataLength.coerceAtMost(uniqueTotalBytes), uniqueTotalBytes)
+
+        var assembled = false
+        try {
+            FileOutputStream(tileDataTemp, startBatchIndex > 0).use { dataOut ->
+                for (batchIdx in startBatchIndex until batches.size) {
+                    val batch = batches[batchIdx]
                     val fetchStart = plan.header.tileDataOffset + batch.start
                     val fetchLen = batch.endInclusive - batch.start + 1L
                     val batchBytes = archive.read(fetchStart, fetchLen)
@@ -676,6 +749,26 @@ class PmTilesClient(
                         remappedOffset[chunk] = writtenDataLength
                         dataOut.write(batchBytes, relStart, chunk.length)
                         writtenDataLength += chunk.length.toLong()
+                    }
+                    dataOut.flush()
+                    if (resumable) {
+                        val nextState = PmTilesResumeState(
+                            archiveUrl = archiveUrl,
+                            west = bounds.west,
+                            south = bounds.south,
+                            east = bounds.east,
+                            north = bounds.north,
+                            maxZoom = maxZoom,
+                            nextBatchIndex = batchIdx + 1,
+                            writtenDataLength = writtenDataLength,
+                        )
+                        val tmpState = File(resumeStateFile!!.parentFile ?: File("."), "${resumeStateFile.name}.tmp")
+                        tmpState.writeText(PmTilesResumeState.encode(nextState))
+                        if (resumeStateFile.exists()) resumeStateFile.delete()
+                        if (!tmpState.renameTo(resumeStateFile)) {
+                            tmpState.copyTo(resumeStateFile, overwrite = true)
+                            tmpState.delete()
+                        }
                     }
                     onProgress(writtenDataLength.coerceAtMost(uniqueTotalBytes), uniqueTotalBytes)
                 }
@@ -709,6 +802,7 @@ class PmTilesClient(
                 tileDataTemp = tileDataTemp,
                 tileDataLength = writtenDataLength,
             )
+            assembled = true
 
             return PmTilesExtractResult(
                 tileCount = plan.matchedTiles.size,
@@ -718,7 +812,10 @@ class PmTilesClient(
                 tileCompression = plan.header.tileCompression,
             )
         } finally {
-            tileDataTemp.delete()
+            if (!resumable || assembled) {
+                tileDataTemp.delete()
+                resumeStateFile?.delete()
+            }
         }
     }
 
@@ -730,6 +827,35 @@ class PmTilesClient(
         val uniqueChunks: List<PmTiles.ChunkRange>,
         val estimatedBytes: Long,
     )
+}
+
+@Serializable
+data class PmTilesResumeState(
+    val archiveUrl: String,
+    val west: Double,
+    val south: Double,
+    val east: Double,
+    val north: Double,
+    val maxZoom: Int,
+    val nextBatchIndex: Int,
+    val writtenDataLength: Long,
+) {
+    fun matches(url: String, bounds: Bounds, zoom: Int): Boolean =
+        archiveUrl == url &&
+            west == bounds.west &&
+            south == bounds.south &&
+            east == bounds.east &&
+            north == bounds.north &&
+            maxZoom == zoom
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun encode(state: PmTilesResumeState): String = json.encodeToString(state)
+
+        fun decode(raw: String): PmTilesResumeState? =
+            runCatching { json.decodeFromString<PmTilesResumeState>(raw) }.getOrNull()
+    }
 }
 
 private suspend fun Call.awaitPmResponse(): Response = suspendCancellableCoroutine { cont ->
