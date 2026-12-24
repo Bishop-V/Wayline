@@ -734,7 +734,7 @@ export interface paths {
         /**
          * A reviewer's picture
          * @description The picture shown with the reviews of the account on this server whose current review key
-         *     this is, as PNG. `404` for any other reviewer.
+         *     this is, or is linked to on Mangrove, as PNG. `404` for any other reviewer.
          */
         get: operations["reviewer_picture"];
         put?: never;
@@ -757,9 +757,12 @@ export interface paths {
         /**
          * Which reviewers show a picture
          * @description Of the reviewers asked about, named by their public keys as reviews carry them, the ones that
-         *     are accounts on this server writing with their current review key and showing a picture. An
-         *     account's picture shows with its reviews only once it has a review key, which the app tells
-         *     people when they write a review or bring a reviewer. Older keys of an account don't count.
+         *     are accounts on this server showing a picture: writing with their current review key, or with
+         *     a key Mangrove binds to the same identity as that key. An account's picture shows with its
+         *     reviews only once it has a review key, which the app tells people when they write a review,
+         *     bring a reviewer or link a Mangrove account. A signed-in request also learns which of the
+         *     reviewers are its own by way of that identity. When Mangrove can't be asked, only current
+         *     keys count.
          */
         post: operations["reviewer_pictures"];
         delete?: never;
@@ -2083,7 +2086,7 @@ export interface components {
         };
         /**
          * @description A reviewer whose reviews show a picture: a Wayline account on this server, writing with its
-         *     current review key.
+         *     current review key or with a key linked to the same Mangrove identity.
          */
         ReviewerPicture: {
             /** @description The reviewer's public key. */
@@ -2097,6 +2100,11 @@ export interface components {
         };
         /** @description Which of the reviewers asked about show a picture with their reviews. */
         ReviewerPictures: {
+            /**
+             * @description Those of the reviewers asked about that are the signed-in account by way of a Mangrove
+             *     identity linked to its current review key. Left out when there are none.
+             */
+            own?: string[];
             /** @description The reviewers that do; the others show none. */
             pictures: components["schemas"]["ReviewerPicture"][];
         };

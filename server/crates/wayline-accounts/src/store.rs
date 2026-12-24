@@ -278,6 +278,9 @@ pub trait AccountStore: Send + Sync + 'static {
         public_keys: &[String],
     ) -> impl Future<Output = StoreResult<Vec<(String, i64)>>> + Send;
     /// The picture of the account whose current review key this is, and when it last changed.
+    /// The current review key of every account that shows a picture, with when the picture last
+    /// changed, newest key first.
+    fn pictured_reviewers(&self) -> impl Future<Output = StoreResult<Vec<(String, i64)>>> + Send;
     fn reviewer_picture(
         &self,
         public_key: &str,
@@ -1006,6 +1009,21 @@ impl AccountStore for SqliteStore {
             }
         }
         Ok(found)
+    }
+
+    async fn pictured_reviewers(&self) -> StoreResult<Vec<(String, i64)>> {
+        let rows = sqlx::query(
+            "SELECT k.public_key, p.updated_at FROM review_keys k
+    JOIN accounts a ON a.id = k.account_id
+    JOIN account_pictures p ON p.account_id = k.account_id
+    WHERE k.is_current = 1 AND a.picture IS NOT NULL
+    ORDER BY k.added_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| Ok((row.try_get("public_key")?, row.try_get("updated_at")?)))
+            .collect()
     }
 
     async fn reviewer_picture(&self, public_key: &str) -> StoreResult<Option<(Vec<u8>, i64)>> {

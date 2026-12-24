@@ -26,8 +26,8 @@ Mounted under `/api/wayline/v1` through `Module::routes`:
 | `POST /account/review-key` | Gives the account its first review key; an account that already has one keeps it, and the answer carries that one |
 | `PUT /account/review-key` | Makes a key the person brings the one that signs new reviews, keeping the old one |
 | `DELETE /account/review-key` | Stops the current key signing new reviews, keeping it |
-| `POST /reviewers/pictures` | Which of the reviewers asked about (by public key) are accounts here showing a picture with their reviews |
-| `GET /reviewers/picture?kid=` | That picture, publicly, for an account's current review key only |
+| `POST /reviewers/pictures` | Which of the reviewers asked about (by public key) are accounts here showing a picture with their reviews: by their current review key, or a key Mangrove binds to the same identity. Signed in, also which are the account's own that way |
+| `GET /reviewers/picture?kid=` | That picture, publicly, for an account's current review key or one linked to it on Mangrove |
 
 Answers are JSON (`snake_case`) with `Cache-Control: no-store`. Errors are RFC 9457 problems (`application/problem+json`). Cookies use the configured `cookie_path`, `HttpOnly`, `SameSite=Lax`, and `Secure` when `secure_cookies = true`. Mutating requests reject cross-site `Sec-Fetch-Site` headers and require `application/json` (except `DELETE /account` with an empty body, and a picture upload, which is sent with its picture type). An account's `picture_source` says which picture it shows: `letter`, `osm` or `upload`. Its older `picture` field stays `letter` or `osm`, so an uploaded picture shows there as `letter`.
 
@@ -81,7 +81,7 @@ The same limits as the Node service: 30 failed sign-ins per visitor and 10 per u
 
 ## Depends on
 
-`wayline-kit`, `wayline-model`, axum, utoipa, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, image (PNG, JPEG, WebP and GIF only), url, serde_json and tokio.
+`wayline-kit`, `wayline-model`, axum, utoipa, sqlx (SQLite), scrypt, sha2, subtle, getrandom, base64, futures-util, image (PNG, JPEG, WebP and GIF only), url, serde_json and tokio.
 
 ## Settings
 
@@ -91,9 +91,10 @@ The same limits as the Node service: 30 failed sign-ins per visitor and 10 per u
 | `osm_website` | `https://www.openstreetmap.org` | Where OpenStreetMap sign-ins happen |
 | `osm_api` | `https://api.openstreetmap.org` | The OpenStreetMap API that says who signed in. Sign-ins on any other OpenStreetMap server are left to the browser. |
 | `osm_client_id` | empty | This site's registered OpenStreetMap app. Empty leaves OpenStreetMap sign-in to the browser. |
+| `mangrove_url` | `https://api.mangrove.reviews` | Asked which reviewers are linked to an account's review key, sending it public review keys. Empty asks nothing. Calls share the `http` limits' values |
 | `cookie_path` | `/` | The public path the site is served under. The sign-in cookie is limited to it; use `/wayline/` when the site is served under that path. |
 | `secure_cookies` | `true` | Sends the cookie only over HTTPS. Browsers keep such cookies on `http://localhost` too, so turn it off only for plain HTTP elsewhere. |
-| `http` | shared defaults | Timeout, concurrency, circuit-breaker and response-size limits for OpenStreetMap calls. |
+| `http` | shared defaults | Timeout, concurrency, circuit-breaker and response-size limits for OpenStreetMap calls, and for Mangrove ones on their own. |
 
 ## Tests
 

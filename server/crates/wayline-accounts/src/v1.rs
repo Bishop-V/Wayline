@@ -1088,9 +1088,12 @@ pub(crate) async fn retire_review_key<S: AccountStore, O: OsmServer>(
 /// Which reviewers show a picture
 ///
 /// Of the reviewers asked about, named by their public keys as reviews carry them, the ones that
-/// are accounts on this server writing with their current review key and showing a picture. An
-/// account's picture shows with its reviews only once it has a review key, which the app tells
-/// people when they write a review or bring a reviewer. Older keys of an account don't count.
+/// are accounts on this server showing a picture: writing with their current review key, or with
+/// a key Mangrove binds to the same identity as that key. An account's picture shows with its
+/// reviews only once it has a review key, which the app tells people when they write a review,
+/// bring a reviewer or link a Mangrove account. A signed-in request also learns which of the
+/// reviewers are its own by way of that identity. When Mangrove can't be asked, only current
+/// keys count.
 #[utoipa::path(
     post,
     path = "/api/wayline/v1/reviewers/pictures",
@@ -1108,8 +1111,11 @@ pub(crate) async fn reviewer_pictures<S: AccountStore, O: OsmServer>(
     body: Body,
 ) -> Result<Response, ApiProblem> {
     let req: ReviewerPicturesRequest = read_json(&headers, body).await?;
-    let found = service
-        .reviewer_pictures(&req.kids)
+    let session = session_for(&service, &headers)
+        .await
+        .map_err(problem_from_refusal)?;
+    let (found, own) = service
+        .reviewer_pictures(session.as_ref(), &req.kids)
         .await
         .map_err(problem_from_refusal)?;
     let answer = ReviewerPictures {
@@ -1117,6 +1123,7 @@ pub(crate) async fn reviewer_pictures<S: AccountStore, O: OsmServer>(
             .into_iter()
             .map(|(kid, version)| ReviewerPicture { kid, version })
             .collect(),
+        own,
     };
     send_json(StatusCode::OK, &answer, None)
 }
@@ -1132,7 +1139,7 @@ pub(crate) struct ReviewerQuery {
 /// A reviewer's picture
 ///
 /// The picture shown with the reviews of the account on this server whose current review key
-/// this is, as PNG. `404` for any other reviewer.
+/// this is, or is linked to on Mangrove, as PNG. `404` for any other reviewer.
 #[utoipa::path(
     get,
     path = "/api/wayline/v1/reviewers/picture",

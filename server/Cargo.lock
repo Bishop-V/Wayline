@@ -3607,6 +3607,7 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
+ "futures-util",
  "getrandom 0.3.4",
  "image",
  "ring",
