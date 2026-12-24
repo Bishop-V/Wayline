@@ -61,6 +61,11 @@
 .account-row-actions { display: grid; justify-items: start; gap: 0.15rem; margin-inline-start: -0.5rem; }
 .account-row-actions[inert] { opacity: 0.7; }
 .account-row-actions .text-button { min-height: var(--control-height); }
+.account-steps { display: grid; gap: 0.75rem; margin-bottom: 0; padding-inline-start: 1.25rem; font-size: 0.875rem; line-height: 1.48; }
+.account-steps .account-form { margin-top: 0.6rem; }
+.account-form-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.account-key > summary { padding: 0.5rem 0; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.account-key > .account-row-actions { margin-inline-start: 0.5rem; }
 .account-danger { color: var(--closed-status); }
 /* Synced lists: a few paragraphs, then what can be done. */
 .account-sync { border-top: 1px solid var(--border); padding-top: 0.9rem; font-size: 0.875rem; line-height: 1.48; }

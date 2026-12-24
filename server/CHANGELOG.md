@@ -20,6 +20,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- The web app's account settings are a page of their own, with an address for each section, such as `#account=connections`. People can link the Mangrove account they already have there, so their reviews count as one reviewer. Neither needs a setting, a registration or a database change.
 - The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).
 
 ### Fixed

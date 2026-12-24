@@ -4,7 +4,7 @@ import './account-settings.css';
 import { button, currentPassword, newPassword, username, type Field } from './account';
 import {
   addCredentials, changePassword, deleteAccount, maximumPictureBytes, pictureTypes, retireReviewKey, setPicture,
-  unlinkOsm, uploadPicture, useReviewKey, type AccountReviewKeys, type WaylineAccount,
+  unlinkOsm, uploadPicture, useReviewKey, type AccountReviewKey, type AccountReviewKeys, type WaylineAccount,
 } from './account-api';
 import type { ListSync } from './list-sync';
 import { listSyncSettingsSection } from './list-sync-settings';
@@ -12,9 +12,10 @@ import { drawAccountPicture, osmProfileUrl } from './account-picture';
 import { accountName } from './account-picture-rules';
 import { accountAddress, accountSections, type AccountSection } from './address';
 import { keyFile, mapCompleteKey, readKeyFile, reviewerPage, type ReviewJwk } from './mangrove';
+import { claimIdentity, didKey, findIdentity, identityPage, linkedIdentity, mangroveAccountPage } from './mangrove-link';
 import osmLogo from './openstreetmap-logo.svg';
 import { ownPreferences, signedInUser } from './osm-api';
-import { accountReviewKeys, setReviewKeys } from './review-key';
+import { accountReviewKeys, setReviewKeys, signingKey } from './review-key';
 import { element, externalLink, icon, message } from './ui';
 import { currentSession, signOut as signOutOfWikimedia, uploadsEnabled } from './wikimedia-auth';
 
@@ -167,21 +168,112 @@ function osmRow({ account, osmAccounts, go, setStatus, osmButton, forgetOsm, cha
 }
 
 /**
- * The account's reviewer on Mangrove: the key its reviews are signed with, which the person can bring from a key file
- * or MapComplete, download, or stop using.
+ * The account's reviewer on Mangrove: the key its reviews are signed with. The person can link it to a Mangrove
+ * account they already have, bring a key from a file or MapComplete, download it, or stop using it.
  */
 function mangroveRow({ account, setStatus }: Page) {
   const holder = element('div');
   holder.hidden = true;
-  const draw = (known: AccountReviewKeys, open = false) => {
-    const change = (run: () => Promise<AccountReviewKeys>) => {
+  /** The Mangrove identity the current key is linked to. */
+  let identity: string | undefined;
+  /** Whether the person is off adding the key to their Mangrove account. */
+  let linking = false;
+  let shown: AccountReviewKeys | undefined;
+
+  const opened = () => holder.querySelector('.account-row-action')?.getAttribute('aria-expanded') === 'true';
+  /** Runs a change, keeping the row from a second press until it's done. */
+  const run = (work: () => Promise<void>) => {
+    setStatus('');
+    holder.inert = true;
+    work().catch((error: unknown) => setStatus(message(error))).finally(() => {
+      holder.inert = false;
+      // Whatever was pressed may be gone, so the keyboard carries on from the row.
+      if (document.activeElement === document.body) holder.querySelector<HTMLElement>('.account-row-action')?.focus({ preventScroll: true });
+    });
+  };
+  const change = (work: () => Promise<AccountReviewKeys>) => run(async () => {
+    const known = await work();
+    setReviewKeys(account.id, known);
+    linking = false;
+    lookUp(known);
+  });
+
+  /** Draws the row, then asks Mangrove whether the key is linked, as the person can undo that there. */
+  function lookUp(known: AccountReviewKeys) {
+    identity = undefined;
+    draw(known);
+    const key = known.current?.publicKey;
+    if (!key) return;
+    linkedIdentity(key).then((did) => {
+      if (!did || identity || linking || shown?.current?.publicKey !== key) return;
+      identity = did;
+      draw(shown);
+    }, () => { /* Without an answer the row offers to link it, which does no harm if it already is. */ });
+  }
+
+  /** Linking, step one: a key to link, and the Mangrove account page opened with it filled in. */
+  const startLinking = () => {
+    // Opened straight from the press, or the browser would block it; the address follows once there's a key.
+    const tab = window.open('', '_blank');
+    run(async () => {
+      try {
+        const { key } = await signingKey(account.id);
+        if (tab) {
+          tab.opener = null;
+          tab.location.href = mangroveAccountPage(key);
+        }
+      } catch (error) {
+        tab?.close();
+        throw error;
+      }
+      linking = true;
+      draw(await accountReviewKeys(account.id));
+    });
+  };
+
+  /** Linking, step two: what to do on that page, and the identity to bring back from it. */
+  const linkingSteps = (current: AccountReviewKey, known: AccountReviewKeys) => {
+    const steps = element('ol', 'account-steps');
+    const add = element('li', '', 'On your Mangrove account page, sign in and press “Add the key”. ');
+    add.append(externalLink('Open that page again', mangroveAccountPage(current.key)));
+    const bring = element('li', '', 'Copy the Identity at the top of that page and paste it here.');
+    const form = element('form', 'account-form');
+    const label = element('label', 'account-field', 'Your Mangrove identity');
+    const input = element('input');
+    input.name = 'identity';
+    input.placeholder = 'did:plc:…';
+    input.autocomplete = 'off';
+    input.autocapitalize = 'none';
+    input.spellcheck = false;
+    input.required = true;
+    label.append(input);
+    const buttons = element('div', 'account-form-buttons');
+    const finish = element('button', 'primary-button', 'Finish linking');
+    finish.type = 'submit';
+    buttons.append(finish, button('Cancel', () => {
+      linking = false;
       setStatus('');
-      holder.inert = true;
-      run().then((result) => {
-        setReviewKeys(account.id, result);
-        draw(result, true);
-      }, (error: unknown) => setStatus(message(error))).finally(() => { holder.inert = false; });
-    };
+      draw(known);
+    }));
+    form.append(label, buttons);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      run(async () => {
+        const did = await findIdentity(input.value);
+        await claimIdentity(current.key, did);
+        identity = did;
+        linking = false;
+        draw(known);
+        setStatus('Your Mangrove account is linked.');
+      });
+    });
+    bring.append(form);
+    steps.append(add, bring);
+    return steps;
+  };
+
+  /** The key itself, for people who keep their own. */
+  const keyPart = (known: AccountReviewKeys) => {
     const switchTo = (key: ReviewJwk, where: string) => {
       if (known.current && !window.confirm(`Use the Mangrove reviewer from ${where} for your reviews from now on? `
         + 'Reviews you wrote as your current reviewer stay on Mangrove, but no longer count as yours here. '
@@ -224,28 +316,50 @@ function mangroveRow({ account, setStatus }: Page) {
         change(retireReviewKey);
       }, 'text-button account-danger'));
     }
+    const part = element('details', 'account-key');
+    part.append(element('summary', '', known.current ? 'Your review key' : 'Use a key you already have'), actions);
+    return part;
+  };
+
+  function draw(known: AccountReviewKeys) {
+    shown = known;
+    const { current } = known;
     const line = element('p');
-    if (known.current) {
-      line.append('Your reviews are published on Mangrove, the open review site. ',
-        externalLink('Your reviews on Mangrove', reviewerPage(known.current.publicKey)));
+    const details: Node[] = [line];
+    if (current && identity) {
+      line.append('Reviews you write here and with your Mangrove account count as one reviewer. ',
+        externalLink('Your reviews on Mangrove', identityPage(identity)));
+      const unlink = element('p', '', 'To unlink it, remove the key ending in ');
+      unlink.append(element('code', '', didKey(current.key).slice(-6)), ' on your ',
+        externalLink('Mangrove account page', mangroveAccountPage()), '. That can take a day to show here.');
+      details.push(unlink);
     } else {
-      line.append('Reviews are published on Mangrove, the open review site. Your first review makes a reviewer for you there. '
-        + 'If you already review on Mangrove, you can use that reviewer instead.');
+      line.append('Your reviews are published on Mangrove, the open review site. ');
+      if (current) line.append(externalLink('Your reviews on Mangrove', reviewerPage(current.publicKey)));
+      else line.append('Your first review makes a reviewer for you there.');
+      if (current && linking) details.push(linkingSteps(current, known));
+      else {
+        details.push(element('p', '', 'Already have a Mangrove account? Link it, and your reviews here and there count as one reviewer.'),
+          button('Link your Mangrove account', startLinking, 'primary-button'));
+      }
     }
+    details.push(keyPart(known), element('p', 'account-note', 'Your reviews and the name and picture on them are public. '
+      + 'Whoever runs this Wayline server can read your review key, and could post reviews in your name with it.'));
     const row = settingsRow({
       name: 'Mangrove',
       logo: icon('star'),
-      state: known.current ? `You review as ${accountName(account)}` : 'Not connected',
-      action: known.current ? 'Manage' : 'Set up',
-      details: [line, actions, element('p', 'account-note', 'Your reviews and the name and picture on them are public. '
-        + 'Whoever runs this Wayline server can read your review key, and could post reviews in your name with it.')],
+      state: current ? identity ? 'Linked to your Mangrove account' : `You review as ${accountName(account)}` : 'Not connected',
+      action: current ? 'Manage' : 'Set up',
+      details,
     });
+    const open = opened();
     holder.hidden = false;
     holder.replaceChildren(row);
     if (open) row.querySelector<HTMLButtonElement>('.account-row-action')?.click();
-  };
+  }
+
   // A server without review keys (the older accounts service) leaves the row out.
-  accountReviewKeys(account.id).then(draw, () => holder.remove());
+  accountReviewKeys(account.id).then(lookUp, () => holder.remove());
   return holder;
 }
 
