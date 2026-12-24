@@ -149,6 +149,15 @@ public enum SavedListRules {
                 if isOsmReference(reference) { return reference }
             }
         }
+        // Places picked from the web map's own index carry the OSM type in the high bits of their number.
+        for prefix in ["pois:", "places:"] where id.hasPrefix(prefix) {
+            if let encoded = Int64(id.dropFirst(prefix.count)), encoded >= 0 {
+                let step: Int64 = 1 << 44
+                let types = ["", "node", "way", "relation"]
+                let index = Int(encoded / step)
+                if index > 0, index < types.count { return "\(types[index])/\(encoded % step)" }
+            }
+        }
         return id
     }
 

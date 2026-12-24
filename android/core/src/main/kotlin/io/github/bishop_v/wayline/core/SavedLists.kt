@@ -72,6 +72,8 @@ object SavedListRules {
     private val osmIdPattern = Regex("^(?:osm|motis):((?:node|way|relation)/\\d+)$")
     private val osmColonPattern = Regex("^osm:(node|way|relation):(\\d+)$")
     private val osmReference = Regex("^(node|way|relation)/\\d+$")
+    private val tileIdPattern = Regex("^(?:pois|places):(\\d+)$")
+    private const val TYPE_STEP = 1L shl 44
 
     private fun starterList(starter: Starter) =
         SavedList(id = starter.id, name = starter.name, icon = starter.icon, color = starter.color, starter = starter.id)
@@ -91,6 +93,11 @@ object SavedListRules {
         osm?.takeIf { osmReference.matches(it) }?.let { return it }
         osmIdPattern.find(id)?.let { return it.groupValues[1] }
         osmColonPattern.find(id)?.let { return it.groupValues[1] + "/" + it.groupValues[2] }
+        // Places picked from the web map's own index carry the OSM type in the high bits of their number.
+        tileIdPattern.find(id)?.groupValues?.get(1)?.toLongOrNull()?.let { encoded ->
+            val type = listOf("", "node", "way", "relation").getOrNull((encoded / TYPE_STEP).toInt()).orEmpty()
+            if (type.isNotEmpty()) return "$type/${encoded % TYPE_STEP}"
+        }
         return id
     }
 
