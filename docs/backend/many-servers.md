@@ -8,7 +8,7 @@ How Wayline can spread across several small servers instead of needing one big o
 - [What "decentralised" can mean here](#what-decentralised-can-mean-here)
 - [Why it fits the plan already](#why-it-fits-the-plan-already)
 - [The recommended layout](#the-recommended-layout)
-- [Wayline's hosts today](#waylines-hosts-today)
+- [An example with four hosts](#an-example-with-four-hosts)
 - [Splitting by role](#splitting-by-role)
 - [Splitting by area](#splitting-by-area)
 - [The front door](#the-front-door)
@@ -79,25 +79,25 @@ flowchart LR
 
 With fewer hosts, roles share machines. With two hosts, for example: host one runs a front door, accounts and Valhalla; host two runs a front door, MOTIS and search, and keeps the second copy of releases and backups.
 
-## Wayline's hosts today
+## An example with four hosts
 
-Four machines are available now. Only one of them is an always-on server with room for the engines, so the work spreads by role, not by area, and everything that answers visitors stays on one host for now.
+A small mixed set of machines: one always-on server with room for the engines, a spare computer, a very small server and a test device. The work spreads by role, not by area, and everything that answers visitors stays on one host. The sizes are examples, not requirements.
 
-| Host | What it is | Role now |
+| Host | What it is, for example | Role |
 | --- | --- | --- |
-| **almaz** | Cloud VM, 4 ARM cores, 24 GB memory, block storage | **The serving host.** Caddy, `wayline-server` with every module switched on, Valhalla, the search index and place store, the accounts primary, MOTIS when transit arrives, and the current data release |
-| **Jill** | Laptop at home, 4 cores (8 threads, x86), 16 GB memory, 128 GB SSD | **The build host.** Builds data releases (extracts, routing graphs, search index, tiles) away from the serving host, checks them, and sends them to almaz with `rsync` over the private network. Keeps a second copy of the accounts backups |
-| **Znamya** | Cloud VM, 1 GB memory | **The watcher and off-site backup.** Checks almaz's `/healthz` and `/readyz` from outside and raises an alert when they fail. Holds a copy of the accounts backups in another provider's cloud. Runs the WireGuard hub or Headscale if the laptop can't be reached directly |
-| **Pendragon** | Phone running NixOS in a virtual machine | **A test device, not a server.** Phones sleep, run on battery and change networks, so nothing visitors depend on runs here. Useful for testing the Android app and the ARM build |
+| **Serving host** | Cloud VM, 4 cores, 24 GB memory, block storage | Caddy, `wayline-server` with every module switched on, Valhalla, the search index and place store, the accounts primary, MOTIS when transit arrives, and the current data release |
+| **Build host** | A spare computer, 4 cores, 16 GB memory, 128 GB SSD | Builds data releases (extracts, routing graphs, search index, tiles) away from the serving host, checks them, and sends them to the serving host with `rsync` over the private network. Keeps a second copy of the accounts backups |
+| **Watcher** | Cloud VM, 1 GB memory, with another provider | Checks the serving host's `/healthz` and `/readyz` from outside and raises an alert when they fail. Holds an off-site copy of the accounts backups. Runs the WireGuard hub or Headscale if the build host can't be reached directly |
+| **Test device** | A phone or small board | Not a server: nothing visitors depend on runs on a device that sleeps or changes networks |
 
 What that means for the plan:
 
-- **Two kinds of processor.** almaz and the phone are ARM (`aarch64-linux`), Jill is x86 (`x86_64-linux`). Data releases are the same files on both, so Jill can build them for almaz. Programs are built for each host's own kind by Nix.
-- **Disk sets Jill's limit, not processor or memory.** With 128 GB, Jill builds one release at a time and deletes the inputs after the release has reached almaz. The North America routing graph may need fewer build threads to fit in 16 GB of memory; the build measures this in [phase 2](port-plan.md#phase-2-routing-m).
-- **Builds leave the serving host.** Today almaz builds its own data, which takes processor time and disk from the live site. Moving builds to Jill is the first real use of several hosts, and it is the build host role in the NixOS module.
-- **No second front door yet.** A second front door only helps if it can still answer when almaz is down, and the engines and data all live on almaz. That waits for a second always-on host with room for a copy of the engines.
-- **Accounts backups go to two places.** Litestream sends the accounts changes to Jill and to Znamya, so a lost almaz loses at most the last few seconds of account changes, and the file can be restored on a new host.
-- **The private network** has almaz and Znamya as the reachable ends, because both have public addresses, and Jill and the phone connect out to them. Nothing on Jill needs a port opened on the home router.
+- **Processors can differ.** Data releases are the same files on ARM (`aarch64-linux`) and x86 (`x86_64-linux`), so one kind can build them for the other. Programs are built for each host's own kind by Nix.
+- **Disk can set the build host's limit, not processor or memory.** With a small disk it builds one release at a time and deletes the inputs after the release has reached the serving host. A large routing graph may need fewer build threads to fit in memory; the build measures this in [phase 2](port-plan.md#phase-2-routing-m).
+- **Builds leave the serving host.** Building there takes processor time and disk from the live site. Moving builds to their own host is the first real use of several hosts, and it is the build host role in the NixOS module.
+- **No second front door yet.** A second front door only helps if it can still answer when the serving host is down, and the engines and data all live there. That waits for a second always-on host with room for a copy of the engines.
+- **Accounts backups go to two places.** Litestream sends the accounts changes to two other places, so losing the serving host loses at most the last few seconds of account changes, and the file can be restored on a new host.
+- **The private network** has the hosts with public addresses as the reachable ends, and the others connect out to them, so nothing needs a port opened on a home router.
 
 ## Splitting by role
 

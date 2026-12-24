@@ -180,3 +180,10 @@ test('the nearest matches beyond an empty view stay within the reach given', asy
   assert.deepEqual(await places.nearestBeyond(view, find, 12, 50_000), []);
   assert.deepEqual((await places.nearestBeyond(view, find)).map(({ id }) => id), ['far']);
 });
+
+test('matches beyond the view can be listed nearest first from where the person is', () => {
+  const make = (id: string, point: [number, number]) => ({ id, name: id, kind: 'laundry', point });
+  const listed = [make('west', [151.1, -33.9]), make('east', [151.3, -33.9])];
+  assert.deepEqual(places.nearestFirst(listed, [151.4, -33.9]).map(({ id }) => id), ['east', 'west']);
+  assert.deepEqual(listed.map(({ id }) => id), ['west', 'east']);
+});

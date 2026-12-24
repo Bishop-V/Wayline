@@ -65,3 +65,11 @@ test('extractArrivalGuidance returns undefined when neither entrance nor public 
   assert.equal(none, undefined);
   assert.equal(arrival.hasArrivalData(none), false);
 });
+
+test('arrival details stay once shown, when the distance wavers at the edge of the approach', () => {
+  const edge = arrival.arrivalApproachMetres;
+  assert.ok(!arrival.nearArrival(edge + 1, false));
+  assert.ok(arrival.nearArrival(edge, false));
+  assert.ok(arrival.nearArrival(edge + 50, true));
+  assert.ok(!arrival.nearArrival(edge + 101, true));
+});
