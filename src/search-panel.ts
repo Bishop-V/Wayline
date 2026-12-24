@@ -9,7 +9,7 @@ import {
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, suggestionSubtitle } from './place-results';
-import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces } from './place-search';
+import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuery, searchPlaces as defaultSearchPlaces, placesToFrame } from './place-search';
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
@@ -245,7 +245,8 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     const frame = Symbol();
     categoryFrame = frame;
     const points = host.nearbySearchArea()?.bounds
-      ?? places.slice(0, resultsPageSize).map(({ point }) => point).filter(host.onMap);
+      ?? placesToFrame(host.browseLocation()?.point ?? host.biasPoint(), places)
+        .slice(0, resultsPageSize).map(({ point }) => point).filter(host.onMap);
     renderer.fitPoints(points, () => {
       if (categoryFrame !== frame) return;
       categoryFrame = undefined;
@@ -637,10 +638,13 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
           && (result.length || area)) frameResults(result);
       }
       // Finding nothing only counts when the search beyond this device answered.
-      const unreachable = !result.length && await remote.unreachable;
+      // Matches that are all far off in the server's own region are listed, with the map left where it is.
+      const onlyFarAway = Boolean(textSearch && !bounds && result.length) && !placesToFrame(center, result).length;
+      const unreachable = (!result.length || onlyFarAway) && await remote.unreachable;
       if (controller.signal.aborted) return;
-      exploreStatus.textContent = result.length ? '' : unreachable ? 'Search couldn’t be reached. Check your connection and try again.'
-        : bounds ? 'No matching places in this area.' : 'No matching places or addresses.';
+      exploreStatus.textContent = unreachable ? 'Search couldn’t be reached. Check your connection and try again.'
+        : onlyFarAway ? 'No matches near here. These are farther away.'
+        : result.length ? '' : bounds ? 'No matching places in this area.' : 'No matching places or addresses.';
     } catch (error) {
       if (!controller.signal.aborted) exploreStatus.textContent = message(error);
     } finally {
