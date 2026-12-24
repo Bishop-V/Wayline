@@ -60,6 +60,26 @@ async fn post(router: &Router, path: &str, body: &str) -> axum::response::Respon
 }
 
 #[tokio::test]
+async fn account_paths_count_toward_the_visitors_rate_limit() {
+    let folder = temporary_folder();
+    let router = server_with_accounts(&folder).await;
+    let mut statuses = Vec::new();
+    for _ in 0..=wayline_kit::ServerSettings::default()
+        .rate_limit
+        .requests_per_minute
+    {
+        let request = Request::get("/api/account/me")
+            .body(Body::empty())
+            .expect("a request");
+        let answer = router.clone().oneshot(request).await.expect("an answer");
+        statuses.push(answer.status().as_u16());
+    }
+    assert_eq!(statuses.first(), Some(&200));
+    assert_eq!(statuses.last(), Some(&429));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
 async fn the_web_apps_account_paths_answer_as_the_node_service_did() {
     let folder = temporary_folder();
     let router = server_with_accounts(&folder).await;

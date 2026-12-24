@@ -10,6 +10,7 @@ use std::{
     },
     time::Duration,
 };
+use tokio::sync::Semaphore;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
@@ -19,6 +20,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     Config,
     attempts::Attempts,
+    mangrove::MangroveIdentities,
     osm::{CodeExchange, OsmFailure, OsmServer, OsmUser},
     password::{self, MAXIMUM_PASSWORD, MINIMUM_PASSWORD, browser_length},
     picture::{self, PictureError},
@@ -316,12 +318,26 @@ fn new_token() -> Result<String, Refusal> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// Password hashing is slow and takes tens of megabytes at a time, so only this many run at
+/// once. Others wait their turn.
+const PASSWORD_WORKERS: usize = 4;
+static PASSWORD_WORK: Semaphore = Semaphore::const_new(PASSWORD_WORKERS);
+
+/// Runs password work off the async threads.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Refusal> {
-    tokio::task::spawn_blocking(work)
+    let turn = PASSWORD_WORK
+        .acquire()
         .await
-        .map_err(|_| Refusal::went_wrong(500))
+        .map_err(|_| Refusal::went_wrong(500))?;
+    // The turn goes with the work, which runs on even if the request is given up.
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        work()
+    })
+    .await
+    .map_err(|_| Refusal::went_wrong(500))
 }
 
 /// The redirect address of an OpenStreetMap sign-in, if it is this site's sign-in page.
@@ -340,6 +356,8 @@ pub struct Service<S, O> {
     store: S,
     osm: O,
     config: Config,
+    /// Asked which reviewers are linked to an account's review key, unless switched off.
+    identities: Option<MangroveIdentities>,
     /// Failed sign-ins per visitor address.
     sign_ins: Attempts,
     /// Failed sign-ins per username, so one account can't be guessed at from many addresses.
@@ -368,12 +386,21 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
             store,
             osm,
             config,
+            identities: None,
             sign_ins: Attempts::new(30, Duration::from_secs(15 * 60)),
             usernames: Attempts::new(10, Duration::from_secs(15 * 60)),
             creations: Attempts::new(20, Duration::from_secs(60 * 60)),
             decoy: decoy.into(),
             last_sweep: AtomicI64::new(now),
         })
+    }
+
+    /// Also counts reviews by keys that share a Mangrove identity with an account's current
+    /// review key.
+    #[must_use]
+    pub fn with_identities(mut self, identities: MangroveIdentities) -> Self {
+        self.identities = Some(identities);
+        self
     }
 
     /// The store, for readiness checks.
@@ -978,12 +1005,14 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
     }
 
     /// Which of these reviewers, named by public key, are this server's accounts with a picture
-    /// to show on their reviews, with when each picture last changed. Only an account's current
-    /// review key counts, and only while it shows a picture.
+    /// to show on their reviews, with when each picture last changed; and which are the signed-in
+    /// account by way of a linked Mangrove identity. An account's current review key counts, and
+    /// any key Mangrove binds to the same identity.
     pub(crate) async fn reviewer_pictures(
         &self,
+        session: Option<&Session>,
         public_keys: &[String],
-    ) -> Result<Vec<(String, i64)>, Refusal> {
+    ) -> Result<(Vec<(String, i64)>, Vec<String>), Refusal> {
         if public_keys.len() > MAX_REVIEWERS {
             return Err(Refusal::new(400, "Ask about at most 50 reviewers at once."));
         }
@@ -994,10 +1023,37 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
             .collect();
         asked.sort();
         asked.dedup();
-        Ok(self.store.reviewer_pictures(&asked).await?)
+        let mut found = self.store.reviewer_pictures(&asked).await?;
+        let Some(identities) = &self.identities else {
+            return Ok((found, Vec::new()));
+        };
+        let others: Vec<String> = asked
+            .iter()
+            .filter(|key| found.iter().all(|(shown, _)| shown != *key))
+            .cloned()
+            .collect();
+        if !others.is_empty() {
+            let accounts = self.store.pictured_reviewers().await?;
+            found.extend(identities.matching(&others, &accounts).await);
+            found.sort();
+        }
+        let mut own = Vec::new();
+        if let Some(session) = session {
+            let current: Vec<(String, ())> = self
+                .store
+                .review_keys(session.account_id)
+                .await?
+                .into_iter()
+                .filter(|key| key.current)
+                .map(|key| (key.public_key, ()))
+                .collect();
+            own.extend(identities.matching(&asked, &current).await.into_keys());
+            own.sort();
+        }
+        Ok((found, own))
     }
 
-    /// The picture shown on the reviews of the account whose current review key this is.
+    /// The picture shown on this reviewer's reviews.
     pub(crate) async fn reviewer_picture(
         &self,
         public_key: &str,
@@ -1005,7 +1061,24 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
         if public_key.len() > 512 {
             return Ok(None);
         }
-        Ok(self.store.reviewer_picture(public_key).await?)
+        if let Some(picture) = self.store.reviewer_picture(public_key).await? {
+            return Ok(Some(picture));
+        }
+        let Some(identities) = &self.identities else {
+            return Ok(None);
+        };
+        let accounts: Vec<(String, String)> = self
+            .store
+            .pictured_reviewers()
+            .await?
+            .into_iter()
+            .map(|(key, _)| (key.clone(), key))
+            .collect();
+        let asked = [public_key.to_owned()];
+        match identities.matching(&asked, &accounts).await.get(public_key) {
+            Some(account) => Ok(self.store.reviewer_picture(account).await?),
+            None => Ok(None),
+        }
     }
 
     /// `POST credentials`: turns an OpenStreetMap-only account into a full Wayline account.
@@ -1083,7 +1156,32 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_username, session_hash, sign_in_page};
+    use super::{PASSWORD_WORKERS, blocking, check_username, session_hash, sign_in_page};
+
+    #[tokio::test]
+    async fn only_so_much_password_work_runs_at_once() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let jobs: Vec<_> = (0..PASSWORD_WORKERS * 4)
+            .map(|_| {
+                let (running, most) = (Arc::clone(&running), Arc::clone(&most));
+                tokio::spawn(blocking(move || {
+                    most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    running.fetch_sub(1, Ordering::SeqCst);
+                }))
+            })
+            .collect();
+        for job in jobs {
+            assert!(job.await.expect("joined").is_ok());
+        }
+        assert!(most.load(Ordering::SeqCst) <= PASSWORD_WORKERS);
+    }
 
     #[test]
     fn usernames_follow_the_web_rules() {

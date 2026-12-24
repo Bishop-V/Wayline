@@ -282,7 +282,8 @@ function mangroveRow({ account, setStatus }: Page) {
       + 'If Wayline’s key, ending in ');
     add.append(element('code', '', didKey(current.key).slice(-6)),
       ', is already listed under “Keys of your own”, there’s nothing to add. ',
-      externalLink('Open your Mangrove account page', mangroveAccountPage(current.key)));
+      externalLink('Open your Mangrove account page', mangroveAccountPage(current.key)),
+      '. Reviews you wrote there before will show your Wayline picture too.');
     const bring = element('li', '', 'Copy the Identity at the top of that page and paste it here.');
     const form = element('form', 'account-form');
     const label = element('label', 'account-field', 'Your Mangrove identity');

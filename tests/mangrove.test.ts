@@ -50,6 +50,8 @@ test('edits and deletions point at the review they change', () => {
   assert.equal(edit.action, 'edit');
   assert.equal(edit.rating, 40);
   assert.equal('opinion' in edit, false);
+  // A review signed without a name, brought from elsewhere, stays without one.
+  assert.equal('nickname' in reviewEdit('abc', { stars: 2, opinion: '' }).metadata, false);
   assert.deepEqual(Object.keys(reviewDeletion('abc')).sort(), ['action', 'iat', 'sub']);
   assert.equal(reviewDeletion('abc').action, 'delete');
   assert.equal(newReview('geo:1,2', { stars: 5, opinion: 'x'.repeat(600) }, 'ada').opinion?.length, maximumOpinion);

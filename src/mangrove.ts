@@ -72,9 +72,9 @@ export async function signPayload(key: ReviewJwk, payload: Record<string, unknow
   return `${signingInput}.${base64Url(signature)}`;
 }
 
-const metadata = (nickname: string, osm?: string) => ({
+const metadata = (nickname?: string, osm?: string) => ({
   client_id: reviewClient,
-  nickname,
+  ...(nickname ? { nickname } : {}),
   ...(osm ? { osm_id: osm } : {}),
 });
 
@@ -91,7 +91,7 @@ export function newReview(subject: string, draft: ReviewDraft, nickname: string,
 }
 
 /** A change to one of the reviewer's own reviews, which keeps its place. */
-export function reviewEdit(signature: string, draft: ReviewDraft, nickname: string) {
+export function reviewEdit(signature: string, draft: ReviewDraft, nickname?: string) {
   return { sub: `urn:maresi:${signature}`, action: 'edit', ...content(draft), iat: now(), metadata: metadata(nickname) };
 }
 

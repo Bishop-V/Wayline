@@ -15,9 +15,10 @@ use axum::{
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use wayline_accounts::{
-    CodeExchange, Config, OsmFailure, OsmServer, OsmUser, Service, SqliteStore, v1_router,
+    CodeExchange, Config, MangroveIdentities, OsmFailure, OsmServer, OsmUser, Service, SqliteStore,
+    v1_router,
 };
-use wayline_kit::{Private, Visitor};
+use wayline_kit::{Private, Shared, UpstreamSettings, Visitor};
 
 #[derive(Default)]
 struct FakeOsm {
@@ -90,6 +91,13 @@ async fn setup() -> (Router, Arc<FakeOsm>, std::path::PathBuf) {
 }
 
 async fn setup_with_cookie_path(cookie_path: &str) -> (Router, Arc<FakeOsm>, std::path::PathBuf) {
+    setup_with(cookie_path, None).await
+}
+
+async fn setup_with(
+    cookie_path: &str,
+    mangrove: Option<&str>,
+) -> (Router, Arc<FakeOsm>, std::path::PathBuf) {
     let (dir, db) = temp_db();
     let config = Config {
         database: db,
@@ -103,11 +111,16 @@ async fn setup_with_cookie_path(cookie_path: &str) -> (Router, Arc<FakeOsm>, std
         .expect("open store");
     let osm = Arc::new(FakeOsm::default());
     let osm_clone = Arc::clone(&osm);
-    let service = Arc::new(
-        Service::new(store, SharedOsm(osm_clone), config)
-            .await
-            .expect("service"),
-    );
+    let mut service = Service::new(store, SharedOsm(osm_clone), config)
+        .await
+        .expect("service");
+    if let Some(url) = mangrove {
+        let upstream = Shared::new()
+            .upstream("mangrove-test", &UpstreamSettings::default())
+            .expect("upstream");
+        service = service.with_identities(MangroveIdentities::new(upstream, url));
+    }
+    let service = Arc::new(service);
     (v1_router(service), osm, dir)
 }
 
@@ -1551,5 +1564,222 @@ async fn private_sync_takes_the_key_away_from_the_server_and_can_be_turned_off()
             .status(),
         StatusCode::UNAUTHORIZED
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A stand-in for Mangrove: which identity each key is bound to, and what each identity's
+/// document lists.
+#[derive(Clone, Default)]
+struct FakeMangrove {
+    bound: Arc<Mutex<HashMap<String, String>>>,
+    listed: Arc<Mutex<HashMap<String, Vec<Value>>>>,
+}
+
+impl FakeMangrove {
+    fn bind(&self, key: &str, did: &str) {
+        self.bound
+            .lock()
+            .expect("lock")
+            .insert(key.to_owned(), did.to_owned());
+    }
+
+    /// Lists a key in an identity's document, which its owner can do with any key.
+    fn list(&self, did: &str, jwk: &Value) {
+        self.listed
+            .lock()
+            .expect("lock")
+            .entry(did.to_owned())
+            .or_default()
+            .push(json!({ "publicKeyJwk": jwk }));
+    }
+
+    async fn serve(&self) -> String {
+        use axum::{
+            extract::{Path, State},
+            routing::get,
+        };
+        let app = Router::new()
+            .route(
+                "/issuer/{*key}",
+                get(
+                    |State(fake): State<FakeMangrove>, Path(key): Path<String>| async move {
+                        let did = fake.bound.lock().expect("lock").get(&key).cloned();
+                        axum::Json(json!({ "count": 1, "did": did }))
+                    },
+                ),
+            )
+            .route(
+                "/identity/{did}",
+                get(
+                    |State(fake): State<FakeMangrove>, Path(did): Path<String>| async move {
+                        let keys = fake.listed.lock().expect("lock").get(&did).cloned();
+                        axum::Json(json!({ "document": { "verificationMethod": keys } }))
+                    },
+                ),
+            )
+            .with_state(self.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        tokio::spawn(async move { axum::serve(listener, app).await.expect("server") });
+        url
+    }
+}
+
+/// How Mangrove names the reviewer of a key.
+fn kid_of(jwk: &Value) -> String {
+    use base64::{
+        Engine as _,
+        engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    };
+    let mut der = vec![
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08,
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04,
+    ];
+    for name in ["x", "y"] {
+        der.extend(
+            URL_SAFE_NO_PAD
+                .decode(jwk[name].as_str().expect("coordinate"))
+                .expect("base64"),
+        );
+    }
+    format!(
+        "-----BEGIN PUBLIC KEY-----{}-----END PUBLIC KEY-----",
+        STANDARD.encode(der)
+    )
+}
+
+/// An account with a picture and `jwk` as its review key. Answers its cookie.
+async fn pictured_reviewer(router: &Router, osm: &FakeOsm, jwk: &Value) -> String {
+    let resp = send(
+        router,
+        Method::POST,
+        "/account",
+        None,
+        Some(json!({ "username": "linked", "password": "a long enough password" })),
+    )
+    .await;
+    let cookie = cookie_pair(&resp).expect("session cookie");
+    let mut request = Request::builder()
+        .method(Method::PUT)
+        .uri("/account/picture/image")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(
+            osm.picture(0).await.expect("picture").expect("bytes"),
+        ))
+        .expect("request");
+    request
+        .extensions_mut()
+        .insert(Visitor(Private::new(IpAddr::V4(Ipv4Addr::new(
+            198, 51, 100, 11,
+        )))));
+    let resp = router.clone().oneshot(request).await.expect("response");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let resp = send(
+        router,
+        Method::POST,
+        "/account/review-key",
+        Some(&cookie),
+        Some(json!({ "key": jwk })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    cookie
+}
+
+async fn reviewers(router: &Router, cookie: Option<&str>, kid: &str) -> Value {
+    let resp = send(
+        router,
+        Method::POST,
+        "/reviewers/pictures",
+        cookie,
+        Some(json!({ "kids": [kid] })),
+    )
+    .await;
+    let (status, _, _, body) = json_body(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    body
+}
+
+async fn picture_status(router: &Router, kid: &str) -> StatusCode {
+    let path = format!(
+        "/reviewers/picture?kid={}",
+        url::form_urlencoded::byte_serialize(kid.as_bytes()).collect::<String>()
+    );
+    send(router, Method::GET, &path, None, None).await.status()
+}
+
+/// The account's key and an earlier review's, after `link` has set Mangrove up.
+async fn linked_case(
+    link: impl FnOnce(&FakeMangrove, &Value, &Value),
+) -> (Value, Value, StatusCode, String) {
+    let (account, earlier) = (review_jwk(), review_jwk());
+    let mangrove = FakeMangrove::default();
+    link(&mangrove, &account, &earlier);
+    let url = mangrove.serve().await;
+    let (router, osm, dir) = setup_with("/", Some(&url)).await;
+    let cookie = pictured_reviewer(&router, &osm, &account).await;
+    let kid = kid_of(&earlier);
+    let anyone = reviewers(&router, None, &kid).await;
+    let owner = reviewers(&router, Some(&cookie), &kid).await;
+    let status = picture_status(&router, &kid).await;
+    let _ = std::fs::remove_dir_all(dir);
+    (anyone, owner, status, kid)
+}
+
+#[tokio::test]
+async fn a_review_by_a_key_of_the_same_mangrove_identity_is_the_accounts() {
+    let (anyone, owner, status, kid) = linked_case(|mangrove, account, earlier| {
+        mangrove.bind(&kid_of(account), "did:web:one.example");
+        mangrove.bind(&kid_of(earlier), "did:web:one.example");
+        mangrove.list("did:web:one.example", account);
+    })
+    .await;
+    assert_eq!(anyone["pictures"][0]["kid"], kid.as_str());
+    assert!(anyone.get("own").is_none(), "only its owner is told");
+    assert_eq!(owner["own"], json!([kid]));
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn another_identity_cannot_borrow_an_accounts_picture_by_listing_its_key() {
+    let (anyone, owner, status, _) = linked_case(|mangrove, account, earlier| {
+        mangrove.bind(&kid_of(account), "did:web:one.example");
+        mangrove.bind(&kid_of(earlier), "did:web:other.example");
+        mangrove.list("did:web:other.example", account);
+    })
+    .await;
+    assert_eq!(anyone, json!({ "pictures": [] }));
+    assert_eq!(owner, json!({ "pictures": [] }));
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn keys_with_no_identity_match_nobody() {
+    let (anyone, owner, status, _) = linked_case(|_, _, _| {}).await;
+    assert_eq!(anyone, json!({ "pictures": [] }));
+    assert_eq!(owner, json!({ "pictures": [] }));
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn reviews_show_as_before_when_mangrove_is_down() {
+    // Nothing listens on the discard port.
+    let (router, osm, dir) = setup_with("/", Some("http://127.0.0.1:9")).await;
+    let account = review_jwk();
+    let cookie = pictured_reviewer(&router, &osm, &account).await;
+    let other = kid_of(&review_jwk());
+    assert_eq!(
+        reviewers(&router, Some(&cookie), &other).await,
+        json!({ "pictures": [] })
+    );
+    let own = kid_of(&account);
+    assert_eq!(
+        reviewers(&router, None, &own).await["pictures"][0]["kid"],
+        own.as_str()
+    );
+    assert_eq!(picture_status(&router, &own).await, StatusCode::OK);
     let _ = std::fs::remove_dir_all(dir);
 }

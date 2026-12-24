@@ -41,6 +41,8 @@
       checks = forAllSystems (pkgs: {
         wayline = self.packages.${pkgs.stdenv.hostPlatform.system}.wayline;
         wayline-web = self.packages.${pkgs.stdenv.hostPlatform.system}.wayline-web;
+        # The server's tests, which a host's build leaves out.
+        tests = pkgs.callPackage ./nix/package.nix { runTests = true; };
         nixos = pkgs.testers.runNixOSTest (
           import ./nix/test.nix {
             module = self.nixosModules.wayline;
