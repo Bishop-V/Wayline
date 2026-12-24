@@ -265,6 +265,7 @@ test('account settings are a page with sections, and Back leaves them one step a
   await expect(heading('Connected accounts')).toBeVisible();
   await expect(sections).toBeVisible({ visible: !phone });
   await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await dialog.getByText('Use a key you already have').click();
   await expect(dialog.getByRole('button', { name: 'Use a Mangrove key file' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('connected-accounts.png') });
 
@@ -295,6 +296,56 @@ test('account settings are a page with sections, and Back leaves them one step a
   await dialog.getByRole('button', { name: 'Back' }).click();
   await expect(dialog).toBeHidden();
   await expect(page).not.toHaveURL(/account/);
+});
+
+test('a Mangrove account is linked from the account settings, and unlinked at Mangrove', async ({ page, context }, testInfo) => {
+  // Mangrove itself, made up: it takes the claim only once the account page has listed the key.
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const mangrove = { listed: false, linked: false, claims: [] as Record<string, unknown>[] };
+  await openTown(page);
+  await signUp(page);
+  await context.route('https://signer.mangrove.reviews/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Your account</h1>' }));
+  await page.route('https://api.mangrove.reviews/issuer/**', (route) => route.fulfill({ json: { count: 0, did: mangrove.linked ? did : null } }));
+  await page.route('https://api.mangrove.reviews/submit/**', (route) => {
+    const [, payload] = new URL(route.request().url()).pathname.split('/').at(-1)!.split('.');
+    mangrove.claims.push(JSON.parse(Buffer.from(payload, 'base64url').toString()) as Record<string, unknown>);
+    mangrove.linked = mangrove.listed;
+    return mangrove.listed ? route.fulfill({ json: true })
+      : route.fulfill({ status: 400, body: `The DID document of ${did} does not list the signing key zDn` });
+  });
+  await page.goto('./#account=connections');
+  const dialog = page.locator('#account');
+  await dialog.getByRole('button', { name: 'Set up Mangrove' }).click();
+  await page.screenshot({ path: testInfo.outputPath('mangrove-not-linked.png') });
+  const [accountPage] = await Promise.all([
+    context.waitForEvent('page'),
+    dialog.getByRole('button', { name: 'Link your Mangrove account' }).click(),
+  ]);
+  await accountPage.waitForURL(/^https:\/\/signer\.mangrove\.reviews\/manage#add_key=did%3Akey%3AzDn\w+$/);
+  await accountPage.close();
+
+  const identity = dialog.getByLabel('Your Mangrove identity');
+  await expect(identity).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('mangrove-linking.png') });
+  await identity.fill(` ${did} `);
+  await dialog.getByRole('button', { name: 'Finish linking' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Press Add the key');
+  await page.screenshot({ path: testInfo.outputPath('mangrove-key-not-added.png') });
+
+  mangrove.listed = true;
+  await dialog.getByRole('button', { name: 'Finish linking' }).click();
+  await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Your reviews on Mangrove' })).toHaveAttribute('href', `https://mangrove.reviews/list?did=${encodeURIComponent(did)}`);
+  await page.screenshot({ path: testInfo.outputPath('mangrove-linked.png') });
+  expect(mangrove.claims).toHaveLength(2);
+  expect(mangrove.claims[1]).toMatchObject({ sub: did, action: 'identity' });
+
+  // Mangrove is asked each time, so an account unlinked there shows as it is.
+  await page.reload();
+  await expect(dialog.getByText('Linked to your Mangrove account')).toBeVisible();
+  mangrove.linked = false;
+  await page.reload();
+  await expect(dialog.getByText(/^You review as /)).toBeVisible();
 });
 
 test('the copy message shows in full', async ({ page }) => {
