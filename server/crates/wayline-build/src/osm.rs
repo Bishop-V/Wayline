@@ -286,8 +286,9 @@ fn ring(refs: &[i64], coordinates: &HashMap<i64, Point>) -> Option<Ring> {
 }
 
 /// Joins a relation's member ways end to end into closed rings, then puts each inner ring in
-/// the outer ring that holds it. Unclosed pieces are dropped; a relation with no closed outer
-/// ring has no shape.
+/// the outer ring that holds it. A relation whose outer outline isn't whole, with a way or a
+/// node missing or a piece that doesn't close, has no shape: the rings that did close would
+/// stand for only a part of it. An inner ring that isn't whole is left out.
 fn multipolygon(
     members: &[(i64, bool)],
     ways: &HashMap<i64, Vec<i64>>,
@@ -296,20 +297,29 @@ fn multipolygon(
     let mut outers = Vec::new();
     let mut inners = Vec::new();
     for inner in [false, true] {
-        let pieces: Vec<Vec<i64>> = members
-            .iter()
-            .filter(|(_, is_inner)| *is_inner == inner)
-            .filter_map(|(id, _)| ways.get(id).cloned())
-            .filter(|refs| refs.len() >= 2)
-            .collect();
-        for refs in join_rings(pieces) {
-            if let Some(ring) = ring(&refs, coordinates) {
-                if inner {
-                    inners.push(ring);
-                } else {
-                    outers.push(ring);
-                }
+        let mut whole = true;
+        let mut pieces: Vec<Vec<i64>> = Vec::new();
+        for (id, _) in members.iter().filter(|(_, is_inner)| *is_inner == inner) {
+            match ways.get(id) {
+                Some(refs) if refs.len() >= 2 => pieces.push(refs.clone()),
+                _ => whole = false,
             }
+        }
+        let segments =
+            |pieces: &[Vec<i64>]| pieces.iter().map(|refs| refs.len() - 1).sum::<usize>();
+        let given = segments(&pieces);
+        let rings = join_rings(pieces);
+        // A piece that didn't close took its segments with it.
+        whole &= segments(&rings) == given;
+        for refs in rings {
+            match ring(&refs, coordinates) {
+                Some(ring) if inner => inners.push(ring),
+                Some(ring) => outers.push(ring),
+                None => whole = false,
+            }
+        }
+        if !inner && !whole {
+            return None;
         }
     }
     if outers.is_empty() {
@@ -356,7 +366,36 @@ fn join_rings(mut pieces: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::join_rings;
+    use std::collections::HashMap;
+
+    use super::{join_rings, multipolygon};
+
+    #[test]
+    fn an_outline_with_a_missing_piece_has_no_shape() {
+        // Two islands: one closed way, and one made of two halves.
+        let ways = HashMap::from([
+            (1, vec![1, 2, 3, 1]),
+            (2, vec![4, 5, 6]),
+            (3, vec![6, 7, 4]),
+        ]);
+        let coordinates: HashMap<i64, [f64; 2]> = (1..=7)
+            .map(|id| (id, [id as f64, (id * id) as f64]))
+            .collect();
+        let outer = |ids: &[i64]| ids.iter().map(|&id| (id, false)).collect::<Vec<_>>();
+        let polygons = |members: &[(i64, bool)]| multipolygon(members, &ways, &coordinates);
+
+        assert_eq!(
+            polygons(&outer(&[1, 2, 3])).map(|found| found.len()),
+            Some(2)
+        );
+        // The second half isn't in the extract, or isn't listed, so that island is open.
+        assert!(polygons(&outer(&[1, 2, 9])).is_none());
+        assert!(polygons(&outer(&[1, 2])).is_none());
+        // A hole that isn't whole is left out, and the rest stands.
+        let mut with_hole = outer(&[1]);
+        with_hole.push((2, true));
+        assert_eq!(polygons(&with_hole).map(|found| found.len()), Some(1));
+    }
 
     #[test]
     fn pieces_join_end_to_end_in_either_direction() {
