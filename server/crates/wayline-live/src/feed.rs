@@ -3,7 +3,7 @@
 use std::{
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -31,6 +31,9 @@ const FIRST_REPORT: Duration = Duration::from_secs(6);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// Alerts older than this are dropped, since a withdrawn alert would otherwise stay.
 const ALERTS_KEPT: Duration = Duration::from_secs(10 * 60);
+/// A vehicle's time this far before its feed's own time is a mistake in the feed, not the age
+/// of the position.
+const IMPOSSIBLE_AGE: i64 = 365 * 24 * 60 * 60;
 /// The longest route ID that is shown as a line's name.
 const LONGEST_LINE_NAME: usize = 5;
 
@@ -143,6 +146,8 @@ pub(crate) struct Feed {
     looked_at: watch::Sender<Option<Instant>>,
     /// Goes up with every new report of any feed, to wake the live connections.
     reports: watch::Sender<u64>,
+    /// Whether the log has said that this feed's vehicle times can't be right.
+    warned_times: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -177,6 +182,7 @@ impl Feed {
             wanted: Notify::new(),
             looked_at: watch::Sender::new(None),
             reports,
+            warned_times: AtomicBool::new(false),
         }
     }
 
@@ -342,8 +348,9 @@ impl Feed {
 
     fn vehicle_report(&self, message: FeedMessage) -> Result<VehicleReport, FeedError> {
         let seconds = |value: Option<u64>| value.and_then(|value| i64::try_from(value).ok());
-        let timestamp = seconds(message.header.and_then(|header| header.timestamp))
-            .filter(|&timestamp| timestamp > 0)
+        let stated = seconds(message.header.and_then(|header| header.timestamp))
+            .filter(|&timestamp| timestamp > 0);
+        let timestamp = stated
             .or_else(|| {
                 message
                     .entity
@@ -352,6 +359,11 @@ impl Feed {
                     .max()
             })
             .ok_or(FeedError::NoTimestamp)?;
+        // Without a time of its own, a feed is as new as its newest vehicle, so nothing else can
+        // stand in for that vehicle's time. Then only the clock can tell that it is wrong.
+        let reference = stated.unwrap_or_else(|| chrono::Utc::now().timestamp());
+        let impossible = |observed: i64| reference.saturating_sub(observed) > IMPOSSIBLE_AGE;
+        let mut wrong_times = stated.is_none() && impossible(timestamp);
         let vehicles = message
             .entity
             .into_iter()
@@ -375,6 +387,11 @@ impl Feed {
                     bearing: position.bearing.filter(|bearing| bearing.is_finite()),
                     observed: seconds(vehicle.timestamp)
                         .filter(|&observed| observed > 0)
+                        .filter(|&observed| {
+                            let wrong = stated.is_some() && impossible(observed);
+                            wrong_times |= wrong;
+                            !wrong
+                        })
                         .unwrap_or(timestamp),
                     line_name: route
                         .as_deref()
@@ -389,6 +406,14 @@ impl Feed {
                 })
             })
             .collect();
+        if wrong_times && !self.warned_times.swap(true, Ordering::Relaxed) {
+            let effect = if stated.is_some() {
+                "the feed's time is used for them"
+            } else {
+                "the feed has no time of its own, so its vehicles are left out"
+            };
+            tracing::warn!(target: "wayline::live", feed = %self.id, effect, "a live feed's vehicle times can't be right");
+        }
         Ok(VehicleReport {
             timestamp,
             vehicles,
