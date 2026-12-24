@@ -11,16 +11,16 @@ export const areaOutlineColor = '#ce5d46';
 export const areaOutlineWidth = 2.5;
 const maxLabelDistance = (5 / 111.195) ** 2;
 export const neighbourhoodKinds = ['suburb', 'neighbourhood', 'quarter', 'macrohood'];
-export const isNeighbourhood = (place: Place) => neighbourhoodKinds.includes(place.kind);
-export const isPopulatedPlace = (place: Place) => ['locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind);
+export const isNeighbourhood = (place: Pick<Place, 'kind'>) => neighbourhoodKinds.includes(place.kind);
+export const isPopulatedPlace = (place: Pick<Place, 'kind'>) => ['locality', 'city', 'town', 'village', 'hamlet'].includes(place.kind);
 // Countries, provinces and states are only ever names on the map, like cities, never pins.
 export const adminAreaKinds = ['country', 'region', 'state', 'province'];
 export const isAdminArea = (place: Pick<Place, 'kind'>) => adminAreaKinds.includes(place.kind);
 // Places that are only ever a name on the map, never a pin, even when selected. First Nations reserves and other
 // Indigenous lands come from Wayline's own place data rather than the map's labels.
 export const boundaryKinds = ['aboriginal_lands'];
-export const isNameOnly = (place: Place) => isLocality(place) || boundaryKinds.includes(place.kind);
-export const isLocality = (place: Place) => isNeighbourhood(place) || isPopulatedPlace(place) || isAdminArea(place)
+export const isNameOnly = (place: Pick<Place, 'kind'>) => isLocality(place) || boundaryKinds.includes(place.kind);
+export const isLocality = (place: Pick<Place, 'kind'>) => isNeighbourhood(place) || isPopulatedPlace(place) || isAdminArea(place)
   || place.kind === 'administrative';
 
 let areas: Promise<MapArea[]> | undefined;

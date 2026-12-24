@@ -503,6 +503,8 @@ async fn commons(
             file("File:Cafe front.jpg", "CC BY-SA 4.0", None),
             file("File:Menu board.jpg", "All rights reserved", None),
             file("File:Cafe floor plan.pdf", "CC0", None),
+            file("File:Jobs by district.png", "CC0", None),
+            file("File:Old town map.jpg", "CC0", None),
         ]
     } else if query.get("gsrsearch").map(String::as_str) == Some("haswbstatement:P180=Q1000") {
         vec![
@@ -578,10 +580,13 @@ async fn photos_come_from_the_place_s_wikidata_item_and_commons_tag() {
         .collect();
     // The main image first, then the category's free photos, then files that depict the
     // place in the search's own order. Not free, not a photo and seen before are left out.
+    // A café keeps its pictures of any kind.
     assert_eq!(
         pages,
         [
             "https://commons.wikimedia.org/wiki/File:Cafe_front.jpg",
+            "https://commons.wikimedia.org/wiki/File:Jobs_by_district.png",
+            "https://commons.wikimedia.org/wiki/File:Old_town_map.jpg",
             "https://commons.wikimedia.org/wiki/File:Terrace.jpg",
             "https://commons.wikimedia.org/wiki/File:Counter.jpg",
         ]
@@ -617,6 +622,38 @@ async fn photos_come_from_the_place_s_wikidata_item_and_commons_tag() {
     assert_eq!(
         get(&app, "/places/osm:node:99/photos").await.0,
         StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn a_named_area_shows_photographs_only() {
+    let (wikimedia, _) = fake_wikimedia().await;
+    let store = write_store("area-photos", STORE_SCHEMA_VERSION).await;
+    let mut connection =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&store))
+            .await
+            .expect("the store");
+    sqlx::query("UPDATE places SET kind = 'city' WHERE id = 'osm:node:10'")
+        .execute(&mut connection)
+        .await
+        .expect("a city");
+    connection.close().await.expect("closed");
+    let app = app_with_wikimedia(&store, wikimedia).await;
+    let (status, _, answer) = get(&app, "/places/osm:node:10/photos").await;
+    assert_eq!(status, StatusCode::OK);
+    let pages: Vec<&str> = answer["photos"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|photo| photo["page"].as_str())
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            "https://commons.wikimedia.org/wiki/File:Cafe_front.jpg",
+            "https://commons.wikimedia.org/wiki/File:Terrace.jpg",
+            "https://commons.wikimedia.org/wiki/File:Counter.jpg",
+        ]
     );
 }
 

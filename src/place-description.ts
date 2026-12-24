@@ -5,7 +5,7 @@ import type { Place, PlaceOverview } from './places';
 
 // Kinds of area besides those only ever shown as a name on the map (matches scripts/prepare-overviews.mjs).
 const otherAreaKinds = ['county', 'macroregion', 'district', 'borough', 'island', 'islet'];
-export const isNamedArea = (place: Place) => isNameOnly(place) || otherAreaKinds.includes(place.kind);
+export const isNamedArea = (place: Pick<Place, 'kind'>) => isNameOnly(place) || otherAreaKinds.includes(place.kind);
 
 /** The place's own description from OpenStreetMap, which a named area never shows. */
 export const ownDescription = (place: Place) => isNamedArea(place) ? undefined : place.description?.trim() || undefined;

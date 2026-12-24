@@ -163,6 +163,40 @@ fn local_basemap_is_linked_when_it_already_fits() {
     let _ = fs::remove_dir_all(&folder);
 }
 
+#[test]
+fn local_basemap_that_is_cut_short_is_refused() {
+    let folder = std::env::temp_dir().join(format!("wayline-basemap-short-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("folder");
+    let source = folder.join("region.pmtiles");
+    write_test_pmtiles(&source, 0, 12, [-10.0, 40.0, 5.0, 52.0]);
+    let whole = fs::read(&source).expect("the archive");
+    let context = Context {
+        extract: folder.join("unused.osm.pbf"),
+        work: folder.join("work"),
+    };
+    let stage = Basemap::new(BasemapPlan {
+        source: source.display().to_string(),
+        archive: "region.pmtiles".into(),
+        boundaries: Vec::new(),
+        bbox: None,
+        max_zoom: None,
+    });
+
+    // Without its last byte, and with its header alone.
+    for length in [whole.len() - 1, 127] {
+        fs::write(&source, &whole[..length]).expect("cut short");
+        let error = stage.run(&context).expect_err("a cut archive");
+        assert!(format!("{error:#}").contains("cut short"), "{error:#}");
+        assert!(
+            !context
+                .work_file("site/maps/basemap/region.pmtiles")
+                .exists()
+        );
+    }
+    let _ = fs::remove_dir_all(&folder);
+}
+
 #[cfg(unix)]
 #[test]
 fn failed_extract_cleans_up_part_and_oversized_local_calls_pmtiles() {

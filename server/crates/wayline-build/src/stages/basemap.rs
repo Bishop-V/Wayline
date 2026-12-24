@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     fetch::download_small,
     stage::{Context, RemoveFileOnDrop, Stage, write_atomically},
-    tiles::read_pmtiles_header,
+    tiles::{check_pmtiles_complete, read_pmtiles_header},
 };
 
 /// Where the basemap goes inside the work folder: served beside the web app at
@@ -148,6 +148,8 @@ impl Stage for Basemap {
                 true
             };
             if zoom_ok && area_ok {
+                // `pmtiles` checks what it cuts; an archive used as it is gets checked here.
+                check_pmtiles_complete(source)?;
                 tracing::info!(
                     source = %source.display(),
                     min_zoom = header.min_zoom,

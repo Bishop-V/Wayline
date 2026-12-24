@@ -632,3 +632,41 @@ test('a category that can’t be loaded says so, not that nothing matches', asyn
   await page.locator('button[data-category="coffee"]').click();
   await expect(page.locator('#explore-status')).toHaveText('Places couldn’t be loaded. Check your connection and try again.');
 });
+
+test('a change in the map editor gets as far as review without sending anything', async ({ page }) => {
+  await openTown(page);
+  const sent: string[] = [];
+  await page.route(/openstreetmap\.org/, (route) => {
+    const request = route.request();
+    if (request.method() !== 'GET') sent.push(request.url());
+    if (!request.url().includes('/map.json')) return route.abort();
+    // The café alone, at the middle of the view.
+    return route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { elements: [{ type: 'node', id: 1, ...cafe, version: 1, changeset: 1, tags: { amenity: 'cafe', name: 'Harbour Light Cafe' } }] },
+    });
+  });
+  await page.locator('#menu-button, #sidebar-menu-button').filter({ visible: true }).first().click();
+  const loaded = page.waitForResponse(/map\.json/);
+  await page.locator('#edit-map').click();
+  await loaded;
+  const editor = page.getByRole('dialog', { name: 'Map editor' });
+  const map = editor.locator('canvas.maplibregl-canvas');
+  const name = editor.getByLabel('Name', { exact: true });
+  // Where a panel covers the bottom of the map, as on a phone, the café sits above the middle.
+  await expect(async () => {
+    const box = (await map.boundingBox())!;
+    for (const up of [0, 43]) {
+      if (await name.isVisible()) break;
+      await map.click({ position: { x: box.width / 2, y: box.height / 2 - up } });
+    }
+    await expect(name).toHaveValue('Harbour Light Cafe', { timeout: 1000 });
+  }).toPass();
+  await name.fill('Harbour Light Coffee');
+  await name.press('Tab');
+  await editor.getByRole('button', { name: 'Save (1)' }).click();
+  await expect(editor.getByText('Changed Harbour Light Coffee')).toBeVisible();
+  // The town is on the live map, where the full editor can't save.
+  await expect(editor.getByRole('button', { name: 'Save to OpenStreetMap' })).toBeDisabled();
+  expect(sent).toEqual([]);
+});

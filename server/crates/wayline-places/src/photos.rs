@@ -33,6 +33,41 @@ const WIDTH: &str = "960";
 /// How many files each category or depicts search may add.
 const PER_SEARCH: &str = "12";
 
+/// The same for a named area, whose files include many that aren't photos, so the list still
+/// fills once those are left out.
+const PER_AREA_SEARCH: &str = "40";
+
+/// Kinds that are areas with a name, not places to visit: the web app's `isNamedArea`.
+const AREA_KINDS: &[&str] = &[
+    "country",
+    "region",
+    "state",
+    "province",
+    "county",
+    "macroregion",
+    "district",
+    "borough",
+    "island",
+    "islet",
+    "city",
+    "town",
+    "village",
+    "hamlet",
+    "locality",
+    "suburb",
+    "neighbourhood",
+    "quarter",
+    "macrohood",
+    "administrative",
+    "aboriginal_lands",
+];
+
+/// Words in a file's name that say it isn't a photo of an area, even as a JPEG.
+const NOT_PHOTO_WORDS: &[&str] = &[
+    "chart", "charts", "diagram", "diagrams", "graph", "map", "maps", "locator", "flag", "flags",
+    "logo", "logos", "emblem",
+];
+
 /// The metadata fields read for each file.
 const METADATA: &str = "LicenseShortName|LicenseUrl|Artist|Attribution|DateTimeOriginal";
 
@@ -54,6 +89,8 @@ pub(crate) struct Links {
     pub(crate) files: Vec<String>,
     /// A Commons category named by its `wikimedia_commons` tag, without `Category:`.
     pub(crate) category: Option<String>,
+    /// Whether the place is a named area, which shows photographs only.
+    pub(crate) area: bool,
 }
 
 impl Links {
@@ -78,6 +115,12 @@ impl Links {
             }
         }
         links
+    }
+
+    /// Marks the links as a named area's when `kind` is one.
+    pub(crate) fn for_kind(mut self, kind: &str) -> Self {
+        self.area = AREA_KINDS.contains(&kind);
+        self
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -168,6 +211,11 @@ impl Photos {
         }
 
         let mut found: Vec<PlacePhoto> = Vec::new();
+        let per_search = if links.area {
+            PER_AREA_SEARCH
+        } else {
+            PER_SEARCH
+        };
         let mut searches: Vec<Vec<(&str, String)>> = Vec::new();
         if !files.is_empty() {
             files.dedup();
@@ -181,7 +229,7 @@ impl Photos {
                 ("gcmtype", "file".to_owned()),
                 ("gcmsort", "timestamp".to_owned()),
                 ("gcmdir", "desc".to_owned()),
-                ("gcmlimit", PER_SEARCH.to_owned()),
+                ("gcmlimit", per_search.to_owned()),
             ]);
         }
         if let Some(item) = &links.wikidata {
@@ -189,11 +237,11 @@ impl Photos {
                 ("generator", "search".to_owned()),
                 ("gsrsearch", format!("haswbstatement:P180={item}")),
                 ("gsrnamespace", "6".to_owned()),
-                ("gsrlimit", PER_SEARCH.to_owned()),
+                ("gsrlimit", per_search.to_owned()),
             ]);
         }
         for search in &searches {
-            match self.files(search).await {
+            match self.files(search, links.area).await {
                 Ok(photos) => {
                     succeeded += 1;
                     for photo in photos {
@@ -256,7 +304,11 @@ impl Photos {
     }
 
     /// The freely licensed photos among the files one Commons query finds.
-    async fn files(&self, search: &[(&str, String)]) -> Result<Vec<PlacePhoto>, UpstreamError> {
+    async fn files(
+        &self,
+        search: &[(&str, String)],
+        area: bool,
+    ) -> Result<Vec<PlacePhoto>, UpstreamError> {
         let mut query: Vec<(&str, &str)> = vec![
             ("action", "query"),
             ("format", "json"),
@@ -281,7 +333,13 @@ impl Photos {
         pages.sort_by_key(|page| page.index.unwrap_or(i64::MAX));
         Ok(pages
             .into_iter()
-            .filter(|page| is_photo_file(&page.title))
+            .filter(|page| {
+                if area {
+                    is_area_photo(&page.title)
+                } else {
+                    is_photo_file(&page.title)
+                }
+            })
             .filter_map(|page| page.imageinfo.into_iter().next())
             .filter_map(photo)
             .collect())
@@ -321,6 +379,20 @@ fn is_photo_file(title: &str) -> bool {
     [".jpg", ".jpeg", ".png", ".webp"]
         .iter()
         .any(|extension| lower.ends_with(extension))
+}
+
+/// Whether a file can stand for a named area: a JPEG that isn't named as a chart, map, flag
+/// or the like. Charts and diagrams are mostly PNG, so this keeps photographs.
+fn is_area_photo(title: &str) -> bool {
+    let lower = title.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|character: char| !character.is_alphanumeric())
+        .collect();
+    (lower.ends_with(".jpg") || lower.ends_with(".jpeg"))
+        && !words.iter().any(|word| NOT_PHOTO_WORDS.contains(word))
+        && !words
+            .windows(3)
+            .any(|three| three == ["coat", "of", "arms"])
 }
 
 /// A Commons page address compared by its title, since the same file can be written with

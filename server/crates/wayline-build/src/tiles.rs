@@ -498,6 +498,34 @@ pub fn read_pmtiles_header(path: &Path) -> anyhow::Result<PmtilesHeader> {
     })
 }
 
+/// Checks that every section a PMTiles v3 archive's header lists is inside the file, so a
+/// half-copied archive isn't taken for a whole one. The tiles themselves aren't read.
+pub fn check_pmtiles_complete(path: &Path) -> anyhow::Result<()> {
+    use std::io::Read as _;
+
+    read_pmtiles_header(path)?;
+    let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let size = file.metadata()?.len();
+    let mut header = [0_u8; 127];
+    file.read_exact(&mut header)?;
+    let number = |start: usize| {
+        let bytes: [u8; 8] = header[start..start + 8].try_into().expect("8 bytes");
+        u64::from_le_bytes(bytes)
+    };
+    // The root directory, the metadata, the leaf directories and the tiles: offset, then length.
+    let end = [8, 24, 40, 56]
+        .into_iter()
+        .map(|at| number(at).saturating_add(number(at + 8)))
+        .max()
+        .unwrap_or(0);
+    anyhow::ensure!(
+        end <= size,
+        "{} is cut short: its header lists {end} bytes and the file has {size}",
+        path.display()
+    );
+    Ok(())
+}
+
 /// Reads the description a PMTiles v3 archive carries, such as who made it and when.
 pub fn read_pmtiles_metadata(path: &Path) -> anyhow::Result<serde_json::Value> {
     use std::io::{Read as _, Seek as _, SeekFrom};
