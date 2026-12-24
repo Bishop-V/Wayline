@@ -26,6 +26,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- A boundary or other area whose outline is only partly in the extract is left out, as documented, instead of being kept as whichever parts closed. Near the edge of a download, a place no longer takes a region from such a fragment. `wayline data sync` counts these in its log.
 - Live vehicles whose own time in the feed is more than a year before the feed's time were all left out without a word. They now show with the feed's time, and the log warns once for each such feed.
 - `wayline data sync` stops before it starts when `data.stages` leaves out a stage that another needs, and names both, instead of failing part way with a missing file. `wayline doctor` reports it too.
 - `wayline data sync` refuses a local basemap archive that is cut short, such as a half-copied one, instead of publishing it. The release already being served stays.
