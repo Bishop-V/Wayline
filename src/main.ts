@@ -83,7 +83,7 @@ import {
   maximumOpinion, newReview, placeSubject, reviewDeletion, reviewEdit, signPayload, submitReview,
 } from './mangrove';
 import type { ReviewDraft } from './mangrove';
-import { forgetReviewKeys, ownReviewers, signingKey } from './review-key';
+import { accountReviewKeys, forgetReviewKeys, ownReviewers, signingKey } from './review-key';
 import { reviewerPictureAddress, serverReviewerPictures, thisSite } from './server-api';
 import type { AccountReviewKey, WaylineAccount } from './account-api';
 import { accountName } from './account-picture-rules';
@@ -1308,8 +1308,9 @@ let reviewAfterSignIn: (() => void) | undefined;
  * with the account's review key and sends it straight to Mangrove.
  */
 function reviewForm(place: Place, account: WaylineAccount, done: (posted: boolean) => void,
-  existing?: { review: Review; key: AccountReviewKey }) {
-  const nickname = accountName(account);
+  existing?: { review: Review; key: AccountReviewKey; nickname?: string }) {
+  // A review brought from elsewhere keeps the name it was signed with, if any.
+  const nickname = existing ? existing.nickname : accountName(account);
   const form = element('form', 'detail-review-form');
   const stars = element('fieldset', 'detail-review-form-stars');
   stars.append(element('legend', '', existing ? 'Your rating' : 'Rate ' + place.name));
@@ -1333,7 +1334,7 @@ function reviewForm(place: Place, account: WaylineAccount, done: (posted: boolea
   opinion.rows = 4;
   opinion.value = existing?.review.opinion ?? '';
   opinionLabel.append(opinion);
-  const note = element('p', 'muted', `Your rating and review will be public on Mangrove, the open review site, under the name ${nickname}. `
+  const note = element('p', 'muted', `Your rating and review will be public on Mangrove, the open review site, ${nickname ? `under the name ${nickname}` : 'without a name'}. `
     + 'Wayline shows your profile picture with your reviews.');
   const status = element('p', 'detail-review-form-status');
   status.setAttribute('role', 'status');
@@ -1355,7 +1356,7 @@ function reviewForm(place: Place, account: WaylineAccount, done: (posted: boolea
     void (async () => {
       const key = existing?.key ?? await signingKey(account.id);
       const payload = existing ? reviewEdit(existing.review.signature, draft, nickname)
-        : newReview(placeSubject(place.name, place.point), draft, nickname, osmFeature(place));
+        : newReview(placeSubject(place.name, place.point), draft, accountName(account), osmFeature(place));
       const signature = await submitReview(await signPayload(key.key, payload));
       noteReviewChange(place, {
         removed: existing?.review.signature,
@@ -1389,13 +1390,17 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
     account ? ownReviewers(account.id).catch(() => new Map<string, AccountReviewKey>()) : Promise.resolve(new Map<string, AccountReviewKey>()),
   ]);
   const reviews = withRecentChanges(place, found);
-  // Reviewers who are accounts on this server show their picture, once they've been told it will.
+  // Reviewers who are accounts on this server show their picture, once they've been told it will. The server also
+  // says which reviewers are this account by way of a linked Mangrove identity.
   const kids = [...new Set(reviews.flatMap((review) => (review.kid ? [review.kid] : [])))].slice(0, 50);
-  const pictures = kids.length
-    ? await serverReviewerPictures(thisSite(), kids, { signal: AbortSignal.timeout(5000) })
-      .then((answer) => new Map(answer.pictures.map((picture) => [picture.kid, picture.version])))
-      .catch(() => new Map<string, number>())
-    : new Map<string, number>();
+  const answer = kids.length
+    ? await serverReviewerPictures(thisSite(), kids, { signal: AbortSignal.timeout(5000) }).catch(() => undefined)
+    : undefined;
+  const pictures = new Map(answer?.pictures.map((picture) => [picture.kid, picture.version]));
+  const linked = new Set(answer?.own);
+  const current = account && linked.size
+    ? await accountReviewKeys(account.id).then((known) => known.current, () => undefined)
+    : undefined;
   if (!panel.isConnected) return;
   const again = () => {
     panel.querySelector('.detail-reviews')?.remove();
@@ -1475,13 +1480,16 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
       const version = review.kid ? pictures.get(review.kid) : undefined;
       const item = reviewItem(review, review.kid && version !== undefined
         ? reviewerPictureAddress(thisSite(), review.kid, version) : undefined);
-      const key = review.kid ? own.get(review.kid) : undefined;
+      // A review by a linked key is changed with the current one, which Mangrove takes from the same identity.
+      const exact = review.kid ? own.get(review.kid) : undefined;
+      const key = exact ?? (review.kid && linked.has(review.kid) ? current : undefined);
       if (account && key) {
         const mine = element('div', 'detail-review-own');
         const edit = element('button', 'text-button', 'Edit');
         edit.type = 'button';
         edit.addEventListener('click', () => {
-          item.replaceChildren(reviewForm(place, account, (posted) => (posted ? again() : renderItems(currentOrder)), { review, key }));
+          item.replaceChildren(reviewForm(place, account, (posted) => (posted ? again() : renderItems(currentOrder)),
+            { review, key, nickname: exact ? accountName(account) : review.nickname }));
           item.querySelector<HTMLInputElement>('input:checked, input')?.focus();
         });
         const remove = element('button', 'text-button', 'Delete');
