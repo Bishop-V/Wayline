@@ -86,7 +86,7 @@ coverage = [[[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05], [-0.05,
 [data]
 folder = ${JSON.stringify(join(folder, 'data'))}
 extract = ${JSON.stringify(join(fixtures, 'demo.osm.pbf'))}
-stages = ["places", "addresses", "admin-areas", "search-index", "place-store"]
+stages = ["places", "addresses", "admin-areas", "search-index", "place-store", "main-roads"]
 
 [web]
 root = ${JSON.stringify(web)}
