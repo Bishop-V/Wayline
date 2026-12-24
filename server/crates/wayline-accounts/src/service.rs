@@ -10,6 +10,7 @@ use std::{
     },
     time::Duration,
 };
+use tokio::sync::Semaphore;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
@@ -316,12 +317,26 @@ fn new_token() -> Result<String, Refusal> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// Password hashing is slow and takes tens of megabytes at a time, so only this many run at
+/// once. Others wait their turn.
+const PASSWORD_WORKERS: usize = 4;
+static PASSWORD_WORK: Semaphore = Semaphore::const_new(PASSWORD_WORKERS);
+
+/// Runs password work off the async threads.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Refusal> {
-    tokio::task::spawn_blocking(work)
+    let turn = PASSWORD_WORK
+        .acquire()
         .await
-        .map_err(|_| Refusal::went_wrong(500))
+        .map_err(|_| Refusal::went_wrong(500))?;
+    // The turn goes with the work, which runs on even if the request is given up.
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        work()
+    })
+    .await
+    .map_err(|_| Refusal::went_wrong(500))
 }
 
 /// The redirect address of an OpenStreetMap sign-in, if it is this site's sign-in page.
@@ -1083,7 +1098,32 @@ impl<S: AccountStore, O: OsmServer> Service<S, O> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_username, session_hash, sign_in_page};
+    use super::{PASSWORD_WORKERS, blocking, check_username, session_hash, sign_in_page};
+
+    #[tokio::test]
+    async fn only_so_much_password_work_runs_at_once() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let jobs: Vec<_> = (0..PASSWORD_WORKERS * 4)
+            .map(|_| {
+                let (running, most) = (Arc::clone(&running), Arc::clone(&most));
+                tokio::spawn(blocking(move || {
+                    most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    running.fetch_sub(1, Ordering::SeqCst);
+                }))
+            })
+            .collect();
+        for job in jobs {
+            assert!(job.await.expect("joined").is_ok());
+        }
+        assert!(most.load(Ordering::SeqCst) <= PASSWORD_WORKERS);
+    }
 
     #[test]
     fn usernames_follow_the_web_rules() {
