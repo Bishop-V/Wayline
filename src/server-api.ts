@@ -179,6 +179,13 @@ function isProblem(body: unknown): body is Problem {
 /** What a server says about itself, from `/meta`. */
 export const serverMeta = (server: string | URL, options?: Options) => getJson(server, '/api/wayline/v1/meta', options);
 
+let siteMeta: Promise<Meta> | undefined;
+/** What this site's own server says about itself, asked once per page. */
+export function thisSiteMeta(): Promise<Meta> {
+  siteMeta ??= serverMeta(thisSite()).catch((error: unknown) => { siteMeta = undefined; throw error; });
+  return siteMeta;
+}
+
 /** A server's own document, from its domain's well-known address. */
 export const serverDocument = (server: string | URL, options?: Options) => getJson(server, '/.well-known/wayline-server', options);
 

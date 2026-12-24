@@ -2,7 +2,7 @@ import type { FeatureCollection, Point } from 'geojson';
 import type { MapView } from './map-renderer';
 import { followVehicles } from './live-connection';
 import type { LiveVehicles } from './live-connection';
-import { serverMeta, thisSite } from './server-api';
+import { thisSiteMeta } from './server-api';
 import type { LiveVehiclesInView } from './server-api';
 import { byId, externalLink } from './ui';
 
@@ -101,5 +101,5 @@ export function setupLiveTransit(map: MapView) {
     else if (!live) start();
   });
   // The button shows only where the server follows live feeds.
-  void serverMeta(thisSite()).then(({ modules }) => { button.hidden = !modules.includes('live'); }).catch(() => {});
+  void thisSiteMeta().then(({ modules }) => { button.hidden = !modules.includes('live'); }).catch(() => {});
 }

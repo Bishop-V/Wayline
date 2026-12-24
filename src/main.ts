@@ -46,7 +46,7 @@ import { createRouteSearchPanel, journeyRouteLine } from './route-search';
 import { planRoute } from './routing';
 import type { StreetMode } from './valhalla';
 import type { Journey, Mode } from './motis';
-import { setupOffline } from './offline';
+import { setupOfflineMenu } from './offline-menu';
 import { createPhotoViewer } from './photo-viewer';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
@@ -2741,7 +2741,7 @@ onAccountChange((account) => {
   } else writeReview();
 });
 accountButton.addEventListener('click', () => openAccount());
-for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog]) dialog.addEventListener('close', focusRecentSearchInput);
+for (const dialog of [mapMenu, about, photoViewer, settings, accountDialog, shortcutsDialog, byId<HTMLDialogElement>('offline-maps')]) dialog.addEventListener('close', focusRecentSearchInput);
 // Closing the account panel without signing in drops the review that sent them there.
 accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterSignIn = undefined; });
 shortcutsDialog.addEventListener('click', (event) => {
@@ -3397,7 +3397,10 @@ if ('ResizeObserver' in window) {
   observer.observe(resultsPanel);
   observer.observe(footer);
 }
-if (!onlineBasemap) setupOffline();
+setupOfflineMenu(byId<HTMLDialogElement>('offline-maps'), byId<HTMLButtonElement>('open-offline-maps'), {
+  open: (show) => closeMapMenu(show),
+  center: biasPoint,
+});
 syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
