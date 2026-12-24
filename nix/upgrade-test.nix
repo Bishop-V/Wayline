@@ -52,7 +52,10 @@ in
         exec ${pkgs.python3}/bin/python3 -m http.server 8097 --bind 127.0.0.1 --directory ${motisAnswers}
       '';
       # The last release's server, built from its tag, as hosts that are moving run it.
-      lastPackage = pkgs.callPackage "${lastRelease}/nix/package.nix" { };
+      # Without its tests, which ran when it was released.
+      lastPackage = (pkgs.callPackage "${lastRelease}/nix/package.nix" { }).overrideAttrs {
+        doCheck = false;
+      };
       # What the host's configuration has whatever the version.
       common = {
         services.wayline = {
