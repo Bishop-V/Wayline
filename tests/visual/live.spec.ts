@@ -85,7 +85,7 @@ for (const view of views) {
     await page.waitForFunction(() =>
       window.__waylineRenderer !== undefined && typeof window.__waylineReady === 'function');
     const renderer = await page.evaluate(() => window.__waylineRenderer);
-    expect(renderer, 'the WebGL map, not the 2D one').toBe('maplibre');
+    expect(renderer, 'the WebGL map').toBe('maplibre');
     await page.evaluate(() => window.__waylineReady?.());
     await expect(page.locator('html')).toHaveAttribute('data-theme', view.theme);
     // Tiles and places can still be arriving, and the map is never moved, so pins have to appear on their own.

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { cafe, openCafe, openTown, signUp } from './town';
+import { openTownWithoutMap } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
 // size. They check what shows and where it sits, never pixels.
@@ -453,6 +454,28 @@ test('on a phone a place opens as a sheet over the map, and its handle drags it 
   await page.mouse.up();
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(top, { message: 'dragging it down settles it at half height' }).toBeGreaterThan(viewport.height * 0.4);
+});
+
+test('without WebGL a notice takes the map’s place, and search, places and directions still work', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: unknown) {
+      return /webgl/.test(type) ? null : getContext.call(this, type, options);
+    } as typeof getContext;
+  });
+  await openTownWithoutMap(page);
+  const notice = page.getByText('This browser can’t show the map because WebGL is turned off or not supported.');
+  await onScreen(page, notice);
+  await expect(page.locator('.map-navigation')).toBeHidden();
+
+  const detail = await openCafe(page);
+
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ latitude: 0.003, longitude: 0.003 });
+  await detail.getByRole('button', { name: 'Directions' }).click();
+  await page.locator('#route-from').click();
+  await page.locator('#route-location').click();
+  await expect(page.locator('#route-results')).toContainText('Via Harbour Road');
 });
 
 test('an area downloaded from the menu opens the map without a connection', async ({ page, context }, testInfo) => {

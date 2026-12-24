@@ -22,39 +22,13 @@ export const streetDirections: Record<string, string> = {
 const longDirections = Object.keys(streetDirections).filter((word) => word.length > 2);
 const digits = [...'0123456789'];
 
-/** Where `text` ends with one of `endings` (" Street"), the start of that ending, else its length. */
-function endingStart(text: string, endings: string[]) {
-  const ending = endings.filter((end) => text.length >= end.length && text.endsWith(end))
-    .sort((a, b) => b.length - a.length)[0];
-  return ending ? text.length - ending.length : text.length;
-}
-
 const typeEndings = Object.keys(streetTypes).map((word) => ' ' + word);
 const directionEndings = Object.keys(streetDirections).map((word) => ' ' + word);
 const directionPrefixes = longDirections.map((word) => word + ' ');
 
-/** The name as Google Maps would label the road. */
-export function shortStreetName(name: string): string {
-  const tailStart = endingStart(name, directionEndings);
-  const base = name.slice(0, tailStart);
-  const tail = name.slice(tailStart);
-  const typeStart = endingStart(base, typeEndings);
-  const rest = base.slice(0, typeStart);
-  const typeWord = base.slice(typeStart);
-  const typed = typeStart < base.length;
-  let start = rest;
-  const prefix = directionPrefixes.filter((word) => rest.length > word.length && rest.startsWith(word))
-    .sort((a, b) => b.length - a.length)[0];
-  if (typed && prefix) start = streetDirections[prefix.trim()] + ' ' + rest.slice(prefix.length);
-  else if (rest.length > 8 && rest.startsWith('Highway ') && digits.includes(rest[8])) start = 'Hwy ' + rest.slice(8);
-  const shortType = typed ? ' ' + streetTypes[typeWord.slice(1)] : typeWord;
-  const shortTail = tail && (typed || base.includes(' ')) ? ' ' + streetDirections[tail.slice(1)] : tail;
-  return start + shortType + shortTail;
-}
-
 type Expr = ExpressionSpecification;
 
-/** The MapLibre expression for `endingStart`: checks the longest endings first. */
+/** Where `text` ends with one of `endings` (" Street"), the start of that ending, else its length; the longest wins. */
 function endingStartExpr(text: Expr, length: Expr, endings: string[]): Expr {
   const lengths = [...new Set(endings.map((end) => end.length))].sort((a, b) => b - a);
   const cases = lengths.flatMap((size) => [
@@ -69,7 +43,7 @@ function matchExpr(input: Expr, table: [string, string][], fallback: Expr | stri
   return ['match', input, ...table.flat(), fallback] as unknown as Expr;
 }
 
-/** The MapLibre expression for `shortStreetName`, applied to the string that `name` evaluates to. */
+/** The MapLibre expression for the name as Google Maps would label the road, from the string `name` evaluates to. */
 export function shortStreetNameExpression(name: Expr): Expr {
   const v = (id: string) => ['var', id] as Expr;
   const prefixLengths = [...new Set(directionPrefixes.map((word) => word.length))].sort((a, b) => b - a);

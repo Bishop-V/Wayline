@@ -7,6 +7,7 @@ import type { Theme } from './map-style';
 import { findPlaceByReference, parseCoordinates, pin } from './places';
 import type { Place, Point } from './places';
 import { onMap, showMapStatus } from './region';
+import { showNoMap } from './no-map';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
 import type { RouteOptions, RouteTiming } from './motis';
 import { parseRouteLink } from './route-link';
@@ -208,14 +209,10 @@ async function boot() {
     const { createMap } = await import('./map-view');
     mapView = createMap(currentTheme(), onClick, noopHover, start);
   } catch (error) {
-    console.warn('WebGL map unavailable in embed; falling back to 2D canvas.', error);
-    try {
-      const { createCanvasMap } = await import('./canvas-map');
-      mapView = await createCanvasMap(currentTheme(), onClick, noopHover, start);
-    } catch {
-      showMapStatus('Wayline could not display the map in this browser.');
-      return;
-    }
+    console.warn('Wayline could not start the map.', error);
+    showNoMap(byId('map'));
+    showMapStatus('');
+    return;
   }
 
   byId('embed-zoom-in').addEventListener('click', () => mapView?.zoomIn());

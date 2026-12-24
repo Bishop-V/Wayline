@@ -152,7 +152,6 @@
 .nav-puck svg { display: block; width: 100%; height: 100%; }
 .nav-puck circle { fill: #fff; }
 .nav-puck path { fill: #1a73b8; }
-.nav-puck-leaflet { background: none; border: 0; }
 
 .nav-along {
   width: min(32rem, 100%);

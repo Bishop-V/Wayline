@@ -54,3 +54,11 @@ export async function signUp(page: Page) {
   await expect(page.locator('#account-button')).toHaveAccessibleName(`Account: ${username}`);
   return username;
 }
+
+/** Opens the town in a browser where the map can't start, so there is no map to wait for. */
+export async function openTownWithoutMap(page: Page) {
+  // The map replaces this stand-in when it starts, so openTown's wait ends at once only without one.
+  await page.addInitScript(() => { window.__waylineReady = async () => {}; });
+  await openTown(page);
+  await expect(page.locator('#map[data-renderer="none"]')).toBeAttached();
+}

@@ -14,7 +14,7 @@ import { motionAllowed, playPinMotion, selectionMotion } from './pin-animation';
 
 // Place pins are drawn by the map itself as one symbol layer, so panning and zooming move them on the GPU
 // instead of repositioning hundreds of page elements every frame. Which pins show, and where each label sits,
-// still comes from the shared placement in map-renderer, so the 2D backup map and this one agree.
+// comes from the placement in map-renderer.
 
 export const pinSourceId = 'place-pins';
 const pinLayerId = 'place-pins';
@@ -301,7 +301,7 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-/** Native map pins for the WebGL map, with the same hover previews, clicks and keyboard access as before. */
+/** Native map pins, with the same hover previews, clicks and keyboard access as before. */
 export function mapPinLayer(
   map: MapLibreMap,
   viewport: () => PoiViewport,

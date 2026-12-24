@@ -67,6 +67,7 @@ import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
 import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
+import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, startView } from './start-view';
 import type { StartView } from './start-view';
@@ -97,7 +98,7 @@ import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 declare global {
   interface Window {
-    __waylineRenderer?: 'maplibre' | 'leaflet';
+    __waylineRenderer?: 'maplibre';
     __waylineReady?: () => Promise<void>;
   }
 }
@@ -1818,14 +1819,14 @@ const editorInAddress = () => new URLSearchParams(location.hash.slice(1)).has('e
 const accountInAddress = () => parseAccountAddress(location.hash) !== undefined;
 
 function syncAddress() {
-  if (!mapView || addressRestores || editorInAddress() || accountInAddress()) return;
+  if (addressRestores || editorInAddress() || accountInAddress()) return;
   // Wait for a place, search or directions that is still loading, so the address never shows the gap before it.
   if (finishPlaceLoading || searchLoads.size) {
     scheduleAddressSync();
     return;
   }
   const panel = currentPanel();
-  const hash = addressHash(panel, mapView.browseViewport());
+  const hash = addressHash(panel, mapView?.browseViewport());
   // Compare unescaped, since a browser may show the same address with different escapes.
   if (safeDecode(location.hash) === safeDecode('#' + hash)) return;
   const url = location.pathname + location.search + '#' + hash;
@@ -3323,29 +3324,20 @@ async function startMap() {
   try {
     const { createMap } = await import('./map-view');
     mapView = createMap(theme, click, hover, start);
-    pushSavedPins();
-    container.dataset.renderer = 'webgl';
   } catch (error) {
-    console.warn('Wayline is switching to the 2D map.', error);
-    showMapStatus('Loading the 2D map…');
-    try {
-      const { createCanvasMap } = await import('./canvas-map');
-      const initialTheme = theme;
-      mapView = await createCanvasMap(initialTheme, click, hover, start);
-      if (theme !== initialTheme) mapView.setTheme(theme);
-      pushSavedPins();
-      container.dataset.renderer = 'canvas';
-    } catch (fallbackError) {
-      console.error('Wayline could not start the 2D map.', fallbackError);
-      showMapStatus('The map could not load. Reload the page or check that the map data is available.');
-      finish();
-      return;
-    }
+    console.warn('Wayline could not start the map.', error);
+    showNoMap(container);
+    showMapStatus('');
+    finish();
+    openFromAddress();
+    return;
   }
-  window.__waylineRenderer = container.dataset.renderer === 'webgl' ? 'maplibre' : 'leaflet';
+  pushSavedPins();
+  container.dataset.renderer = 'webgl';
+  window.__waylineRenderer = 'maplibre';
   window.__waylineReady = async () => {
     await document.fonts.ready;
-    if (window.__waylineRenderer === 'maplibre') await mapView?.waitUntilIdle?.();
+    await mapView?.waitUntilIdle?.();
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   };
   const scale = container.querySelector('.map-scale-bar');
@@ -3373,25 +3365,30 @@ async function startMap() {
   }
   mapView.whenReady(() => {
     finish();
-    window.addEventListener('popstate', () => { void restoreAddress(); });
-    const opened = parseAddress(location.hash);
-    if (opened.camera && onMap(opened.camera.center)) cancelInitialLocationCentering();
-    if (parseRouteLink(location.hash)) void openSharedRoute();
-    else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
-      void showAddressPanel(opened.panel, !opened.camera);
-    }
-    openEditorFromAddress();
-    const panelWatch = new MutationObserver(scheduleAddressSync);
-    panelWatch.observe(resultsPanel, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
-    panelWatch.observe(droppedPin.element, { attributes: true, attributeFilter: ['hidden'] });
+    openFromAddress();
     mapView?.onMoveEnd(scheduleAddressSync);
-    scheduleAddressSync();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
     if (activeBrowse) void searchPanel.run(false, true);
     if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
   });
+}
+
+/** Opens the place, search or directions in the address, and keeps the address following what's open. */
+function openFromAddress() {
+  window.addEventListener('popstate', () => { void restoreAddress(); });
+  const opened = parseAddress(location.hash);
+  if (opened.camera && onMap(opened.camera.center)) cancelInitialLocationCentering();
+  if (parseRouteLink(location.hash)) void openSharedRoute();
+  else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
+    void showAddressPanel(opened.panel, !opened.camera);
+  }
+  openEditorFromAddress();
+  const panelWatch = new MutationObserver(scheduleAddressSync);
+  panelWatch.observe(resultsPanel, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+  panelWatch.observe(droppedPin.element, { attributes: true, attributeFilter: ['hidden'] });
+  scheduleAddressSync();
 }
 setupTooltips(byId('control-tooltip'));
 showTheme();

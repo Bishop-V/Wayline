@@ -33,7 +33,6 @@ await copyFile('LICENSE', join(root, 'LICENSE.txt'));
 const licenses = [
   ['Mapbox Point Geometry', 'node_modules/@mapbox/point-geometry/LICENSE'],
   ['MapLibre GL JS', 'node_modules/maplibre-gl/LICENSE.txt'],
-  ['Leaflet', 'node_modules/leaflet/LICENSE'],
   ['Protomaps for Leaflet', 'node_modules/protomaps-leaflet/LICENSE'],
   ['Lucide', 'node_modules/lucide/LICENSE'],
   ['libphonenumber-js', 'node_modules/libphonenumber-js/LICENSE'],
