@@ -838,3 +838,44 @@ test('a recent place in the side bar opens with directions up', async ({ page })
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
   await expect(page.locator('#view-route')).toBeHidden();
 });
+
+// OpenStreetMap's `opening_hours=off` means a place is closed for now. The town has no such place, so the café is
+// made one in the server's answers.
+test('a temporarily closed place says so on its page, in results and on its hover card', async ({ page }, testInfo) => {
+  const close = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    Object.values(value).forEach(close);
+    const record = value as { name?: unknown; opening_hours?: string; details?: { opening_hours?: string } };
+    if (record.name !== 'Harbour Light Cafe') return;
+    record.opening_hours = 'off';
+    if (record.details) record.details.opening_hours = 'off';
+  };
+  await page.route(/\/api\/wayline\/v1\/(places|search)\b(?!.*\/photos)/, async (route) => {
+    // The page drops requests it no longer needs, whose answers are then gone.
+    try {
+      const response = await route.fetch();
+      const json: unknown = await response.json();
+      close(json);
+      await route.fulfill({ response, json });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  });
+  await openTown(page);
+
+  await page.locator('#search-input').fill('Harbour Light');
+  await page.keyboard.press('Enter');
+  const result = page.locator('#place-list li', { hasText: 'Harbour Light Cafe' }).first();
+  await expect(result.getByText('Temporarily closed')).toBeVisible();
+
+  // A touch screen has no hover.
+  if (testInfo.project.name !== 'phone') {
+    await result.hover();
+    await expect(page.locator('.map-place-preview').getByText('Temporarily closed')).toBeVisible();
+  }
+
+  await result.getByRole('button').first().click();
+  const detail = page.locator('#place-detail');
+  await expect(detail.locator('.detail-closed')).toHaveText('Temporarily closed');
+  await expect(detail.locator('.detail-closed-row')).toContainText('Temporarily closed');
+});
