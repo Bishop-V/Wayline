@@ -1327,6 +1327,15 @@ export interface components {
             /** @description Its web site. */
             website?: string | null;
         };
+        /** @description A courier or post whose parcels or letters a place handles. */
+        Courier: {
+            /** @description True when parcels can be sent with it from there. Missing otherwise. */
+            drop_off?: boolean;
+            /** @description Its name, such as `FedEx`. */
+            name: string;
+            /** @description True when its parcels can be collected there. Missing otherwise. */
+            pickup?: boolean;
+        };
         /**
          * @description A GeoJSON `MultiPolygon` with longitude and latitude in degrees: the area a server or module
          *     answers for, or an area's outline.
@@ -2301,7 +2310,7 @@ export interface components {
              * @description The couriers and posts it handles parcels or letters for, which its name may not say.
              *     Missing when there are none.
              */
-            couriers?: string[];
+            couriers?: components["schemas"]["Courier"][];
             /**
              * @description True for a house number OpenStreetMap doesn't have, worked out from the houses beside
              *     it: the house should be about here. Missing otherwise.

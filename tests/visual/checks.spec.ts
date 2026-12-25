@@ -838,3 +838,29 @@ test('a recent place in the side bar opens with directions up', async ({ page })
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
   await expect(page.locator('#view-route')).toBeHidden();
 });
+
+test('a result found by a courier says so, inside a narrow panel', async ({ page }, testInfo) => {
+  const shop = { id: 'osm:node:1', type: 'place', name: 'Corner Market and Parcel Counter', kind: 'convenience', lat: 0, lon: 0,
+    areas: ['Fernhollow'], found_in: 'index', couriers: [{ name: 'FedEx', drop_off: true, pickup: true }] };
+  await page.route(/\/api\/wayline\/v1\/search(\/suggest)?\?/, (route) => route.fulfill({ json: { results: [shop], attribution: [] } }));
+  if (!testInfo.project.use.isMobile) await page.setViewportSize({ width: 640, height: 800 });
+  else await page.setViewportSize({ width: 320, height: 640 });
+  await openTown(page);
+  // Not cut off by the line it is on, nor past the edge of its row.
+  const fits = (element: Element) => {
+    const row = element.closest('li')!.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return element.scrollWidth <= element.clientWidth && box.width > 0
+      && box.left >= row.left && box.right <= row.right + 1 && box.bottom <= row.bottom + 1;
+  };
+  await page.locator('#search-input').fill('fedex');
+  const suggestion = page.locator('#live-search-matches li', { hasText: shop.name }).locator('.result-note');
+  await expect(suggestion).toHaveText('FedEx drop-off and pickup');
+  expect(await suggestion.evaluate(fits)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('courier-suggestion.png') });
+  await page.locator('#search-input').press('Enter');
+  const listed = page.locator('#place-list li', { hasText: shop.name }).getByText('FedEx drop-off and pickup');
+  await expect(listed).toBeVisible();
+  expect(await listed.evaluate(fits)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('courier-results.png') });
+});

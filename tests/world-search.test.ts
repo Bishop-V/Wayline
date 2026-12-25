@@ -253,7 +253,7 @@ test('an answer that names an area carries it with the places', async () => {
 test('a place found by a courier it handles stays in the results, after one that is called that', async () => {
   const at = (id: string, name: string, point: Point, extra: Partial<Place> = {}): Place =>
     ({ id, name, point, kind: 'post_office', ...extra });
-  const partner = at('osm:node/11', 'Corner Mail Shop', near(inRegion, 0.001), { couriers: ['FedEx', 'DHL'], area: 'Riverton' });
+  const partner = at('osm:node/11', 'Corner Mail Shop', near(inRegion, 0.001), { couriers: [{ name: 'FedEx' }, { name: 'DHL' }], area: 'Riverton' });
   const own = at('osm:node/12', 'FedEx Office', near(inRegion, 0.0015));
   const distant = at('osm:node/13', 'FedEx Depot', near(inRegion, 0.05));
   const ids = async (query: string) => (await search.searchPlaces(query, inRegion, [partner, own, distant], 5)).map(({ id }) => id);
@@ -261,4 +261,17 @@ test('a place found by a courier it handles stays in the results, after one that
   assert.deepEqual(await ids('dhl'), ['osm:node/11']);
   assert.deepEqual(await ids('fedex riverton'), ['osm:node/11']);
   assert.deepEqual(await ids('riverton'), []);
+});
+
+test('a result found by a courier says what the place does for it', () => {
+  const at = (name: string, couriers: Place['couriers']): Place =>
+    ({ id: 'osm:node/21', name, point: inRegion, kind: 'convenience', couriers });
+  const shop = (services: { drop_off?: boolean; pickup?: boolean }) => at('Corner Market', [{ name: 'FedEx', ...services }]);
+  assert.equal(search.courierNote('fedex', shop({ drop_off: true })), 'FedEx drop-off');
+  assert.equal(search.courierNote('fedex', shop({ pickup: true })), 'FedEx pickup');
+  assert.equal(search.courierNote('fedex riverton', shop({ drop_off: true, pickup: true })), 'FedEx drop-off and pickup');
+  assert.equal(search.courierNote('Fed', shop({})), 'FedEx partner');
+  assert.equal(search.courierNote('dhl', at('Corner Market', [{ name: 'FedEx' }, { name: 'DHL', pickup: true }])), 'DHL pickup');
+  assert.equal(search.courierNote('corner market', shop({ drop_off: true })), undefined, 'not a search for a courier');
+  assert.equal(search.courierNote('fedex', at('FedEx Office', [{ name: 'FedEx', drop_off: true }])), undefined, 'found by its name');
 });

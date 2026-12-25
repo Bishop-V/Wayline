@@ -2,6 +2,7 @@
 
 use std::{fs, path::PathBuf};
 
+use wayline_model::Courier;
 use wayline_search::{Entry, Hit, INDEX_SCHEMA_VERSION, IndexWriter, Query, Record, SearchIndex};
 
 fn entry(id: &str, record: Record, name: &str, kind: &str, point: [f64; 2]) -> Entry {
@@ -16,6 +17,14 @@ fn entry(id: &str, record: Record, name: &str, kind: &str, point: [f64; 2]) -> E
         other_words: Vec::new(),
         couriers: Vec::new(),
         importance: 0.1,
+    }
+}
+
+fn courier(name: &str) -> Courier {
+    Courier {
+        name: name.to_owned(),
+        drop_off: true,
+        pickup: false,
     }
 }
 
@@ -360,7 +369,7 @@ fn finds_a_place_by_the_couriers_it_handles() {
     let mut writer = IndexWriter::create(&folder).expect("a new index");
     let wellington = [174.776, -41.29];
     let partner = Entry {
-        couriers: vec!["FedEx".to_owned(), "DHL".to_owned()],
+        couriers: vec![courier("FedEx"), courier("DHL")],
         areas: vec!["Wellington".to_owned()],
         ..entry(
             "osm:node:1",
@@ -378,7 +387,7 @@ fn finds_a_place_by_the_couriers_it_handles() {
         [174.78, -41.29],
     );
     let shop = Entry {
-        couriers: vec!["FedEx".to_owned()],
+        couriers: vec![courier("FedEx")],
         areas: vec!["Port Chalmers".to_owned()],
         ..entry(
             "osm:node:3",
@@ -404,7 +413,7 @@ fn finds_a_place_by_the_couriers_it_handles() {
     assert_eq!(ids("dhl"), ["osm:node:1"]);
     assert_eq!(ids("fedex wellington"), ["osm:node:1"]);
     let found = search(&index, "dhl", false, None);
-    assert_eq!(found[0].couriers, ["FedEx", "DHL"]);
+    assert_eq!(found[0].couriers, [courier("FedEx"), courier("DHL")]);
     assert_eq!(found[0].name, "Corner Mail Shop");
     let _ = fs::remove_dir_all(&folder);
 }

@@ -26,6 +26,19 @@ pub enum FoundIn {
     Worldwide,
 }
 
+/// A courier or post whose parcels or letters a place handles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Courier {
+    /// Its name, such as `FedEx`.
+    pub name: String,
+    /// True when parcels can be sent with it from there. Missing otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_off: bool,
+    /// True when its parcels can be collected there. Missing otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pickup: bool,
+}
+
 /// One search result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct SearchResult {
@@ -49,7 +62,7 @@ pub struct SearchResult {
     /// The couriers and posts it handles parcels or letters for, which its name may not say.
     /// Missing when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub couriers: Vec<String>,
+    pub couriers: Vec<Courier>,
     /// Where it was found.
     pub found_in: FoundIn,
     /// True for a house number OpenStreetMap doesn't have, worked out from the houses beside

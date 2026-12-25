@@ -3912,6 +3912,27 @@
           }
         }
       },
+      "Courier": {
+        "type": "object",
+        "description": "A courier or post whose parcels or letters a place handles.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "drop_off": {
+            "type": "boolean",
+            "description": "True when parcels can be sent with it from there. Missing otherwise."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, such as `FedEx`."
+          },
+          "pickup": {
+            "type": "boolean",
+            "description": "True when its parcels can be collected there. Missing otherwise."
+          }
+        }
+      },
       "Coverage": {
         "type": "object",
         "description": "A GeoJSON `MultiPolygon` with longitude and latitude in degrees: the area a server or module\nanswers for, or an area's outline.",
@@ -6263,7 +6284,7 @@
           "couriers": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Courier"
             },
             "description": "The couriers and posts it handles parcels or letters for, which its name may not say.\nMissing when there are none."
           },

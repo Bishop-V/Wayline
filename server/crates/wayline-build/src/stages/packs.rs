@@ -743,7 +743,11 @@ async fn write_search(connection: &mut SqliteConnection) -> anyhow::Result<()> {
                 other_words: format!(
                     "{kind} {} {}",
                     street.unwrap_or_default(),
-                    couriers(&tags).join(" ")
+                    couriers(&tags)
+                        .iter()
+                        .map(|courier| courier.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 ),
                 areas: names_of(texts(place, "areas")?),
             })

@@ -137,11 +137,28 @@ function matchTier(query: Field, candidate: Field) {
  */
 function courierMatch(query: Field, place: Place) {
   if (!place.couriers?.length) return false;
-  const couriers = normalize(place.couriers.join(' ')).split(' ');
+  const couriers = normalize(place.couriers.map(({ name }) => name).join(' ')).split(' ');
   const other = normalize(`${place.name} ${place.area ?? ''} ${place.street ?? ''}`).split(' ');
   const starts = (words: string[], word: string) => words.some((token) => token.startsWith(word));
   return query.words.some((word) => starts(couriers, word))
     && query.words.every((word) => starts(couriers, word) || starts(other, word));
+}
+
+/**
+ * The line saying why a place that isn't called what was searched for is listed: what it does for the courier
+ * that was. Nothing for a place found by its own name, or a search that names none of its couriers.
+ */
+export function courierNote(input: string, place: Place) {
+  if (!place.couriers?.length) return;
+  const words = normalize(input).split(' ');
+  const names = normalize([place.name, ...(place.aliases ?? [])].join(' ')).split(' ');
+  for (const { name, drop_off: dropOff, pickup } of place.couriers) {
+    const first = normalize(name).split(' ')[0];
+    const typed = words.find((word) => word === first || (word.length >= 3 && first.startsWith(word)));
+    if (!typed || names.some((token) => token.startsWith(typed))) continue;
+    const service = dropOff && pickup ? 'drop-off and pickup' : dropOff ? 'drop-off' : pickup ? 'pickup' : 'partner';
+    return `${name} ${service}`;
+  }
 }
 
 function importance(place: Place) {

@@ -13,6 +13,9 @@ import { serverPins } from './server-pins';
 import type { OrderedPlace, PinIndex } from './server-pins';
 
 export type Point = [number, number];
+/** A courier or post whose parcels or letters a place handles. */
+export type Courier = { name: string; drop_off?: boolean; pickup?: boolean };
+
 export type PlaceBounds = [Point, Point];
 export type Place = {
   id: string; name: string; point: Point; kind: string; area?: string; source?: 'motis' | 'map' | 'world';
@@ -20,7 +23,7 @@ export type Place = {
   description?: string; openingHours?: string; checkDate?: string; lastEdited?: string; wheelchair?: string; operator?: string; network?: string;
   religion?: string;
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
-  aliases?: string[]; couriers?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
+  aliases?: string[]; couriers?: Courier[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
   practicalDetails?: PracticalDetails;
   /** A house number the map data lacks, worked out from the houses beside it, so its spot is a good guess. */
   estimated?: true;

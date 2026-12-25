@@ -29,6 +29,8 @@ use tantivy::{
     tokenizer::{AsciiFoldingFilter, LowerCaser, RemoveLongFilter, SimpleTokenizer, TextAnalyzer},
 };
 
+use wayline_model::Courier;
+
 use crate::read_only::ReadOnlyDirectory;
 
 /// Bumped whenever the index's fields or the way text is split change. The server refuses an
@@ -108,7 +110,7 @@ pub struct Entry {
     pub other_words: Vec<String>,
     /// The couriers and posts it handles parcels or letters for. They find it as
     /// `other_words` do, and a result carries them, since its name doesn't.
-    pub couriers: Vec<String>,
+    pub couriers: Vec<Courier>,
     /// From 0 to 1: how much to favour it over others that match as well.
     pub importance: f64,
 }
@@ -146,7 +148,7 @@ pub struct Hit {
     /// The areas it's in, smallest first.
     pub areas: Vec<String>,
     /// The couriers and posts it handles parcels or letters for.
-    pub couriers: Vec<String>,
+    pub couriers: Vec<Courier>,
     /// How well it matched. Only the order means anything.
     pub score: f32,
 }
@@ -293,9 +295,9 @@ impl IndexWriter {
             document.add_text(fields.area_words, word);
         }
         for courier in &entry.couriers {
-            document.add_text(fields.area_words, courier);
+            document.add_text(fields.area_words, &courier.name);
             if let Some(field) = fields.couriers {
-                document.add_text(field, courier);
+                document.add_text(field, serde_json::to_string(courier)?);
             }
         }
         document.add_f64(fields.lon, entry.point[0]);
@@ -646,7 +648,7 @@ impl SearchIndex {
             couriers: fields.couriers.map_or_else(Vec::new, |field| {
                 document
                     .get_all(field)
-                    .filter_map(|value| value.as_str().map(str::to_owned))
+                    .filter_map(|value| serde_json::from_str(value.as_str()?).ok())
                     .collect()
             }),
             score,
