@@ -43,6 +43,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- A live vehicle on a stretch its trip drives both ways no longer faces backwards: how it has moved decides which direction it takes.
 - The old `/api/geocode` path counts toward each visitor's request limit, like the rest of the API.
 - A damaged tile in the basemap is logged once, not on every request that reads it.
 - Search results from the worldwide geocoder no longer give "yes" as a place's type.

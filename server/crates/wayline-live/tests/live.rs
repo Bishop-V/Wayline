@@ -835,7 +835,7 @@ fn timetable(folder: &std::path::Path, name: &str) {
         ),
         (
             "trips.txt",
-            "route_id,service_id,trip_id,trip_headsign,shape_id\nr-7,d,day,\"Harbour, East\",line\nr-night,d,late,Depot,\n",
+            "route_id,service_id,trip_id,trip_headsign,shape_id\nr-7,d,day,\"Harbour, East\",line\nr-night,d,late,Depot,\nr-7,d,loop,Loop,back\n",
         ),
         (
             "stop_times.txt",
@@ -843,7 +843,7 @@ fn timetable(folder: &std::path::Path, name: &str) {
         ),
         (
             "shapes.txt",
-            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nline,38.71,-9.12,2\nline,38.71,-9.14,1\n",
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nline,38.71,-9.12,2\nline,38.71,-9.14,1\nback,38.75,-9.14,1\nback,38.75,-9.12,2\nback,38.75,-9.14,3\n",
         ),
     ];
     let file = std::fs::File::create(folder.join(format!("{name}.zip"))).unwrap();
@@ -977,6 +977,41 @@ async fn fills_in_what_the_timetable_knows_about_a_trip() {
             "town_night" => assert_eq!(vehicle["timetable_trip_id"], "20270101_24:30_town_late"),
             _ => assert_eq!(vehicle["bearing"], 0.0, "{vehicle}"),
         }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[tokio::test]
+async fn a_vehicle_on_a_doubled_stretch_faces_the_way_it_moves() {
+    let folder = std::env::temp_dir().join(format!("wayline-live-back-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    timetable(&folder, "town");
+    let time = now();
+    let agencies = Agencies::default();
+    let at =
+        |lon: f32, observed: u64| feed(observed, vec![bare("bus", "loop", lon, 38.75, observed)]);
+    agencies.publish("town", at(-9.128, time));
+    let base = agencies.serve().await;
+    let live = start(config(&[(
+        "town",
+        FeedConfig {
+            vehicles: format!("{base}/town"),
+            ..FeedConfig::default()
+        },
+    )]))
+    .await;
+    live.use_timetables(&folder);
+    let bearing = async || {
+        let (_, answer) = ask(&live, "/live/vehicles?bbox=-9.3,38.6,-9.0,38.9").await;
+        answer["vehicles"][0]["bearing"].clone()
+    };
+    // Nothing says which way it goes yet, so it takes the first piece.
+    assert_eq!(bearing().await, 90.0);
+    // It moves west, on the way back, and then waits there.
+    for (lon, later) in [(-9.131, 2), (-9.131, 4)] {
+        agencies.publish("town", at(lon, time + later));
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+        assert_eq!(bearing().await, 270.0);
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
