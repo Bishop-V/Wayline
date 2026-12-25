@@ -68,6 +68,8 @@ enum DataCommand {
     /// Gets the map extract, rebuilds what changed into a new release folder, and points the
     /// data folder's `current` at it in one step. Runs in the foreground and never serves.
     Sync(data::SyncArgs),
+    /// Validates and packs a finished release folder for publishing, writing `release.json` last.
+    Export(data::ExportArgs),
     /// Lists and chooses the areas sync builds, by name.
     #[command(subcommand)]
     Areas(areas::AreasCommand),
@@ -164,6 +166,7 @@ async fn main() -> ExitCode {
         Command::Data(DataCommand::Sync(sync)) => {
             data::run(&settings.data, &settings.update.service, &sync)
         }
+        Command::Data(DataCommand::Export(export)) => data::run_export(&settings.data, &export),
         Command::Update(update) => {
             ExitCode::from(cli::install::run(&settings, path.as_deref(), &update).await)
         }
@@ -492,11 +495,13 @@ mod tests {
         std::fs::write(
             release.join(wayline_build::sync::MANIFEST_FILE),
             serde_json::to_vec(&wayline_build::sync::Manifest {
+                format: wayline_build::sync::RELEASE_FORMAT_VERSION,
                 id: "release-one".to_owned(),
                 created: "2026-12-20T00:00:00Z".to_owned(),
                 builder: "wayline test".to_owned(),
                 fingerprint: "test".to_owned(),
                 stages: Vec::new(),
+                sources: Vec::new(),
                 files: Vec::new(),
             })
             .expect("manifest JSON"),

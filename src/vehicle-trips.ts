@@ -11,11 +11,14 @@ import type { LiveVehiclesInView } from './server-api';
 import { lookupTimeLimit, timeLimit } from './time-limit';
 import { transitousCredit } from './route-presentation';
 import { tripToJourney } from './transit';
+import { vehicleDrawing } from './vehicle-icons';
 import type { RenderTime } from './trip-clock';
 import { element, iconAction } from './ui';
 
 /** What the map knows about a vehicle. The last two need a server that reads them from its timetable. */
-export type PickedVehicle = { id: string; location: Point; route: string; headsign?: string; trip?: string };
+export type PickedVehicle = {
+  id: string; location: Point; route: string; headsign?: string; trip?: string; icon: string; bearing: number;
+};
 
 /** "Line 3 to Harbour", from whatever of the two the feed gives. */
 export function vehicleName({ route, headsign }: Pick<PickedVehicle, 'route' | 'headsign'>) {
@@ -56,7 +59,7 @@ export function setupVehicleTrips(map: () => MapView | undefined, { panel, show,
         const found = vehicles.find(({ id }) => id === vehicle.id);
         note.textContent = found ? '' : 'This vehicle has stopped reporting.';
         if (found) location = found.location as Point;
-        map()?.setSelectedVehicle?.(found ? location : undefined);
+        map()?.setSelectedVehicle?.(found ? { ...vehicle, location, ...vehicleDrawing(found) } : undefined);
         live?.moved();
       },
       failed: () => { note.textContent = 'Its position is unavailable right now.'; },
@@ -76,7 +79,7 @@ export function setupVehicleTrips(map: () => MapView | undefined, { panel, show,
     panel.replaceChildren(header, note, body);
     show();
     title.focus({ preventScroll: true });
-    map()?.setSelectedVehicle?.(vehicle.location);
+    map()?.setSelectedVehicle?.(vehicle);
     follow(vehicle, note);
     const unknown = () => body.replaceChildren(element('p', 'muted',
       'This vehicle’s trip isn’t known, so its route can’t be shown.'));

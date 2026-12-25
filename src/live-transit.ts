@@ -7,6 +7,7 @@ import type { LiveVehicles } from './live-connection';
 import { thisSiteMeta } from './server-api';
 import type { LiveVehiclesInView } from './server-api';
 import { byId, element, externalLink } from './ui';
+import { vehicleDrawing, vehicleMinZoom, vehicleShape } from './vehicle-icons';
 
 const empty: FeatureCollection<Position> = { type: 'FeatureCollection', features: [] };
 /** How long a feed nobody was watching may take to answer before it counts as unavailable. */
@@ -21,16 +22,19 @@ function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Position>
       const { headsign, timetable_trip_id: trip } = vehicle;
       return {
         type: 'Feature', id, geometry: { type: 'Point', coordinates: location },
-        properties: { id, route: route ?? '', headsign: headsign ?? '', trip: trip ?? '' },
+        properties: { id, route: route ?? '', headsign: headsign ?? '', trip: trip ?? '', ...vehicleDrawing(vehicle) },
       };
     }),
   };
 }
 
 function picked({ geometry, properties }: Vehicles['features'][number]): PickedVehicle {
-  const { id, route, headsign, trip } = properties as Record<string, string>;
-  return { id, location: geometry.coordinates as Point, route, headsign: headsign || undefined, trip: trip || undefined };
+  const { id, route, headsign, trip, icon, bearing } = properties as Record<string, string> & { bearing: number };
+  return {
+    id, location: geometry.coordinates as Point, route, headsign: headsign || undefined, trip: trip || undefined, icon, bearing,
+  };
 }
+const zoomIn = 'Zoom in to see live vehicles.';
 
 /** What the legend says about the vehicles in view. */
 export function vehicleSummary({ feeds, vehicles, more }: LiveVehiclesInView, waiting: boolean) {
@@ -77,12 +81,24 @@ export function setupLiveTransit(map: MapView, pick: (vehicle: PickedVehicle) =>
 
   map.onVehicle?.({ card: (feature) => vehicleName(picked(feature)), click: (feature) => pick(picked(feature)) });
 
-  function show(vehicles: LiveVehiclesInView) {
-    latest = vehicles;
+  const pressed = () => button.getAttribute('aria-pressed') === 'true';
+
+  function clear() {
+    map.setVehicles(empty);
+    listVehicles(empty);
+    credit.replaceChildren();
+  }
+
+  function show(all: LiveVehiclesInView) {
+    latest = all;
+    const { zoom } = map.browseViewport();
+    // Trains are drawn from a little further out than buses.
+    const vehicles = { ...all, vehicles: all.vehicles.filter((vehicle) =>
+      !(zoom < vehicleMinZoom[vehicleShape(vehicle.mode) ?? 'bus'])) };
     const drawn = features(vehicles);
     map.setVehicles(drawn);
     listVehicles(drawn);
-    say(vehicleSummary(vehicles, waiting));
+    say(all.vehicles.length && !vehicles.vehicles.length ? zoomIn : vehicleSummary(vehicles, waiting));
     const shown = new Set(vehicles.vehicles.map(({ feed }) => feed));
     const credits = vehicles.feeds.filter(({ id }) => shown.has(id))
       .map(({ name, website }) => website ? externalLink(name, website) : name);
@@ -93,7 +109,7 @@ export function setupLiveTransit(map: MapView, pick: (vehicle: PickedVehicle) =>
     waiting = true;
     waited = setTimeout(() => {
       waiting = false;
-      if (latest) say(vehicleSummary(latest, waiting));
+      if (latest) show(latest);
     }, firstReport);
     live = followVehicles({
       box: () => {
@@ -103,9 +119,7 @@ export function setupLiveTransit(map: MapView, pick: (vehicle: PickedVehicle) =>
       show,
       failed: () => {
         latest = undefined;
-        map.setVehicles(empty);
-        listVehicles(empty);
-        credit.replaceChildren();
+        clear();
         say('Live vehicles are unavailable right now.');
       },
     });
@@ -117,27 +131,32 @@ export function setupLiveTransit(map: MapView, pick: (vehicle: PickedVehicle) =>
     clearTimeout(waited);
   }
 
-  button.addEventListener('click', () => {
-    const active = button.getAttribute('aria-pressed') !== 'true';
-    button.setAttribute('aria-pressed', String(active));
-    panel.hidden = !active;
-    if (active) {
+  /** Follows the vehicles while the layer is on, the page is in front and the map is close enough to draw them. */
+  function follow() {
+    if (!pressed() || document.hidden) return stop();
+    if (map.browseViewport().zoom < vehicleMinZoom.train) {
+      stop();
+      clear();
+      say(zoomIn);
+    } else if (!live) {
       say('Loading vehicles…');
       start();
     } else {
-      stop();
-      map.setVehicles(empty);
-      listVehicles(empty);
-      credit.replaceChildren();
+      live.moved();
+      if (latest) show(latest);
     }
+  }
+
+  button.addEventListener('click', () => {
+    const active = !pressed();
+    button.setAttribute('aria-pressed', String(active));
+    panel.hidden = !active;
+    follow();
+    if (!active) clear();
   });
-  map.onMoveEnd(() => live?.moved());
+  map.onMoveEnd(() => { if (pressed()) follow(); });
   // A hidden tab holds no connection open.
-  document.addEventListener('visibilitychange', () => {
-    if (button.getAttribute('aria-pressed') !== 'true') return;
-    if (document.hidden) stop();
-    else if (!live) start();
-  });
+  document.addEventListener('visibilitychange', () => { if (pressed()) follow(); });
   // The button shows only where the server follows live feeds.
   void thisSiteMeta().then(({ modules }) => { button.hidden = !modules.includes('live'); }).catch(() => {});
 }

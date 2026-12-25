@@ -238,3 +238,10 @@ test('saved places keep their pins however crowded the district is', async () =>
   };
   assert.equal((await shown(15)).length, 65);
 });
+
+test('pins stand closer with each zoom in, with no jump round zoom 13', () => {
+  for (let zoom = 10.5; zoom < 19; zoom += 0.25) {
+    assert.ok(renderer.pinRadius(zoom + 0.25) <= renderer.pinRadius(zoom), `further apart at ${zoom + 0.25}`);
+  }
+  assert.ok(Math.abs(renderer.pinRadius(12.99) - renderer.pinRadius(13)) < 0.5);
+});

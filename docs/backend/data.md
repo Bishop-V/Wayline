@@ -34,11 +34,11 @@ Today's Node scripts in `scripts/prepare-*.mjs` keep working during the port. Ea
 
 ## Data releases
 
-`wayline data sync` writes this layout in its data folder today, with `search/` and `places.sqlite` and a manifest of every file's size and SHA-256; sources and signatures come later. A release is a folder with a manifest:
+`wayline data sync` writes this layout in its data folder today, with `search/`, `places.sqlite` and a `release.json` manifest holding the `format` version, `sources` with licences, and every file's size and SHA-256. `wayline data export --output <dir>` (with optional `--flat` for hosts without nested paths, such as release assets) verifies every file's size and hash, copies or links the data files first, and writes `release.json` atomically last. A release is a folder with a manifest:
 
 ```text
 releases/2027-01-08-planet-3f2a/
-  release.json          id, created, sources with versions and licences, every file with size and hash
+  release.json          format, id, created, sources with licences, every file with size, hash and optional asset name
   search/               tantivy index
   places.sqlite         place store, with admin areas and the reverse lookup index
   packs/catalog.json    every pack with its outline, files, sizes and hashes

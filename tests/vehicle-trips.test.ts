@@ -54,18 +54,18 @@ test('a picked vehicle shows its stops and route, and closing removes both', asy
   const rings: unknown[] = [];
   const picker = trips.setupVehicleTrips(() => ({
     setRoute: (journey?: unknown) => routes.push(journey),
-    setSelectedVehicle: (location?: unknown) => rings.push(location),
+    setSelectedVehicle: (vehicle?: { location: unknown; icon: string; bearing: number }) => rings.push(vehicle && [vehicle.location, vehicle.icon, vehicle.bearing]),
   } as unknown as MapView), {
     panel, show: () => {}, close: () => {},
     routeTime: (value) => Object.assign(document.createElement('time'), { textContent: value }),
   });
-  await picker.open({ id: 'v', location: [5.3, 60.39], route: '1', headsign: 'Harbour', trip: '20261214_18:00_city_9' });
+  await picker.open({ id: 'v', location: [5.3, 60.39], route: '1', headsign: 'Harbour', trip: '20261214_18:00_city_9', icon: 'wayline-vehicle-bus', bearing: 90 });
   assert.equal(panel.querySelector('h1')!.textContent, 'Line 1 to Harbour');
   assert.deepEqual([...panel.querySelectorAll('li span')].map((name) => name.textContent), ['North Gate', 'Market', 'Harbour']);
   assert.ok(routes.at(-1));
-  assert.deepEqual(rings.at(-1), [5.3, 60.39]);
+  assert.deepEqual(rings.at(-1), [[5.3, 60.39], 'wayline-vehicle-bus', 90]);
 
-  await picker.open({ id: 'w', location: [5.3, 60.39], route: '' });
+  await picker.open({ id: 'w', location: [5.3, 60.39], route: '', icon: '', bearing: 0 });
   assert.match(panel.textContent!, /trip isn’t known/);
   assert.equal(routes.at(-1), undefined);
 
