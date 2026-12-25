@@ -25,9 +25,22 @@ let
     map (name: "crates/${name}") (builtins.attrNames (builtins.readDir ../server/crates))
     ++ [ "xtask" ];
 
+  # The manifest and lock file with Wayline's own version taken out, so a release alone doesn't
+  # build the outside crates again. Only Wayline's entries are changed in the lock file.
+  unversioned = {
+    manifest = builtins.replaceStrings [ "\nversion = \"${manifest.version}\"\n" ] [
+      "\nversion = \"0.0.0\"\n"
+    ] (builtins.readFile ../server/Cargo.toml);
+    lock =
+      builtins.replaceStrings
+        (map (
+          member: "name = \"${baseNameOf member}\"\nversion = \"${manifest.version}\"\n"
+        ) members)
+        (map (member: "name = \"${baseNameOf member}\"\nversion = \"0.0.0\"\n") members)
+        (builtins.readFile ../server/Cargo.lock);
+  };
+
   common = {
-    inherit (manifest) version;
-    cargoDeps = rustPlatform.importCargoLock { lockFile = ../server/Cargo.lock; };
     # The server, and the data builder that writes its search index and place store.
     cargoBuildFlags = [
       "--package"
@@ -52,17 +65,17 @@ let
     common
     // {
       pname = "wayline-dependencies";
+      version = "0";
+      cargoDeps = rustPlatform.importCargoLock { lockFileContents = unversioned.lock; };
       src = lib.fileset.toSource {
         root = ../server;
-        fileset = lib.fileset.unions (
-          [
-            ../server/Cargo.toml
-            ../server/Cargo.lock
-          ]
-          ++ map (member: ../server + "/${member}/Cargo.toml") members
-        );
+        fileset = lib.fileset.unions (map (member: ../server + "/${member}/Cargo.toml") members);
       };
-      postPatch = lib.concatMapStrings (
+      postPatch = ''
+        cp ${builtins.toFile "Cargo.toml" unversioned.manifest} Cargo.toml
+        cp ${builtins.toFile "Cargo.lock" unversioned.lock} Cargo.lock
+      ''
+      + lib.concatMapStrings (
         member:
         lib.optionalString (builtins.pathExists (../server + "/${member}/src/lib.rs")) ''
           mkdir -p ${member}/src
@@ -91,19 +104,38 @@ rustPlatform.buildRustPackage (
   common
   // {
     pname = "wayline";
+    inherit (manifest) version;
+    cargoDeps = rustPlatform.importCargoLock { lockFile = ../server/Cargo.lock; };
 
+    # A host's build takes only what the program is made of, so a change to tests or notes
+    # doesn't build it again.
     src = lib.fileset.toSource {
       root = ../server;
-      fileset = lib.fileset.unions [
-        ../server/Cargo.toml
-        ../server/Cargo.lock
-        ../server/crates
-        ../server/xtask
-        ../server/config
-        ../server/openapi.json
-        # The release tooling's tests read the changelog.
-        ../server/CHANGELOG.md
-      ];
+      fileset =
+        if runTests then
+          lib.fileset.unions [
+            ../server/Cargo.toml
+            ../server/Cargo.lock
+            ../server/crates
+            ../server/xtask
+            ../server/config
+            ../server/openapi.json
+            # The release tooling's tests read the changelog.
+            ../server/CHANGELOG.md
+          ]
+        else
+          lib.fileset.difference
+            (lib.fileset.unions [
+              ../server/Cargo.toml
+              ../server/Cargo.lock
+              ../server/crates
+              ../server/xtask/Cargo.toml
+            ])
+            (
+              lib.fileset.unions (
+                map (member: lib.fileset.maybeMissing (../server + "/${member}/tests")) members
+              )
+            );
     };
 
     doCheck = runTests;
@@ -130,6 +162,11 @@ rustPlatform.buildRustPackage (
       {
         # The vendored sources are copied afresh for each build. Cargo would take their new times
         # for a change and build again every crate that has a build script, and all that use it.
+        # Cargo loads every member of the workspace, and xtask isn't part of the program.
+        postPatch = ''
+          mkdir -p xtask/src
+          echo 'fn main() {}' > xtask/src/main.rs
+        '';
         preBuild = ''
           find "$NIX_BUILD_TOP/$(stripHash "$cargoDeps")" -exec touch -h -d @1 {} +
           zstd -dc ${dependencies}/target.tar.zst | tar -xf -
