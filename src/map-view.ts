@@ -865,6 +865,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     jumpTo(targetCenter, targetZoom) {
       map.jumpTo({ center: targetCenter, zoom: targetZoom });
     },
+    showBounds([west, south, east, north]) {
+      map.fitBounds([[west, south], [east, north]], { padding: mapPadding(), maxZoom: 12, animate: false });
+    },
     mark(point: Point, fly = true, place) {
       setTitle();
       setArea();

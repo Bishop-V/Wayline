@@ -1968,7 +1968,7 @@
           "places"
         ],
         "summary": "Places in an area",
-        "description": "The places from this server's map data inside a box, nearest its middle first, with what a\nmap or a list needs to show and filter them: name, kind, position, opening hours, cuisine.\n`kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says\nwhether it had others, farther from the middle. Ids open with `GET /places/{id}`.",
+        "description": "The places from this server's map data inside a box, nearest its middle first, with what a\nmap or a list needs to show and filter them: name, kind, position, opening hours, cuisine.\nWhere the place data has none, they come from the map itself, which has no opening hours;\n`partial` says a box was too wide to read all of from the map.\n`kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says\nwhether it had others, farther from the middle. Ids open with `GET /places/{id}`.",
         "operationId": "places_in_area",
         "parameters": [
           {
@@ -2543,7 +2543,7 @@
           "search"
         ],
         "summary": "Search by name or kind of place",
-        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is\ncalled, but that names an area (\"fedex leeds\", \"ramen in Kyoto\"), is searched for inside\nthat area, and `area` says so. Neither the query nor\nthe position is written to the logs.",
+        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word\nwith `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is\ncalled, but that names an area (\"fedex leeds\", \"ramen in Kyoto\"), is searched for inside\nthat area, and `area` says so. Neither the query nor\nthe position is written to the logs.",
         "operationId": "search",
         "parameters": [
           {
@@ -5504,6 +5504,10 @@
           "more": {
             "type": "boolean",
             "description": "Whether the area holds more places than the list, farther from its middle."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "Whether the area was too wide to read all of from the map, so that its outer parts may\nhold places the list doesn't. Missing when the whole area was read."
           },
           "places": {
             "type": "array",

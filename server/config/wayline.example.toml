@@ -25,9 +25,8 @@ requests_per_minute = 600
 
 [server.cors]
 # Public reads answer any web origin, with no cookies or credentials, so web apps on other
-# sites can use this server. This list is for endpoints that need a sign-in, which arrive
-# with accounts: origins like "https://maps.example.org". Empty means only the site serving
-# the API.
+# sites can use this server. This list is accepted but has no effect: from a browser,
+# endpoints that need a sign-in work only on the site serving the API.
 allowed_origins = []
 
 [server.identity]
@@ -223,6 +222,7 @@ fallback = []
 # [modules.search]
 # enabled = true
 # index = ""                     # e.g. "/var/lib/wayline/data/current/search"; empty: no index
+# basemap = ""                   # places from the map too; empty: the release's, "off": none
 # photon_url = "https://photon.komoot.io/api/"
 # photon_spacing_ms = 1000       # unset: 1000 for the public server, 0 for any other
 # photon_max_waiting = 4         # searches that may wait for their turn; more get 429
@@ -249,6 +249,7 @@ fallback = []
 # [modules.places]
 # enabled = true
 # store = "/var/lib/wayline/data/current/places.sqlite"
+# basemap = ""                   # places from the map too; empty: the release's, "off": none
 # wikidata_url = "https://www.wikidata.org/w/api.php"
 # commons_url = "https://commons.wikimedia.org/w/api.php"
 # mangrove_url = "https://api.mangrove.reviews/reviews"

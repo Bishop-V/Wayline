@@ -195,8 +195,9 @@ test('typing suggestions come from the Wayline suggestion endpoint and keep serv
     const url = new URL(String(input));
     asked.push(url.pathname);
     assert.equal(url.searchParams.get('q'), 'Rivert');
-    assert.equal(url.searchParams.get('lat'), lat.toFixed(1));
-    assert.equal(url.searchParams.get('lon'), lon.toFixed(1));
+    // Near enough for this site's server to list what is closest to the view.
+    assert.equal(url.searchParams.get('lat'), lat.toFixed(2));
+    assert.equal(url.searchParams.get('lon'), lon.toFixed(2));
     assert.equal(url.searchParams.get('limit'), '5');
     return Response.json({ results: [serverResult({
       id: 'osm:node:5', name: 'Riverton', kind: 'city', type: 'place', lat, lon, areas: ['North Province'],

@@ -76,6 +76,10 @@ The score is tantivy's text score multiplied by `1 + importance`, and, when the 
 
 Words are split on letters and digits only, so a name written without spaces, as Chinese and Japanese names are, is one word: it's found by the whole name or its start, not by a word inside it. Splitting those scripts into words is a later step, in `wayline-core`, so the apps' offline search splits them the same way.
 
+## The basemap
+
+Given a position, a search by name or kind also finds the places of [the basemap](../wayline-basemap/README.md) within about 15 km that the index lacks, so a name or kind the map shows is found outside the index's area. The index's results within about 50 km come first, then the map's, nearest first, then the index's farther ones. When the index has nothing, the geocoder is still asked: results called exactly what was typed come first, then the map's, then its others, and if it can't be reached the map's still answer. When the index does have places but none is called exactly what was typed, the geocoder is asked too, unless the text has a number (likely an address) or it has other searches waiting, for at most 3 seconds. Only its towns, regions and countries called exactly that, and its stations named that with or without “station”, are added, first, three at most. A name matches when it holds every word (in suggestions the last may be cut short), without the index's allowance for typos. The setting `basemap` names an archive or is `off`; empty takes the one beside `index`. The map doesn't widen the coverage the server states for `search`: it holds no addresses or streets, and the web app takes outside-geocoder results only where `search` isn't stated to cover.
+
 ## Where things are
 
 - `lib.rs`: the module, its settings, its OpenAPI description and the `/api/geocode` handler
@@ -83,6 +87,7 @@ Words are split on letters and digits only, so a name written without spaces, as
 - `area.rs`: telling what is looked for from where
 - `categories.rs`: the category chips and the everyday words for kinds of place. The web app keeps the same lists in `src/places.ts` and `src/place-search.ts` until its search moves to the server; change both together until then
 - `index.rs`: the fields, the word splitter, `IndexWriter`, `SearchIndex`, the ranking and `nearest`
+- `map.rs`: what the basemap adds, and how the three sources are ordered
 - `photon.rs`: the geocoder's query, cache and turn-taking, and reading its answers as results
 
 ## Depends on

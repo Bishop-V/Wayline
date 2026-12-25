@@ -11,6 +11,7 @@ mod api;
 mod area;
 mod categories;
 mod index;
+mod map;
 mod photon;
 mod read_only;
 
@@ -42,6 +43,9 @@ pub struct Config {
     /// folder). Empty means no index: searches go to the fallback alone and `/reverse` says
     /// it has no data.
     pub index: String,
+    /// A basemap archive to find places in as well, where the index has none. Empty takes the
+    /// one the data build put beside the index; `off` reads none.
+    pub basemap: String,
     /// A Photon-compatible geocoder's `/api/` address, for places outside Wayline's own index.
     /// Photon's public server by default; empty turns the fallback off.
     pub photon_url: String,
@@ -62,6 +66,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             index: String::new(),
+            basemap: String::new(),
             photon_url: PUBLIC_PHOTON.to_owned(),
             photon_spacing_ms: None,
             photon_max_waiting: 4,
@@ -110,6 +115,7 @@ pub struct Search {
     index: tokio::sync::RwLock<Option<Arc<SearchIndex>>>,
     index_enabled: bool,
     photon: Option<photon::Photon>,
+    basemaps: wayline_basemap::Basemaps,
 }
 
 impl std::fmt::Debug for Search {
@@ -136,6 +142,11 @@ impl Module for Search {
                 .context("opening the search index")??;
             Some(Arc::new(index))
         };
+        let beside = (!config.index.is_empty()).then(|| PathBuf::from(&config.index));
+        let basemaps = wayline_basemap::Basemaps::new(
+            &config.basemap,
+            beside.as_deref().and_then(std::path::Path::parent),
+        )?;
         let photon = if config.photon_url.is_empty() {
             None
         } else {
@@ -163,6 +174,7 @@ impl Module for Search {
             index: tokio::sync::RwLock::new(index),
             index_enabled,
             photon,
+            basemaps,
         })
     }
 
@@ -182,6 +194,7 @@ impl Module for Search {
     }
 
     async fn on_release(&self, release: &Release) -> anyhow::Result<()> {
+        self.basemaps.on_release(&release.path);
         if !self.index_enabled {
             return Ok(());
         }

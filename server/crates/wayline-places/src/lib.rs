@@ -5,6 +5,7 @@
 
 mod config;
 mod hours;
+mod map;
 mod photos;
 mod refresh;
 mod reviews;
@@ -34,6 +35,7 @@ pub struct Places {
     photos: photos::Photos,
     reviews: reviews::Reviews,
     refreshes: refresh::Refreshes,
+    basemaps: wayline_basemap::Basemaps,
 }
 
 impl std::fmt::Debug for Places {
@@ -49,7 +51,9 @@ impl Module for Places {
     type Config = Config;
 
     async fn build(config: Self::Config, shared: &Shared) -> anyhow::Result<Self> {
-        let store = PlaceStore::open(&PathBuf::from(&config.store)).await?;
+        let store_path = PathBuf::from(&config.store);
+        let store = PlaceStore::open(&store_path).await?;
+        let basemaps = wayline_basemap::Basemaps::new(&config.basemap, store_path.parent())?;
         let photos = photos::Photos::new(
             shared.upstream("wikidata", &config.http)?,
             shared.upstream("commons", &config.http)?,
@@ -73,6 +77,7 @@ impl Module for Places {
             photos,
             reviews,
             refreshes,
+            basemaps,
         })
     }
 
@@ -90,9 +95,14 @@ impl Module for Places {
         }
     }
 
+    fn reach(&self) -> Option<[f64; 4]> {
+        self.basemaps.get().map(|basemap| basemap.bounds())
+    }
+
     async fn on_release(&self, release: &Release) -> anyhow::Result<()> {
         let store = PlaceStore::open(&release.path.join("places.sqlite")).await?;
         *self.store.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(store);
+        self.basemaps.on_release(&release.path);
         Ok(())
     }
 }
@@ -107,9 +117,31 @@ impl Places {
         Arc::clone(&self.store.read().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// A place as the store has it, with what was read again from OpenStreetMap since.
+    /// A place as the store has it, with what was read again from OpenStreetMap since. One the
+    /// store lacks but that was listed from the map is read from OpenStreetMap, and is its
+    /// name, kind and position alone when that can't be done.
     pub(crate) async fn place(&self, id: &str) -> anyhow::Result<Option<StoredPlace>> {
-        let place = self.store().place(id).await?;
-        Ok(place.and_then(|place| self.refreshes.current(place)))
+        let place = match self.store().place(id).await? {
+            Some(place) => place,
+            None => {
+                let Some(poi) = self.basemaps.listed(id) else {
+                    return Ok(None);
+                };
+                if !self.refreshes.has(id)
+                    && self.refreshes.may_read_listed()
+                    && let Err(error) = self.refreshes.refresh(id).await
+                {
+                    tracing::warn!(%error, "couldn't read a listed place from OpenStreetMap");
+                }
+                // The map listed it, so it opens as the map has it unless it was deleted, even
+                // as a kind the place data wouldn't hold, such as a peak.
+                if self.refreshes.deleted(id) {
+                    return Ok(None);
+                }
+                let place = map::stored(poi);
+                return Ok(Some(self.refreshes.current(place.clone()).unwrap_or(place)));
+            }
+        };
+        Ok(self.refreshes.current(place))
     }
 }

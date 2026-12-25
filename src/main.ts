@@ -61,13 +61,13 @@ import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search'
 import { searchedArea, unanswered, worldSearch } from './world-search';
 import {
   categories, findPlaceByReference, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState, sharedPlaceByReference,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
-import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
+import { asset, coverageAt, coverageNames, coveredBounds, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
@@ -84,7 +84,7 @@ import {
 } from './mangrove';
 import type { ReviewDraft } from './mangrove';
 import { accountReviewKeys, forgetReviewKeys, ownReviewers, signingKey } from './review-key';
-import { reviewerPictureAddress, serverReviewerPictures, thisSite } from './server-api';
+import { reviewerPictureAddress, serverReviewerPictures, thisSite, thisSiteMeta } from './server-api';
 import type { AccountReviewKey, WaylineAccount } from './account-api';
 import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
@@ -1789,7 +1789,9 @@ async function openSharedPlace(fly = true) {
   const finish = beginSearchLoading();
   finishPlaceLoading = finish;
   try {
-    const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference) : undefined;
+    // An area comes before OpenStreetMap's bare tags, which have no outline.
+    const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference)
+      ?? await sharedPlaceByReference(reference, fallback?.point) : undefined;
     const place = match && onMap(match.point) ? match : fallback;
     if (request !== shareRequest || previousView !== view || !place || !onMap(place.point)) return;
     if (view !== 'explore') switchView('explore');
@@ -2832,8 +2834,9 @@ function openAbout() {
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
   if (onlineBasemap) {
-    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map. `
-      + `The full place index, address search and local transit cover ${region.area}.`;
+    // A server says for itself what it covers, so its site names no built-in towns.
+    const indexed = coverageNames('search') ? ` The full place index, address search and local transit cover ${region.area}.` : '';
+    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map.${indexed}`;
     provenance.hidden = false;
     return;
   }
@@ -3398,11 +3401,31 @@ async function startMap() {
     finish();
     openFromAddress();
     mapView?.onMoveEnd(scheduleAddressSync);
+    if (!start) openOnServerArea();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
     if (activeBrowse) void searchPanel.run(false, true);
     if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
+  });
+}
+
+/**
+ * A server's world map has nowhere of its own to open. With no view kept and nothing asked for, it opens on what
+ * the server says it covers, unless the person has moved the map or opened something first.
+ */
+function openOnServerArea() {
+  if (!onlineBasemap?.wrap) return;
+  // The address soon follows the map, so a view asked for since is told by the camera, not the address.
+  const camera = () => JSON.stringify([mapView?.center(), mapView?.browseViewport().zoom]);
+  const untouched = camera();
+  const linked = parseAddress(location.hash).camera;
+  void serverCoverage?.then(() => {
+    const area = coveredBounds();
+    const opened = parseAddress(location.hash);
+    if (!area || linked || !initialLocationPending || camera() !== untouched || opened.panel.kind !== 'none'
+      || parseRouteLink(location.hash) || editorInAddress() || accountInAddress() || view !== 'explore' || draftingSearch || submittedSearch || activeBrowse || selected) return;
+    mapView?.showBounds?.(area);
   });
 }
 
@@ -3446,5 +3469,8 @@ setupOfflineMenu(byId<HTMLDialogElement>('offline-maps'), byId<HTMLButtonElement
 syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
+// A server's own site keeps to what that server says it covers.
+const serverCoverage = serverData
+  ? thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {}) : undefined;
 void startMap();
 void watchSharedLocation();

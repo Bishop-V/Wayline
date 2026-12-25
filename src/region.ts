@@ -1,4 +1,5 @@
 import region from '../config/region.json';
+import { timeZoneAt } from './region-time';
 import type { Point } from './places';
 
 /** West, south, east, north in degrees. */
@@ -28,8 +29,7 @@ export const photoAsset = (file: string) => new URL('place-photos/' + file, base
 /** Where the basemap draws. The camera, pins, shared links and dropped pins use this extent. */
 export const mapBounds = region.mapBounds as unknown as Bounds;
 export const mapMinZoom = region.minZoom;
-/** Where search, routing and transit services are available, independently of the map extent. */
-export const coverage = region.coverage as unknown as readonly CoverageArea[];
+const builtInCoverage = region.coverage as unknown as readonly CoverageArea[];
 
 const within = ([west, south, east, north]: Bounds, [lon, lat]: Point) =>
   lon >= west && lon <= east && lat >= south && lat <= north;
@@ -40,19 +40,106 @@ export function onMap(point: Point) {
   return within(mapBounds, point);
 }
 
-/** The coverage area that provides a service at the point, if any. */
-export function coverageAt(point: Point, service: Service) {
-  return coverage.find((area) => area.services.includes(service) && within(area.bounds, point));
+/** A GeoJSON MultiPolygon's coordinates: polygons, each an outer ring and any holes in it. */
+type Polygons = readonly (readonly (readonly (readonly number[])[])[])[];
+type Stated = { polygons: Polygons } | undefined;
+/** What a Wayline server says it covers, as `/meta` states it. */
+export type ServerCoverage = {
+  coverage?: { coordinates: Polygons } | null;
+  module_coverage?: Record<string, { coordinates: Polygons }>;
+};
+
+const services: readonly Service[] = ['search', 'routing', 'transit'];
+/**
+ * A site built for a Wayline server takes its coverage from that server, never from the region file built into it.
+ * Nothing stated is no limit, which is also all that's known before the server has answered.
+ */
+let fromServer: Partial<Record<Service, Stated>> | undefined = serverData ? {} : undefined;
+const serverAreas = new Map<Service, CoverageArea>();
+
+/** Takes the coverage from what the server says of itself. */
+export function useServerCoverage(server: ServerCoverage) {
+  fromServer = Object.fromEntries(services.map((service) => {
+    const stated = server.module_coverage?.[service] ?? server.coverage;
+    return [service, stated ? { polygons: stated.coordinates } : undefined];
+  }));
 }
 
-/** True inside any of the configured region's coverage areas, where region-wide facts such as its province apply. */
-export const inRegion = (point: Point) => coverage.some((area) => within(area.bounds, point));
+/**
+ * The box around what a Wayline server states it covers, for where the map opens before anything else is known.
+ * Undefined when the server states nothing, or what it states spans most of the way around the world.
+ */
+export function coveredBounds(): Bounds | undefined {
+  const points = fromServer?.search?.polygons.flatMap(([outer]) => outer);
+  if (!points?.length) return;
+  let [west, south, east, north] = [180, 90, -180, -90];
+  for (const [lon, lat] of points) {
+    [west, south, east, north] = [Math.min(west, lon), Math.min(south, lat), Math.max(east, lon), Math.max(north, lat)];
+  }
+  return east - west <= 180 ? [west, south, east, north] : undefined;
+}
 
-/** The names of the areas that provide a service, for messages such as "within Calgary and Edmonton". */
+/** Whether a point is inside a ring, by how many of its edges a line east of the point crosses. */
+function inRing([lon, lat]: Point, ring: readonly (readonly number[])[]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[j];
+    if ((y1 > lat) !== (y2 > lat) && lon < x1 + ((lat - y1) / (y2 - y1)) * (x2 - x1)) inside = !inside;
+  }
+  return inside;
+}
+
+/** Inside a polygon's outer ring and none of its holes. */
+const inPolygons = (point: Point, polygons: Polygons) => polygons.some(([outer, ...holes]) =>
+  inRing(point, outer) && !holes.some((hole) => inRing(point, hole)));
+
+/**
+ * The coverage area that provides a service at the point, if any. A server that states no coverage provides it
+ * everywhere, and the server itself refuses what it can't do.
+ */
+export function coverageAt(point: Point, service: Service): CoverageArea | undefined {
+  if (!fromServer) return builtInCoverage.find((area) => area.services.includes(service) && within(area.bounds, point));
+  const stated = fromServer[service];
+  if (stated && !inPolygons(point, stated.polygons)) return;
+  // One area for each service, so that two stops inside it are seen to be in the same one.
+  let area = serverAreas.get(service);
+  if (!area) {
+    area = { id: 'server', name: 'this server’s area', bounds: [-180, -90, 180, 90], services: [service] };
+    serverAreas.set(service, area);
+  }
+  return area;
+}
+
+/**
+ * Whether this server's own index is known to cover the point, so that its answers there stand for the worldwide
+ * geocoder's too. Unlike `coverageAt`, it takes a stated area: a server that states none may hold very little.
+ */
+export function indexedAt(point: Point) {
+  if (!fromServer) return Boolean(coverageAt(point, 'search'));
+  const stated = fromServer.search;
+  return Boolean(stated && inPolygons(point, stated.polygons));
+}
+
+/**
+ * True inside the built-in region's coverage, where its region-wide facts such as its province apply. A server's
+ * places say their own area, so a site built for one has no such facts.
+ */
+export const inRegion = (point: Point) => !fromServer && builtInCoverage.some((area) => within(area.bounds, point));
+
+/** The names of the built-in areas that provide a service, or undefined when the server says what is covered. */
 export function coverageNames(service: Service) {
-  const names = coverage.filter((area) => area.services.includes(service)).map((area) => area.name);
+  if (fromServer) return;
+  const names = builtInCoverage.filter((area) => area.services.includes(service)).map((area) => area.name);
   return new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 }
+
+/**
+ * What to call the clock that a stop's departure times are on, when the stop is in the built-in region and shares
+ * its time zone. A server's site has no built-in region to name.
+ */
+export const regionClockLabel = (point: Point) =>
+  inRegion(point) && timeZoneAt(point) === region.timeZone ? region.name + ' time' : undefined;
 
 let statusTimer: number | undefined;
 

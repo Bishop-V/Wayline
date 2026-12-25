@@ -1,12 +1,13 @@
 //! The v1 endpoints: `GET /search`, `GET /search/suggest` and `GET /reverse`.
 //!
-//! Searches read this server's own index first. `/search` asks the worldwide geocoder only
-//! when the index finds nothing, so places outside this server's data are still found.
+//! Searches read this server's own index first. `/search` asks the worldwide geocoder when the
+//! index finds nothing, so places outside this server's data are still found, and for a town or
+//! station called what was typed when nothing in the index is.
 //! `/search/suggest` runs on every key press, so it reads the index alone: sending each key
 //! press to a shared geocoder that allows one request a second would turn most of them away.
 //! `/reverse` reads the index alone too, so a visitor's exact position never leaves the server.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::{
     Json,
@@ -23,7 +24,7 @@ use wayline_model::{
 };
 
 use crate::{
-    ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, area, categories, normalise, photon,
+    ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, area, categories, map, normalise, photon,
 };
 
 /// The longest query accepted, in characters, as for the old geocoder path.
@@ -180,7 +181,8 @@ fn cached(max_age: u32, body: impl IntoResponse) -> Response {
 /// stations near me") or `category` is given, the results are places of that kind, nearest
 /// and most important first, and `q` with a `category` narrows them by name. Results come
 /// from this server's own data; when a search by name finds nothing there, the server asks a
-/// worldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is
+/// worldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word
+/// with `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is
 /// called, but that names an area ("fedex leeds", "ramen in Kyoto"), is searched for inside
 /// that area, and `area` says so. Neither the query nor
 /// the position is written to the logs.
@@ -228,6 +230,21 @@ pub(crate) async fn search(
         }
     };
     let by_kind = !kinds.is_empty();
+    let mapped = match near {
+        Some(near) => {
+            map::search(
+                &search,
+                &text,
+                &kinds,
+                near,
+                limit,
+                map::SEARCH_TILES,
+                false,
+            )
+            .await
+        }
+        None => Vec::new(),
+    };
     let mut results = Vec::new();
     let index = search.index().await;
     if let Some(index) = &index {
@@ -246,30 +263,82 @@ pub(crate) async fn search(
     }
     let mut attribution = vec![openstreetmap()];
     let mut max_age = INDEX_MAX_AGE;
+    let in_index = !results.is_empty();
+    if let Some(near) = near {
+        results = map::beside(results, mapped.clone(), near, limit);
+    }
     let mut area = None;
-    // The worldwide geocoder only finds names, so a search by kind stays with the index.
-    if results.is_empty()
+    // A place from here may only share a word with what was typed, such as a shop with a
+    // country's name in its own, so then the geocoder is asked for what is called that.
+    let wanted = normalise(&text);
+    if in_index
         && !by_kind
+        // A number makes it likely an address, which stays here.
+        && !text.chars().any(|c| c.is_numeric())
+        && !results
+            .iter()
+            .any(|result| normalise(&result.name) == wanted)
         && let Some(photon) = &search.photon
     {
         let beyond = Beyond {
+            search: &search,
             photon,
             index: index.as_ref(),
             near,
             limit,
         };
-        let found = match beyond.search(&text).await? {
-            Ok(found) => found,
-            Err(response) => return Ok(response),
+        match namesakes(&beyond, &text).await? {
+            Some(mut found) => {
+                found.retain(|other| results.iter().all(|result| result.id != other.id));
+                // What is here keeps at least one place in the answer.
+                found.truncate(MOST_NAMESAKES.min(limit.saturating_sub(1)));
+                if !found.is_empty() {
+                    found.append(&mut results);
+                    found.truncate(limit);
+                    results = found;
+                    attribution.push(photon_provider());
+                }
+            }
+            None => max_age = NOTHING_FOUND_MAX_AGE,
+        }
+    }
+    // The worldwide geocoder only finds names, so a search by kind stays with the index.
+    if !in_index
+        && !by_kind
+        && let Some(photon) = &search.photon
+    {
+        let beyond = Beyond {
+            search: &search,
+            photon,
+            index: index.as_ref(),
+            near,
+            limit,
         };
-        results = found.results;
-        area = found.area;
-        attribution.push(photon_provider());
-        max_age = if results.is_empty() {
-            NOTHING_FOUND_MAX_AGE
+        // Something on the map called all of it is what was meant: the text isn't split then.
+        let found = if mapped.is_empty() {
+            beyond.search(&text).await?
         } else {
-            WORLDWIDE_MAX_AGE
+            beyond.whole(&text).await?
         };
+        match found {
+            Ok(found) => {
+                results = if found.area.is_some() {
+                    found.results
+                } else {
+                    map::with_worldwide(results, found.results, &text, limit)
+                };
+                area = found.area;
+                attribution.push(photon_provider());
+                max_age = if results.is_empty() {
+                    NOTHING_FOUND_MAX_AGE
+                } else {
+                    WORLDWIDE_MAX_AGE
+                };
+            }
+            // What the map has still answers.
+            Err(_) if !results.is_empty() => max_age = NOTHING_FOUND_MAX_AGE,
+            Err(response) => return Ok(response),
+        }
     }
     let answer = SearchResults {
         source: search.source.clone(),
@@ -278,6 +347,30 @@ pub(crate) async fn search(
         area,
     };
     Ok(cached(max_age, Json(answer)))
+}
+
+/// How long a search that already has places from here waits for the geocoder.
+const NAMESAKE_WAIT: Duration = Duration::from_secs(3);
+
+/// The most places added to a search that already has some from here.
+const MOST_NAMESAKES: usize = 3;
+
+/// The geocoder's places that are what was typed, when nothing here is
+/// ([`photon::namesakes`]). `None` when it couldn't be asked: it has other searches waiting, is
+/// down or is slow, and what is here still answers.
+async fn namesakes(
+    beyond: &Beyond<'_>,
+    text: &str,
+) -> Result<Option<Vec<SearchResult>>, ApiProblem> {
+    if !beyond.photon.spare_turn() {
+        return Ok(None);
+    }
+    let Ok(body) = tokio::time::timeout(NAMESAKE_WAIT, beyond.ask(text, beyond.near)).await else {
+        return Ok(None);
+    };
+    Ok(body?
+        .ok()
+        .map(|body| photon::namesakes(&body, text, normalise)))
 }
 
 /// What a search found once this server's index had nothing for its words.
@@ -289,6 +382,7 @@ struct Found {
 /// The search beyond the index: the worldwide geocoder, and the reading of a query as what and
 /// where. It asks the geocoder at most twice, one more than a search by name alone.
 struct Beyond<'a> {
+    search: &'a Search,
     photon: &'a photon::Photon,
     index: Option<&'a Arc<SearchIndex>>,
     near: Option<[f64; 2]>,
@@ -344,6 +438,14 @@ impl Beyond<'_> {
         Ok(Ok(whole))
     }
 
+    /// The whole text as typed, asked of the geocoder.
+    async fn whole(&self, text: &str) -> Result<Result<Found, Response>, ApiProblem> {
+        Ok(self.ask(text, self.near).await?.map(|body| Found {
+            results: photon::results(&body),
+            area: None,
+        }))
+    }
+
     /// The area in this server's own data with the split's place as its name.
     async fn indexed_area(&self, split: &area::Split) -> Result<Option<SearchArea>, ApiProblem> {
         let Some(index) = self.index else {
@@ -365,10 +467,28 @@ impl Beyond<'_> {
     }
 
     /// What is called `what` inside the area. A kind of place comes from the index, as a search
-    /// by kind does; a name is asked of the geocoder.
+    /// by kind does; a name is asked of the geocoder. Either way the map's places there join
+    /// them.
     async fn inside(&self, area: SearchArea) -> Result<Result<Found, Response>, ApiProblem> {
         let centre = [area.lon, area.lat];
-        let results = if let Some(kinds) = categories::kinds_meant(&area.what) {
+        let kinds = categories::kinds_meant(&area.what);
+        let words = if kinds.is_some() {
+            ""
+        } else {
+            area.what.as_str()
+        };
+        let mapped = map::within(
+            self.search,
+            words,
+            kinds.as_deref().unwrap_or_default(),
+            area.bbox,
+            centre,
+            self.limit,
+            map::SEARCH_TILES,
+            false,
+        )
+        .await;
+        let results = if let Some(kinds) = kinds {
             let mut results = Vec::new();
             if let Some(index) = self.index {
                 let query = Query {
@@ -386,19 +506,22 @@ impl Beyond<'_> {
                     .take(self.limit)
                     .collect();
             }
-            results
+            map::beside(results, mapped, centre, self.limit)
         } else {
             let mut query = self.query(&area.what, Some(centre))?;
             let [west, south, east, north] = area.bbox;
             query.push(("bbox", format!("{west:.4},{south:.4},{east:.4},{north:.4}")));
-            let body = match self.send(&query).await {
-                Ok(body) => body,
+            match self.send(&query).await {
+                Ok(body) => {
+                    let found = photon::results(&body)
+                        .into_iter()
+                        .filter(|result| area::answers(result, &area.what))
+                        .collect();
+                    map::with_worldwide(mapped, found, &area.what, self.limit)
+                }
+                Err(_) if !mapped.is_empty() => mapped,
                 Err(response) => return Ok(Err(response)),
-            };
-            photon::results(&body)
-                .into_iter()
-                .filter(|result| area::answers(result, &area.what))
-                .collect()
+            }
         };
         Ok(Ok(Found {
             results,
@@ -490,7 +613,7 @@ pub(crate) async fn suggest(
             .last()
             .is_some_and(|word| word.chars().count() >= 2);
         let index_query = Query {
-            text,
+            text: text.clone(),
             near,
             limit,
             prefix,
@@ -501,6 +624,10 @@ pub(crate) async fn suggest(
             .into_iter()
             .map(from_index)
             .collect();
+    }
+    if let Some(near) = near {
+        let found = map::search(&search, &text, &[], near, limit, map::SUGGEST_TILES, true).await;
+        results = map::beside(results, found, near, limit);
     }
     let answer = SearchResults {
         source: search.source.clone(),

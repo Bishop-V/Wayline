@@ -6,7 +6,7 @@ import { extractCuisineOptions } from './cuisine-filter';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import {
   browseCandidates as defaultBrowseCandidates, categories, kindLabel, nearestBeyond, nearestFirst, normalize,
-  parseCoordinates, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse } from './places';
+  parseCoordinates, partialBrowse, placeDetails as defaultPlaceDetails, rankBrowsePlaces, unansweredBrowse, unknownHoursBrowse } from './places';
 import type { BrowseQuery, NearbySearchArea, Place, Point, PriceLevel } from './places';
 import { placeRating as defaultPlaceRating, setMetadataParts, wheelchairBadge } from './place-presentation';
 import { renderRows, suggestionSubtitle } from './place-results';
@@ -556,11 +556,20 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
         // there being no such place there.
         const notHeld = !shown.length && !await serverHolds(center);
         if (controller.signal.aborted) return;
+        // What isn't known isn't the same as there being none: hours and ratings the data lacks, or an area too wide
+        // to read all of.
+        const noHours = unknownHoursBrowse.has(candidates);
+        const noRatings = Boolean(browse.minRating) && candidates.length > 0 && !candidates.some((place) => rating?.(place) !== undefined);
+        const partial = partialBrowse.has(candidates);
         const statusText = [browse.nearMe && (location ? 'Near your location' : 'Location unavailable, showing this area'),
           !shown.length && candidates === unansweredBrowse ? 'Places couldn’t be loaded. Check your connection and try again.'
             : notHeld ? 'This server has no places for this area.'
+            : !shown.length && noHours ? 'Opening hours aren’t known for places here.'
+            : !shown.length && noRatings ? 'Ratings aren’t known for places here.'
             : !result.length && (nearest.length ? 'None in this area. Showing the nearest ones outside it.'
-            : bounds ? 'No matching places found.' : 'No matching places nearby.')].filter(Boolean).join(' · ');
+            : partial ? 'This area is too large to search all of. Zoom in to see more.'
+            : bounds ? 'No matching places found.' : 'No matching places nearby.'),
+          shown.length > 0 && noHours && 'Places with no known hours aren’t listed.'].filter(Boolean).join(' · ');
         const hasActiveFilters = Boolean(browse.openNow || browse.minRating || browse.priceLevel || browse.kind || browse.cuisine);
         if (!shown.length && hasActiveFilters) {
           const clear = element('button', 'text-button explore-clear-filters', 'Clear filters');
