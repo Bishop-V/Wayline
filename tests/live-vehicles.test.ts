@@ -51,6 +51,7 @@ let snapshot: () => Response;
 let shown: { features: { id: string; properties: { route: string } }[] }[];
 let bounds: Box;
 let moved: () => void;
+let zoom: number;
 const settle = async () => { for (let turn = 0; turn < 8; turn++) await new Promise((done) => setImmediate(done)); };
 
 before(async () => {
@@ -72,6 +73,7 @@ beforeEach(async () => {
   snapshot = () => Response.json({ source: {}, providers: [], ...inView([tram]) });
   shown = [];
   bounds = [5.3, 60.38, 5.4, 60.4];
+  zoom = 15;
   Object.assign(globalThis, {
     WebSocket: FakeSocket,
     fetch: async (input: URL) => {
@@ -83,7 +85,7 @@ beforeEach(async () => {
   live.setupLiveTransit({
     setVehicles: (data: unknown) => shown.push(data as typeof shown[number]),
     onMoveEnd: (callback: () => void) => { moved = callback; },
-    browseViewport: () => ({ mapBounds: [[bounds[0], bounds[1]], [bounds[2], bounds[3]]] }),
+    browseViewport: () => ({ zoom, mapBounds: [[bounds[0], bounds[1]], [bounds[2], bounds[3]]] }),
   } as unknown as MapView);
   await settle();
 });
@@ -181,4 +183,34 @@ test('the view asked for is a little wider than the map and may cross the 180th 
   assert.deepEqual(roomyBox([0, 50, 1, 51]), [-0.2, 49.8, 1.2, 51.2]);
   assert.deepEqual(roomyBox([178, -19, 182, -17]), [177.2, -19.4, -177.2, -16.6]);
   assert.deepEqual(roomyBox([-200, -80, 200, 89]), [-180, -90, 180, 90]);
+});
+
+test('nothing is asked for zoomed out, and a vehicle with a direction is drawn as what it is', async () => {
+  zoom = 12;
+  button().click();
+  await settle();
+  assert.equal(legend(), 'Zoom in to see live vehicles.');
+  assert.equal(FakeSocket.all.length, 0);
+
+  zoom = 14;
+  moved();
+  const [socket] = FakeSocket.all;
+  socket.open();
+  socket.answer({ type: 'vehicles', id: 'map', ...inView([
+    { ...tram, bearing: 90 }, { ...tram, id: 'b', bearing: 0, kind: 'tram' }, { ...tram, id: 'c' },
+    { ...tram, id: 'd', bearing: 10, kind: 'ferry' },
+  ]) });
+  const drawn = () => shown.at(-1)!.features.map(({ properties }) => (properties as unknown as { icon: string }).icon);
+  assert.deepEqual(drawn(), ['wayline-vehicle-bus', 'wayline-vehicle-train', '', '']);
+
+  // Between the two limits only trains show.
+  zoom = 12.7;
+  moved();
+  assert.deepEqual(drawn(), ['wayline-vehicle-train']);
+
+  zoom = 11;
+  moved();
+  assert.equal(legend(), 'Zoom in to see live vehicles.');
+  assert.equal(socket.readyState, 3);
+  assert.deepEqual(shown.at(-1)!.features, []);
 });
