@@ -14,6 +14,7 @@ import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
+import { setupVehicleTrips } from './vehicle-trips';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
@@ -118,9 +119,9 @@ function storeLocal(key: string, value: unknown) {
   try { localStorage.setItem('wayline:' + key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
-type View = 'explore' | 'route' | 'saved' | 'recents';
+type View = 'explore' | 'route' | 'saved' | 'recents' | 'trip';
 type RecentSearch = { query: string } | { place: Place };
-const views: View[] = ['explore', 'route', 'saved', 'recents'];
+const views: View[] = ['explore', 'route', 'saved', 'recents', 'trip'];
 const searchInput = byId<HTMLInputElement>('search-input');
 const searchLoading = byId('search-loading');
 const cancelNearbySearch = byId<HTMLButtonElement>('cancel-nearby-search');
@@ -460,7 +461,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : routeAlongPins;
+  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : view === 'trip' ? [] : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -469,6 +470,7 @@ function switchView(next: View, openPanel = true) {
   droppedPin.dismiss();
   const changed = next !== view;
   if (changed) {
+    if (view === 'trip') vehicleTrips.stop();
     cancelInitialLocationCentering();
     cancelPlaceSelection();
     clearAreaTrail();
@@ -2389,6 +2391,13 @@ function drawJourneyOnMap() {
   mapView?.setRoute(activeJourney, directions.alternatives, (journey) => directions.choose(journey));
 }
 
+const vehicleTrips = setupVehicleTrips(() => mapView, {
+  panel: byId('view-trip'),
+  show: () => { clearAreaTrail(); switchView('trip'); },
+  routeTime,
+  close: () => switchView('explore'),
+});
+
 const routeAlong = byId('route-along');
 const routeAlongPanel = createRouteSearchPanel(routeAlong, {
   route() {
@@ -2756,6 +2765,8 @@ accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterS
 accountDialog.addEventListener('close', scheduleAddressSync);
 // Apart from the map's own part of the address, so the settings open even while the map is still loading.
 window.addEventListener('popstate', followAccountAddress);
+// Back leaves a picked vehicle's page, and its route with it.
+window.addEventListener('popstate', () => { if (view === 'trip') switchView('explore'); });
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
 });
@@ -3172,6 +3183,11 @@ window.addEventListener('keydown', (event) => {
       event.preventDefault();
       return;
     }
+    if (view === 'trip') {
+      event.preventDefault();
+      switchView('explore');
+      return;
+    }
     if (!searchDropdown.hidden) {
       event.preventDefault();
       searchDropdownRequested = false;
@@ -3349,7 +3365,12 @@ async function startMap() {
   const scale = container.querySelector('.map-scale-bar');
   if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
-  setupLiveTransit(mapView);
+  setupLiveTransit(mapView, (vehicle) => {
+    // A click while measuring adds a point, whatever it lands on.
+    if (measure.active) return false;
+    void vehicleTrips.open(vehicle);
+    return true;
+  });
   setupIndoorMap(mapView);
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
