@@ -288,3 +288,16 @@ test('a map in another language is valid, draws its names and shortens only Engl
   assert.equal(label({ name: '53 Street NW', 'name:en': '53 Street NW' }), '53 St NW');
   assert.equal(label({ name: 'Place Street', 'name:fr': 'Rue de la Place Street' }), 'Rue de la Place Street');
 });
+
+test('a driveway or bus loop named after its station goes unnamed, and real streets keep their names', () => {
+  const layer = mapStyle('light').layers.find((l) => l.id === 'roads_labels_minor_access');
+  const text = layer?.type === 'symbol' ? layer.layout?.['text-field'] : undefined;
+  const parsed = createExpression(text, { type: 'formatted', 'property-type': 'data-driven', expression: { interpolated: false, parameters: ['zoom', 'feature'] } } as never);
+  assert.equal(parsed.result, 'success');
+  const shown = (name: string, kind_detail: string) => String((parsed.value as { evaluate: (...args: unknown[]) => unknown })
+    .evaluate({ zoom: 17 }, { type: 2, properties: { kind: 'minor_road', kind_detail, name } }));
+  assert.equal(shown('Riverside LRT Station', 'service'), '');
+  assert.equal(shown('Harbour Bus Loop', 'service'), '');
+  assert.equal(shown('Station Road', 'service'), 'Station Rd');
+  assert.equal(shown('Old Station', 'residential'), 'Old Station');
+});
