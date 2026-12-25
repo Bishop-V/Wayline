@@ -6,7 +6,7 @@ import { transitousCredit } from './route-presentation';
 import type { Place } from './places';
 import { element, externalLink, icon, message } from './ui';
 import region from '../config/region.json';
-import { timeZoneAt } from './region-time';
+import { regionClockLabel } from './region';
 import type { RenderTime } from './trip-clock';
 
 // The region's own transit agency, from config/region.json. Stations elsewhere get a plain board.
@@ -135,7 +135,8 @@ export function stationDepartures(
       const board = await load();
       const { departures: rows, has_real_time: live, alerts: notices = [] } = board;
       if (opened !== boardRequest || !panel.isConnected || panel.hidden) return;
-      const clock = timeZoneAt(place.point) === region.timeZone ? region.name + ' time · ' : '';
+      const zone = regionClockLabel(place.point);
+      const clock = zone ? zone + ' · ' : '';
       status.textContent = board.no_timetable ? 'Wayline has no timetable for this stop.'
         : !rows.length ? 'No upcoming departures for this stop.'
         : clock + (live ? 'Includes live estimates' : 'Scheduled departures');

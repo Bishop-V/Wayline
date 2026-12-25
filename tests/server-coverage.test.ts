@@ -54,3 +54,8 @@ test('a server’s stated coverage is used wherever it is, holes and all', () =>
   const problem = trips.coverageProblem([calgary, calgary], 'CAR')!;
   assert.doesNotMatch(problem.message, new RegExp(region.name));
 });
+
+test('a server’s site names no built-in city’s clock', () => {
+  area.useServerCoverage({});
+  assert.equal(area.regionClockLabel(calgary), undefined);
+});
