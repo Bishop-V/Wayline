@@ -29,8 +29,9 @@ pub struct Modules {
     entries: Vec<Entry>,
     tasks: Mutex<Vec<BackgroundTask>>,
     check_only: bool,
-    /// When only checking settings, the modules whose sections were read and checked.
-    checked: Vec<&'static str>,
+    /// When only checking settings, the modules whose sections were read and checked, each with
+    /// the area its section states.
+    checked: Vec<(&'static str, Vec<Vec<[f64; 2]>>)>,
     /// Old paths that modules still serve, outside the API base. See `legacy.rs`.
     legacy: Vec<Router>,
 }
@@ -66,7 +67,7 @@ impl Modules {
             return Ok(None);
         };
         if self.check_only {
-            self.checked.push(M::NAME);
+            self.checked.push((M::NAME, section.coverage));
             return Ok(None);
         }
         let coverage = section.coverage;
@@ -120,8 +121,14 @@ impl Modules {
     pub fn coverage(&self) -> BTreeMap<String, Coverage> {
         self.entries
             .iter()
-            .filter_map(|entry| {
-                Coverage::from_rings(&entry.coverage).map(|area| (entry.name.to_owned(), area))
+            .map(|entry| (entry.name, &entry.coverage))
+            .chain(
+                self.checked
+                    .iter()
+                    .map(|(name, coverage)| (*name, coverage)),
+            )
+            .filter_map(|(name, coverage)| {
+                Coverage::from_rings(coverage).map(|area| (name.to_owned(), area))
             })
             .collect()
     }
@@ -132,7 +139,7 @@ impl Modules {
         self.entries
             .iter()
             .map(|entry| entry.name)
-            .chain(self.checked.iter().copied())
+            .chain(self.checked.iter().map(|(name, _)| *name))
             .map(str::to_owned)
             .collect()
     }
