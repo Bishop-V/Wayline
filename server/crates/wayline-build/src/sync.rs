@@ -435,7 +435,7 @@ pub(crate) fn ensure_readable(_path: &Path) -> anyhow::Result<()> {
 /// Ensures a directory is traversable and listable (`+rx`) by the server user, even when sync
 /// runs under a strict umask.
 #[cfg(unix)]
-fn ensure_dir_traversable(path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_dir_traversable(path: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
     let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
@@ -451,7 +451,7 @@ fn ensure_dir_traversable(path: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn ensure_dir_traversable(_path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_dir_traversable(_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
@@ -529,7 +529,7 @@ fn list_files(root: &Path, folder: &Path, files: &mut Vec<FileEntry>) -> anyhow:
 
 /// Points `current` at a release by renaming a new link over the old one, which is one step:
 /// a reader sees the old release or the new one, never neither.
-fn point_current_at(folder: &Path, id: &str) -> anyhow::Result<()> {
+pub(crate) fn point_current_at(folder: &Path, id: &str) -> anyhow::Result<()> {
     let link = folder.join(CURRENT_LINK);
     let next = folder.join(".current.next");
     let _ = fs::remove_file(&next);
@@ -556,7 +556,7 @@ fn symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
 
 /// Removes the oldest finished releases beyond `keep`, never `current`, and any release left
 /// half-written by a stopped sync. Gives the names removed.
-fn prune(folder: &Path, keep: usize, current: &str) -> anyhow::Result<Vec<String>> {
+pub(crate) fn prune(folder: &Path, keep: usize, current: &str) -> anyhow::Result<Vec<String>> {
     let releases = folder.join(RELEASES_FOLDER);
     let mut finished = Vec::new();
     let mut removed = Vec::new();
@@ -588,7 +588,7 @@ fn prune(folder: &Path, keep: usize, current: &str) -> anyhow::Result<Vec<String
     Ok(removed)
 }
 
-fn sync_folder(folder: Option<&Path>) {
+pub(crate) fn sync_folder(folder: Option<&Path>) {
     if let Some(folder) = folder
         && let Ok(folder) = fs::File::open(folder)
     {
@@ -598,10 +598,10 @@ fn sync_folder(folder: Option<&Path>) {
 
 /// A lock file, taken by creating it and given back by removing it.
 #[derive(Debug)]
-struct Lock(PathBuf);
+pub(crate) struct Lock(PathBuf);
 
 impl Lock {
-    fn take(path: &Path) -> anyhow::Result<Self> {
+    pub(crate) fn take(path: &Path) -> anyhow::Result<Self> {
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)

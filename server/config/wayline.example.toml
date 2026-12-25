@@ -74,6 +74,9 @@ areas = []
 # download it from (again only when it changed).
 extract = ""
 extract_url = ""
+# Or download a pre-built release over https:// (a URL holding release.json and its files).
+# When set, `wayline data sync` downloads and verifies the release instead of building locally.
+release_url = ""
 # Releases to keep, the current one included, so the one before can be put back.
 keep_releases = 2
 # systemd units to restart after a new release, such as the services that serve the routing
