@@ -944,6 +944,10 @@ export interface paths {
          * Get one departure board for a station
          * @description Upcoming departures from every stop named with `stop`, which may repeat, as one board. For a
          *     station with no known stop IDs, `lat` and `lon` ask for the stops around a position instead.
+         *
+         *     Give `lat` and `lon` beside `stop` too, and a stop the local timetables don't know is looked
+         *     up by position: on Transitous in `hybrid` and `transitous` modes (`answered_by`). When nobody
+         *     asked has a timetable for it, the board is empty with `no_timetable` set.
          */
         get: operations["get_board"];
         put?: never;
@@ -1424,12 +1428,18 @@ export interface components {
              *     the agency's alerts.
              */
             alerts?: components["schemas"]["ServiceAlert"][];
+            answered_by?: components["schemas"]["TransitSource"] | null;
             /** @description Upcoming departures, sorted by departure time. */
             departures: components["schemas"]["Departure"][];
             /** @description True if at least one departure carries live estimates. */
             has_real_time: boolean;
             /** @description Lines serving this stop, grouped by kind of service. */
             line_groups: components["schemas"]["TransitLineGroup"][];
+            /**
+             * @description True when no timetable that may be asked knows this stop, so the board is empty for want
+             *     of data and not because nothing is coming.
+             */
+            no_timetable?: boolean;
             /** @description Data sources and engines to credit. */
             providers: components["schemas"]["Provider"][];
             /** @description The Wayline server that answered. */
@@ -5211,6 +5221,15 @@ export interface operations {
             };
             /** @description No such stop */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Transitous limit reached */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

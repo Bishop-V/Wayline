@@ -272,6 +272,13 @@ pub trait TransitEngine: Send + Sync + 'static {
         query: &BoardQuery,
     ) -> impl Future<Output = Result<MotisStopTimesResponse, ApiProblem>> + Send;
 
+    /// Whether any stop lies within `radius_m` metres of a `[longitude, latitude]` position.
+    fn has_stops(
+        &self,
+        point: [f64; 2],
+        radius_m: u32,
+    ) -> impl Future<Output = Result<bool, ApiProblem>> + Send;
+
     /// Fetches details for a single trip ID.
     fn trip(
         &self,
@@ -382,6 +389,20 @@ impl TransitEngine for Motis {
             query.push(("mode".to_owned(), motis_modes(kind).to_owned()));
         }
         self.get_json(&url, &query).await
+    }
+
+    async fn has_stops(&self, point: [f64; 2], radius_m: u32) -> Result<bool, ApiProblem> {
+        let url = format!("{}/api/v6/map/stops", self.base_url);
+        let [lon, lat] = point;
+        let north = f64::from(radius_m) / 111_320.0;
+        let east = north / lat.to_radians().cos().abs().max(0.01);
+        // MOTIS takes the lower right corner as `min` and the upper left one as `max`.
+        let query = vec![
+            ("min".to_owned(), lat_lon([lon + east, lat - north])),
+            ("max".to_owned(), lat_lon([lon - east, lat + north])),
+        ];
+        let stops: Vec<MotisPlace> = self.get_json(&url, &query).await?;
+        Ok(!stops.is_empty())
     }
 
     async fn trip(&self, trip_id: &str) -> Result<MotisItinerary, ApiProblem> {

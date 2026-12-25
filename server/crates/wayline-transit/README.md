@@ -12,7 +12,7 @@ The `transit` module: transit trip planning (with optional Transitous fallback),
 | `GET /api/wayline/v1/transit/stops/{id}/departures` | Departure board for the next two hours (at least 24 departures), with live estimates, platforms and lines grouped by kind of service |
 | `GET /api/wayline/v1/transit/trips/{id}` | One transit trip's legs, stops, times and time zones |
 
-Trip requests name transit modes only, so a plan never turns into a street route. Stop pages, boards and trip details always come from the local MOTIS, in every mode.
+Trip requests name transit modes only, so a plan never turns into a street route. Stop pages and trip details always come from the local MOTIS, in every mode. So does `/transit/departures`, except that in `hybrid` and `transitous` modes a stop the local MOTIS doesn't have is asked of Transitous by its `lat` and `lon` ([stops outside your timetables](../../../docs/transit.md#stops-outside-your-timetables)). The answer then has `answered_by: "transitous"`, or `no_timetable: true` when neither has the stop.
 
 Every answer names this server as its `source` and credits the engines and data sources in `providers`.
 
@@ -24,6 +24,7 @@ When `mode` is `hybrid` or `transitous`, requests to Transitous follow its [usag
 - `hybrid`: local MOTIS is queried first. If it returns no itineraries (or fails), Transitous is queried.
 - `transitous`: all transit trip plans go to Transitous.
 - Requests send `User-Agent: Wayline/<version> (+<contact>)`, never the visitor's IP address, cookies or headers.
+- Departure boards count towards the daily limit, take at most half of it, and have their own hourly allowance per visitor. They're cached for a minute (ten when Transitous has no stop there).
 - Daily limit of 700 Transitous trip plans per UTC day by default (`transitous_daily_limit`).
 - Per-visitor hourly limit of 30 Transitous trip plans by default (`transitous_client_limit`), tracked in memory using a keyed hash rotated daily.
 - At most 4 concurrent requests to Transitous (`transitous_max_concurrent`).

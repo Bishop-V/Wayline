@@ -423,6 +423,14 @@ pub struct DeparturesResponse {
     pub alerts: Vec<ServiceAlert>,
     /// Upcoming departures, sorted by departure time.
     pub departures: Vec<Departure>,
+    /// Set to `transitous` when Transitous gave the board, for a stop the local timetables don't
+    /// know. Credit it where the board is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<TransitSource>,
+    /// True when no timetable that may be asked knows this stop, so the board is empty for want
+    /// of data and not because nothing is coming.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_timetable: bool,
 }
 
 /// The answer to `GET /api/wayline/v1/transit/trips/{id}`.

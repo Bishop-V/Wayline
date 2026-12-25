@@ -647,6 +647,8 @@ impl BoardSource for Boards {
                 has_real_time: false,
                 line_groups: Vec::new(),
                 departures,
+                answered_by: None,
+                no_timetable: false,
             })
         })
     }

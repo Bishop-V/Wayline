@@ -328,6 +328,34 @@ test('a station with one kind of service gets no tabs', async () => {
   assert.equal(board.panel.querySelectorAll('.departure-row').length, 1);
 });
 
+test('a board says whether nobody has the times or nothing is coming, and credits Transitous', async () => {
+  const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
+  const shown = async (answer: object) => {
+    routes = [];
+    requests = [];
+    const empty = boardOf([]);
+    routes.push([boardPath, async () => Response.json({ ...await empty().json() as object, ...answer })]);
+    const board = departureBoard.stationDepartures(
+      { id: 'stop', name: 'Main St', point: seattle, kind: 'bus_stop', stopIds: ['us_main'] }, time, () => () => {});
+    document.body.append(board.summary, board.panel);
+    await board.showBoard();
+    return board.panel;
+  };
+
+  const nobody = await shown({ no_timetable: true });
+  assert.equal(nobody.querySelector('.departure-status')?.textContent, 'Wayline has no timetable for this stop.');
+  assert.equal(nobody.querySelector<HTMLElement>('.journey-attribution')?.hidden, true);
+  // The stop's position goes with its id, for a server that has to ask elsewhere.
+  const query = new URL(requests.find(({ url }) => url.includes('/transit/departures'))!.url).searchParams;
+  assert.deepEqual([query.get('stop'), query.get('lat'), query.get('lon'), query.get('kind')],
+    ['us_main', seattle[1].toFixed(6), seattle[0].toFixed(6), null]);
+
+  const elsewhere = await shown({ answered_by: 'transitous' });
+  assert.equal(elsewhere.querySelector('.departure-status')?.textContent, 'No upcoming departures for this stop.');
+  assert.equal(elsewhere.querySelector<HTMLElement>('.journey-attribution')?.hidden, false);
+  assert.match(elsewhere.querySelector('.journey-attribution')?.textContent ?? '', /^Departures from Transitous/);
+});
+
 test('a busy stop still shows a rarer kind of service, with its own tab and departures', async () => {
   const buses = Array.from({ length: 40 }, (_, index) => departure('bus', String(index % 2 ? 9 : 14), index * 2 + 1));
   const train = departure('rail', 'X', 95);

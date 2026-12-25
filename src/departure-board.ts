@@ -2,6 +2,7 @@ import { departures } from './transit';
 import type { Departure, DepartureBoard, ServiceKind } from './server-api';
 import { departureKinds, serviceKindLabels } from './transit-lines';
 import { kindLabel } from './places';
+import { transitousCredit } from './route-presentation';
 import type { Place } from './places';
 import { element, externalLink, icon, message } from './ui';
 import region from '../config/region.json';
@@ -74,7 +75,10 @@ export function stationDepartures(
   kindTabs.setAttribute('role', 'tablist');
   kindTabs.setAttribute('aria-label', 'Kinds of service');
   kindTabs.hidden = true;
-  panel.append(toolbar, alerts, kindTabs, status, list);
+  // Shown when the times came from Transitous, which asks to be credited.
+  const credit = transitousCredit('Departures from ');
+  credit.hidden = true;
+  panel.append(toolbar, alerts, kindTabs, status, list, credit);
   let boardRows: Departure[] = [];
   let selectedKind: ServiceKind | undefined;
   const isRegional = Boolean(transit.agency) && (transit.operators?.includes(place.operator ?? '')
@@ -126,12 +130,16 @@ export function stationDepartures(
     alerts.replaceChildren();
     list.replaceChildren();
     kindTabs.hidden = true;
+    credit.hidden = true;
     try {
-      const { departures: rows, has_real_time: live, alerts: notices = [] } = await load();
+      const board = await load();
+      const { departures: rows, has_real_time: live, alerts: notices = [] } = board;
       if (opened !== boardRequest || !panel.isConnected || panel.hidden) return;
       const clock = timeZoneAt(place.point) === region.timeZone ? region.name + ' time · ' : '';
-      status.textContent = !rows.length ? 'No upcoming departures for this stop.'
+      status.textContent = board.no_timetable ? 'Wayline has no timetable for this stop.'
+        : !rows.length ? 'No upcoming departures for this stop.'
         : clock + (live ? 'Includes live estimates' : 'Scheduled departures');
+      credit.hidden = board.answered_by !== 'transitous';
       boardRows = rows;
       renderKinds();
       alerts.replaceChildren(...notices.map(({ title, description }) => {

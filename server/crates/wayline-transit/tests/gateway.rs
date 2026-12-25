@@ -12,8 +12,12 @@ use tokio::sync::Notify;
 use wayline_kit::{ApiProblem, Readiness};
 use wayline_model::{Problem, ProblemKind, Provider, TransitSource};
 use wayline_transit::{
-    Config, TransitEngine, TransitGateway, TransitRoutingMode, TransitousBudget,
-    engine::{BoardQuery, MotisItinerary, MotisPlanResponse, MotisStopTimesResponse},
+    Board, BoardPosition, Config, TransitEngine, TransitGateway, TransitRoutingMode,
+    TransitousBudget,
+    engine::{
+        BoardQuery, BoardStops, MotisItinerary, MotisPlanResponse, MotisStopTime,
+        MotisStopTimesResponse,
+    },
 };
 
 const VISITOR_A: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
@@ -91,6 +95,10 @@ impl TransitEngine for FakeEngine {
 
     async fn stop_times(&self, _query: &BoardQuery) -> Result<MotisStopTimesResponse, ApiProblem> {
         Ok(MotisStopTimesResponse::default())
+    }
+
+    async fn has_stops(&self, _point: [f64; 2], _radius_m: u32) -> Result<bool, ApiProblem> {
+        Ok(false)
     }
 
     async fn trip(&self, _trip_id: &str) -> Result<MotisItinerary, ApiProblem> {
@@ -355,4 +363,156 @@ fn defaults_to_local_and_formats_contact_user_agent() {
         cfg.transitous_user_agent()
             .contains("(+https://github.com/Bishop-V/Wayline)")
     );
+}
+
+/// An engine for departure boards: what it answers for stop times, and whether it has stops
+/// around a position.
+#[derive(Clone)]
+struct BoardEngine {
+    times: Result<usize, ProblemKind>,
+    stops: bool,
+    asked: Arc<std::sync::Mutex<Vec<BoardStops>>>,
+}
+
+impl BoardEngine {
+    fn new(times: Result<usize, ProblemKind>, stops: bool) -> Self {
+        Self {
+            times,
+            stops,
+            asked: Arc::default(),
+        }
+    }
+}
+
+impl TransitEngine for BoardEngine {
+    async fn plan(&self, _params: &[(String, String)]) -> Result<MotisPlanResponse, ApiProblem> {
+        Ok(MotisPlanResponse::default())
+    }
+
+    async fn stop_times(&self, query: &BoardQuery) -> Result<MotisStopTimesResponse, ApiProblem> {
+        self.asked.lock().expect("lock").push(query.stops.clone());
+        match self.times {
+            Ok(count) => Ok(MotisStopTimesResponse {
+                place: None,
+                stop_times: vec![MotisStopTime::default(); count],
+            }),
+            Err(kind) => Err(ApiProblem(Problem::of(kind))),
+        }
+    }
+
+    async fn has_stops(&self, _point: [f64; 2], _radius_m: u32) -> Result<bool, ApiProblem> {
+        Ok(self.stops)
+    }
+
+    async fn trip(&self, _trip_id: &str) -> Result<MotisItinerary, ApiProblem> {
+        Err(ApiProblem(Problem::of(ProblemKind::NotFound)))
+    }
+
+    async fn ready(&self) -> Readiness {
+        Readiness::Ready
+    }
+
+    fn providers(&self) -> Vec<Provider> {
+        Vec::new()
+    }
+}
+
+async fn board_of(
+    mode: TransitRoutingMode,
+    local: BoardEngine,
+    transitous: BoardEngine,
+    by_id: bool,
+) -> (Result<Board, ApiProblem>, Vec<BoardStops>) {
+    let asked = Arc::clone(&transitous.asked);
+    let gateway = TransitGateway::new(
+        mode,
+        local,
+        transitous,
+        TransitousBudget::new(700, 30, 4),
+        500,
+    );
+    // A position in Nairobi.
+    let position = BoardPosition {
+        point: [36.8219, -1.2921],
+        radius_m: 100,
+    };
+    let stops = if by_id {
+        BoardStops::Id("local_1".to_owned())
+    } else {
+        BoardStops::Near {
+            point: position.point,
+            radius_m: position.radius_m,
+        }
+    };
+    let query = BoardQuery {
+        stops,
+        count: 24,
+        window_s: 7200,
+        kind: None,
+    };
+    let first = gateway
+        .board(std::slice::from_ref(&query), Some(position), VISITOR_A)
+        .await;
+    // A second look is answered from the cache.
+    let _ = gateway.board(&[query], Some(position), VISITOR_B).await;
+    let asked = asked.lock().expect("lock").clone();
+    (first, asked)
+}
+
+#[tokio::test]
+async fn a_stop_the_local_timetables_know_never_reaches_transitous() {
+    let quiet = BoardEngine::new(Ok(0), true);
+    for (local, by_id) in [
+        (BoardEngine::new(Ok(3), true), false),
+        (quiet.clone(), false),
+        (quiet, true),
+    ] {
+        let remote = BoardEngine::new(Ok(3), true);
+        let (board, asked) = board_of(TransitRoutingMode::Hybrid, local, remote, by_id).await;
+        assert!(matches!(board, Ok(Board::Local(_))));
+        assert!(asked.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_stop_is_asked_of_transitous_by_position_alone_and_once() {
+    let unknown = [
+        (BoardEngine::new(Ok(0), false), false),
+        (BoardEngine::new(Err(ProblemKind::NotFound), false), true),
+    ];
+    for mode in [TransitRoutingMode::Hybrid, TransitRoutingMode::Transitous] {
+        for (local, by_id) in unknown.clone() {
+            let remote = BoardEngine::new(Ok(2), true);
+            let (board, asked) = board_of(mode, local, remote, by_id).await;
+            assert!(matches!(board, Ok(Board::Transitous(_))));
+            assert_eq!(asked.len(), 1, "cached for the next visitor");
+            assert!(matches!(asked[0], BoardStops::Near { .. }), "no local id");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_server_in_local_mode_never_asks_transitous() {
+    let local = BoardEngine::new(Ok(0), false);
+    let remote = BoardEngine::new(Ok(2), true);
+    let (board, asked) = board_of(TransitRoutingMode::Local, local, remote, false).await;
+    assert!(matches!(board, Ok(Board::NoTimetable)));
+    assert!(asked.is_empty());
+}
+
+#[tokio::test]
+async fn no_timetable_and_unavailable_are_told_apart() {
+    let unknown = BoardEngine::new(Ok(0), false);
+    let nowhere = BoardEngine::new(Ok(0), false);
+    let (board, _) = board_of(TransitRoutingMode::Hybrid, unknown.clone(), nowhere, false).await;
+    assert!(matches!(board, Ok(Board::NoTimetable)));
+
+    // Transitous has the stop, with nothing coming.
+    let quiet = BoardEngine::new(Ok(0), true);
+    let (board, _) = board_of(TransitRoutingMode::Hybrid, unknown.clone(), quiet, false).await;
+    assert!(matches!(board, Ok(Board::Transitous(_))));
+
+    let down = BoardEngine::new(Err(ProblemKind::UpstreamUnavailable), false);
+    let (board, _) = board_of(TransitRoutingMode::Hybrid, unknown, down, false).await;
+    assert!(board.is_err());
 }
