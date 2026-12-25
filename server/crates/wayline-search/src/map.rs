@@ -25,6 +25,7 @@ pub(crate) async fn search(
     near: [f64; 2],
     limit: usize,
     tiles: usize,
+    typing: bool,
 ) -> Vec<SearchResult> {
     let [lon, lat] = near;
     let across = AROUND / lat.to_radians().cos().abs().max(0.2);
@@ -34,11 +35,15 @@ pub(crate) async fn search(
         (lon + across).min(180.0),
         (lat + AROUND).min(90.0),
     ];
-    within(search, text, kinds, bbox, near, limit, tiles).await
+    within(search, text, kinds, bbox, near, limit, tiles, typing).await
 }
 
 /// The same inside a box, nearest `from` first. None when there is no basemap, or it can't be
 /// read: the index and the geocoder still answer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one caller's query, passed through"
+)]
 pub(crate) async fn within(
     search: &Search,
     text: &str,
@@ -47,6 +52,7 @@ pub(crate) async fn within(
     from: [f64; 2],
     limit: usize,
     tiles: usize,
+    typing: bool,
 ) -> Vec<SearchResult> {
     let Some(basemap) = search.basemaps.get() else {
         return Vec::new();
@@ -58,7 +64,7 @@ pub(crate) async fn within(
     let kinds = kinds.to_vec();
     let found = tokio::task::spawn_blocking(move || {
         basemap.pois(bbox, tiles, |poi| {
-            (kinds.is_empty() || kinds.contains(&poi.kind)) && has_words(poi, &words)
+            (kinds.is_empty() || kinds.contains(&poi.kind)) && has_words(poi, &words, typing)
         })
     })
     .await;
@@ -76,12 +82,19 @@ pub(crate) async fn within(
     pois.into_iter().map(result).collect()
 }
 
-fn has_words(poi: &Poi, words: &[String]) -> bool {
+fn has_words(poi: &Poi, words: &[String], typing: bool) -> bool {
     let mut names = normalise(&poi.name);
     if let Some(english) = &poi.english {
         names.extend(normalise(english));
     }
-    words.iter().all(|word| names.contains(word))
+    words.iter().enumerate().all(|(at, word)| {
+        // While typing, the last word may be cut short once it has two letters, as in the index.
+        if typing && at + 1 == words.len() && word.chars().count() >= 2 {
+            names.iter().any(|name| name.starts_with(word.as_str()))
+        } else {
+            names.contains(word)
+        }
+    })
 }
 
 fn away([lon, lat]: [f64; 2], [from_lon, from_lat]: [f64; 2]) -> f64 {

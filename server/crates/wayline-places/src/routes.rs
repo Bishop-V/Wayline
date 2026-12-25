@@ -236,10 +236,10 @@ pub(crate) async fn places_in_area(
             wikidata: place.wikidata,
         })
         .collect();
-    let map = places
-        .on_map(bounds, kinds)
-        .await
-        .map_err(|error| failed(&error))?;
+    let map = places.on_map(bounds, kinds).await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read the basemap");
+        map::FromMap::default()
+    });
     let (more, partial) = map::merge(&places.basemaps, &mut listed, map, bounds, limit, more);
     Ok(cached(
         MAX_AGE,
@@ -300,9 +300,10 @@ pub(crate) async fn place(
         .await
         .map_err(|error| failed(&error))?
         .ok_or_else(|| not_found("place"))?;
+    let bare = place.tags.is_empty();
     let details = details(&places, place, at.unwrap_or_else(Utc::now));
     // An answer about now goes stale as the clock moves; one about a set time doesn't.
-    let max_age = if details.open.is_some() && at.is_none() {
+    let max_age = if bare || (details.open.is_some() && at.is_none()) {
         OPEN_NOW_MAX_AGE
     } else {
         MAX_AGE

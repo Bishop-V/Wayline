@@ -229,7 +229,18 @@ pub(crate) async fn search(
     };
     let by_kind = !kinds.is_empty();
     let mapped = match near {
-        Some(near) => map::search(&search, &text, &kinds, near, limit, map::SEARCH_TILES).await,
+        Some(near) => {
+            map::search(
+                &search,
+                &text,
+                &kinds,
+                near,
+                limit,
+                map::SEARCH_TILES,
+                false,
+            )
+            .await
+        }
         None => Vec::new(),
     };
     let mut results = Vec::new();
@@ -414,6 +425,7 @@ impl Beyond<'_> {
             centre,
             self.limit,
             map::SEARCH_TILES,
+            false,
         )
         .await;
         let results = if let Some(kinds) = kinds {
@@ -554,7 +566,7 @@ pub(crate) async fn suggest(
             .collect();
     }
     if let Some(near) = near {
-        let found = map::search(&search, &text, &[], near, limit, map::SUGGEST_TILES).await;
+        let found = map::search(&search, &text, &[], near, limit, map::SUGGEST_TILES, true).await;
         results = map::beside(results, found, near, limit);
     }
     let answer = SearchResults {

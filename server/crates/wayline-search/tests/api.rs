@@ -598,3 +598,38 @@ async fn the_map_is_searched_inside_a_named_area_too() {
     assert_eq!(answer["area"]["name"], "New Harbour");
     assert_eq!(names(&answer), ["Courier Depot"]);
 }
+
+#[tokio::test]
+async fn a_basemap_does_not_widen_where_search_says_it_covers() {
+    // The map holds no addresses or streets, so a client must still take those from the
+    // worldwide geocoder there.
+    let archive = std::env::temp_dir().join(format!(
+        "wayline-search-reach-{}.pmtiles",
+        std::process::id()
+    ));
+    fixture::write(&archive, [-20.0, -60.0, 40.0, 70.0], &[]).expect("a basemap");
+    let config = Config {
+        basemap: archive.display().to_string(),
+        photon_url: String::new(),
+        ..Config::default()
+    };
+    let search = Search::build(config, &Shared::new()).await.expect("build");
+    assert_eq!(wayline_kit::Module::reach(&search), None);
+}
+
+#[tokio::test]
+async fn a_name_cut_short_is_suggested_from_the_map() {
+    let (geocoder, _) = fake_geocoder().await;
+    let app = app_with_map(
+        "typing",
+        geocoder,
+        &[on_the_map(90, "Harbour Courier", "courier", 10.02)],
+    )
+    .await;
+
+    let (_, _, answer) = get_json(&app, "/search/suggest?q=harbour%20cour&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:90"]);
+    // A submitted search takes whole words.
+    let (_, _, answer) = get_json(&app, "/search?q=harbour%20cour&lat=50&lon=10").await;
+    assert!(!ids(&answer).contains(&"osm:node:90"));
+}

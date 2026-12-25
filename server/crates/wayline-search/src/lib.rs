@@ -193,10 +193,6 @@ impl Module for Search {
         Readiness::Ready
     }
 
-    fn reach(&self) -> Option<[f64; 4]> {
-        self.basemaps.get().map(|basemap| basemap.bounds())
-    }
-
     async fn on_release(&self, release: &Release) -> anyhow::Result<()> {
         self.basemaps.on_release(&release.path);
         if !self.index_enabled {

@@ -128,11 +128,18 @@ impl Places {
                     return Ok(None);
                 };
                 if !self.refreshes.has(id)
+                    && self.refreshes.may_read_listed()
                     && let Err(error) = self.refreshes.refresh(id).await
                 {
                     tracing::warn!(%error, "couldn't read a listed place from OpenStreetMap");
                 }
-                map::stored(poi)
+                // The map listed it, so it opens as the map has it unless it was deleted, even
+                // as a kind the place data wouldn't hold, such as a peak.
+                if self.refreshes.deleted(id) {
+                    return Ok(None);
+                }
+                let place = map::stored(poi);
+                return Ok(Some(self.refreshes.current(place.clone()).unwrap_or(place)));
             }
         };
         Ok(self.refreshes.current(place))

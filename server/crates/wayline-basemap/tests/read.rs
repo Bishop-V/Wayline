@@ -93,3 +93,20 @@ fn a_map_without_a_places_layer_is_not_read_for_places() {
     assert!(Basemap::open(&path).is_ok());
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn what_one_module_listed_another_can_open() {
+    let search = Basemaps::new("off", None).expect("none");
+    let places = Basemaps::new("off", None).expect("none");
+    let found = wayline_basemap::Poi {
+        id: "osm:node:4242424".to_owned(),
+        name: "Lantern".to_owned(),
+        english: None,
+        kind: "cafe".to_owned(),
+        lon: 1.0,
+        lat: 2.0,
+        cuisine: Vec::new(),
+    };
+    search.remember([&found]);
+    assert_eq!(places.listed(&found.id), Some(found));
+}

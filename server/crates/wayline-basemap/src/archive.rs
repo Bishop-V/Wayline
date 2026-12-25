@@ -47,6 +47,10 @@ impl Archive {
             "not a PMTiles v3 archive"
         );
         anyhow::ensure!(header[99] == 1, "the archive doesn't hold vector tiles");
+        anyhow::ensure!(
+            matches!(header[98], 1 | 2),
+            "the archive's tiles use a compression that isn't read; only gzip is"
+        );
         let number =
             |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().expect("eight bytes"));
         let degrees = |at: usize| {

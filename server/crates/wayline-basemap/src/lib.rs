@@ -12,7 +12,7 @@ mod tile;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError, RwLock},
+    sync::{Arc, LazyLock, Mutex, PoisonError, RwLock},
 };
 
 use anyhow::Context as _;
@@ -22,6 +22,16 @@ pub use archive::tile_id;
 const PLACE_ZOOM: u8 = 15;
 /// The most places kept from tiles already read.
 const KEPT_PLACES: usize = 200_000;
+/// Places listed by id, oldest first in the queue.
+type Listed = (HashMap<String, Poi>, VecDeque<String>);
+
+/// One memory for the whole server: a place `search` found is opened by `places`.
+static LISTED: LazyLock<Mutex<Listed>> = LazyLock::new(Mutex::default);
+
+fn listed() -> std::sync::MutexGuard<'static, Listed> {
+    LISTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The most places remembered as listed, so one can be opened by its id.
 const REMEMBERED: usize = 50_000;
 
@@ -126,8 +136,15 @@ impl Basemap {
                 let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
                     continue;
                 };
-                let Some(pois) = self.tile(zoom, x, y)? else {
-                    continue;
+                let pois = match self.tile(zoom, x, y) {
+                    Ok(Some(pois)) => pois,
+                    Ok(None) => continue,
+                    // A damaged tile leaves a hole, and the rest is still listed.
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't read a tile of the basemap");
+                        found.complete = false;
+                        continue;
+                    }
                 };
                 read += 1;
                 for poi in pois.iter() {
@@ -210,7 +227,6 @@ pub struct Basemaps {
     /// Set when the settings name one archive, or turn the basemap off.
     fixed: bool,
     current: RwLock<Option<Arc<Basemap>>>,
-    listed: Mutex<(HashMap<String, Poi>, VecDeque<String>)>,
 }
 
 impl Basemaps {
@@ -225,7 +241,6 @@ impl Basemaps {
         Ok(Self {
             fixed,
             current: RwLock::new(current),
-            listed: Mutex::default(),
         })
     }
 
@@ -246,7 +261,7 @@ impl Basemaps {
 
     /// Remembers places that were listed, so [`Basemaps::listed`] can give one by its id.
     pub fn remember<'a>(&self, pois: impl IntoIterator<Item = &'a Poi>) {
-        let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut listed = listed();
         let (by_id, order) = &mut *listed;
         for poi in pois {
             if by_id.insert(poi.id.clone(), poi.clone()).is_none() {
@@ -262,8 +277,7 @@ impl Basemaps {
 
     /// A place listed since the server started.
     pub fn listed(&self, id: &str) -> Option<Poi> {
-        let listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
-        listed.0.get(id).cloned()
+        listed().0.get(id).cloned()
     }
 }
 

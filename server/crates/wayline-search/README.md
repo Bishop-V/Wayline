@@ -78,7 +78,7 @@ Words are split on letters and digits only, so a name written without spaces, as
 
 ## The basemap
 
-Given a position, a search by name or kind also finds the places of [the basemap](../wayline-basemap/README.md) within about 15 km that the index lacks, so a name or kind the map shows is found outside the index's area. The index's results within about 50 km come first, then the map's, nearest first, then the index's farther ones. When the index has nothing, the geocoder is still asked: results called exactly what was typed come first, then the map's, then its others, and if it can't be reached the map's still answer. A name matches when it holds every word, without the index's allowance for typos. The setting `basemap` names an archive or is `off`; empty takes the one beside `index`.
+Given a position, a search by name or kind also finds the places of [the basemap](../wayline-basemap/README.md) within about 15 km that the index lacks, so a name or kind the map shows is found outside the index's area. The index's results within about 50 km come first, then the map's, nearest first, then the index's farther ones. When the index has nothing, the geocoder is still asked: results called exactly what was typed come first, then the map's, then its others, and if it can't be reached the map's still answer. A name matches when it holds every word (in suggestions the last may be cut short), without the index's allowance for typos. The setting `basemap` names an archive or is `off`; empty takes the one beside `index`. The map doesn't widen the coverage the server states for `search`: it holds no addresses or streets, and the web app takes outside-geocoder results only where `search` isn't stated to cover.
 
 ## Where things are
 

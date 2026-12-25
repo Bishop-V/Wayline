@@ -22,7 +22,7 @@ Not built yet: writing reviews from the server (apps sign and send them to Mangr
 
 The store holds what one data build covers, often a city, while the basemap usually reaches much further. `GET /places` also lists the places of [the basemap](../wayline-basemap/README.md) inside the box that the store has no record of, matched by id, so nothing is listed twice and the store stays the source wherever it has a place. Those carry `id`, `name`, `kind`, `lat`, `lon` and sometimes `cuisine`. One list reads at most 1,000 tiles from the middle of the box outwards, and says `partial: true` when the box held more. The server document's `places` coverage includes the basemap's box.
 
-A place listed this way can be opened by its id until the server restarts: it is read from OpenStreetMap, as a refresh is, and is only what the map says when OpenStreetMap can't be reached.
+A place listed this way, or found by `search`, can be opened by its id until the server restarts, unless OpenStreetMap says it was deleted. It is read from OpenStreetMap, as a refresh is, at most 30 such places a minute across all visitors; past that, when OpenStreetMap can't be reached, or when it gives a kind the place data doesn't hold, it is only what the map says, cached for a minute.
 
 ## Privacy
 
