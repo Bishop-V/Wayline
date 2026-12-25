@@ -133,7 +133,9 @@ category(BookOpen, colors.civic, 14, ['community_centre']);
 category(PawPrint, colors.nature, 12, ['zoo'], 10.75);
 category(Camera, colors.sights, 12, ['aquarium', 'theme_park'], 10.75);
 category(Camera, colors.sights, 13.5, ['attraction'], 11.75);
-category(Camera, colors.sights, 14.5, ['viewpoint', 'artwork']);
+category(Camera, colors.sights, 14.5, ['viewpoint']);
+// Street art and small sculptures are everywhere downtown, so only well-known ones show before street level.
+category(Camera, colors.sights, 17, ['artwork'], 15);
 category(Landmark, colors.attractions, 13.25, ['museum'], 12);
 category(venueSign, colors.attractions, 13.25, ['stadium'], 12);
 category(Film, colors.sights, 14, ['cinema']);
@@ -354,6 +356,9 @@ export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: numb
 
 const transitKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail', 'bus_station',
   'bus_stop', 'platform', 'stop', 'stop_position']);
+
+/** A stop or station: its pin says enough without a name, and it is never left out to thin the map. */
+export const isTransitKind = (kind: string) => transitKinds.has(kind);
 
 export function poiLabelKey(place: Place) {
   const kind = transitKinds.has(place.kind) ? 'transit' : place.kind;

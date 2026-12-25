@@ -2,6 +2,7 @@
  * The address bar describes what's on screen: the open panel, then the map position.
  *
  *   #pin=51.045000,-114.060000&place=node/123&map=16.50/51.04500/-114.06000   a place (or a dropped pin)
+ *   #pin=45.506900,-73.566800&transit=…&name=…                                a stop only the trip planner knows
  *   #q=coffee&map=14.00/49.28270/-123.12070                                   a search
  *   #stop=…&stop=…&mode=walk&map=…                                            directions (see route-link.ts)
  *   #dir&map=…                                                                directions still being filled in
@@ -17,7 +18,7 @@ type Point = [number, number];
 export type AddressCamera = { center: Point; zoom: number };
 export type AddressPanel =
   | { kind: 'none' }
-  | { kind: 'place'; pin?: Point; reference?: string }
+  | { kind: 'place'; pin?: Point; reference?: string; stop?: LinkedStop }
   | { kind: 'search'; query: string }
   | { kind: 'directions'; route?: string }
   | { kind: 'list'; list: 'saved' | 'recents' };
@@ -25,6 +26,22 @@ export type AddressPanel =
 const maxQueryLength = 200;
 // The same references place links carry: an OSM feature, or a place in Wayline's own catalog.
 const referencePattern = /^(?:(?:node|way|relation)\/\d+|(?:pois|places):\d+)$/;
+
+/** A stop from the trip planner has no OpenStreetMap or catalog reference, so a link carries what it is. */
+export type LinkedStop = { id: string; name: string; rail?: true };
+
+export function writeLinkedStop(params: URLSearchParams, stop: LinkedStop) {
+  params.set('transit', stop.id);
+  params.set('name', stop.name);
+  if (stop.rail) params.set('rail', '1');
+}
+
+export function readLinkedStop(params: URLSearchParams): LinkedStop | undefined {
+  const id = params.get('transit') ?? '';
+  const name = cleanQuery(params.get('name') ?? '');
+  if (!id || id.length > maxQueryLength || !name) return;
+  return { id, name, ...(params.has('rail') ? { rail: true as const } : {}) };
+}
 
 /** The `map=zoom/lat/lon` part, with the precision share links use. */
 export function cameraParam(camera: AddressCamera) {
@@ -62,6 +79,7 @@ export function addressHash(panel: AddressPanel, camera?: AddressCamera) {
     if (panel.kind === 'place') {
       if (panel.pin) params.set('pin', panel.pin[1].toFixed(6) + ',' + panel.pin[0].toFixed(6));
       if (panel.reference && referencePattern.test(panel.reference)) params.set('place', panel.reference);
+      else if (panel.stop) writeLinkedStop(params, panel.stop);
     } else if (panel.kind === 'search') {
       const query = cleanQuery(panel.query);
       if (query) params.set('q', query);
@@ -95,7 +113,8 @@ export function parseAddress(hash: string): { panel: AddressPanel; camera?: Addr
     panel = { kind: 'directions', route: route.toString() };
   } else if (params.has('dir')) panel = { kind: 'directions' };
   else if (pin || (reference && referencePattern.test(reference))) {
-    panel = { kind: 'place', ...(pin ? { pin } : {}), ...(reference && referencePattern.test(reference) ? { reference } : {}) };
+    const stop = pin && !reference ? readLinkedStop(params) : undefined;
+    panel = { kind: 'place', ...(pin ? { pin } : {}), ...(reference && referencePattern.test(reference) ? { reference } : {}), ...(stop ? { stop } : {}) };
   }
   else if (query) panel = { kind: 'search', query };
   else if (list === 'saved' || list === 'recents') panel = { kind: 'list', list };
