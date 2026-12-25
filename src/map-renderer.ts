@@ -119,8 +119,11 @@ const pinHalfWidth = poiMarkerSize / 2 + pinPadding;
 const minPinSpacing = 46;
 /** From this zoom pins stand as close as `minPinSpacing` allows, and one may show without its name. */
 const streetZoom = 17;
-/** At zoom 13 a pin keeps this far from the next, then less with each zoom until street level. */
+/** Up to zoom 13 a pin keeps at least this far from the next, then less with each zoom until street level. */
 const districtPinRadius = 52;
+/** How much room a pin reserves around itself, so how close the next may stand. Never grows on zooming in. */
+export const pinRadius = (zoom: number) => Math.max(minPinSpacing / 2, 64 - (zoom - poiOverlayZoom) * 11.5,
+  zoom >= streetZoom ? 0 : districtPinRadius - Math.max(0, zoom - 13) * 6);
 /** Short of street level a pin without its name says too little to be worth its room, except at a stop. */
 export const needsPinName = ({ kind }: Pick<Place, 'kind'>, zoom: number) => zoom < streetZoom && !isTransitKind(kind);
 const panLayoutInterval = 100;
@@ -450,8 +453,7 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     const isRequired = (id: string) => resultKeys.has(id) || id === selectedKey;
     const isCampus = (place: Place) => campusKinds.includes(place.kind);
     // Pins thin out to leave names and streets room, and more come in with each zoom toward street level.
-    const iconSpacing = Math.max(minPinSpacing / 2, 64 - (zoom - poiOverlayZoom) * 11.5,
-      zoom < 13 || zoom >= streetZoom ? 0 : districtPinRadius - (zoom - 13) * 6);
+    const iconSpacing = pinRadius(zoom);
     const needsName = (place: Place) => needsPinName(place, zoom);
     function pinSpacing(x: number, y: number, radius: number) {
       const headY = y - poiMarkerHeight + pinHeadCenter;

@@ -82,6 +82,7 @@ listen = "127.0.0.1:${port}"
 id = "demo.wayline.test"
 name = "Wayline demo"
 kind = "region"
+transit_credit = "Timetables by Demo Town Transit."
 coverage = [[[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05], [-0.05, -0.05]]]
 
 [data]

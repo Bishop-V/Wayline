@@ -3772,6 +3772,7 @@ dependencies = [
  "flate2",
  "serde_json",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

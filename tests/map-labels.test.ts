@@ -258,3 +258,10 @@ test('a station and its bus loop show the shared name once, and another stop kee
   assert.equal(frame.pins.length, 3);
   assert.deepEqual(frame.pins.filter(({ label }) => label.side).map(({ place }) => place.name).sort(), ['Mill Lane', 'Riverside']);
 });
+
+test('pins stand closer with each zoom in, with no jump round zoom 13', () => {
+  for (let zoom = 10.5; zoom < 19; zoom += 0.25) {
+    assert.ok(renderer.pinRadius(zoom + 0.25) <= renderer.pinRadius(zoom), `further apart at ${zoom + 0.25}`);
+  }
+  assert.ok(Math.abs(renderer.pinRadius(12.99) - renderer.pinRadius(13)) < 0.5);
+});

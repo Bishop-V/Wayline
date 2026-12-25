@@ -6,6 +6,8 @@
 pub mod address;
 pub mod area;
 pub mod areas;
+pub mod download;
+pub mod export;
 pub mod fetch;
 pub mod geometry;
 pub mod house_numbers;
