@@ -15,7 +15,7 @@ import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyl
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { sparseProtocol } from './sparse-basemap';
-import { loadRailLines } from './rail-lines';
+import { railLinesOnce } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
@@ -134,6 +134,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let arrivalState: ArrivalGuidance | undefined;
   let indoor: IndoorPlan | undefined;
   let vehicles: Vehicles = { type: 'FeatureCollection', features: [] };
+  let selectedVehicle: Vehicles = { type: 'FeatureCollection', features: [] };
+  let vehicleHandlers: Parameters<NonNullable<MapView['onVehicle']>>[0] | undefined;
   let showTrains = false;
   let stopNames = false;
   let hasPlaceOverlay = false;
@@ -294,7 +296,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         },
         // Under the map's names, which stay readable where a line runs beneath them.
       }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
-      void loadRailLines().then((lines) => {
+      void railLinesOnce().then((lines) => {
         (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(lines);
       }).catch(() => undefined);
     }
@@ -318,6 +320,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       id: 'active-route-color', type: 'line', source: routeId,
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-width': 5, 'line-color': ['get', 'color'] },
+    });
+    map.addSource('selected-vehicle', { type: 'geojson', data: selectedVehicle });
+    map.addLayer({
+      id: 'selected-vehicle', type: 'circle', source: 'selected-vehicle',
+      paint: { 'circle-color': '#245a8d', 'circle-opacity': 0.25, 'circle-radius': 16, 'circle-stroke-color': '#245a8d', 'circle-stroke-width': 3 },
     });
     map.addSource('transit-vehicles', { type: 'geojson', data: vehicles });
     for (const shape of ['bus', 'train'] as const) {
@@ -351,7 +358,24 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       },
       paint: { 'text-color': '#173e65', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
     });
+    map.addLayer({
+      id: 'selected-vehicle-icon', type: 'symbol', source: 'selected-vehicle', filter: ['!=', ['get', 'icon'], ''],
+      layout: {
+        'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, vehicleLargest], 'icon-allow-overlap': true,
+      },
+    });
+    leaveSelectedOut();
     updateTrainLayer();
+  }
+  /** The followed vehicle is drawn from its own reports, so the others' layers leave it out. */
+  function leaveSelectedOut() {
+    if (!map.getLayer('transit-vehicles')) return;
+    const picked = selectedVehicle.features[0]?.properties?.id ?? '';
+    for (const [layer, drawn] of [['transit-vehicle-dots', false], ['transit-vehicles', true]] as const) {
+      map.setFilter(layer, ['all', [drawn ? '!=' : '==', ['get', 'icon'], ''], ['!=', ['get', 'id'], picked]]);
+    }
+    map.setFilter('transit-vehicle-labels', ['!=', ['get', 'id'], picked]);
   }
   // Traffic lights and parking load for the view as it nears street level, wherever the map is.
   let mapDetailsKey: string | undefined;
@@ -557,7 +581,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     // Place pins sit above everything else, as page-element pins did before.
     poi.addLayers(theme);
     // A vehicle passes over a pin or stop beneath it. Line numbers stay below, giving way to place names.
-    for (const id of ['transit-vehicle-dots', 'transit-vehicles']) map.moveLayer(id);
+    for (const id of ['selected-vehicle', 'transit-vehicle-dots', 'transit-vehicles', 'selected-vehicle-icon']) map.moveLayer(id);
     map.addLayer({
       id: 'arrival-entrance-markers', source: arrivalPointsId, type: 'symbol',
       filter: ['in', ['get', 'kind'], ['literal', ['entrance-main', 'entrance-secondary']]],
@@ -620,16 +644,40 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     selectedLabel = id ? Number(id) : undefined;
     updateSelectedLabel();
   }
+  /** The live vehicle within a finger's or a pointer's reach of a point, over whatever lies beneath it. */
+  function vehicleAt([x, y]: [number, number]) {
+    if (!map.getLayer('transit-vehicles') || document.documentElement.classList.contains('picking')) return;
+    const reach = window.matchMedia('(pointer: coarse)').matches ? 22 : 12;
+    const layers = ['transit-vehicle-dots', 'transit-vehicles'];
+    const [found] = map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], { layers });
+    // The drawn feature is rounded to its tile; the one it was drawn from says exactly where it is.
+    return found && vehicles.features.find(({ properties }) => properties?.id === found.properties.id);
+  }
+  const vehicleCard = document.createElement('div');
+  vehicleCard.className = 'map-place-preview vehicle-preview';
+  vehicleCard.hidden = true;
+  map.getContainer().append(vehicleCard);
+  function showVehicleCard(vehicle?: Vehicles['features'][number]) {
+    vehicleCard.hidden = !vehicle || !vehicleHandlers;
+    if (!vehicle || !vehicleHandlers) return;
+    vehicleCard.textContent = vehicleHandlers.card(vehicle);
+    const { x, y } = map.project(vehicle.geometry.coordinates as [number, number]);
+    vehicleCard.style.left = x + 'px';
+    vehicleCard.style.top = y + 'px';
+  }
+  map.on('movestart', () => showVehicleCard());
   // One pointer handler for pins and area names, so a pin's preview and an area's preview never fight.
   let pointerFrame: number | undefined;
   let pointer: [number, number] | undefined;
   function updatePointer() {
     pointerFrame = undefined;
-    const pin = pointer && !map.isMoving() ? poi.hoverAt(pointer) : poi.hoverAt();
-    const layers = pin || !pointer ? [] : shownAreaLabelLayers();
+    const vehicle = pointer && !map.isMoving() ? vehicleAt(pointer) : undefined;
+    showVehicleCard(vehicle);
+    const pin = pointer && !map.isMoving() && !vehicle ? poi.hoverAt(pointer) : poi.hoverAt();
+    const layers = pin || vehicle || !pointer ? [] : shownAreaLabelLayers();
     const feature = layers.length ? map.queryRenderedFeatures(pointer!, { layers })[0] : undefined;
     highlightAreaLabel(feature);
-    map.getCanvas().classList.toggle('neighbourhood-hover', !!(pin || feature));
+    map.getCanvas().classList.toggle('neighbourhood-hover', !!(pin || feature || vehicle));
     if (pin) { hover.locality(pin); return; }
     const place = featurePlace(feature);
     if (place?.kind === 'locality') {
@@ -671,8 +719,14 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     if (overlays.click(point)) return;
     const coordinate: Point = lngLat.wrap().toArray();
     const pinned = poi.placeAt(point);
+    const vehicle = vehicleAt([point.x, point.y]);
     const run = () => {
       pendingClick = undefined;
+      if (vehicle && vehicleHandlers?.click(vehicle)) {
+        hover.hide();
+        showVehicleCard();
+        return;
+      }
       if (pinned) {
         hover.hide();
         click(pinned.point, pinned);
@@ -858,6 +912,18 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     setVehicles(data) {
       vehicles = data;
       (map.getSource('transit-vehicles') as GeoJSONSource | undefined)?.setData(vehicles);
+    },
+    onVehicle(handlers) { vehicleHandlers = handlers; },
+    setSelectedVehicle(vehicle) {
+      selectedVehicle = {
+        type: 'FeatureCollection',
+        features: vehicle ? [{
+          type: 'Feature', geometry: { type: 'Point', coordinates: vehicle.location },
+          properties: { id: vehicle.id, icon: vehicle.icon, bearing: vehicle.bearing },
+        }] : [],
+      };
+      (map.getSource('selected-vehicle') as GeoJSONSource | undefined)?.setData(selectedVehicle);
+      leaveSelectedOut();
     },
     setTheme(value: Theme) {
       theme = value;

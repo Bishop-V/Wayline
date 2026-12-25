@@ -277,7 +277,7 @@ export async function fetchTravelTimeArea(
   return await response.json() as FeatureCollection;
 }
 
-/** True when the regional rail-line legend should be shown for the current map centre. */
-export function showRegionalTransitLegend(transitOn: boolean, hasLines: boolean, inTransitCoverage: boolean): boolean {
-  return transitOn && hasLines && inTransitCoverage;
+/** True when the regional rail-line legend should be shown: only while those lines are on screen. */
+export function showRegionalTransitLegend(transitOn: boolean, hasLines: boolean, linesInView: boolean): boolean {
+  return transitOn && hasLines && linesInView;
 }

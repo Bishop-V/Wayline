@@ -19,6 +19,12 @@ export function vehicleShape(kind?: string | null): VehicleShape | undefined {
   if (/tram|train|rail|subway|metro|streetcar|funicular/i.test(kind)) return 'train';
 }
 
+/** How a vehicle is drawn: its image, or none for a dot, and the way it points. */
+export function vehicleDrawing({ mode, bearing }: { mode?: string | null; bearing?: number | null }) {
+  const shape = typeof bearing === 'number' ? vehicleShape(mode) : undefined;
+  return { icon: shape ? vehicleImage(shape) : '', bearing: bearing ?? 0 };
+}
+
 const body = '#245a8d', glass = '#cfe6f8', edge = '#ffffff';
 
 export function drawVehicle(shape: VehicleShape, pixelRatio: number) {
