@@ -1,0 +1,198 @@
+//! Crosswalks and the sidewalks noted only on their road: what OpenStreetMap says about each,
+//! and where its line runs.
+
+use std::collections::BTreeMap;
+
+use super::{EARTH_CIRCUMFERENCE, Road};
+
+/// What is painted on a crosswalk, as `OpenStreetMap` tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Style {
+    /// How exact the tag behind the answer is. When a way and its node disagree, the higher wins.
+    pub exactness: u8,
+    /// The `style` property: a pattern, `marked`, `unknown` or `none`.
+    pub name: &'static str,
+}
+
+impl Style {
+    const UNKNOWN: Self = Self {
+        exactness: 0,
+        name: "unknown",
+    };
+
+    fn new(exactness: u8, name: &'static str) -> Self {
+        Self { exactness, name }
+    }
+
+    /// The more exact of two, the first when they are equally exact.
+    #[must_use]
+    pub fn or_more_exact(self, other: Self) -> Self {
+        if other.exactness > self.exactness {
+            other
+        } else {
+            self
+        }
+    }
+
+    /// Whether nothing is painted.
+    pub fn unmarked(self) -> bool {
+        self.name == "none"
+    }
+}
+
+/// What one way's or node's tags say: `crossing:markings` first, then the older `crossing_ref`
+/// and `crossing`.
+pub fn crossing_style<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Style {
+    // Several patterns are separated by `;`, and a variant follows a `:`, as `ladder:skewed`.
+    let patterns = tag("crossing:markings").map(|value| {
+        value
+            .split(';')
+            .map(|part| part.split(':').next().unwrap_or_default().trim())
+    });
+    let mut said = Style::UNKNOWN;
+    for pattern in patterns.into_iter().flatten() {
+        let found = match pattern {
+            "zebra" => Style::new(5, "zebra"),
+            "lines" => Style::new(5, "lines"),
+            "ladder" => Style::new(5, "ladder"),
+            "dashes" => Style::new(5, "dashes"),
+            "dots" => Style::new(5, "dots"),
+            "surface" => Style::new(5, "surface"),
+            "no" => Style::new(4, "none"),
+            "" => continue,
+            // `yes`, and patterns the map has no drawing for.
+            _ => Style::new(2, "marked"),
+        };
+        said = said.or_more_exact(found);
+    }
+    let crossing = tag("crossing");
+    if tag("crossing_ref") == Some("zebra") || crossing == Some("zebra") {
+        said = said.or_more_exact(Style::new(3, "zebra"));
+    }
+    match crossing {
+        Some("marked" | "uncontrolled") => said.or_more_exact(Style::new(1, "marked")),
+        Some("unmarked") => said.or_more_exact(Style::new(1, "none")),
+        _ => said,
+    }
+}
+
+/// Which sides of a road, left and right in the way's direction, have a sidewalk that only the
+/// road's own tags note. `separate` means it is mapped as its own way.
+pub fn sidewalk_sides(tags: &BTreeMap<String, String>) -> [bool; 2] {
+    let get = |key: &str| tags.get(key).map(String::as_str);
+    ["left", "right"].map(
+        |side| match get(&format!("sidewalk:{side}")).or(get("sidewalk:both")) {
+            Some(value) => value == "yes",
+            None => get("sidewalk").is_some_and(|value| value == "both" || value == side),
+        },
+    )
+}
+
+/// The width in metres the map draws a road at, from zoom 17 on, for every kind of way that
+/// vehicles drive along. The widths of `roadWidth` in `src/map-detail.ts`.
+pub fn road_width(highway: &str, lat: f64) -> Option<f64> {
+    let pixels = match highway {
+        "motorway_link" | "trunk_link" => Road::Highway.pixels_18(),
+        "primary_link" | "secondary_link" | "tertiary_link" => Road::Major.pixels_18(),
+        "service" | "busway" => 13.0,
+        _ => Road::of(highway)?.pixels_18(),
+    };
+    Some(pixels * EARTH_CIRCUMFERENCE * lat.to_radians().cos() / (512.0 * f64::from(1_u32 << 18)))
+}
+
+fn unit([x, y]: [f64; 2]) -> [f64; 2] {
+    let length = x.hypot(y);
+    if length == 0.0 {
+        [0.0, 0.0]
+    } else {
+        [x / length, y / length]
+    }
+}
+
+/// The part of `arm`, a path that starts at the origin, up to `reach` metres along it, carried
+/// straight on when the path is shorter.
+fn walk(arm: &[[f64; 2]], reach: f64) -> Vec<[f64; 2]> {
+    let mut out = vec![[0.0, 0.0]];
+    let mut left = reach;
+    let mut heading = [0.0, 0.0];
+    for point in arm.iter().skip(1) {
+        let [x, y] = out[out.len() - 1];
+        let step = [point[0] - x, point[1] - y];
+        let length = step[0].hypot(step[1]);
+        if length == 0.0 {
+            continue;
+        }
+        heading = unit(step);
+        if length >= left {
+            break;
+        }
+        out.push(*point);
+        left -= length;
+    }
+    let [x, y] = out[out.len() - 1];
+    out.push([x + heading[0] * left, y + heading[1] * left]);
+    out
+}
+
+/// A crosswalk's line from curb to curb, in metres around the node it shares with the road.
+/// `along_road` is the road's direction there. `arms` are the mapped crossing's paths away from
+/// the node; without any, the line goes straight across.
+pub fn crosswalk_line(along_road: [f64; 2], width: f64, arms: &[Vec<[f64; 2]>]) -> Vec<[f64; 2]> {
+    let road = unit(along_road);
+    let first_step = |arm: &Vec<[f64; 2]>| {
+        arm.iter()
+            .find(|[x, y]| x.hypot(*y) > 0.0)
+            .map(|point| unit(*point))
+    };
+    // A path that leaves the road at a slant is longer between the curbs, up to twice as long.
+    let reach = |arm: &Vec<[f64; 2]>| {
+        let [x, y] = first_step(arm).unwrap_or_default();
+        width / 2.0 / (x * road[1] - y * road[0]).abs().max(0.5)
+    };
+    let mut usable = arms.iter().filter(|arm| first_step(arm).is_some());
+    let Some(one) = usable.next() else {
+        let across = [road[1] * width / 2.0, -road[0] * width / 2.0];
+        return vec![[-across[0], -across[1]], across];
+    };
+    // The other side is the path that sets off most nearly the opposite way.
+    let ahead = first_step(one).unwrap_or_default();
+    let back = |arm: &Vec<[f64; 2]>| {
+        let [x, y] = first_step(arm).unwrap_or_default();
+        x * ahead[0] + y * ahead[1]
+    };
+    let other = usable.min_by(|a, b| back(a).total_cmp(&back(b)));
+    let near = walk(one, reach(one));
+    let far = match other.filter(|arm| back(arm) < 0.0) {
+        Some(arm) => walk(arm, reach(arm)),
+        // Mapped on one side of the road only: the other half carries straight on.
+        None => vec![[0.0, 0.0], {
+            let length = reach(one);
+            [-ahead[0] * length, -ahead[1] * length]
+        }],
+    };
+    far.into_iter()
+        .rev()
+        .chain(near.into_iter().skip(1))
+        .collect()
+}
+
+/// A line moved `distance` metres to its left, or to its right when negative.
+pub fn offset_line(line: &[[f64; 2]], distance: f64) -> Vec<[f64; 2]> {
+    let normal = |a: [f64; 2], b: [f64; 2]| {
+        let [x, y] = unit([b[0] - a[0], b[1] - a[1]]);
+        [-y, x]
+    };
+    (0..line.len())
+        .map(|i| {
+            let before = (i > 0).then(|| normal(line[i - 1], line[i]));
+            let after = (i + 1 < line.len()).then(|| normal(line[i], line[i + 1]));
+            let a = before.or(after).unwrap_or_default();
+            let b = after.or(before).unwrap_or_default();
+            // Along the corner's bisector, far enough to stay `distance` from both sides, but no
+            // more than twice that at a sharp one.
+            let sum = [a[0] + b[0], a[1] + b[1]];
+            let scale = distance / (1.0 + a[0] * b[0] + a[1] * b[1]).max(0.5);
+            [line[i][0] + sum[0] * scale, line[i][1] + sum[1] * scale]
+        })
+        .collect()
+}
