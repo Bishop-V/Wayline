@@ -322,7 +322,7 @@ test('weather keeps its source behind an info button, on a town page and in This
 
   await page.route(/\/api\/wayline\/v1\/search\/suggest\?/, (route) => route.fulfill({
     json: {
-      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 0, lon: 0, areas: [], found_in: 'index', score: 1 }],
+      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 25.03, lon: 121.56, areas: [], found_in: 'index', score: 1 }],
       attribution: [],
     },
   }));
@@ -332,8 +332,17 @@ test('weather keeps its source behind an info button, on a town page and in This
   await expect(detail.getByRole('heading', { name: 'Fernhollow', exact: true })).toBeVisible();
   const weather = detail.locator('.locality-weather');
   await expect(weather).toContainText('-5°C');
+  // The town is eight hours from the clock this browser runs on, and shows its own time with no zone named.
+  const stamp = weather.locator('time');
+  const theirs = await stamp.evaluate((node: HTMLTimeElement) => new Intl.DateTimeFormat('en-CA', {
+    hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: 'Asia/Taipei',
+  }).format(Date.parse(node.dateTime)));
+  await expect(stamp).toHaveText(theirs);
   await expect(weather.getByRole('link', { name: 'MET Norway' })).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('town-weather.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: testInfo.outputPath('town-weather-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
   await weather.getByRole('button', { name: 'Forecast source and licence' }).click();
   await expect(weather.getByRole('link', { name: 'CC BY 4.0' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('town-weather-source-open.png') });
