@@ -1,4 +1,5 @@
 import region from '../config/region.json';
+import { timeZoneAt } from './region-time';
 import type { Point } from './places';
 
 /** West, south, east, north in degrees. */
@@ -132,6 +133,13 @@ export function coverageNames(service: Service) {
   const names = builtInCoverage.filter((area) => area.services.includes(service)).map((area) => area.name);
   return new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 }
+
+/**
+ * What to call the clock that a stop's departure times are on, when the stop is in the built-in region and shares
+ * its time zone. A server's site has no built-in region to name.
+ */
+export const regionClockLabel = (point: Point) =>
+  inRegion(point) && timeZoneAt(point) === region.timeZone ? region.name + ' time' : undefined;
 
 let statusTimer: number | undefined;
 

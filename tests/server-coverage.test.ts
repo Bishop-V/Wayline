@@ -64,3 +64,8 @@ test('the map can open on what a server states it covers', () => {
   area.useServerCoverage({ coverage: { coordinates: [square([178, -17]), square([-178, -17])] } });
   assert.equal(area.coveredBounds(), undefined);
 });
+
+test('a server’s site names no built-in city’s clock', () => {
+  area.useServerCoverage({});
+  assert.equal(area.regionClockLabel(calgary), undefined);
+});
