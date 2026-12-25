@@ -49,6 +49,23 @@ releases/2027-01-08-planet-3f2a/
 - **Swap in one step.** The server verifies a new release, opens it, and swaps its in-memory handles to it with `arc-swap`. Requests in flight finish on the old one. A failed check leaves the old release serving and raises an alert.
 - **Roll back** by pointing `current` back at the previous release, which stays on disk until the new one has served traffic.
 
+### Building and publishing in CI
+
+`.github/workflows/data-release.yml` runs on GitHub's free `ubuntu-latest` runner (weekly and on manual dispatch). It builds `wayline`, runs `wayline data sync --no-reload` on a small reference region (default: Liechtenstein), packs the result with `wayline data export --flat`, and publishes it to a GitHub release tagged `data-<region>-YYYY-MM-DD` with `--latest=false`.
+
+- Because `stable.yml` matches only `vX.Y.Z` tags and `--latest=false` is passed, data releases never move `stable` and never become the latest program release.
+- The release starts as a draft, uploads every data asset file first, uploads `release.json` last, and only then removes the draft flag.
+
+### Files over GitHub's 2 GiB asset limit
+
+GitHub Releases rejects individual assets larger than 2 GiB. Small countries and reference regions fit well inside that limit (for example, Liechtenstein is ~22 MB and Alberta is ~793 MB total; see [benchmarks](benchmarks.md)). For larger regions or a planet build, there are three options:
+
+| Option | How it works | Cost & trade-offs |
+| --- | --- | --- |
+| Split large files into chunks | Split files over 2 GiB (such as `places.sqlite` or a large basemap) into numbered chunks listed in `release.json` and reassemble on download. | Free on GitHub Releases, but adds chunking/reassembly complexity and still hits GitHub bandwidth/storage etiquette for multi-tens-of-GiB builds. |
+| Object storage (Cloudflare R2, Backblaze B2, S3) | Upload exported nested releases with `release.json` last and point `data.release_url` at the bucket's HTTPS URL. | No 2 GiB limit and native nested paths (no `--flat` needed). R2 has a free tier with no egress fees; other providers charge per-GB storage/egress. Requires an account and upload credentials. |
+| Self-hosted HTTP server | Run `wayline data sync` and `wayline data export` on a build box and serve the output directory over HTTPS. | No third-party account or size limit; operator pays only for the build host's disk and bandwidth. |
+
 ## Freshness
 
 Start with full rebuilds, as [the architecture doc](../architecture.md#worldwide-architecture) says, and measure before adding minutely OpenStreetMap updates. Two things keep the app fresh between rebuilds:

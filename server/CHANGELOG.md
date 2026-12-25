@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-25:** Run `wayline data sync` once after upgrading to draw the new crosswalks and sidewalks; only the `street-markings` stage runs again for them ([Moving a server](../docs/migration.md#crosswalks-and-sidewalks-in-the-street-markings)).
 - **2026-12-25:** The web app that `wayline` serves no longer credits the City of Calgary's timetables by itself. If yours ask for a credit, set `server.identity.transit_credit` to it ([moving a server](../docs/migration.md#crediting-your-timetables)).
 - **2026-12-25:** `config/Caddyfile` no longer has the old Wikimedia sign-in route, which finished sign-ins for any app. With photo uploads behind Caddy, set `wikimedia_client_id` under `[modules.context]`, then remove the route from your own Caddy settings ([Moving a server](../docs/migration.md#removing-the-old-wikimedia-sign-in-route-from-caddy)).
 - **2026-12-25:** A server with its own transit data: run `wayline data sync` once after upgrading, then check `wayline doctor`. It rebuilds the data with corrected time zones where MOTIS has old rules ([Moving a server](../docs/migration.md#correcting-motis-time-zones)).
@@ -17,6 +18,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- The street markings carry every crosswalk, from crossing points and from footways mapped across the road, with the pattern OpenStreetMap says is painted, and the sidewalks noted only on their road. Unmarked crossings and sidewalks have `marking` values of their own, which an older web app doesn't draw.
 - `server.identity.transit_credit` names the credit your timetables ask for. `/meta` and the server document state it as `transit_credit`, and the web app shows it under **About** and in transit GPX files.
 - Live vehicles carry their line, kind of service, destination, direction and trip ID, taken from the synced timetable when the feed leaves them out, so a feed that sends only trip IDs shows line numbers.
 - `wayline doctor` lists modules with their own `coverage`, and warns when one reaches outside the server's, or when `data.basemap.bbox` leaves out part of the area the server covers.
@@ -43,6 +45,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- A live vehicle on a stretch its trip drives both ways no longer faces backwards: how it has moved decides which direction it takes.
 - The old `/api/geocode` path counts toward each visitor's request limit, like the rest of the API.
 - A damaged tile in the basemap is logged once, not on every request that reads it.
 - Search results from the worldwide geocoder no longer give "yes" as a place's type.

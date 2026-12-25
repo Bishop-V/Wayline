@@ -419,6 +419,15 @@ For a server that builds its own transit data (`data.transit.enabled`). MOTIS ca
 1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The transit data is rebuilt even though the timetables haven't changed, and MOTIS is restarted as after any sync.
 2. `sudo wayline doctor` says which zones MOTIS had wrong, and whether the timetables were corrected.
 
+## Crosswalks and sidewalks in the street markings
+
+The `street-markings` stage now writes every crosswalk, with what is painted on it, and the sidewalks noted only on their road. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new version of the stage runs by itself. If the settings have a `data.stages` list, it needs `"street-markings"`.
+2. **Check:** reload the site and look at a junction with crossings close up.
+
+The cells are larger than before: about twice the size for a city centre where crossings are mapped as footways.
+
 ## Crediting your timetables
 
 For a server that plans transit trips and serves the web app. The app used to credit the City of Calgary's timetables whatever the server used. It now shows only what the server states, so a licence that asks for a credit needs it set.

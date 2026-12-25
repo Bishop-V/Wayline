@@ -25,13 +25,16 @@ const lookups: Record<string, Lookup> = {
 };
 
 const indigenous: Lookup = { zoom: 10, types: [], simplify: 0.0005 };
+// A boundary of no stated level, so it is only ever looked up by its OSM id.
+const administrative: Lookup = { zoom: 5, types: [], simplify: 0.005 };
 
 /**
  * The OSM lookup for a place's boundary. A place that already knows its OSM area is looked up by that id;
  * a map label is looked up by where it sits and what kind of label it is. Nothing for kinds that have no boundary.
  */
 export function boundaryLookup(place: Pick<Place, 'kind' | 'point' | 'osm'>): { url: URL; types?: string[] } | undefined {
-  const lookup = lookups[place.kind] ?? (place.kind === 'aboriginal_lands' ? indigenous : undefined);
+  const lookup = lookups[place.kind] ?? (place.kind === 'aboriginal_lands' ? indigenous
+    : place.kind === 'administrative' ? administrative : undefined);
   if (!lookup) return;
   const area = /^(way|relation)\/(\d+)$/.exec(place.osm ?? '');
   if (area) {
