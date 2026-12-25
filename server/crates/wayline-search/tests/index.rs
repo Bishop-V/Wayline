@@ -377,7 +377,18 @@ fn finds_a_place_by_the_couriers_it_handles() {
         "post_office",
         [174.78, -41.29],
     );
-    for entry in [partner, own] {
+    let shop = Entry {
+        couriers: vec!["FedEx".to_owned()],
+        areas: vec!["Port Chalmers".to_owned()],
+        ..entry(
+            "osm:node:3",
+            Record::Place,
+            "Corner Market",
+            "convenience",
+            [170.62, -45.82],
+        )
+    };
+    for entry in [partner, own, shop] {
         writer.add(&entry).expect("an entry");
     }
     writer.finish().expect("a finished index");
@@ -388,7 +399,8 @@ fn finds_a_place_by_the_couriers_it_handles() {
             .map(|hit| hit.id)
             .collect()
     };
-    assert_eq!(ids("fedex"), ["osm:node:2", "osm:node:1"]);
+    assert_eq!(ids("fedex"), ["osm:node:2", "osm:node:1", "osm:node:3"]);
+    assert_eq!(ids("fedex port chalmers"), ["osm:node:3"]);
     assert_eq!(ids("dhl"), ["osm:node:1"]);
     assert_eq!(ids("fedex wellington"), ["osm:node:1"]);
     let found = search(&index, "dhl", false, None);

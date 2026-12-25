@@ -276,4 +276,20 @@ mod tests {
             ["fedex", "DHL", "Canada Post", "Purolator"]
         );
     }
+
+    /// A shop that takes in one courier's parcels, with no `amenity=post_office`.
+    #[test]
+    fn a_shop_that_takes_in_parcels_names_its_courier_once() {
+        let tags: BTreeMap<String, String> = [
+            ("shop", "convenience"),
+            ("brand", "Corner Market"),
+            ("post_office", "post_partner"),
+            ("post_office:parcel_from", "FedEx"),
+            ("post_office:parcel_pickup", "FedEx"),
+            ("post_office:service_provider", "FedEx"),
+        ]
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .into();
+        assert_eq!(couriers(&tags), ["FedEx"]);
+    }
 }
