@@ -67,7 +67,7 @@ import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, Pla
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
-import { asset, coverageAt, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
+import { asset, coverageAt, coverageNames, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
@@ -2832,8 +2832,9 @@ function openAbout() {
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
   if (onlineBasemap) {
-    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map. `
-      + `The full place index, address search and local transit cover ${region.area}.`;
+    // A server says for itself what it covers, so its site names no built-in towns.
+    const indexed = coverageNames('search') ? ` The full place index, address search and local transit cover ${region.area}.` : '';
+    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map.${indexed}`;
     provenance.hidden = false;
     return;
   }
