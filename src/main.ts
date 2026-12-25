@@ -67,7 +67,7 @@ import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, Pla
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
-import { asset, coverageAt, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
+import { asset, coverageAt, coveredBounds, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
@@ -3398,11 +3398,27 @@ async function startMap() {
     finish();
     openFromAddress();
     mapView?.onMoveEnd(scheduleAddressSync);
+    if (!start) openOnServerArea();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
     if (activeBrowse) void searchPanel.run(false, true);
     if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
+  });
+}
+
+/**
+ * A server's world map has nowhere of its own to open. With no view kept and nothing asked for, it opens on what
+ * the server says it covers, unless the person has moved the map or opened something first.
+ */
+function openOnServerArea() {
+  if (!onlineBasemap?.wrap) return;
+  void serverCoverage?.then(() => {
+    const area = coveredBounds();
+    const opened = parseAddress(location.hash);
+    if (!area || !initialLocationPending || opened.camera || opened.panel.kind !== 'none' || parseRouteLink(location.hash)
+      || view !== 'explore' || draftingSearch || submittedSearch || activeBrowse || selected) return;
+    mapView?.showBounds?.(area);
   });
 }
 
@@ -3447,6 +3463,7 @@ syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
 // A server's own site keeps to what that server says it covers.
-if (serverData) void thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {});
+const serverCoverage = serverData
+  ? thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {}) : undefined;
 void startMap();
 void watchSharedLocation();

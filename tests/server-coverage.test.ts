@@ -54,3 +54,13 @@ test('a server’s stated coverage is used wherever it is, holes and all', () =>
   const problem = trips.coverageProblem([calgary, calgary], 'CAR')!;
   assert.doesNotMatch(problem.message, new RegExp(region.name));
 });
+
+test('the map can open on what a server states it covers', () => {
+  area.useServerCoverage({});
+  assert.equal(area.coveredBounds(), undefined);
+  area.useServerCoverage({ coverage: { coordinates: [square(vancouver), square(toronto)] } });
+  assert.deepEqual(area.coveredBounds()!.map(Math.round), [-124, 43, -78, 50]);
+  // Coverage either side of the date line has no useful box.
+  area.useServerCoverage({ coverage: { coordinates: [square([178, -17]), square([-178, -17])] } });
+  assert.equal(area.coveredBounds(), undefined);
+});
