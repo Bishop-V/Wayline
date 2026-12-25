@@ -136,11 +136,8 @@ pub(crate) fn beside(
     results
 }
 
-/// How many places in a full answer are left for the geocoder's.
-const KEPT_FOR_WORLDWIDE: usize = 3;
-
-/// This server's results with the geocoder's: those called exactly what was typed, such as a city
-/// far away, then this server's, then the geocoder's others.
+/// The map's results with the geocoder's: those called exactly what was typed, such as a city
+/// far away, then the map's, then the geocoder's others.
 pub(crate) fn with_worldwide(
     map: Vec<SearchResult>,
     mut worldwide: Vec<SearchResult>,
@@ -155,9 +152,7 @@ pub(crate) fn with_worldwide(
     let (mut results, others): (Vec<_>, Vec<_>) = worldwide
         .into_iter()
         .partition(|result| normalise(&result.name) == words);
-    // A few of the geocoder's others stay, however much is nearby.
-    let room = limit.saturating_sub(results.len() + others.len().min(KEPT_FOR_WORLDWIDE));
-    results.extend(map.into_iter().take(room));
+    results.extend(map);
     results.extend(others);
     results.truncate(limit);
     results

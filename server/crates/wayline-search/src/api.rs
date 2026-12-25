@@ -6,7 +6,7 @@
 //! press to a shared geocoder that allows one request a second would turn most of them away.
 //! `/reverse` reads the index alone too, so a visitor's exact position never leaves the server.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::{
     Json,
@@ -261,18 +261,39 @@ pub(crate) async fn search(
     }
     let mut attribution = vec![openstreetmap()];
     let mut max_age = INDEX_MAX_AGE;
+    let in_index = !results.is_empty();
     if let Some(near) = near {
         results = map::beside(results, mapped.clone(), near, limit);
     }
     let mut area = None;
-    // What is here may only share a word with what was typed, such as a shop with a country's name
-    // in its own, so the geocoder is still asked unless something here is called exactly that.
+    // A place from here may only share a word with what was typed, such as a shop with a
+    // country's name in its own, so then the geocoder is asked for what is called that.
     let wanted = normalise(&text);
-    let named = results
-        .iter()
-        .any(|result| normalise(&result.name) == wanted);
+    if in_index
+        && !by_kind
+        && !results
+            .iter()
+            .any(|result| normalise(&result.name) == wanted)
+        && let Some(photon) = &search.photon
+    {
+        let beyond = Beyond {
+            search: &search,
+            photon,
+            index: index.as_ref(),
+            near,
+            limit,
+        };
+        let mut found = namesakes(&beyond, &text).await?;
+        if !found.is_empty() {
+            found.retain(|other| results.iter().all(|result| result.id != other.id));
+            found.append(&mut results);
+            found.truncate(limit);
+            results = found;
+            attribution.push(photon_provider());
+        }
+    }
     // The worldwide geocoder only finds names, so a search by kind stays with the index.
-    if !named
+    if !in_index
         && !by_kind
         && let Some(photon) = &search.photon
     {
@@ -283,8 +304,8 @@ pub(crate) async fn search(
             near,
             limit,
         };
-        // With something here already, the text isn't split into what and where.
-        let found = if results.is_empty() {
+        // Something on the map called all of it is what was meant: the text isn't split then.
+        let found = if mapped.is_empty() {
             beyond.search(&text).await?
         } else {
             beyond.whole(&text).await?
@@ -316,6 +337,33 @@ pub(crate) async fn search(
         area,
     };
     Ok(cached(max_age, Json(answer)))
+}
+
+/// How long a search that already has places from here waits for the geocoder.
+const NAMESAKE_WAIT: Duration = Duration::from_secs(3);
+
+/// The geocoder's places that are what was typed, when nothing here is: a town or country called
+/// exactly that, or a station named with or without the word. A shop's namesake far away, or a
+/// loose match, isn't one. Nothing when the geocoder is busy, down or slow, as what is here still
+/// answers.
+async fn namesakes(beyond: &Beyond<'_>, text: &str) -> Result<Vec<SearchResult>, ApiProblem> {
+    let Ok(found) = tokio::time::timeout(NAMESAKE_WAIT, beyond.whole(text)).await else {
+        return Ok(Vec::new());
+    };
+    let Ok(found) = found? else {
+        return Ok(Vec::new());
+    };
+    let wanted = normalise(text);
+    Ok(found
+        .results
+        .into_iter()
+        .filter(|result| {
+            let name = normalise(&result.name);
+            let station = result.kind.as_deref() == Some("station");
+            (name == wanted && (station || result.result_type == ResultType::Area))
+                || (station && wanted == normalise(&format!("{} station", result.name)))
+        })
+        .collect())
 }
 
 /// What a search found once this server's index had nothing for its words.

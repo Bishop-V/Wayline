@@ -29,6 +29,15 @@ const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
 /// The geocoder's answer when it finds nothing.
 const NOTHING: &str = r#"{"type":"FeatureCollection","features":[]}"#;
 
+/// A town, and a shop, both called exactly "Mill".
+const MILL: &str = r#"{"type":"FeatureCollection","features":[
+    {"geometry":{"type":"Point","coordinates":[-40.0,20.0]},
+     "properties":{"osm_type":"N","osm_id":40,"osm_key":"shop","osm_value":"bakery","type":"house",
+                   "name":"Mill"}},
+    {"geometry":{"type":"Point","coordinates":[-41.0,21.0]},
+     "properties":{"osm_type":"R","osm_id":41,"osm_key":"place","osm_value":"town","type":"city",
+                   "name":"Mill"}}]}"#;
+
 /// A town with an extent, and things that only share its name.
 const HARBOUR: &str = r#"{"type":"FeatureCollection","features":[
     {"geometry":{"type":"Point","coordinates":[30.0,-10.0]},
@@ -59,6 +68,8 @@ async fn fake_geocoder() -> (SocketAddr, Asked) {
                     let query = query.unwrap_or_default();
                     let answer = if query.starts_with("q=nowhere") {
                         NOTHING
+                    } else if query.starts_with("q=mill&") {
+                        MILL
                     } else if query.contains("&bbox=") {
                         if query.starts_with("q=fedex&") {
                             INSIDE
@@ -635,16 +646,27 @@ async fn a_name_cut_short_is_suggested_from_the_map() {
 }
 
 #[tokio::test]
-async fn a_name_only_sharing_a_word_still_asks_the_geocoder() {
+async fn a_name_only_sharing_a_word_still_finds_the_town_or_station_called_that() {
     let (geocoder, asked) = fake_geocoder().await;
     let app = app(Some(build_index("shared-word")), Some(geocoder)).await;
 
-    // "Mill Cafe" has the word, and isn't called that.
+    // "Mill Cafe" has the word, and isn't called that; a town far away is.
     let (status, _, answer) = get_json(&app, "/search?q=mill").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(taken(&asked).len(), 1);
-    let found = names(&answer);
-    assert!(found.contains(&"Mill Cafe") && found.len() > 1, "{found:?}");
+    assert_eq!(names(&answer)[..2], ["Mill", "Mill Cafe"]);
+    // The shop far away that is also called "Mill" isn't added.
+    assert_eq!(
+        names(&answer)
+            .iter()
+            .filter(|name| **name == "Mill")
+            .count(),
+        1
+    );
+    // A station is named with the word or without it, and loose matches are left out.
+    let (_, _, answer) = get_json(&app, "/search?q=riverside").await;
+    assert_eq!(names(&answer), ["Riverside Park"]);
+    taken(&asked);
 
     // Called exactly that: this server's answer is enough.
     let (_, _, answer) = get_json(&app, "/search?q=mill%20cafe").await;
