@@ -403,3 +403,12 @@ A host that pins a release tag can follow `stable` (the newest release) or `unst
 3. **Update and switch:** `nix flake update wayline`, then `sudo nixos-rebuild switch`.
 
 Each later update is steps 2 and 3, or [the machine that deploys it can do them by itself](../server/RUNNING.md#updating-a-server-by-itself-from-the-machine-that-deploys-it). To go back, run `sudo nixos-rebuild switch --rollback` and put the old `flake.lock` back. To pin a release again, name its tag in place of the branch.
+
+## Removing the old Wikimedia sign-in route from Caddy
+
+For a site with photo uploads behind Caddy. The `/api/wikimedia/oauth2/access_token` route passed any app's sign-in on to Wikimedia, and `config/Caddyfile` no longer has it. The Wayline server does this for your app only.
+
+1. Set `wikimedia_client_id` under `[modules.context]` to your Wikimedia app's client ID, if it isn't set ([photo uploads](commons-photos.md)), and restart `wayline`.
+2. Remove the `@wikimediaToken` block from your Caddy settings, including any copy in a public-facing Caddy, and reload or restart Caddy.
+3. Open a place and choose **Add photo** to check the sign-in finishes.
+
