@@ -44,7 +44,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 | Area | Endpoint | What it does |
 | --- | --- | --- |
 | Server | `GET /meta` | Server and API versions, data release, enabled modules, limits, and the server document |
-| | `GET /.well-known/wayline-server` | The server document on its own, outside the versioned path: who runs the server, its kind (`region` or `overlay`), coverage, the modules it offers (each with its own coverage when smaller), access and privacy promise. [Federation](federation.md) explains how apps use many servers |
+| | `GET /.well-known/wayline-server` | The server document on its own, outside the versioned path: who runs the server, its kind (`region` or `overlay`), coverage, the modules it offers (each with its own coverage when smaller), the credit its timetables ask for, access and privacy promise. [Federation](federation.md) explains how apps use many servers |
 | | `GET /openapi.json` | This API's OpenAPI description |
 | Search | `GET /search` | Text search (`q`) with optional focus point, `bbox`, category, filters (open now, cuisine, price) and `cursor` |
 | | `GET /search/suggest` | Search as you type: places, addresses, categories. Kept small and fast |
