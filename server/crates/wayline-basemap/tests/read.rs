@@ -80,3 +80,16 @@ fn the_release_beside_a_modules_data_is_used_unless_turned_off() {
     assert!(Basemaps::new("/no/such.pmtiles", None).is_err());
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn a_map_without_a_places_layer_is_not_read_for_places() {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-basemap-layers-{}", std::process::id()));
+    let path = folder.join("roads.pmtiles");
+    fixture::write_layers(&path, [-180.0, -85.0, 180.0, 85.0], &["roads"]).expect("a basemap");
+    assert!(Basemap::open(&path).is_err());
+    fixture::write_layers(&path, [-180.0, -85.0, 180.0, 85.0], &["roads", "pois"])
+        .expect("a basemap");
+    assert!(Basemap::open(&path).is_ok());
+    let _ = std::fs::remove_dir_all(folder);
+}

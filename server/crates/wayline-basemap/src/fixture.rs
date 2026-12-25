@@ -150,3 +150,23 @@ pub fn write(path: &Path, bounds: [f64; 4], points: &[Point<'_>]) -> std::io::Re
     }
     std::fs::write(path, archive)
 }
+
+/// Writes an archive whose metadata lists only these layers, with no tiles.
+///
+/// # Errors
+///
+/// When the file can't be written.
+pub fn write_layers(path: &Path, bounds: [f64; 4], layers: &[&str]) -> std::io::Result<()> {
+    write(path, bounds, &[])?;
+    let mut archive = std::fs::read(path)?;
+    let listed: Vec<String> = layers
+        .iter()
+        .map(|layer| format!(r#"{{"id":"{layer}"}}"#))
+        .collect();
+    let metadata = format!(r#"{{"vector_layers":[{}]}}"#, listed.join(","));
+    for (at, value) in [(24, archive.len()), (32, metadata.len())] {
+        archive[at..at + 8].copy_from_slice(&(value as u64).to_le_bytes());
+    }
+    archive.extend(metadata.into_bytes());
+    std::fs::write(path, archive)
+}

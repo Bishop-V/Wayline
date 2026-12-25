@@ -59,6 +59,13 @@ impl Archive {
             read(&file, number(8), number(16))?,
             directory_compression,
         )?)?;
+        if number(32) > 0 {
+            let metadata = decompress(read(&file, number(24), number(32))?, directory_compression)?;
+            anyhow::ensure!(
+                may_hold_places(&metadata),
+                "the archive has no layer of places"
+            );
+        }
         Ok(Self {
             file,
             root,
@@ -106,6 +113,18 @@ impl Archive {
         kept.insert(entry.offset, Arc::clone(&leaf));
         Ok(leaf)
     }
+}
+
+/// False only when the metadata lists the archive's layers and places aren't among them, as for
+/// a map of roads alone, which then can't count as somewhere with places to search.
+fn may_hold_places(metadata: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(metadata)
+        .ok()
+        .and_then(|metadata| {
+            let layers = metadata.get("vector_layers")?.as_array()?;
+            Some(layers.iter().any(|layer| layer["id"] == "pois"))
+        })
+        .unwrap_or(true)
 }
 
 /// The last entry that starts at or before the id.

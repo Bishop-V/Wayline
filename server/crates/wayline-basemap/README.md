@@ -14,6 +14,8 @@ Places are read from the tiles as a request needs them, from the middle of the a
 
 Up to 200,000 places of read tiles are kept in memory.
 
+An archive whose metadata lists its layers without `pois`, such as a map of roads alone, is refused, so it doesn't widen what the server says it has places for.
+
 ## Where things are
 
 - `lib.rs`: reading the places in a box, the kept tiles, and the basemap a module follows across data releases
@@ -23,7 +25,7 @@ Up to 200,000 places of read tiles are kept in memory.
 
 ## Depends on
 
-`flate2` for the archive's gzip, `anyhow` and `tracing`.
+`flate2` for the archive's gzip, `serde_json` for its metadata, `anyhow` and `tracing`.
 
 ## Tests
 
