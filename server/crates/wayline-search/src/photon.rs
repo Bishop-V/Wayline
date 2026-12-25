@@ -226,6 +226,18 @@ impl Photon {
         answer
     }
 
+    /// Whether a search could go now without waiting behind another. A search that could do
+    /// without the geocoder asks only then, so it never makes one that can't wait longer.
+    pub(crate) fn spare_turn(&self) -> bool {
+        self.spacing.is_zero()
+            || (self.waiting.load(Ordering::SeqCst) == 0
+                && *self
+                    .next_turn
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    <= Instant::now())
+    }
+
     async fn ask(&self, query: &[(&'static str, String)]) -> Answer {
         self.wait_for_turn().await?;
         let response = self
@@ -377,6 +389,48 @@ pub(crate) fn areas(body: &[u8]) -> Vec<Area> {
 const AREA_LAYERS: [&str; 7] = [
     "country", "state", "county", "city", "district", "locality", "other",
 ];
+
+/// The places and areas people call a town, region or country.
+const SETTLEMENTS: [&str; 6] = ["country", "state", "county", "city", "town", "village"];
+
+/// The results in a Photon answer that are what was typed: a town, region or country called
+/// exactly that, or a station named that with or without the word "station". `words` reduces a
+/// name to what is compared.
+pub(crate) fn namesakes(
+    body: &[u8],
+    text: &str,
+    words: impl Fn(&str) -> Vec<String>,
+) -> Vec<SearchResult> {
+    let Ok(answer) = serde_json::from_slice::<Answered>(body) else {
+        return Vec::new();
+    };
+    let wanted = words(text);
+    let with_station = words(&format!("{text} station"));
+    answer
+        .features
+        .into_iter()
+        .filter_map(|feature| {
+            let key = feature.properties.osm_key.as_deref();
+            let value = feature.properties.osm_value.as_deref();
+            let layer = feature.properties.layer.as_deref();
+            let settlement = (key == Some("place")
+                && value.is_some_and(|value| SETTLEMENTS.contains(&value)))
+                || (key == Some("boundary")
+                    && layer.is_some_and(|layer| SETTLEMENTS.contains(&layer)));
+            let station = value == Some("station");
+            let found = result(feature)?;
+            let name = words(&found.name);
+            let called = if station {
+                name == wanted
+                    || name == with_station
+                    || words(&format!("{} station", found.name)) == wanted
+            } else {
+                settlement && name == wanted
+            };
+            called.then_some(found)
+        })
+        .collect()
+}
 
 /// The search results in a Photon answer. Features with no OpenStreetMap id, no position or
 /// nothing to call them are left out; an answer that isn't Photon's shape gives none.
