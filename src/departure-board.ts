@@ -201,13 +201,17 @@ export function stationDepartures(
       tab.type = 'button';
       tab.setAttribute('role', 'tab');
       tab.dataset.kind = kind;
+      tab.id = list.id + '-tab-' + kind;
       tab.setAttribute('aria-controls', list.id);
       tab.append(icon(serviceKindLabels[kind].icon), element('span', '', serviceKindLabels[kind].tab));
       tab.addEventListener('click', () => selectKind(kind));
       return tab;
     }));
     if (tabbed) list.setAttribute('role', 'tabpanel');
-    else list.removeAttribute('role');
+    else {
+      list.removeAttribute('role');
+      list.removeAttribute('aria-labelledby');
+    }
     showKind();
   }
 
@@ -216,6 +220,8 @@ export function stationDepartures(
       const selected = tab.dataset.kind === selectedKind;
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
+      // The panel is named by the chosen tab, as the place page's tabs do.
+      if (selected) list.setAttribute('aria-labelledby', tab.id);
     }
     const shown = kindTabs.hidden ? boardRows : boardRows.filter((row) => row.kind === selectedKind);
     list.replaceChildren(...shown.slice(0, boardLength).map(departureRow));
