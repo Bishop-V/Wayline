@@ -77,9 +77,19 @@ pub struct Report {
     pub removed: Vec<String>,
 }
 
+/// Current release manifest format version. Readers refuse manifests with a higher number.
+pub const RELEASE_FORMAT_VERSION: u32 = 1;
+
+fn default_format() -> u32 {
+    RELEASE_FORMAT_VERSION
+}
+
 /// A release's manifest.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
+    /// Format version of this manifest and release layout.
+    #[serde(default = "default_format")]
+    pub format: u32,
     /// The release folder's name.
     pub id: String,
     /// When it was made, in RFC 3339.
@@ -90,8 +100,26 @@ pub struct Manifest {
     pub fingerprint: String,
     /// The stages that ran to make it, in order.
     pub stages: Vec<String>,
+    /// Data sources included in this release and their licences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceEntry>,
     /// Every file in the release but this manifest, by path inside the release.
     pub files: Vec<FileEntry>,
+}
+
+/// A data source used to build a release, with its licence for attribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceEntry {
+    /// Human-readable source name.
+    pub name: String,
+    /// Licence identifier or short notice.
+    pub licence: String,
+    /// Optional source homepage or download URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Optional date or version string of the source data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<String>,
 }
 
 /// One file in a release.
@@ -103,6 +131,9 @@ pub struct FileEntry {
     pub size: u64,
     /// Its SHA-256, in lower-case hex.
     pub sha256: String,
+    /// Optional flat file name used on hosts without nested paths (such as release assets).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
 }
 
 /// Every program on `PATH` that `stages` need and this machine lacks.
@@ -308,11 +339,13 @@ fn write_release(
     list_files(&part, &part, &mut files)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let manifest = Manifest {
+        format: RELEASE_FORMAT_VERSION,
         id: id.to_owned(),
         created: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         builder: concat!("wayline ", env!("CARGO_PKG_VERSION")).to_owned(),
         fingerprint: fingerprint.to_owned(),
         stages: stages.iter().map(|stage| stage.name().to_owned()).collect(),
+        sources: release_sources(stages),
         files,
     };
     // The manifest goes in last: a release without one isn't finished.
@@ -327,10 +360,46 @@ fn write_release(
     Ok(())
 }
 
+/// Returns attribution entries for the data sources used by `stages`.
+fn release_sources(stages: &[&dyn Stage]) -> Vec<SourceEntry> {
+    let has = |name: &str| stages.iter().any(|stage| stage.name() == name);
+    let mut sources = vec![SourceEntry {
+        name: "OpenStreetMap".to_owned(),
+        licence: "ODbL-1.0".to_owned(),
+        url: Some("https://www.openstreetmap.org/copyright".to_owned()),
+        updated: None,
+    }];
+    if has("place-store") {
+        sources.push(SourceEntry {
+            name: "timezone-boundary-builder".to_owned(),
+            licence: "ODbL-1.0".to_owned(),
+            url: Some("https://github.com/evansiroky/timezone-boundary-builder".to_owned()),
+            updated: None,
+        });
+    }
+    if has("place-reviews") {
+        sources.push(SourceEntry {
+            name: "Mangrove Reviews".to_owned(),
+            licence: "CC-BY-SA-4.0".to_owned(),
+            url: Some("https://mangrove.reviews/".to_owned()),
+            updated: None,
+        });
+    }
+    if has("map-assets") || has("basemap") {
+        sources.push(SourceEntry {
+            name: "Protomaps".to_owned(),
+            licence: "BSD-3-Clause".to_owned(),
+            url: Some("https://protomaps.com/".to_owned()),
+            updated: None,
+        });
+    }
+    sources
+}
+
 /// Ensures every directory (`+rx`) and file (`+r`) in a release is readable by the server user,
 /// even if a stage or library wrote a file with mode `0600`.
 #[cfg(unix)]
-fn ensure_readable(path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_readable(path: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
     let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
@@ -359,7 +428,7 @@ fn ensure_readable(path: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn ensure_readable(_path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_readable(_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
@@ -417,7 +486,7 @@ fn clean_partial_files(folder: &Path) -> anyhow::Result<()> {
 /// Puts a stage's output into a release: as a hard link where it can, which costs no space,
 /// and as a copy across file systems. Stages replace their outputs by renaming new files into
 /// place and never change a file once written, so a linked file in a release never changes.
-fn link_or_copy(source: &Path, target: &Path) -> anyhow::Result<()> {
+pub(crate) fn link_or_copy(source: &Path, target: &Path) -> anyhow::Result<()> {
     let metadata = fs::metadata(source).with_context(|| format!("reading {}", source.display()))?;
     if metadata.is_dir() {
         fs::create_dir_all(target).with_context(|| format!("creating {}", target.display()))?;
@@ -452,6 +521,7 @@ fn list_files(root: &Path, folder: &Path, files: &mut Vec<FileEntry>) -> anyhow:
             path: parts.join("/"),
             size: fs::metadata(&path)?.len(),
             sha256: hash_file(&path).with_context(|| format!("hashing {}", path.display()))?,
+            asset: None,
         });
     }
     Ok(())
