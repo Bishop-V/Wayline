@@ -114,6 +114,16 @@ test('a search from somewhere else does not carry the map to the server’s own 
   expect(Number(at)).toBeCloseTo(10, 0);
 });
 
+test('a first visit opens on the area the server says it covers', async ({ page }) => {
+  await page.route((url) => url.hostname !== '127.0.0.1', (route) => route.abort());
+  await page.goto('./');
+  // The address follows the map: from the whole world to the small square the demo server states, around 0°, 0°.
+  await expect.poll(() => Number(/map=([\d.]+)\//.exec(page.url())?.[1] ?? 0)).toBeGreaterThan(8);
+  const [, , lat, lon] = /map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(page.url())!;
+  expect(Math.abs(Number(lat))).toBeLessThan(0.05);
+  expect(Math.abs(Number(lon))).toBeLessThan(0.05);
+});
+
 test('a search typed before the map has loaded looks from where the person last was', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('wayline:last-view', JSON.stringify({ center: [20, 10], zoom: 12 })));
   // The map's code never arrives, so the search is made without a map.
