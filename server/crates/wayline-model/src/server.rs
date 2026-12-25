@@ -26,6 +26,9 @@ pub struct ServerDocument {
     /// The area the server has data for. Absent when it hasn't said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coverage: Option<Coverage>,
+    /// The credit the server's timetables ask to be shown, as plain text. Absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transit_credit: Option<String>,
     /// For an overlay inside a building, the floors it covers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floors: Option<FloorRange>,

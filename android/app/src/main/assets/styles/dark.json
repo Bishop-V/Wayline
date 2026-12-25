@@ -7941,12 +7941,32 @@
    "source-layer": "roads",
    "minzoom": 10,
    "filter": [
-    "==",
+    "all",
     [
-     "get",
-     "kind"
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     "rail"
     ],
-    "rail"
+    [
+     "in",
+     [
+      "get",
+      "kind_detail"
+     ],
+     [
+      "literal",
+      [
+       "subway",
+       "light_rail",
+       "tram",
+       "monorail",
+       "funicular"
+      ]
+     ]
+    ]
    ],
    "layout": {
     "line-join": "round",
@@ -8007,6 +8027,21 @@
        ]
       ]
      ]
+    ],
+    [
+     "step",
+     [
+      "zoom"
+     ],
+     [
+      "!",
+      [
+       "has",
+       "service"
+      ]
+     ],
+     14,
+     true
     ]
    ],
    "layout": {
@@ -8014,7 +8049,7 @@
     "visibility": "none"
    },
    "paint": {
-    "line-color": "#5f6368",
+    "line-color": "#68717f",
     "line-width": [
      "interpolate",
      [
@@ -8025,9 +8060,18 @@
       "zoom"
      ],
      8,
-     1.2,
+     0.6,
      16,
-     4
+     1.8
+    ],
+    "line-opacity": [
+     "case",
+     [
+      "has",
+      "service"
+     ],
+     0.5,
+     1
     ]
    }
   },

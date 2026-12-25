@@ -2487,7 +2487,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   searchPlaces,
   coverageProblem,
   planRoute,
-  saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, region.transit?.credit),
+  saveJourney: (journey, currentMode) => saveJourney(journey, currentMode, transitCredit),
   share: (button) => void shareDirections(button),
 });
 
@@ -3478,7 +3478,18 @@ syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
 // A server's own site keeps to what that server says it covers.
+function serverTransitProvenance(credit?: string) {
+  return 'MOTIS uses OpenStreetMap for street routing and published timetables for transit. Transit results use published schedules.'
+    + (credit ? ' ' + credit : '');
+}
+// A server's site credits the timetables its server names, and none built into the app.
+let transitCredit = serverData ? undefined : region.transit?.credit;
+if (serverData) byId('transit-provenance').textContent = serverTransitProvenance();
 const serverCoverage = serverData
-  ? thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {}) : undefined;
+  ? thisSiteMeta().then(({ server }) => {
+    useServerCoverage(server);
+    transitCredit = server.transit_credit ?? undefined;
+    byId('transit-provenance').textContent = serverTransitProvenance(transitCredit);
+  }).catch(() => {}) : undefined;
 void startMap();
 void watchSharedLocation();
