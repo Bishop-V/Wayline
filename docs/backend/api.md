@@ -28,7 +28,7 @@ One versioned HTTP API for every Wayline client. The OpenAPI spec generated from
 - **Limits** are returned in `RateLimit` and `RateLimit-Policy` headers, and a refusal is `429` with `Retry-After`.
 - **Attribution.** Answers carry the sources they used in an `attribution` list, so every client shows the right credits.
 - **Source.** Every result, place and layer says which server it came from in a `source` field (`server` id and `name`), so apps can label and merge answers from several servers.
-- **Any origin for public reads.** Public, read-only endpoints answer any web origin with no cookies or credentials. Endpoints that need a sign-in work only on the site that serves the API. The `server.cors.allowed_origins` setting is accepted but has no effect.
+- **Any origin for public reads.** Public, read-only endpoints answer any web origin with no cookies or credentials. From a browser, endpoints that need a sign-in work only on the site that serves the API. The `server.cors.allowed_origins` setting is accepted but has no effect.
 - **Every endpoint has an example** (planned): at least one request and response example per operation, taken from tests so they can't go stale.
 
 ## Versioning and deprecation

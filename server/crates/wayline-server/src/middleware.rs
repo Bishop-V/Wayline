@@ -275,8 +275,8 @@ pub(crate) async fn rate_limit(
 ///
 /// Public reads answer any origin with no credentials, so web apps on other sites, and
 /// community servers running this same program, work without extra setup. No credentials are
-/// ever allowed across origins, so endpoints that need a sign-in work only on the site that
-/// serves the API. `server.cors.allowed_origins` isn't read here.
+/// ever allowed across origins, so from a browser, endpoints that need a sign-in work only on
+/// the site that serves the API. `server.cors.allowed_origins` isn't read here.
 pub(crate) fn cors(_server: &ServerSettings) -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::any())

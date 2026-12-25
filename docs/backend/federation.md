@@ -128,7 +128,7 @@ Releases publish the program for x86-64 and ARM Linux and a container image, fro
 
 ## How it extends later
 
-- **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. How accounts work across servers is proposed in [accounts across servers](accounts-across-servers.md). Endpoints that need a sign-in work only on their own site, separate from public reads. (`server.cors.allowed_origins` is accepted but has no effect.)
+- **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. How accounts work across servers is proposed in [accounts across servers](accounts-across-servers.md). From a browser, endpoints that need a sign-in work only on their own site, separate from public reads. (`server.cors.allowed_origins` is accepted but has no effect.)
 - **Delegated registries.** Use the same documents; only the way apps fetch the list changes, behind the discovery interface in `wayline-core`.
 - **A shared standard for any app** ([future plans](community-servers.md#future-plans-a-discovery-standard-for-any-app)). The server document is its own type, separate from the rest of `/meta`, and its module names are plain strings. A neutral entry could point at it, and Wayline's module names could become service names such as `wayline:transit`, without changing clients.
 - **New modules** add a name to `modules` and, where needed, their own area in `module_coverage`. Adding fields to the document is additive, and CI refuses breaking changes inside v1.
@@ -158,9 +158,9 @@ A review of this plan against three questions: is it reasonable, does it extend 
 | Deploying was NixOS-only, which most operators don't run | A container image and a static binary come first, beside the NixOS module |
 | Polygons typed into TOML are error-prone | `wayline init --coverage-bbox` writes a box; the settings check names the bad ring |
 | A server that moves to a new domain would change its id and every feature id | The id is a name, not an address: a server keeps its id when it moves, and the document's URL is what changes. The registry records the address separately |
-| Any-origin CORS could later expose signed-in endpoints | Public reads send no credentials; sign-in endpoints use the separate origin list. A test checks that `Access-Control-Allow-Credentials` is never sent on public reads |
+| Any-origin CORS could later expose signed-in endpoints | Public reads send no credentials; browsers send no credentials across origins, so sign-in endpoints work only on their own site. A test checks that `Access-Control-Allow-Credentials` is never sent on public reads |
 | The plan for signing keys was vague | Keys come with signed data releases and share their code, through `wayline key`; until then `key` and `signature` are left out of the document |
 | Publishing binaries and images is a public act | The release workflow publishes only when someone pushes a version tag; on pull requests it builds and tests the same files without publishing ([releases](releases.md)) |
-| Accounts across servers aren't known | Left open, with the room it needs (`access`, per-server tokens, a separate origin list) |
+| Accounts across servers aren't known | Left open, with the room it needs (`access`, per-server tokens, and an origin list still to be put to use) |
 
 Nothing found makes the plan unreasonable for one operator today or blocks the registry, delegation or a shared standard later.
