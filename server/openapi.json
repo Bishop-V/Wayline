@@ -6448,6 +6448,13 @@
               "null"
             ],
             "description": "A signature over the document by `key`, once servers sign their documents."
+          },
+          "transit_credit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The credit the server's timetables ask to be shown, as plain text. Absent when none."
           }
         }
       },
