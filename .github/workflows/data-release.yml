@@ -1,0 +1,121 @@
+name: Data release
+
+# Builds a small reference region on GitHub's free ubuntu-latest runner and publishes it as a
+# GitHub release with a `data-<region>-YYYY-MM-DD` tag and `--latest=false`, so it never moves
+# `stable` or becomes the latest program release (docs/backend/data.md).
+#
+# All data asset files are uploaded before `release.json` so a half-uploaded release never looks
+# complete to servers pulling from it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: Short region slug used in the release tag (e.g. liechtenstein)
+        required: false
+        default: liechtenstein
+        type: string
+      extract_url:
+        description: HTTPS URL of the .osm.pbf extract to build
+        required: false
+        default: https://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf
+        type: string
+  schedule:
+    # Weekly on Sunday at 04:00 UTC.
+    - cron: "0 4 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-release-${{ inputs.region || 'liechtenstein' }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build and publish reference data release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the pinned Rust toolchain
+        working-directory: server
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: data-release
+
+      - name: Build wayline
+        working-directory: server
+        run: cargo build --release --locked --bin wayline
+
+      - name: Sync reference region
+        env:
+          EXTRACT_URL: ${{ inputs.extract_url || 'https://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/wayline-data"
+          cat > "$RUNNER_TEMP/wayline.toml" <<EOF
+          [data]
+          folder = "$RUNNER_TEMP/wayline-data"
+          extract_url = "$EXTRACT_URL"
+          EOF
+          ./server/target/release/wayline --config "$RUNNER_TEMP/wayline.toml" data sync --no-reload
+
+      - name: Export flat release assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist-release"
+          ./server/target/release/wayline --config "$RUNNER_TEMP/wayline.toml" data export --flat --output "$RUNNER_TEMP/dist-release"
+          ls -lh "$RUNNER_TEMP/dist-release"
+
+      - name: Publish GitHub release (data assets first, release.json last)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGION_INPUT: ${{ inputs.region || 'liechtenstein' }}
+        run: |
+          region=$(printf '%s' "$REGION_INPUT" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')
+          if [ -z "$region" ]; then
+            echo "::error::Invalid region name"
+            exit 1
+          fi
+          date_utc=$(date -u +%Y-%m-%d)
+          tag="data-${region}-${date_utc}"
+          dir="$RUNNER_TEMP/dist-release"
+
+          # Create or reuse a draft release so it never becomes latest before all assets are up.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; replacing assets."
+          else
+            gh release create "$tag" \
+              --title "Data release: ${region} (${date_utc})" \
+              --notes "Automated reference data release for ${region} built from OpenStreetMap data on ${date_utc}." \
+              --draft \
+              --latest=false
+          fi
+
+          # Upload every data file first.
+          shopt -s nullglob
+          assets=()
+          for file in "$dir"/*; do
+            base=$(basename "$file")
+            if [ "$base" = "release.json" ]; then
+              continue
+            fi
+            # GitHub Releases rejects 0-byte assets; clients create verified empty files locally.
+            if [ ! -s "$file" ]; then
+              echo "Skipping empty asset $base"
+              continue
+            fi
+            assets+=("$file")
+          done
+          if [ "${#assets[@]}" -gt 0 ]; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          fi
+
+          # Upload release.json last, then publish the release with --latest=false.
+          gh release upload "$tag" "$dir/release.json" --clobber
+          gh release edit "$tag" --draft=false --latest=false
+          echo "Published data release $tag"

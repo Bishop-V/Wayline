@@ -156,6 +156,10 @@ const parkKinds = new Set(['park', 'nature_reserve', 'national_park', 'garden', 
 export const isParkArea = (place: Pick<Place, 'kind' | 'osm' | 'areaM2'>) => place.kind === 'aboriginal_lands' ||
   (parkKinds.has(place.kind) && (place.areaM2 != null || /^(way|relation)\//.test(place.osm ?? '')));
 const stopKinds = new Set(['bus_stop', 'stop', 'stop_position']);
+const stationReachM = 300;
+/** Ground distance across one screen pixel, on a map of 512-pixel tiles. */
+const metresPerPixel = (zoom: number, latitude: number) =>
+  40_075_016 * Math.cos(latitude * Math.PI / 180) / (512 * 2 ** zoom);
 
 /** One finished layout: the pins to show, in screen pixels, for a renderer to draw. */
 export type PinFrame = {
@@ -526,7 +530,9 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     }
     const placedNames = new Map<string, PositionedPlace[]>();
     function hasNearbyName({ place, x, y }: PositionedPlace) {
-      return placedNames.get(poiLabelKey(place))?.some((other) => Math.hypot(x - other.x, y - other.y) < 150);
+      // A station, its bus bays and its platforms share a name across a few hundred metres: it's said once.
+      const reach = isTransitKind(place.kind) ? Math.max(150, stationReachM / metresPerPixel(zoom, place.point[1])) : 150;
+      return placedNames.get(poiLabelKey(place))?.some((other) => Math.hypot(x - other.x, y - other.y) < reach);
     }
 
     function reserveLabel(pin: PositionedPlace, bounds: Rect) {

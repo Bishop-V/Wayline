@@ -40,6 +40,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 const CHUNK_SIZE: usize = 64 * 1024;
+/// SHA-256 of an empty (0-byte) file. Some hosts (such as GitHub Releases) refuse 0-byte assets,
+/// so clients create verified empty files locally without requesting them over HTTP.
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 /// Summary of the most recent `wayline data sync` (local build or remote download).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +70,13 @@ pub fn read_last_sync(folder: &Path) -> Option<LastSync> {
 /// Current UTC time in RFC 3339 format (seconds precision).
 pub fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// How many whole hours ago an RFC 3339 timestamp was, clamped to 0 for clock skew.
+pub fn release_age_hours(created: &str) -> Option<i64> {
+    let parsed = chrono::DateTime::parse_from_rfc3339(created).ok()?;
+    let age = chrono::Utc::now().signed_duration_since(parsed.with_timezone(&chrono::Utc));
+    Some(age.num_hours().max(0))
 }
 
 /// Atomically writes `last-sync.json` in the data folder.
@@ -206,6 +216,16 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
         Vec::with_capacity(manifest.files.len());
     let mut bytes_to_download = 0_u64;
     for entry in &manifest.files {
+        if entry.size == 0 {
+            anyhow::ensure!(
+                entry.sha256.eq_ignore_ascii_case(EMPTY_SHA256),
+                "SHA-256 mismatch for empty file {}: expected {EMPTY_SHA256}, got {}",
+                entry.path,
+                entry.sha256
+            );
+            plan_items.push((entry, None));
+            continue;
+        }
         let local = local_index
             .get(&(entry.sha256.clone(), entry.size))
             .filter(|path| path.is_file() && hash_file(path).ok().as_deref() == Some(&entry.sha256))
@@ -250,6 +270,11 @@ async fn run_download(plan: &DownloadPlan) -> anyhow::Result<DownloadReport> {
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent)
                     .with_context(|| format!("creating {}", parent.display()))?;
+            }
+            if entry.size == 0 {
+                fs::File::create(&dest).with_context(|| format!("creating {}", dest.display()))?;
+                reused_files += 1;
+                continue;
             }
             if let Some(source) = local {
                 link_or_copy(&source, &dest)?;
