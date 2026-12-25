@@ -288,3 +288,15 @@ test('a map in another language is valid, draws its names and shortens only Engl
   assert.equal(label({ name: '53 Street NW', 'name:en': '53 Street NW' }), '53 St NW');
   assert.equal(label({ name: 'Place Street', 'name:fr': 'Rue de la Place Street' }), 'Rue de la Place Street');
 });
+
+test('ferry routes are dashed lines under the roads, named close in', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const layers = mapStyle(theme).layers as { id: string; minzoom?: number; paint?: Record<string, unknown> }[];
+    const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+    assert.ok(at('ferry_lines') > at('water') && at('ferry_lines') < at('landuse_pier') && at('ferry_lines') < at('roads_other'));
+    assert.ok(layers[at('ferry_lines')].paint?.['line-dasharray']);
+    assert.equal(layers[at('ferry_labels')].minzoom, 13);
+    // A small step from the water, not a road.
+    assert.ok(contrast(mapPalette(theme).ferry, mapPalette(theme).water) >= 1.1);
+  }
+});
