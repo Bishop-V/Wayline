@@ -10,6 +10,7 @@
 
 use std::{
     collections::BTreeMap,
+    collections::BTreeSet,
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
@@ -17,12 +18,13 @@ use std::{
 };
 
 use anyhow::{Context as _, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     fetch::download_small,
     stage::{Context, Stage},
     stages::routing::{link_or_copy, prepare_source, run, source_path, write_request},
+    transit_zones,
 };
 
 /// The folder this stage writes, in the work folder and in each release.
@@ -31,6 +33,8 @@ pub const TRANSIT_FOLDER: &str = "transit";
 const FEEDS_FOLDER: &str = "transit-feeds";
 /// What the stage was asked for, so a change reruns it.
 const REQUEST_FILE: &str = "transit-request.json";
+/// The record, in the folder this stage writes, of the time zones MOTIS has wrong.
+pub const ZONES_FILE: &str = "zones.json";
 /// Where a downloaded source extract is kept between syncs.
 const SOURCE_FOLDER: &str = "transit-source";
 /// The largest timetable accepted.
@@ -48,6 +52,74 @@ pub struct TransitPlan {
     /// The extract MOTIS routes walks and transfers on, a `.osm.pbf` file or `https://` address.
     /// Empty uses the sync's extract.
     pub source: String,
+}
+
+/// The time zones MOTIS has other rules for than the system, as [`ZONES_FILE`] records them.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct ZoneReport {
+    /// Zones named by a fixed-offset stand-in in the timetables MOTIS was given.
+    pub corrected: BTreeMap<String, String>,
+    /// Zones that have no stand-in, so trips there may be an hour out.
+    pub uncorrected: BTreeSet<String>,
+}
+
+/// Checks MOTIS's rules for the zones the timetables in `folder` name, and rewrites those
+/// timetables where it has them wrong.
+fn correct_zones(
+    motis: &Path,
+    folder: &Path,
+    feeds: &BTreeMap<String, String>,
+    work: &Path,
+) -> anyhow::Result<ZoneReport> {
+    let mut named = BTreeMap::new();
+    for name in feeds.keys() {
+        let file = folder.join(format!("{name}.zip"));
+        match transit_zones::feed_zones(&file) {
+            Ok(zones) => {
+                named.insert(file, zones);
+            }
+            Err(error) => tracing::warn!(
+                feed = name.as_str(),
+                error = format!("{error:#}"),
+                "couldn't read a timetable's time zones"
+            ),
+        }
+    }
+    let zones: BTreeSet<String> = named.values().flatten().cloned().collect();
+    // The day MOTIS takes as TODAY.
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
+    let mut report = ZoneReport::default();
+    for zone in transit_zones::wrong_in_motis(motis, &zones, today, work)? {
+        match transit_zones::stand_in(&zone, today) {
+            Some(stand_in) => {
+                tracing::warn!(
+                    zone = zone.as_str(),
+                    stand_in = stand_in.as_str(),
+                    "MOTIS has old time zone rules; correcting the timetables it gets"
+                );
+                report.corrected.insert(zone, stand_in);
+            }
+            None => {
+                tracing::warn!(
+                    zone = zone.as_str(),
+                    "MOTIS has old time zone rules that can't be corrected; trips there may be an hour out"
+                );
+                report.uncorrected.insert(zone);
+            }
+        }
+    }
+    for (file, zones) in named {
+        if zones.iter().any(|zone| report.corrected.contains_key(zone)) {
+            // Written aside and moved over, since the file in place may be linked to the download.
+            let part = file.with_extension("zip.rewrite");
+            transit_zones::rewrite_feed(&file, &part, &report.corrected)
+                .with_context(|| format!("rewriting {}", file.display()))?;
+            fs::rename(&part, &file)?;
+        }
+    }
+    Ok(report)
 }
 
 /// Builds MOTIS's data.
@@ -99,7 +171,7 @@ impl Stage for Transit {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn prepare(&self, context: &Context) -> anyhow::Result<()> {
@@ -176,6 +248,21 @@ impl Stage for Transit {
                 &Self::feed_file(context, name),
                 &part.join(format!("{name}.zip")),
             )?;
+        }
+        if !self.plan.feeds.is_empty() {
+            // A MOTIS that can't be asked still imports the timetables as they are.
+            match correct_zones(
+                motis_program(&self.plan.motis),
+                &part,
+                &self.plan.feeds,
+                &context.work_file("transit-zones"),
+            ) {
+                Ok(report) => fs::write(part.join(ZONES_FILE), serde_json::to_vec(&report)?)?,
+                Err(error) => tracing::warn!(
+                    error = format!("{error:#}"),
+                    "couldn't check MOTIS's time zone rules"
+                ),
+            }
         }
         fs::write(
             part.join("config.yml"),

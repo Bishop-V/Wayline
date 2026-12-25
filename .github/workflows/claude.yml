@@ -43,3 +43,6 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # There's no CLAUDE.md, so say where the project's rules are.
+          claude_args: |
+            --append-system-prompt "Read AGENTS.md at the root of the repository first: it holds the project's rules."

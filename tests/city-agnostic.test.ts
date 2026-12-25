@@ -380,6 +380,11 @@ test('a busy stop still shows a rarer kind of service, with its own tab and depa
   assert.equal(tabs[1].isConnected, true);
   assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
   assert.equal(tabs[0].tabIndex, -1);
+  // The panel takes its name from the chosen tab.
+  const panelName = () => board.panel.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby');
+  assert.equal(panelName(), tabs[1].id);
+  tabs[0].click();
+  assert.equal(panelName(), tabs[0].id);
 });
 
 test('transit outside the region’s own feeds never sends people back to the region', () => {

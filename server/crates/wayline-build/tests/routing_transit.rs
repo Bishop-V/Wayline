@@ -10,7 +10,7 @@ use wayline_build::{
     stages::{
         ROUTING_CONFIG_FILE, Routing, RoutingPlan, TRANSIT_FOLDER, Transit, TransitPlan,
         routing::{existing_config, serve_config},
-        transit::{motis_config, plain_feed_name},
+        transit::{ZONES_FILE, ZoneReport, motis_config, plain_feed_name},
     },
 };
 
@@ -181,5 +181,74 @@ fn the_transit_stage_runs_motis_import_on_the_inputs() {
     );
     assert!(transit.join("config.yml").is_file());
     assert!(!context.work_file("transit.part").exists());
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_motis_with_old_zone_rules_gets_corrected_timetables() {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let folder = std::env::temp_dir().join(format!("wayline-oldzones-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("area.osm.pbf");
+    support::write(&extract, &[node(1, 10.0, 50.0, &[])]);
+    let feed = folder.join("feed.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&feed).expect("a file"));
+    writer
+        .start_file("agency.txt", zip::write::SimpleFileOptions::default())
+        .expect("an entry");
+    writer
+        .write_all(b"agency_id,agency_timezone\n1,America/Edmonton\n")
+        .expect("written");
+    writer.finish().expect("a zip");
+    // A stand-in for motis that answers noon in Edmonton an hour late, as an old one does.
+    let motis = folder.join("motis");
+    fs::write(
+        &motis,
+        r#"#!/bin/sh
+set -e
+if [ "$1" = import ]; then mkdir data; exit; fi
+while read -r _; do
+  echo '{"stopTimes":[{"place":{"stopId":"p0_a","scheduledDeparture":"2026-12-26T19:00:00Z"}}]}'
+done < queries.txt > responses.txt
+"#,
+    )
+    .expect("a program");
+    fs::set_permissions(&motis, fs::Permissions::from_mode(0o755)).expect("executable");
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    let stage = Transit::new(TransitPlan {
+        motis: motis.display().to_string(),
+        listen: "127.0.0.1:8097".to_owned(),
+        feeds: BTreeMap::from([("bus".to_owned(), feed.display().to_string())]),
+        source: String::new(),
+    });
+    stage.prepare(&context).expect("the timetables are fetched");
+    stage.run(&context).expect("the stage runs");
+    let transit = context.work_file(TRANSIT_FOLDER);
+    let report: ZoneReport =
+        serde_json::from_slice(&fs::read(transit.join(ZONES_FILE)).expect("a report"))
+            .expect("json");
+    assert_eq!(report.corrected["America/Edmonton"], "Etc/GMT+6");
+    assert!(report.uncorrected.is_empty());
+    let zone_of = |path: &std::path::Path| {
+        let mut archive =
+            zip::ZipArchive::new(fs::File::open(path).expect("the zip")).expect("a zip");
+        let mut text = String::new();
+        archive
+            .by_name("agency.txt")
+            .expect("the entry")
+            .read_to_string(&mut text)
+            .expect("text");
+        text
+    };
+    assert!(zone_of(&transit.join("bus.zip")).contains("Etc/GMT+6"));
+    // The timetable as downloaded stays as it was, for the day MOTIS has the new rules.
+    let kept = context.work_file("transit-feeds").join("bus.zip");
+    assert!(zone_of(&kept).contains("America/Edmonton"));
     let _ = fs::remove_dir_all(&folder);
 }

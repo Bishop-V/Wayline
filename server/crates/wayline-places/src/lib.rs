@@ -12,6 +12,7 @@ mod reviews;
 mod routes;
 mod store;
 pub mod tags;
+mod zone;
 
 use std::{
     path::PathBuf,
