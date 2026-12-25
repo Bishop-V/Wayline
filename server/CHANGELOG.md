@@ -16,6 +16,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- Live vehicles carry their line, kind of service, destination, direction and trip ID, taken from the synced timetable when the feed leaves them out, so a feed that sends only trip IDs shows line numbers.
 - `wayline doctor` lists modules with their own `coverage`, and warns when one reaches outside the server's, or when `data.basemap.bbox` leaves out part of the area the server covers.
 - A search naming an area, such as "fedex new westminster" or "ramen in Kyoto", looks for the rest inside that area when nothing is called all of it. `GET /api/wayline/v1/search` says so in `area`, and the web app goes there. It can ask the geocoder once more than before, within the same spacing and cache, and needs no new setting.
 - Search covers the whole map a server serves, not only its place data: `GET /api/wayline/v1/places` and `GET /api/wayline/v1/search` also find the places in the basemap `wayline data sync` cuts, anywhere it reaches. Those have no opening hours or ratings. `/places` says `partial` when a box is too wide to read all of. No setting is needed for a basemap the data build makes; `basemap` under `[modules.places]` and `[modules.search]` names another file, or `off`.

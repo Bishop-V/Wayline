@@ -12,6 +12,20 @@ The `live` module: live transit vehicles and service alerts from any number of a
 
 Departure boards from the [`transit`](../wayline-transit/README.md) module carry the alerts about their own stops and departures.
 
+## What a vehicle carries
+
+Many feeds send little more than a trip ID and a position. On a server whose `wayline data sync` builds the transit planner (`data.transit`), each vehicle is also matched to the timetable the sync downloaded under the feed's name, and gets:
+
+| Field | Where it comes from |
+| --- | --- |
+| `route_id`, `line_name` | The trip's route, when the feed names none. The line's short name, when it is at most 5 characters |
+| `mode` | The route's type: `bus`, `light-rail`, `rail` and the other transit modes |
+| `headsign` | The trip's destination |
+| `timetable_trip_id` | The ID `GET /transit/trips/{id}` takes: the service day and first departure in front of the feed's name and trip ID, from the feed's `start_date` and `start_time` when it sends them |
+| `bearing` | The feed's own, else the direction of the trip's shape where the vehicle is (within 200 m), else of its last move of 20 m or more |
+
+A trip the timetable doesn't know has only what the feed sends, and so does every vehicle on a server that doesn't build the planner's data. A timetable is read when a feed is first watched and again only after a sync replaces it.
+
 ## The live connection
 
 Messages are JSON text. The client sends `LiveRequest` and gets `LiveMessage`, both in the API description:
@@ -53,10 +67,11 @@ Messages are JSON text. The client sends `LiveRequest` and gets `LiveMessage`, b
 - `config.rs`: settings and validation
 - `gtfs.rs`: the GTFS-Realtime messages it reads, written out so nothing needs `protoc`
 - `feed.rs`: one agency: when to look, the newest report, and what is fresh
+- `timetable.rs`: what the agency's GTFS timetable says about a trip
 - `alerts.rs`: alert text, and which alerts a board gets
 - `socket.rs`: the live connection
 - `tests/`: made-up agencies served over HTTP, and a feed encoded by the official JavaScript bindings
 
 ## Depends on
 
-`wayline-model`, `wayline-kit`, `axum` (with `ws`), `chrono`, `prost`, `serde`, `serde_json`, `tokio`, `tracing` and `utoipa`.
+`wayline-model`, `wayline-kit`, `axum` (with `ws`), `chrono`, `chrono-tz`, `csv`, `prost`, `serde`, `serde_json`, `tokio`, `tracing`, `utoipa` and `zip`.

@@ -55,6 +55,8 @@ fn vehicle(id: &str, route: &str, lon: f32, lat: f32, observed: u64) -> FeedEnti
                 trip_id: Some(format!("trip-{id}")),
                 route_id: Some(route.to_owned()),
                 direction_id: None,
+                start_time: None,
+                start_date: None,
             }),
             position: Some(Position {
                 latitude: lat,
@@ -816,4 +818,165 @@ fn refuses_settings_that_cannot_work() {
         .validate()
         .is_err()
     );
+}
+
+/// A made-up agency's timetable: a bus that runs east along a parallel in the morning, and one
+/// that leaves at 24:30, after midnight, on a tram line with a long name.
+fn timetable(folder: &std::path::Path, name: &str) {
+    use std::io::Write as _;
+    let tables = [
+        (
+            "agency.txt",
+            "\u{feff}agency_name,agency_url,agency_timezone\nTown,https://example.org,Europe/Lisbon\n",
+        ),
+        (
+            "routes.txt",
+            "route_id,route_short_name,route_long_name,route_type\nr-7,7,\"Hill, and back\",3\nr-night,Night tram,,900\n",
+        ),
+        (
+            "trips.txt",
+            "route_id,service_id,trip_id,trip_headsign,shape_id\nr-7,d,day,\"Harbour, East\",line\nr-night,d,late,Depot,\n",
+        ),
+        (
+            "stop_times.txt",
+            "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nday,8:00:00,8:00:00,a,1\nday,8:30:00,8:30:00,b,2\nlate,24:30:00,24:30:00,a,1\nlate,25:10:00,25:10:00,b,2\n",
+        ),
+        (
+            "shapes.txt",
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nline,38.71,-9.12,2\nline,38.71,-9.14,1\n",
+        ),
+    ];
+    let file = std::fs::File::create(folder.join(format!("{name}.zip"))).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    for (table, text) in tables {
+        zip.start_file(table, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// A vehicle as feeds that send little report it: a trip ID, a position and a time.
+fn bare(id: &str, trip: &str, lon: f32, lat: f32, observed: u64) -> FeedEntity {
+    let mut entity = vehicle(id, "", lon, lat, observed);
+    let found = entity.vehicle.as_mut().unwrap();
+    found.trip = Some(TripDescriptor {
+        trip_id: Some(trip.to_owned()),
+        ..TripDescriptor::default()
+    });
+    found.position.as_mut().unwrap().bearing = None;
+    entity
+}
+
+#[tokio::test]
+async fn fills_in_what_the_timetable_knows_about_a_trip() {
+    let folder = std::env::temp_dir().join(format!("wayline-live-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    timetable(&folder, "town");
+    // Half past midnight on 2 January 2027 in Lisbon, in the run that belongs to the 1st.
+    let night = 1_798_850_100_u64;
+    let time = now();
+    let agencies = Agencies::default();
+    let mut routed = vehicle("routed", "r-7", -9.13, 38.71, time);
+    routed
+        .vehicle
+        .as_mut()
+        .unwrap()
+        .trip
+        .as_mut()
+        .unwrap()
+        .trip_id = Some("day".to_owned());
+    let mut dated = bare("dated", "late", -9.13, 38.73, time);
+    let trip = dated.vehicle.as_mut().unwrap().trip.as_mut().unwrap();
+    trip.start_date = Some("20270105".to_owned());
+    trip.start_time = Some("24:35:00".to_owned());
+    agencies.publish(
+        "town",
+        feed(
+            time,
+            vec![
+                bare("day", "day", -9.13, 38.71, time),
+                routed,
+                dated,
+                bare("unknown", "nowhere", -9.13, 38.72, time),
+            ],
+        ),
+    );
+    let base = agencies.serve().await;
+    let live = start(config(&[(
+        "town",
+        FeedConfig {
+            vehicles: format!("{base}/town"),
+            ..FeedConfig::default()
+        },
+    )]))
+    .await;
+    live.use_timetables(&folder);
+
+    let (_, answer) = ask(&live, "/live/vehicles?bbox=-9.3,38.6,-9.0,38.9").await;
+    let found = |id: &str| {
+        answer["vehicles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|vehicle| vehicle["id"] == format!("town_{id}"))
+            .unwrap()
+            .clone()
+    };
+    let day = found("day");
+    assert_eq!(
+        (&day["route_id"], &day["line_name"], &day["mode"]),
+        (&json!("town_r-7"), &json!("7"), &json!("bus"))
+    );
+    assert_eq!(day["headsign"], "Harbour, East");
+    assert_eq!(day["bearing"], 90.0);
+    assert!(
+        day["timetable_trip_id"]
+            .as_str()
+            .unwrap()
+            .ends_with("_08:00_town_day")
+    );
+    // What the feed sends itself wins.
+    assert_eq!(found("routed")["bearing"], 90.0);
+    assert_eq!(found("routed")["line_name"], "7");
+    let dated = found("dated");
+    assert_eq!(dated["timetable_trip_id"], "20270105_24:35_town_late");
+    // A long name isn't shown on the map, and there is no way or move to tell a direction by.
+    assert_eq!(dated["mode"], "light-rail");
+    assert_eq!(dated.get("line_name"), None);
+    assert_eq!(dated.get("bearing"), None);
+    let unknown = found("unknown");
+    for field in [
+        "route_id",
+        "line_name",
+        "mode",
+        "headsign",
+        "timetable_trip_id",
+    ] {
+        assert_eq!(unknown.get(field), None, "{field}");
+    }
+
+    // A later report: after midnight the run belongs to the day before, and a vehicle
+    // that moved north without a bearing is heading north.
+    agencies.publish(
+        "town",
+        feed(
+            time + 2,
+            vec![
+                bare("dated", "late", -9.13, 38.731, time + 2),
+                bare("unknown", "nowhere", -9.13, 38.721, time + 2),
+                bare("night", "late", -9.13, 38.73, night),
+            ],
+        ),
+    );
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    let (_, answer) = ask(&live, "/live/vehicles?bbox=-9.3,38.6,-9.0,38.9").await;
+    for vehicle in answer["vehicles"].as_array().unwrap() {
+        match vehicle["id"].as_str().unwrap() {
+            // Just after midnight on the 2nd is still the run of the 1st.
+            "town_night" => assert_eq!(vehicle["timetable_trip_id"], "20270101_24:30_town_late"),
+            _ => assert_eq!(vehicle["bearing"], 0.0, "{vehicle}"),
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }

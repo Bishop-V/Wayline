@@ -78,6 +78,7 @@ area = [-1.6, 50.1, -1.1, 50.6]                       # optional: west, south, e
 ```
 
 - **The name has to match.** MOTIS starts every stop, route and trip ID with the timetable's name, so alerts reach the right departures only when the section has that name.
+- **Line numbers and destinations** come from the feed, or from the timetable `wayline data sync` downloaded under the same name when the feed sends only a trip ID ([what a vehicle carries](../server/crates/wayline-live/README.md#what-a-vehicle-carries)).
 - **Vehicles** show with **Layers → Transit → Live vehicles**, which appears in the web app once the module is on. The app holds a WebSocket open (`GET /api/wayline/v1/live`) and gets each new report as soon as the server has read it, a few seconds after the agency publishes it. Where a WebSocket can't get through, it asks for `GET /api/wayline/v1/live/vehicles` every 10 seconds instead.
 - **Vehicle feeds are read only while someone is watching**, just before the agency's next report is due. With `area` set, only people looking at that area count.
 - **Old positions are never shown as live.** After 90 seconds without a new report (`stale_after_secs`) a feed's vehicles disappear and the map says so.
