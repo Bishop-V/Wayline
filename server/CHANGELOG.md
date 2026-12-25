@@ -15,7 +15,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
-- `wayline doctor` warns when a module has its own `coverage` that differs from the server's, or `data.basemap.bbox` leaves out part of `server.identity.coverage`.
+- `wayline doctor` lists modules with their own `coverage`, and warns when one reaches outside the server's, or when `data.basemap.bbox` leaves out part of the area the server covers.
 - A search naming an area, such as "fedex new westminster" or "ramen in Kyoto", looks for the rest inside that area when nothing is called all of it. `GET /api/wayline/v1/search` says so in `area`, and the web app goes there. It can ask the geocoder once more than before, within the same spacing and cache, and needs no new setting.
 - `wayline data areas list`, `set`, `add` and `remove` choose the areas by name, and say what will be downloaded. `wayline init` asks for them, and takes `--areas`.
 - Reviews written with a Mangrove account before linking it show as the account's own, with its picture, **Edit** and **Delete**. For this the `accounts` module now asks Mangrove about review keys; `[modules.accounts] mangrove_url` says where, and empty turns it off. No database change.
