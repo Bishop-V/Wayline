@@ -886,3 +886,35 @@ test('a temporarily closed place says so on its page, in results and on its hove
   await expect(detail.locator('.detail-closed')).toHaveText('Temporarily closed');
   await expect(detail.locator('.detail-closed-row')).toContainText('Temporarily closed');
 });
+
+test('a long row of photos scrolls by arrows, with no scroll bar', async ({ page }, testInfo) => {
+  await openTown(page);
+  // Added after the town's own route, so this answer is the one given.
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
+    json: {
+      source: { server: 'demo.wayline.test', name: 'Wayline demo' },
+      id: 'osm:node:2',
+      photos: Array.from({ length: 8 }, (_, number) => ({
+        url: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Wayline_demo_${number}.jpg/960px-Wayline_demo_${number}.jpg`,
+        page: `https://commons.wikimedia.org/wiki/File:Wayline_demo_${number}.jpg`,
+        author: 'Wayline demo',
+        license: 'CC0',
+      })),
+      attribution: [],
+    },
+  }));
+  const detail = await openCafe(page);
+  const strip = detail.locator('.place-media-strip');
+  const next = detail.getByRole('button', { name: 'Next photos' });
+  const previous = detail.getByRole('button', { name: 'Previous photos' });
+  await next.scrollIntoViewIfNeeded();
+  await expect(next).toBeVisible();
+  await expect(previous).toBeHidden();
+  expect(await strip.evaluate((list: HTMLElement) => list.offsetHeight - list.clientHeight), 'room taken by a scroll bar').toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('photo-row.png') });
+  await next.click();
+  await expect.poll(() => strip.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0);
+  await expect(previous).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: testInfo.outputPath('photo-row-dark.png') });
+});
