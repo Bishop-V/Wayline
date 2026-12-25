@@ -62,7 +62,10 @@ export async function liveOsmPlace(feature: string, linked?: Place['point']): Pr
     const node = [element.getAttribute('lon'), element.getAttribute('lat')];
     const point: Place['point'] | undefined = node[0] && node[1] ? [Number(node[0]), Number(node[1])] : linked;
     if (!tags.name || !point) return;
-    const kind = kindKeys.map((key) => tags[key]).find((value) => value && value !== 'yes' && value !== 'no') ?? 'place';
+    // A country or city relation often says only that it is an administrative boundary. It is then a named area,
+    // so its description tag, often a mapper's note, never shows.
+    const kind = kindKeys.map((key) => tags[key]).find((value) => value && value !== 'yes' && value !== 'no')
+      ?? (tags.boundary !== 'administrative' ? 'place' : tags.admin_level === '2' ? 'country' : 'administrative');
     return { ...placeFieldsFromTags(tags, element.getAttribute('timestamp')), id: 'osm:' + feature, osm: feature, name: tags.name, kind, point };
   } catch {
     return;

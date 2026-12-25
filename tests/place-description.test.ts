@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
 import { areaKinds, preparePlaceOverviews } from '../scripts/prepare-overviews.mjs';
@@ -107,5 +108,24 @@ test('prepared overviews take an area from Wikipedia only', async () => {
   } finally {
     globalThis.fetch = original;
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('a linked country tagged only as a boundary is a named area', async () => {
+  const globals = globalThis as { DOMParser?: unknown; fetch: typeof fetch };
+  const original = globals.fetch;
+  const win = new Window();
+  globals.DOMParser = win.DOMParser;
+  globals.fetch = (async () => new Response('<osm><relation id="7" version="1" visible="true">'
+    + `<tag k="name" v="Example Land"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="2"/><tag k="description" v="${remark}"/>`
+    + '</relation></osm>')) as typeof fetch;
+  try {
+    const place = await details.liveOsmPlace('relation/7', [121, 23.7]);
+    assert.equal(place?.kind, 'country');
+    assert.equal(descriptions.ownDescription(place!), undefined);
+  } finally {
+    globals.fetch = original;
+    delete globals.DOMParser;
+    await win.happyDOM.close();
   }
 });
