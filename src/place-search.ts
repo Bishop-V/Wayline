@@ -2,7 +2,7 @@ import { normalizeAddress, oneEdit } from './place-index-fields';
 import { cuisineTerms, nameCandidates, normalize, osmFeature, placeDetails, proximityTo, searchPlaceIndex, withinPlaceBounds } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceBounds, Point } from './places';
 import region from '../config/region.json';
-import { coverageAt } from './region';
+import { indexedAt } from './region';
 
 const browseCategories = new Map<string, Category>([
   ['food', 'food'], ['restaurant', 'food'], ['restaurants', 'food'], ['fast food', 'food'],
@@ -178,11 +178,11 @@ function rankMatches(input: string, center: Point, places: Place[]) {
   const addressQuery = houseNumber ? field(normalizeAddress(input)) : undefined;
   // Seen from inside the indexed region, its own places come before same-named ones elsewhere; seen from anywhere
   // else, nearness decides, as the region then has nothing nearby to prefer.
-  const fromIndex = Boolean(coverageAt(center, 'search'));
+  const fromIndex = indexedAt(center);
   const ranked = new Map<string, Ranked>();
   for (const place of places) {
     // Inside the indexed region its own index and geocoder already answer, so the worldwide one adds nothing there.
-    if (place.source === 'world' && coverageAt(place.point, 'search')) continue;
+    if (place.source === 'world' && indexedAt(place.point)) continue;
     const osm = osmFeature(place);
     const { names, address } = searchFields(place);
     const matchesIntent = intent?.kinds.has(place.kind);
@@ -222,9 +222,9 @@ const nearbyReachMetres = 50_000;
  * are only there because the server has nothing nearer, so they are listed but the map doesn't go to them.
  */
 export function placesToFrame(center: Point, places: Place[]) {
-  if (coverageAt(center, 'search')) return places;
+  if (indexedAt(center)) return places;
   const distanceTo = proximityTo(center);
-  return places.filter((place) => place.source === 'world' || !coverageAt(place.point, 'search')
+  return places.filter((place) => place.source === 'world' || !indexedAt(place.point)
     || metres(distanceTo(place.point)) <= nearbyReachMetres);
 }
 

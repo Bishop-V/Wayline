@@ -15,8 +15,12 @@ export function coverageProblem(points: readonly Point[], mode: Mode): Error | u
   const areas = points.map((point) => coverageAt(point, transit ? 'transit' : 'routing'));
   if (areas.every(Boolean) && new Set(areas).size === 1) return undefined;
   if (transit) return new Error('Transit directions aren’t available for this trip yet.');
+  const names = coverageNames('routing');
+  if (names === undefined) {
+    return new Error('Directions are only available in the area this server covers. Choose stops inside it.');
+  }
   if (areas.some((area) => !area)) {
-    return new Error('Directions are available within ' + coverageNames('routing') + ' for now. Choose stops inside one of these areas.');
+    return new Error('Directions are available within ' + names + ' for now. Choose stops inside one of these areas.');
   }
   return new Error('Directions between ' + [...new Set(areas.map((area) => area!.name))].join(' and ') + ' are not available yet.');
 }
