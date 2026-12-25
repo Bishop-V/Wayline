@@ -1382,7 +1382,17 @@ async function deleteOwnReview(place: Place, review: Review, key: AccountReviewK
   return true;
 }
 
+/** Draws the open place's reviews again, as when someone signs in or out. */
+let redrawReviews: (() => void) | undefined;
+let reviewsDrawing = 0;
+
 async function renderPlaceReviews(panel: HTMLElement, place: Place) {
+  const drawing = ++reviewsDrawing;
+  const again = () => {
+    panel.querySelector('.detail-reviews')?.remove();
+    void renderPlaceReviews(panel, place);
+  };
+  redrawReviews = () => { if (panel.isConnected) again(); };
   const url = reviewPlaceUrl(place);
   const account = reviewAccount;
   const [found, own] = await Promise.all([
@@ -1394,18 +1404,15 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
   // says which reviewers are this account by way of a linked Mangrove identity.
   const kids = [...new Set(reviews.flatMap((review) => (review.kid ? [review.kid] : [])))].slice(0, 50);
   const answer = kids.length
-    ? await serverReviewerPictures(thisSite(), kids, { signal: AbortSignal.timeout(5000) }).catch(() => undefined)
+    ? await serverReviewerPictures(thisSite(), kids, { signal: AbortSignal.timeout(5000), session: !!account }).catch(() => undefined)
     : undefined;
   const pictures = new Map(answer?.pictures.map((picture) => [picture.kid, picture.version]));
   const linked = new Set(answer?.own);
   const current = account && linked.size
     ? await accountReviewKeys(account.id).then((known) => known.current, () => undefined)
     : undefined;
-  if (!panel.isConnected) return;
-  const again = () => {
-    panel.querySelector('.detail-reviews')?.remove();
-    void renderPlaceReviews(panel, place);
-  };
+  // A newer drawing, begun while this one waited, takes its place.
+  if (!panel.isConnected || drawing !== reviewsDrawing) return;
   const section = element('section', 'detail-reviews');
   const heading = element('div', 'detail-reviews-heading');
   heading.append(element('h3', '', 'Reviews'));
@@ -1425,7 +1432,8 @@ async function renderPlaceReviews(panel: HTMLElement, place: Place) {
       }
       write.hidden = true;
       formSlot.replaceChildren(reviewForm(place, writer, (posted) => {
-        if (posted) again();
+        // Someone who signed in to write has reviews on screen that were drawn without them.
+        if (posted || writer.id !== account?.id) again();
         else {
           formSlot.replaceChildren();
           write.hidden = false;
@@ -2751,10 +2759,15 @@ const accountButton = byId<HTMLButtonElement>('account-button');
 const { toggle: openAccount, followAddress: followAccountAddress } = setupAccount(accountDialog, accountButton);
 onAccountChange((account) => {
   if (account?.id !== reviewAccount?.id) forgetReviewKeys();
+  // Undefined is a server without accounts, or one not heard from yet; null is signed out.
+  const changed = account === null || reviewAccount === null ? account !== reviewAccount : account?.id !== reviewAccount?.id;
   reviewAccount = account;
   syncListsFor(account?.id ?? undefined, account === null);
   const writeReview = account ? reviewAfterSignIn : undefined;
-  if (!writeReview) return;
+  if (!writeReview) {
+    if (changed) redrawReviews?.();
+    return;
+  }
   reviewAfterSignIn = undefined;
   // Close the account panel first, so the form opens in view and keeps the focus.
   if (accountDialog.open) {
