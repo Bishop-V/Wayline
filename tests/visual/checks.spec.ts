@@ -608,6 +608,13 @@ test('the copy message shows in full', async ({ page }) => {
   await onScreen(page, toast);
 });
 
+test('a link to a stop only the trip planner knows opens the stop', async ({ page }) => {
+  await openTown(page);
+  await page.goto('./#' + new URLSearchParams({ pin: '0.000600,0.001000', transit: 'demo_quay', name: 'Planner Quay' }).toString());
+  await expect(page.locator('#place-detail').getByRole('heading', { name: 'Planner Quay' })).toBeVisible();
+  await expect(page.locator('#dropped-pin')).toBeHidden();
+});
+
 test('a transit trip to another time zone shows each end on its own clock', async ({ page }, testInfo) => {
   await openTown(page);
   const stops = ['0.000600,0.001000||Harbour Light Cafe', '0.021000,0.021000||Old Town'];
