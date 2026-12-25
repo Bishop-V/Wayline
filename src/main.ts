@@ -1560,7 +1560,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   heading.append(kind);
   // Closed for now is said under the kind of place too, where it's seen before the details.
   if (isTemporarilyClosed(place)) heading.append(element('p', 'hours-closed detail-closed', 'Temporarily closed'));
-  if (locality) renderLocalityWeather(heading, place, time);
+  if (locality) renderLocalityWeather(heading, place, (value, zone) => tripClock.timeIn(value, zone));
   const overviewPanel = element('div');
   const reviewsPanel = element('div');
   const aboutPanel = element('div');
@@ -3159,6 +3159,11 @@ clockSwitch.addEventListener('change', () => {
   storeLocal('clock-24h', clock24h);
   tripClock.refresh();
   for (const node of document.querySelectorAll<HTMLTimeElement>('time[data-route-time], time[data-locality-time]')) {
+    const townZone = node.dataset.localityTime;
+    if (townZone) {
+      node.textContent = tripClock.timeIn(node.dateTime, townZone);
+      continue;
+    }
     const end = node.dataset.routeTime;
     const zones = routeTimeZones.get(node) ?? [];
     node.textContent = end ? tripClock.range(node.dateTime, end, zones) : time(node.dateTime, zones[0]);
