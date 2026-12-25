@@ -8378,48 +8378,152 @@
      "Noto Sans Regular"
     ],
     "text-field": [
-     "let",
-     "streetName",
+     "case",
      [
-      "let",
-      "name",
+      "all",
       [
-       "to-string",
+       "==",
        [
-        "coalesce",
-        [
-         "get",
-         "name:en"
-        ],
-        [
-         "get",
-         "pgf:name"
-        ],
-        [
-         "get",
-         "name"
-        ]
-       ]
+        "get",
+        "kind_detail"
+       ],
+       "service"
       ],
       [
-       "let",
-       "nameLength",
+       "any",
        [
-        "length",
+        "==",
         [
-         "var",
-         "name"
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -8
+        ],
+        " Station"
+       ],
+       [
+        "==",
+        [
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -9
+        ],
+        " Bus Loop"
+       ],
+       [
+        "==",
+        [
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -13
+        ],
+        " Bus Terminal"
+       ]
+      ]
+     ],
+     [
+      "format",
+      ""
+     ],
+     [
+      "let",
+      "streetName",
+      [
+       "let",
+       "name",
+       [
+        "to-string",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
         ]
        ],
        [
         "let",
-        "tailStart",
+        "nameLength",
         [
-         "case",
+         "length",
          [
-          "all",
+          "var",
+          "name"
+         ]
+        ],
+        [
+         "let",
+         "tailStart",
+         [
+          "case",
           [
-           ">=",
+           "all",
+           [
+            ">=",
+            [
+             "var",
+             "nameLength"
+            ],
+            10
+           ],
+           [
+            "in",
+            [
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              10
+             ]
+            ],
+            [
+             "literal",
+             [
+              " Northeast",
+              " Northwest",
+              " Southeast",
+              " Southwest"
+             ]
+            ]
+           ]
+          ],
+          [
+           "-",
            [
             "var",
             "nameLength"
@@ -8427,45 +8531,43 @@
            10
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             10
-            ]
+            6
            ],
            [
-            "literal",
+            "in",
             [
-             " Northeast",
-             " Northwest",
-             " Southeast",
-             " Southwest"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              6
+             ]
+            ],
+            [
+             "literal",
+             [
+              " North",
+              " South"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          10
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -8473,43 +8575,43 @@
            6
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             6
-            ]
+            5
            ],
            [
-            "literal",
+            "in",
             [
-             " North",
-             " South"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              5
+             ]
+            ],
+            [
+             "literal",
+             [
+              " East",
+              " West"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          6
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -8517,43 +8619,45 @@
            5
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             5
-            ]
+            3
            ],
            [
-            "literal",
+            "in",
             [
-             " East",
-             " West"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              3
+             ]
+            ],
+            [
+             "literal",
+             [
+              " NE",
+              " NW",
+              " SE",
+              " SW"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          5
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -8561,45 +8665,45 @@
            3
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             3
-            ]
+            2
            ],
            [
-            "literal",
+            "in",
             [
-             " NE",
-             " NW",
-             " SE",
-             " SW"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              2
+             ]
+            ],
+            [
+             "literal",
+             [
+              " N",
+              " S",
+              " E",
+              " W"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          3
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -8607,92 +8711,89 @@
            2
           ],
           [
-           "in",
-           [
-            "slice",
-            [
-             "var",
-             "name"
-            ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             2
-            ]
-           ],
-           [
-            "literal",
-            [
-             " N",
-             " S",
-             " E",
-             " W"
-            ]
-           ]
-          ]
-         ],
-         [
-          "-",
-          [
            "var",
            "nameLength"
-          ],
-          2
-         ],
-         [
-          "var",
-          "nameLength"
-         ]
-        ],
-        [
-         "let",
-         "base",
-         [
-          "slice",
-          [
-           "var",
-           "name"
-          ],
-          0,
-          [
-           "var",
-           "tailStart"
-          ]
-         ],
-         "tail",
-         [
-          "slice",
-          [
-           "var",
-           "name"
-          ],
-          [
-           "var",
-           "tailStart"
           ]
          ],
          [
           "let",
-          "baseLength",
+          "base",
           [
-           "length",
+           "slice",
            [
             "var",
-            "base"
+            "name"
+           ],
+           0,
+           [
+            "var",
+            "tailStart"
+           ]
+          ],
+          "tail",
+          [
+           "slice",
+           [
+            "var",
+            "name"
+           ],
+           [
+            "var",
+            "tailStart"
            ]
           ],
           [
            "let",
-           "typeStart",
+           "baseLength",
            [
-            "case",
+            "length",
             [
-             "all",
+             "var",
+             "base"
+            ]
+           ],
+           [
+            "let",
+            "typeStart",
+            [
+             "case",
              [
-              ">=",
+              "all",
+              [
+               ">=",
+               [
+                "var",
+                "baseLength"
+               ],
+               11
+              ],
+              [
+               "in",
+               [
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 11
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Expressway"
+                ]
+               ]
+              ]
+             ],
+             [
+              "-",
               [
                "var",
                "baseLength"
@@ -8700,42 +8801,42 @@
               11
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                11
-               ]
+               10
               ],
               [
-               "literal",
+               "in",
                [
-                " Expressway"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 10
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Boulevard"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             11
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -8743,42 +8844,43 @@
               10
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                10
-               ]
+               9
               ],
               [
-               "literal",
+               "in",
                [
-                " Boulevard"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 9
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Crescent",
+                 " Turnpike"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             10
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -8786,43 +8888,45 @@
               9
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                9
-               ]
+               8
               ],
               [
-               "literal",
+               "in",
                [
-                " Crescent",
-                " Turnpike"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 8
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Freeway",
+                 " Highway",
+                 " Parkway",
+                 " Terrace"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             9
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -8830,45 +8934,45 @@
               8
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                8
-               ]
+               7
               ],
               [
-               "literal",
+               "in",
                [
-                " Freeway",
-                " Highway",
-                " Parkway",
-                " Terrace"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 7
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Avenue",
+                 " Circle",
+                 " Square",
+                 " Street"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             8
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -8876,45 +8980,47 @@
               7
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                7
-               ]
+               6
               ],
               [
-               "literal",
+               "in",
                [
-                " Avenue",
-                " Circle",
-                " Square",
-                " Street"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 6
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Alley",
+                 " Court",
+                 " Drive",
+                 " Place",
+                 " Plaza",
+                 " Trail"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             7
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -8922,47 +9028,43 @@
               6
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                6
-               ]
+               5
               ],
               [
-               "literal",
+               "in",
                [
-                " Alley",
-                " Court",
-                " Drive",
-                " Place",
-                " Plaza",
-                " Trail"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 5
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Lane",
+                 " Road"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             6
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -8970,489 +9072,456 @@
               5
              ],
              [
-              "in",
-              [
-               "slice",
-               [
-                "var",
-                "base"
-               ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                5
-               ]
-              ],
-              [
-               "literal",
-               [
-                " Lane",
-                " Road"
-               ]
-              ]
-             ]
-            ],
-            [
-             "-",
-             [
               "var",
               "baseLength"
-             ],
-             5
-            ],
-            [
-             "var",
-             "baseLength"
-            ]
-           ],
-           [
-            "let",
-            "rest",
-            [
-             "slice",
-             [
-              "var",
-              "base"
-             ],
-             0,
-             [
-              "var",
-              "typeStart"
-             ]
-            ],
-            "typeWord",
-            [
-             "slice",
-             [
-              "var",
-              "base"
-             ],
-             [
-              "var",
-              "typeStart"
              ]
             ],
             [
-             "concat",
+             "let",
+             "rest",
              [
-              "case",
+              "slice",
               [
-               "all",
+               "var",
+               "base"
+              ],
+              0,
+              [
+               "var",
+               "typeStart"
+              ]
+             ],
+             "typeWord",
+             [
+              "slice",
+              [
+               "var",
+               "base"
+              ],
+              [
+               "var",
+               "typeStart"
+              ]
+             ],
+             [
+              "concat",
+              [
+               "case",
                [
-                "<",
+                "all",
                 [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
-                ]
-               ],
-               [
-                ">",
-                [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                10
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  10
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "Northeast ",
-                  "Northwest ",
-                  "Southeast ",
-                  "Southwest "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  10
+                 ],
+                 [
+                  "literal",
+                  [
+                   "Northeast ",
+                   "Northwest ",
+                   "Southeast ",
+                   "Southwest "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  10
+                 ],
+                 "Northeast ",
+                 "NE ",
+                 "Northwest ",
+                 "NW ",
+                 "Southeast ",
+                 "SE ",
+                 "Southwest ",
+                 "SW ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  10
-                ],
-                "Northeast ",
-                "NE ",
-                "Northwest ",
-                "NW ",
-                "Southeast ",
-                "SE ",
-                "Southwest ",
-                "SW ",
-                ""
-               ],
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                10
-               ]
-              ],
-              [
-               "all",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
                 ]
                ],
                [
-                ">",
+                "all",
                 [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                6
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  6
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "North ",
-                  "South "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  6
+                 ],
+                 [
+                  "literal",
+                  [
+                   "North ",
+                   "South "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  6
+                 ],
+                 "North ",
+                 "N ",
+                 "South ",
+                 "S ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  6
-                ],
-                "North ",
-                "N ",
-                "South ",
-                "S ",
-                ""
-               ],
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                6
-               ]
-              ],
-              [
-               "all",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
                 ]
                ],
                [
-                ">",
+                "all",
                 [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                5
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  5
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "East ",
-                  "West "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  5
+                 ],
+                 [
+                  "literal",
+                  [
+                   "East ",
+                   "West "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  5
+                 ],
+                 "East ",
+                 "E ",
+                 "West ",
+                 "W ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  5
-                ],
-                "East ",
-                "E ",
-                "West ",
-                "W ",
-                ""
+                ]
                ],
                [
-                "slice",
+                "all",
                 [
-                 "var",
-                 "rest"
-                ],
-                5
-               ]
-              ],
-              [
-               "all",
-               [
-                ">",
-                [
-                 "length",
+                 ">",
                  [
-                  "var",
-                  "rest"
-                 ]
-                ],
-                8
-               ],
-               [
-                "==",
-                [
-                 "slice",
-                 [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  8
                 ],
-                "Highway "
+                [
+                 "==",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  8
+                 ],
+                 "Highway "
+                ],
+                [
+                 "in",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  8,
+                  9
+                 ],
+                 [
+                  "literal",
+                  [
+                   "0",
+                   "1",
+                   "2",
+                   "3",
+                   "4",
+                   "5",
+                   "6",
+                   "7",
+                   "8",
+                   "9"
+                  ]
+                 ]
+                ]
                ],
                [
-                "in",
+                "concat",
+                "Hwy ",
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 8,
-                 9
-                ],
-                [
-                 "literal",
-                 [
-                  "0",
-                  "1",
-                  "2",
-                  "3",
-                  "4",
-                  "5",
-                  "6",
-                  "7",
-                  "8",
-                  "9"
-                 ]
-                ]
-               ]
-              ],
-              [
-               "concat",
-               "Hwy ",
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                8
-               ]
-              ],
-              [
-               "var",
-               "rest"
-              ]
-             ],
-             [
-              "match",
-              [
-               "var",
-               "typeWord"
-              ],
-              " Alley",
-              " Aly",
-              " Avenue",
-              " Ave",
-              " Boulevard",
-              " Blvd",
-              " Circle",
-              " Cir",
-              " Court",
-              " Ct",
-              " Crescent",
-              " Cres",
-              " Drive",
-              " Dr",
-              " Expressway",
-              " Expy",
-              " Freeway",
-              " Fwy",
-              " Highway",
-              " Hwy",
-              " Lane",
-              " Ln",
-              " Parkway",
-              " Pkwy",
-              " Place",
-              " Pl",
-              " Plaza",
-              " Plz",
-              " Road",
-              " Rd",
-              " Square",
-              " Sq",
-              " Street",
-              " St",
-              " Terrace",
-              " Ter",
-              " Trail",
-              " Trl",
-              " Turnpike",
-              " Tpke",
-              [
-               "var",
-               "typeWord"
-              ]
-             ],
-             [
-              "case",
-              [
-               "any",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
+                 8
                 ]
                ],
                [
-                "in",
-                " ",
-                [
-                 "var",
-                 "base"
-                ]
+                "var",
+                "rest"
                ]
               ],
               [
                "match",
                [
                 "var",
-                "tail"
+                "typeWord"
                ],
-               " North",
-               " N",
-               " South",
-               " S",
-               " East",
-               " E",
-               " West",
-               " W",
-               " Northeast",
-               " NE",
-               " Northwest",
-               " NW",
-               " Southeast",
-               " SE",
-               " Southwest",
-               " SW",
-               " N",
-               " N",
-               " S",
-               " S",
-               " E",
-               " E",
-               " W",
-               " W",
-               " NE",
-               " NE",
-               " NW",
-               " NW",
-               " SE",
-               " SE",
-               " SW",
-               " SW",
+               " Alley",
+               " Aly",
+               " Avenue",
+               " Ave",
+               " Boulevard",
+               " Blvd",
+               " Circle",
+               " Cir",
+               " Court",
+               " Ct",
+               " Crescent",
+               " Cres",
+               " Drive",
+               " Dr",
+               " Expressway",
+               " Expy",
+               " Freeway",
+               " Fwy",
+               " Highway",
+               " Hwy",
+               " Lane",
+               " Ln",
+               " Parkway",
+               " Pkwy",
+               " Place",
+               " Pl",
+               " Plaza",
+               " Plz",
+               " Road",
+               " Rd",
+               " Square",
+               " Sq",
+               " Street",
+               " St",
+               " Terrace",
+               " Ter",
+               " Trail",
+               " Trl",
+               " Turnpike",
+               " Tpke",
+               [
+                "var",
+                "typeWord"
+               ]
+              ],
+              [
+               "case",
+               [
+                "any",
+                [
+                 "<",
+                 [
+                  "var",
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
+                 ]
+                ],
+                [
+                 "in",
+                 " ",
+                 [
+                  "var",
+                  "base"
+                 ]
+                ]
+               ],
+               [
+                "match",
+                [
+                 "var",
+                 "tail"
+                ],
+                " North",
+                " N",
+                " South",
+                " S",
+                " East",
+                " E",
+                " West",
+                " W",
+                " Northeast",
+                " NE",
+                " Northwest",
+                " NW",
+                " Southeast",
+                " SE",
+                " Southwest",
+                " SW",
+                " N",
+                " N",
+                " S",
+                " S",
+                " E",
+                " E",
+                " W",
+                " W",
+                " NE",
+                " NE",
+                " NW",
+                " NW",
+                " SE",
+                " SE",
+                " SW",
+                " SW",
+                [
+                 "var",
+                 "tail"
+                ]
+               ],
                [
                 "var",
                 "tail"
                ]
-              ],
-              [
-               "var",
-               "tail"
               ]
              ]
             ]
@@ -9461,68 +9530,16 @@
          ]
         ]
        ]
-      ]
-     ],
-     [
-      "case",
-      [
-       "all",
-       [
-        "any",
-        [
-         "has",
-         "name"
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name2"
-         ],
-         [
-          "has",
-          "pgf:name2"
-         ]
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name3"
-         ],
-         [
-          "has",
-          "pgf:name3"
-         ]
-        ]
-       ]
       ],
       [
        "case",
        [
-        "has",
-        "script"
-       ],
-       [
-        "case",
+        "all",
         [
          "any",
          [
-          "is-supported-script",
-          [
-           "get",
-           "name"
-          ]
+          "has",
+          "name"
          ],
          [
           "has",
@@ -9530,320 +9547,145 @@
          ]
         ],
         [
-         "format",
+         "!",
          [
-          "case",
+          "any",
           [
            "has",
-           "name:en"
+           "name2"
           ],
           [
-           "var",
-           "streetName"
+           "has",
+           "pgf:name2"
+          ]
+         ]
+        ],
+        [
+         "!",
+         [
+          "any",
+          [
+           "has",
+           "name3"
           ],
           [
-           "coalesce",
+           "has",
+           "pgf:name3"
+          ]
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "has",
+         "script"
+        ],
+        [
+         "case",
+         [
+          "any",
+          [
+           "is-supported-script",
            [
             "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "name:en"
+            "name"
            ]
+          ],
+          [
+           "has",
+           "pgf:name"
           ]
          ],
-         {},
-         "\n",
-         {},
          [
-          "case",
+          "format",
           [
-           "all",
-           [
-            "!",
-            [
-             "has",
-             "name:en"
-            ]
-           ],
+           "case",
            [
             "has",
             "name:en"
            ],
            [
-            "!",
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "name:en"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "case",
+           [
+            "all",
+            [
+             "!",
+             [
+              "has",
+              "name:en"
+             ]
+            ],
             [
              "has",
-             "script"
+             "name:en"
+            ],
+            [
+             "!",
+             [
+              "has",
+              "script"
+             ]
             ]
-           ]
-          ],
-          "",
-          [
-           "coalesce",
-           [
-            "get",
-            "pgf:name"
            ],
+           "",
            [
-            "get",
-            "name"
-           ]
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
+            "coalesce",
             [
              "get",
-             "script"
+             "pgf:name"
             ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ],
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ]
-       ],
-       [
-        "format",
-        [
-         "var",
-         "streetName"
-        ],
-        {}
-       ]
-      ],
-      [
-       "all",
-       [
-        "any",
-        [
-         "has",
-         "name"
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "any",
-        [
-         "has",
-         "name2"
-        ],
-        [
-         "has",
-         "pgf:name2"
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name3"
-         ],
-         [
-          "has",
-          "pgf:name3"
-         ]
-        ]
-       ]
-      ],
-      [
-       "case",
-       [
-        "all",
-        [
-         "has",
-         "script"
-        ],
-        [
-         "has",
-         "script2"
-        ]
-       ],
-       [
-        "format",
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "case",
-        [
-         "has",
-         "script2"
-        ],
-        [
-         "format",
-         [
-          "var",
-          "streetName"
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name2"
-          ],
-          [
-           "get",
-           "name2"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
             [
              "get",
-             "script2"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
+             "name"
             ]
            ]
-          ]
-         }
-        ],
-        [
-         "format",
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
          [
           "case",
           [
@@ -9855,220 +9697,9 @@
            "streetName"
           ],
           [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name2"
-           ],
-           [
-            "get",
-            "name2"
-           ]
-          ]
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
            "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
+           "name:en"
           ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ]
-       ]
-      ],
-      [
-       "case",
-       [
-        "all",
-        [
-         "has",
-         "script"
-        ],
-        [
-         "has",
-         "script2"
-        ],
-        [
-         "has",
-         "script3"
-        ]
-       ],
-       [
-        "format",
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name3"
-         ],
-         [
-          "get",
-          "name3"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script3"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "case",
-        [
-         "!",
-         [
-          "has",
-          "script"
          ]
         ],
         [
@@ -10077,86 +9708,56 @@
           "var",
           "streetName"
          ],
-         {},
-         "\n",
-         {},
+         {}
+        ]
+       ],
+       [
+        "all",
+        [
+         "any",
          [
-          "coalesce",
-          [
-           "get",
-           "pgf:name2"
-          ],
-          [
-           "get",
-           "name2"
-          ]
+          "has",
+          "name"
          ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script2"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         },
-         "\n",
-         {},
          [
-          "coalesce",
-          [
-           "get",
-           "pgf:name3"
-          ],
-          [
-           "get",
-           "name3"
-          ]
+          "has",
+          "pgf:name"
+         ]
+        ],
+        [
+         "any",
+         [
+          "has",
+          "name2"
          ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script3"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
+         [
+          "has",
+          "pgf:name2"
+         ]
         ],
         [
          "!",
+         [
+          "any",
+          [
+           "has",
+           "name3"
+          ],
+          [
+           "has",
+           "pgf:name3"
+          ]
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "all",
+         [
+          "has",
+          "script"
+         ],
          [
           "has",
           "script2"
@@ -10175,125 +9776,8 @@
            "streetName"
           ],
           [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name2"
-           ],
-           [
-            "get",
-            "name2"
-           ]
-          ]
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
            "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         },
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name3"
-          ],
-          [
-           "get",
-           "name3"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script3"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ],
-        [
-         "format",
-         [
-          "case",
-          [
-           "has",
            "name:en"
-          ],
-          [
-           "var",
-           "streetName"
-          ],
-          [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name3"
-           ],
-           [
-            "get",
-            "name3"
-           ]
           ]
          ],
          {},
@@ -10373,6 +9857,591 @@
            ]
           ]
          }
+        ],
+        [
+         "case",
+         [
+          "has",
+          "script2"
+         ],
+         [
+          "format",
+          [
+           "var",
+           "streetName"
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name2"
+            ],
+            [
+             "get",
+             "name2"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "all",
+         [
+          "has",
+          "script"
+         ],
+         [
+          "has",
+          "script2"
+         ],
+         [
+          "has",
+          "script3"
+         ]
+        ],
+        [
+         "format",
+         [
+          "case",
+          [
+           "has",
+           "name:en"
+          ],
+          [
+           "var",
+           "streetName"
+          ],
+          [
+           "get",
+           "name:en"
+          ]
+         ],
+         {},
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name"
+          ],
+          [
+           "get",
+           "name"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         },
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name2"
+          ],
+          [
+           "get",
+           "name2"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script2"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         },
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name3"
+          ],
+          [
+           "get",
+           "name3"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script3"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         }
+        ],
+        [
+         "case",
+         [
+          "!",
+          [
+           "has",
+           "script"
+          ]
+         ],
+         [
+          "format",
+          [
+           "var",
+           "streetName"
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name3"
+           ],
+           [
+            "get",
+            "name3"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script3"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "!",
+          [
+           "has",
+           "script2"
+          ]
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name2"
+            ],
+            [
+             "get",
+             "name2"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name3"
+           ],
+           [
+            "get",
+            "name3"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script3"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name3"
+            ],
+            [
+             "get",
+             "name3"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ]
         ]
        ]
       ]
@@ -10460,48 +10529,152 @@
      "Noto Sans Regular"
     ],
     "text-field": [
-     "let",
-     "streetName",
+     "case",
      [
-      "let",
-      "name",
+      "all",
       [
-       "to-string",
+       "==",
        [
-        "coalesce",
-        [
-         "get",
-         "name:en"
-        ],
-        [
-         "get",
-         "pgf:name"
-        ],
-        [
-         "get",
-         "name"
-        ]
-       ]
+        "get",
+        "kind_detail"
+       ],
+       "service"
       ],
       [
-       "let",
-       "nameLength",
+       "any",
        [
-        "length",
+        "==",
         [
-         "var",
-         "name"
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -8
+        ],
+        " Station"
+       ],
+       [
+        "==",
+        [
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -9
+        ],
+        " Bus Loop"
+       ],
+       [
+        "==",
+        [
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -13
+        ],
+        " Bus Terminal"
+       ]
+      ]
+     ],
+     [
+      "format",
+      ""
+     ],
+     [
+      "let",
+      "streetName",
+      [
+       "let",
+       "name",
+       [
+        "to-string",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
         ]
        ],
        [
         "let",
-        "tailStart",
+        "nameLength",
         [
-         "case",
+         "length",
          [
-          "all",
+          "var",
+          "name"
+         ]
+        ],
+        [
+         "let",
+         "tailStart",
+         [
+          "case",
           [
-           ">=",
+           "all",
+           [
+            ">=",
+            [
+             "var",
+             "nameLength"
+            ],
+            10
+           ],
+           [
+            "in",
+            [
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              10
+             ]
+            ],
+            [
+             "literal",
+             [
+              " Northeast",
+              " Northwest",
+              " Southeast",
+              " Southwest"
+             ]
+            ]
+           ]
+          ],
+          [
+           "-",
            [
             "var",
             "nameLength"
@@ -10509,45 +10682,43 @@
            10
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             10
-            ]
+            6
            ],
            [
-            "literal",
+            "in",
             [
-             " Northeast",
-             " Northwest",
-             " Southeast",
-             " Southwest"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              6
+             ]
+            ],
+            [
+             "literal",
+             [
+              " North",
+              " South"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          10
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -10555,43 +10726,43 @@
            6
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             6
-            ]
+            5
            ],
            [
-            "literal",
+            "in",
             [
-             " North",
-             " South"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              5
+             ]
+            ],
+            [
+             "literal",
+             [
+              " East",
+              " West"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          6
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -10599,43 +10770,45 @@
            5
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             5
-            ]
+            3
            ],
            [
-            "literal",
+            "in",
             [
-             " East",
-             " West"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              3
+             ]
+            ],
+            [
+             "literal",
+             [
+              " NE",
+              " NW",
+              " SE",
+              " SW"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          5
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -10643,45 +10816,45 @@
            3
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             3
-            ]
+            2
            ],
            [
-            "literal",
+            "in",
             [
-             " NE",
-             " NW",
-             " SE",
-             " SW"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              2
+             ]
+            ],
+            [
+             "literal",
+             [
+              " N",
+              " S",
+              " E",
+              " W"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          3
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -10689,92 +10862,89 @@
            2
           ],
           [
-           "in",
-           [
-            "slice",
-            [
-             "var",
-             "name"
-            ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             2
-            ]
-           ],
-           [
-            "literal",
-            [
-             " N",
-             " S",
-             " E",
-             " W"
-            ]
-           ]
-          ]
-         ],
-         [
-          "-",
-          [
            "var",
            "nameLength"
-          ],
-          2
-         ],
-         [
-          "var",
-          "nameLength"
-         ]
-        ],
-        [
-         "let",
-         "base",
-         [
-          "slice",
-          [
-           "var",
-           "name"
-          ],
-          0,
-          [
-           "var",
-           "tailStart"
-          ]
-         ],
-         "tail",
-         [
-          "slice",
-          [
-           "var",
-           "name"
-          ],
-          [
-           "var",
-           "tailStart"
           ]
          ],
          [
           "let",
-          "baseLength",
+          "base",
           [
-           "length",
+           "slice",
            [
             "var",
-            "base"
+            "name"
+           ],
+           0,
+           [
+            "var",
+            "tailStart"
+           ]
+          ],
+          "tail",
+          [
+           "slice",
+           [
+            "var",
+            "name"
+           ],
+           [
+            "var",
+            "tailStart"
            ]
           ],
           [
            "let",
-           "typeStart",
+           "baseLength",
            [
-            "case",
+            "length",
             [
-             "all",
+             "var",
+             "base"
+            ]
+           ],
+           [
+            "let",
+            "typeStart",
+            [
+             "case",
              [
-              ">=",
+              "all",
+              [
+               ">=",
+               [
+                "var",
+                "baseLength"
+               ],
+               11
+              ],
+              [
+               "in",
+               [
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 11
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Expressway"
+                ]
+               ]
+              ]
+             ],
+             [
+              "-",
               [
                "var",
                "baseLength"
@@ -10782,42 +10952,42 @@
               11
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                11
-               ]
+               10
               ],
               [
-               "literal",
+               "in",
                [
-                " Expressway"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 10
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Boulevard"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             11
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -10825,42 +10995,43 @@
               10
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                10
-               ]
+               9
               ],
               [
-               "literal",
+               "in",
                [
-                " Boulevard"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 9
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Crescent",
+                 " Turnpike"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             10
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -10868,43 +11039,45 @@
               9
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                9
-               ]
+               8
               ],
               [
-               "literal",
+               "in",
                [
-                " Crescent",
-                " Turnpike"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 8
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Freeway",
+                 " Highway",
+                 " Parkway",
+                 " Terrace"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             9
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -10912,45 +11085,45 @@
               8
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                8
-               ]
+               7
               ],
               [
-               "literal",
+               "in",
                [
-                " Freeway",
-                " Highway",
-                " Parkway",
-                " Terrace"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 7
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Avenue",
+                 " Circle",
+                 " Square",
+                 " Street"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             8
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -10958,45 +11131,47 @@
               7
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                7
-               ]
+               6
               ],
               [
-               "literal",
+               "in",
                [
-                " Avenue",
-                " Circle",
-                " Square",
-                " Street"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 6
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Alley",
+                 " Court",
+                 " Drive",
+                 " Place",
+                 " Plaza",
+                 " Trail"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             7
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -11004,47 +11179,43 @@
               6
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                6
-               ]
+               5
               ],
               [
-               "literal",
+               "in",
                [
-                " Alley",
-                " Court",
-                " Drive",
-                " Place",
-                " Plaza",
-                " Trail"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 5
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Lane",
+                 " Road"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             6
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -11052,489 +11223,456 @@
               5
              ],
              [
-              "in",
-              [
-               "slice",
-               [
-                "var",
-                "base"
-               ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                5
-               ]
-              ],
-              [
-               "literal",
-               [
-                " Lane",
-                " Road"
-               ]
-              ]
-             ]
-            ],
-            [
-             "-",
-             [
               "var",
               "baseLength"
-             ],
-             5
-            ],
-            [
-             "var",
-             "baseLength"
-            ]
-           ],
-           [
-            "let",
-            "rest",
-            [
-             "slice",
-             [
-              "var",
-              "base"
-             ],
-             0,
-             [
-              "var",
-              "typeStart"
-             ]
-            ],
-            "typeWord",
-            [
-             "slice",
-             [
-              "var",
-              "base"
-             ],
-             [
-              "var",
-              "typeStart"
              ]
             ],
             [
-             "concat",
+             "let",
+             "rest",
              [
-              "case",
+              "slice",
               [
-               "all",
+               "var",
+               "base"
+              ],
+              0,
+              [
+               "var",
+               "typeStart"
+              ]
+             ],
+             "typeWord",
+             [
+              "slice",
+              [
+               "var",
+               "base"
+              ],
+              [
+               "var",
+               "typeStart"
+              ]
+             ],
+             [
+              "concat",
+              [
+               "case",
                [
-                "<",
+                "all",
                 [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
-                ]
-               ],
-               [
-                ">",
-                [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                10
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  10
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "Northeast ",
-                  "Northwest ",
-                  "Southeast ",
-                  "Southwest "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  10
+                 ],
+                 [
+                  "literal",
+                  [
+                   "Northeast ",
+                   "Northwest ",
+                   "Southeast ",
+                   "Southwest "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  10
+                 ],
+                 "Northeast ",
+                 "NE ",
+                 "Northwest ",
+                 "NW ",
+                 "Southeast ",
+                 "SE ",
+                 "Southwest ",
+                 "SW ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  10
-                ],
-                "Northeast ",
-                "NE ",
-                "Northwest ",
-                "NW ",
-                "Southeast ",
-                "SE ",
-                "Southwest ",
-                "SW ",
-                ""
-               ],
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                10
-               ]
-              ],
-              [
-               "all",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
                 ]
                ],
                [
-                ">",
+                "all",
                 [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                6
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  6
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "North ",
-                  "South "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  6
+                 ],
+                 [
+                  "literal",
+                  [
+                   "North ",
+                   "South "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  6
+                 ],
+                 "North ",
+                 "N ",
+                 "South ",
+                 "S ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  6
-                ],
-                "North ",
-                "N ",
-                "South ",
-                "S ",
-                ""
-               ],
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                6
-               ]
-              ],
-              [
-               "all",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
                 ]
                ],
                [
-                ">",
+                "all",
                 [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                5
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  5
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "East ",
-                  "West "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  5
+                 ],
+                 [
+                  "literal",
+                  [
+                   "East ",
+                   "West "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  5
+                 ],
+                 "East ",
+                 "E ",
+                 "West ",
+                 "W ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  5
-                ],
-                "East ",
-                "E ",
-                "West ",
-                "W ",
-                ""
+                ]
                ],
                [
-                "slice",
+                "all",
                 [
-                 "var",
-                 "rest"
-                ],
-                5
-               ]
-              ],
-              [
-               "all",
-               [
-                ">",
-                [
-                 "length",
+                 ">",
                  [
-                  "var",
-                  "rest"
-                 ]
-                ],
-                8
-               ],
-               [
-                "==",
-                [
-                 "slice",
-                 [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  8
                 ],
-                "Highway "
+                [
+                 "==",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  8
+                 ],
+                 "Highway "
+                ],
+                [
+                 "in",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  8,
+                  9
+                 ],
+                 [
+                  "literal",
+                  [
+                   "0",
+                   "1",
+                   "2",
+                   "3",
+                   "4",
+                   "5",
+                   "6",
+                   "7",
+                   "8",
+                   "9"
+                  ]
+                 ]
+                ]
                ],
                [
-                "in",
+                "concat",
+                "Hwy ",
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 8,
-                 9
-                ],
-                [
-                 "literal",
-                 [
-                  "0",
-                  "1",
-                  "2",
-                  "3",
-                  "4",
-                  "5",
-                  "6",
-                  "7",
-                  "8",
-                  "9"
-                 ]
-                ]
-               ]
-              ],
-              [
-               "concat",
-               "Hwy ",
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                8
-               ]
-              ],
-              [
-               "var",
-               "rest"
-              ]
-             ],
-             [
-              "match",
-              [
-               "var",
-               "typeWord"
-              ],
-              " Alley",
-              " Aly",
-              " Avenue",
-              " Ave",
-              " Boulevard",
-              " Blvd",
-              " Circle",
-              " Cir",
-              " Court",
-              " Ct",
-              " Crescent",
-              " Cres",
-              " Drive",
-              " Dr",
-              " Expressway",
-              " Expy",
-              " Freeway",
-              " Fwy",
-              " Highway",
-              " Hwy",
-              " Lane",
-              " Ln",
-              " Parkway",
-              " Pkwy",
-              " Place",
-              " Pl",
-              " Plaza",
-              " Plz",
-              " Road",
-              " Rd",
-              " Square",
-              " Sq",
-              " Street",
-              " St",
-              " Terrace",
-              " Ter",
-              " Trail",
-              " Trl",
-              " Turnpike",
-              " Tpke",
-              [
-               "var",
-               "typeWord"
-              ]
-             ],
-             [
-              "case",
-              [
-               "any",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
+                 8
                 ]
                ],
                [
-                "in",
-                " ",
-                [
-                 "var",
-                 "base"
-                ]
+                "var",
+                "rest"
                ]
               ],
               [
                "match",
                [
                 "var",
-                "tail"
+                "typeWord"
                ],
-               " North",
-               " N",
-               " South",
-               " S",
-               " East",
-               " E",
-               " West",
-               " W",
-               " Northeast",
-               " NE",
-               " Northwest",
-               " NW",
-               " Southeast",
-               " SE",
-               " Southwest",
-               " SW",
-               " N",
-               " N",
-               " S",
-               " S",
-               " E",
-               " E",
-               " W",
-               " W",
-               " NE",
-               " NE",
-               " NW",
-               " NW",
-               " SE",
-               " SE",
-               " SW",
-               " SW",
+               " Alley",
+               " Aly",
+               " Avenue",
+               " Ave",
+               " Boulevard",
+               " Blvd",
+               " Circle",
+               " Cir",
+               " Court",
+               " Ct",
+               " Crescent",
+               " Cres",
+               " Drive",
+               " Dr",
+               " Expressway",
+               " Expy",
+               " Freeway",
+               " Fwy",
+               " Highway",
+               " Hwy",
+               " Lane",
+               " Ln",
+               " Parkway",
+               " Pkwy",
+               " Place",
+               " Pl",
+               " Plaza",
+               " Plz",
+               " Road",
+               " Rd",
+               " Square",
+               " Sq",
+               " Street",
+               " St",
+               " Terrace",
+               " Ter",
+               " Trail",
+               " Trl",
+               " Turnpike",
+               " Tpke",
+               [
+                "var",
+                "typeWord"
+               ]
+              ],
+              [
+               "case",
+               [
+                "any",
+                [
+                 "<",
+                 [
+                  "var",
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
+                 ]
+                ],
+                [
+                 "in",
+                 " ",
+                 [
+                  "var",
+                  "base"
+                 ]
+                ]
+               ],
+               [
+                "match",
+                [
+                 "var",
+                 "tail"
+                ],
+                " North",
+                " N",
+                " South",
+                " S",
+                " East",
+                " E",
+                " West",
+                " W",
+                " Northeast",
+                " NE",
+                " Northwest",
+                " NW",
+                " Southeast",
+                " SE",
+                " Southwest",
+                " SW",
+                " N",
+                " N",
+                " S",
+                " S",
+                " E",
+                " E",
+                " W",
+                " W",
+                " NE",
+                " NE",
+                " NW",
+                " NW",
+                " SE",
+                " SE",
+                " SW",
+                " SW",
+                [
+                 "var",
+                 "tail"
+                ]
+               ],
                [
                 "var",
                 "tail"
                ]
-              ],
-              [
-               "var",
-               "tail"
               ]
              ]
             ]
@@ -11543,68 +11681,16 @@
          ]
         ]
        ]
-      ]
-     ],
-     [
-      "case",
-      [
-       "all",
-       [
-        "any",
-        [
-         "has",
-         "name"
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name2"
-         ],
-         [
-          "has",
-          "pgf:name2"
-         ]
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name3"
-         ],
-         [
-          "has",
-          "pgf:name3"
-         ]
-        ]
-       ]
       ],
       [
        "case",
        [
-        "has",
-        "script"
-       ],
-       [
-        "case",
+        "all",
         [
          "any",
          [
-          "is-supported-script",
-          [
-           "get",
-           "name"
-          ]
+          "has",
+          "name"
          ],
          [
           "has",
@@ -11612,320 +11698,145 @@
          ]
         ],
         [
-         "format",
+         "!",
          [
-          "case",
+          "any",
           [
            "has",
-           "name:en"
+           "name2"
           ],
           [
-           "var",
-           "streetName"
+           "has",
+           "pgf:name2"
+          ]
+         ]
+        ],
+        [
+         "!",
+         [
+          "any",
+          [
+           "has",
+           "name3"
           ],
           [
-           "coalesce",
+           "has",
+           "pgf:name3"
+          ]
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "has",
+         "script"
+        ],
+        [
+         "case",
+         [
+          "any",
+          [
+           "is-supported-script",
            [
             "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "name:en"
+            "name"
            ]
+          ],
+          [
+           "has",
+           "pgf:name"
           ]
          ],
-         {},
-         "\n",
-         {},
          [
-          "case",
+          "format",
           [
-           "all",
-           [
-            "!",
-            [
-             "has",
-             "name:en"
-            ]
-           ],
+           "case",
            [
             "has",
             "name:en"
            ],
            [
-            "!",
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "name:en"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "case",
+           [
+            "all",
+            [
+             "!",
+             [
+              "has",
+              "name:en"
+             ]
+            ],
             [
              "has",
-             "script"
+             "name:en"
+            ],
+            [
+             "!",
+             [
+              "has",
+              "script"
+             ]
             ]
-           ]
-          ],
-          "",
-          [
-           "coalesce",
-           [
-            "get",
-            "pgf:name"
            ],
+           "",
            [
-            "get",
-            "name"
-           ]
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
+            "coalesce",
             [
              "get",
-             "script"
+             "pgf:name"
             ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ],
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ]
-       ],
-       [
-        "format",
-        [
-         "var",
-         "streetName"
-        ],
-        {}
-       ]
-      ],
-      [
-       "all",
-       [
-        "any",
-        [
-         "has",
-         "name"
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "any",
-        [
-         "has",
-         "name2"
-        ],
-        [
-         "has",
-         "pgf:name2"
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name3"
-         ],
-         [
-          "has",
-          "pgf:name3"
-         ]
-        ]
-       ]
-      ],
-      [
-       "case",
-       [
-        "all",
-        [
-         "has",
-         "script"
-        ],
-        [
-         "has",
-         "script2"
-        ]
-       ],
-       [
-        "format",
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "case",
-        [
-         "has",
-         "script2"
-        ],
-        [
-         "format",
-         [
-          "var",
-          "streetName"
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name2"
-          ],
-          [
-           "get",
-           "name2"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
             [
              "get",
-             "script2"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
+             "name"
             ]
            ]
-          ]
-         }
-        ],
-        [
-         "format",
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
          [
           "case",
           [
@@ -11937,220 +11848,9 @@
            "streetName"
           ],
           [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name2"
-           ],
-           [
-            "get",
-            "name2"
-           ]
-          ]
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
            "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
+           "name:en"
           ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ]
-       ]
-      ],
-      [
-       "case",
-       [
-        "all",
-        [
-         "has",
-         "script"
-        ],
-        [
-         "has",
-         "script2"
-        ],
-        [
-         "has",
-         "script3"
-        ]
-       ],
-       [
-        "format",
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name3"
-         ],
-         [
-          "get",
-          "name3"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script3"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "case",
-        [
-         "!",
-         [
-          "has",
-          "script"
          ]
         ],
         [
@@ -12159,86 +11859,56 @@
           "var",
           "streetName"
          ],
-         {},
-         "\n",
-         {},
+         {}
+        ]
+       ],
+       [
+        "all",
+        [
+         "any",
          [
-          "coalesce",
-          [
-           "get",
-           "pgf:name2"
-          ],
-          [
-           "get",
-           "name2"
-          ]
+          "has",
+          "name"
          ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script2"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         },
-         "\n",
-         {},
          [
-          "coalesce",
-          [
-           "get",
-           "pgf:name3"
-          ],
-          [
-           "get",
-           "name3"
-          ]
+          "has",
+          "pgf:name"
+         ]
+        ],
+        [
+         "any",
+         [
+          "has",
+          "name2"
          ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script3"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
+         [
+          "has",
+          "pgf:name2"
+         ]
         ],
         [
          "!",
+         [
+          "any",
+          [
+           "has",
+           "name3"
+          ],
+          [
+           "has",
+           "pgf:name3"
+          ]
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "all",
+         [
+          "has",
+          "script"
+         ],
          [
           "has",
           "script2"
@@ -12257,125 +11927,8 @@
            "streetName"
           ],
           [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name2"
-           ],
-           [
-            "get",
-            "name2"
-           ]
-          ]
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
            "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         },
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name3"
-          ],
-          [
-           "get",
-           "name3"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script3"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ],
-        [
-         "format",
-         [
-          "case",
-          [
-           "has",
            "name:en"
-          ],
-          [
-           "var",
-           "streetName"
-          ],
-          [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name3"
-           ],
-           [
-            "get",
-            "name3"
-           ]
           ]
          ],
          {},
@@ -12455,6 +12008,591 @@
            ]
           ]
          }
+        ],
+        [
+         "case",
+         [
+          "has",
+          "script2"
+         ],
+         [
+          "format",
+          [
+           "var",
+           "streetName"
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name2"
+            ],
+            [
+             "get",
+             "name2"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "all",
+         [
+          "has",
+          "script"
+         ],
+         [
+          "has",
+          "script2"
+         ],
+         [
+          "has",
+          "script3"
+         ]
+        ],
+        [
+         "format",
+         [
+          "case",
+          [
+           "has",
+           "name:en"
+          ],
+          [
+           "var",
+           "streetName"
+          ],
+          [
+           "get",
+           "name:en"
+          ]
+         ],
+         {},
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name"
+          ],
+          [
+           "get",
+           "name"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         },
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name2"
+          ],
+          [
+           "get",
+           "name2"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script2"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         },
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name3"
+          ],
+          [
+           "get",
+           "name3"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script3"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         }
+        ],
+        [
+         "case",
+         [
+          "!",
+          [
+           "has",
+           "script"
+          ]
+         ],
+         [
+          "format",
+          [
+           "var",
+           "streetName"
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name3"
+           ],
+           [
+            "get",
+            "name3"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script3"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "!",
+          [
+           "has",
+           "script2"
+          ]
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name2"
+            ],
+            [
+             "get",
+             "name2"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name3"
+           ],
+           [
+            "get",
+            "name3"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script3"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name3"
+            ],
+            [
+             "get",
+             "name3"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ]
         ]
        ]
       ]
@@ -12509,48 +12647,152 @@
      "Noto Sans Regular"
     ],
     "text-field": [
-     "let",
-     "streetName",
+     "case",
      [
-      "let",
-      "name",
+      "all",
       [
-       "to-string",
+       "==",
        [
-        "coalesce",
-        [
-         "get",
-         "name:en"
-        ],
-        [
-         "get",
-         "pgf:name"
-        ],
-        [
-         "get",
-         "name"
-        ]
-       ]
+        "get",
+        "kind_detail"
+       ],
+       "service"
       ],
       [
-       "let",
-       "nameLength",
+       "any",
        [
-        "length",
+        "==",
         [
-         "var",
-         "name"
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -8
+        ],
+        " Station"
+       ],
+       [
+        "==",
+        [
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -9
+        ],
+        " Bus Loop"
+       ],
+       [
+        "==",
+        [
+         "slice",
+         [
+          "coalesce",
+          [
+           "get",
+           "name"
+          ],
+          ""
+         ],
+         -13
+        ],
+        " Bus Terminal"
+       ]
+      ]
+     ],
+     [
+      "format",
+      ""
+     ],
+     [
+      "let",
+      "streetName",
+      [
+       "let",
+       "name",
+       [
+        "to-string",
+        [
+         "coalesce",
+         [
+          "get",
+          "name:en"
+         ],
+         [
+          "get",
+          "pgf:name"
+         ],
+         [
+          "get",
+          "name"
+         ]
         ]
        ],
        [
         "let",
-        "tailStart",
+        "nameLength",
         [
-         "case",
+         "length",
          [
-          "all",
+          "var",
+          "name"
+         ]
+        ],
+        [
+         "let",
+         "tailStart",
+         [
+          "case",
           [
-           ">=",
+           "all",
+           [
+            ">=",
+            [
+             "var",
+             "nameLength"
+            ],
+            10
+           ],
+           [
+            "in",
+            [
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              10
+             ]
+            ],
+            [
+             "literal",
+             [
+              " Northeast",
+              " Northwest",
+              " Southeast",
+              " Southwest"
+             ]
+            ]
+           ]
+          ],
+          [
+           "-",
            [
             "var",
             "nameLength"
@@ -12558,45 +12800,43 @@
            10
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             10
-            ]
+            6
            ],
            [
-            "literal",
+            "in",
             [
-             " Northeast",
-             " Northwest",
-             " Southeast",
-             " Southwest"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              6
+             ]
+            ],
+            [
+             "literal",
+             [
+              " North",
+              " South"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          10
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -12604,43 +12844,43 @@
            6
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             6
-            ]
+            5
            ],
            [
-            "literal",
+            "in",
             [
-             " North",
-             " South"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              5
+             ]
+            ],
+            [
+             "literal",
+             [
+              " East",
+              " West"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          6
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -12648,43 +12888,45 @@
            5
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             5
-            ]
+            3
            ],
            [
-            "literal",
+            "in",
             [
-             " East",
-             " West"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              3
+             ]
+            ],
+            [
+             "literal",
+             [
+              " NE",
+              " NW",
+              " SE",
+              " SW"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          5
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -12692,45 +12934,45 @@
            3
           ],
           [
-           "in",
+           "all",
            [
-            "slice",
+            ">=",
             [
              "var",
-             "name"
+             "nameLength"
             ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             3
-            ]
+            2
            ],
            [
-            "literal",
+            "in",
             [
-             " NE",
-             " NW",
-             " SE",
-             " SW"
+             "slice",
+             [
+              "var",
+              "name"
+             ],
+             [
+              "-",
+              [
+               "var",
+               "nameLength"
+              ],
+              2
+             ]
+            ],
+            [
+             "literal",
+             [
+              " N",
+              " S",
+              " E",
+              " W"
+             ]
             ]
            ]
-          ]
-         ],
-         [
-          "-",
-          [
-           "var",
-           "nameLength"
           ],
-          3
-         ],
-         [
-          "all",
           [
-           ">=",
+           "-",
            [
             "var",
             "nameLength"
@@ -12738,92 +12980,89 @@
            2
           ],
           [
-           "in",
-           [
-            "slice",
-            [
-             "var",
-             "name"
-            ],
-            [
-             "-",
-             [
-              "var",
-              "nameLength"
-             ],
-             2
-            ]
-           ],
-           [
-            "literal",
-            [
-             " N",
-             " S",
-             " E",
-             " W"
-            ]
-           ]
-          ]
-         ],
-         [
-          "-",
-          [
            "var",
            "nameLength"
-          ],
-          2
-         ],
-         [
-          "var",
-          "nameLength"
-         ]
-        ],
-        [
-         "let",
-         "base",
-         [
-          "slice",
-          [
-           "var",
-           "name"
-          ],
-          0,
-          [
-           "var",
-           "tailStart"
-          ]
-         ],
-         "tail",
-         [
-          "slice",
-          [
-           "var",
-           "name"
-          ],
-          [
-           "var",
-           "tailStart"
           ]
          ],
          [
           "let",
-          "baseLength",
+          "base",
           [
-           "length",
+           "slice",
            [
             "var",
-            "base"
+            "name"
+           ],
+           0,
+           [
+            "var",
+            "tailStart"
+           ]
+          ],
+          "tail",
+          [
+           "slice",
+           [
+            "var",
+            "name"
+           ],
+           [
+            "var",
+            "tailStart"
            ]
           ],
           [
            "let",
-           "typeStart",
+           "baseLength",
            [
-            "case",
+            "length",
             [
-             "all",
+             "var",
+             "base"
+            ]
+           ],
+           [
+            "let",
+            "typeStart",
+            [
+             "case",
              [
-              ">=",
+              "all",
+              [
+               ">=",
+               [
+                "var",
+                "baseLength"
+               ],
+               11
+              ],
+              [
+               "in",
+               [
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 11
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Expressway"
+                ]
+               ]
+              ]
+             ],
+             [
+              "-",
               [
                "var",
                "baseLength"
@@ -12831,42 +13070,42 @@
               11
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                11
-               ]
+               10
               ],
               [
-               "literal",
+               "in",
                [
-                " Expressway"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 10
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Boulevard"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             11
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -12874,42 +13113,43 @@
               10
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                10
-               ]
+               9
               ],
               [
-               "literal",
+               "in",
                [
-                " Boulevard"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 9
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Crescent",
+                 " Turnpike"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             10
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -12917,43 +13157,45 @@
               9
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                9
-               ]
+               8
               ],
               [
-               "literal",
+               "in",
                [
-                " Crescent",
-                " Turnpike"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 8
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Freeway",
+                 " Highway",
+                 " Parkway",
+                 " Terrace"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             9
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -12961,45 +13203,45 @@
               8
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                8
-               ]
+               7
               ],
               [
-               "literal",
+               "in",
                [
-                " Freeway",
-                " Highway",
-                " Parkway",
-                " Terrace"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 7
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Avenue",
+                 " Circle",
+                 " Square",
+                 " Street"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             8
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -13007,45 +13249,47 @@
               7
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                7
-               ]
+               6
               ],
               [
-               "literal",
+               "in",
                [
-                " Avenue",
-                " Circle",
-                " Square",
-                " Street"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 6
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Alley",
+                 " Court",
+                 " Drive",
+                 " Place",
+                 " Plaza",
+                 " Trail"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             7
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -13053,47 +13297,43 @@
               6
              ],
              [
-              "in",
+              "all",
               [
-               "slice",
+               ">=",
                [
                 "var",
-                "base"
+                "baseLength"
                ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                6
-               ]
+               5
               ],
               [
-               "literal",
+               "in",
                [
-                " Alley",
-                " Court",
-                " Drive",
-                " Place",
-                " Plaza",
-                " Trail"
+                "slice",
+                [
+                 "var",
+                 "base"
+                ],
+                [
+                 "-",
+                 [
+                  "var",
+                  "baseLength"
+                 ],
+                 5
+                ]
+               ],
+               [
+                "literal",
+                [
+                 " Lane",
+                 " Road"
+                ]
                ]
               ]
-             ]
-            ],
-            [
-             "-",
-             [
-              "var",
-              "baseLength"
              ],
-             6
-            ],
-            [
-             "all",
              [
-              ">=",
+              "-",
               [
                "var",
                "baseLength"
@@ -13101,489 +13341,456 @@
               5
              ],
              [
-              "in",
-              [
-               "slice",
-               [
-                "var",
-                "base"
-               ],
-               [
-                "-",
-                [
-                 "var",
-                 "baseLength"
-                ],
-                5
-               ]
-              ],
-              [
-               "literal",
-               [
-                " Lane",
-                " Road"
-               ]
-              ]
-             ]
-            ],
-            [
-             "-",
-             [
               "var",
               "baseLength"
-             ],
-             5
-            ],
-            [
-             "var",
-             "baseLength"
-            ]
-           ],
-           [
-            "let",
-            "rest",
-            [
-             "slice",
-             [
-              "var",
-              "base"
-             ],
-             0,
-             [
-              "var",
-              "typeStart"
-             ]
-            ],
-            "typeWord",
-            [
-             "slice",
-             [
-              "var",
-              "base"
-             ],
-             [
-              "var",
-              "typeStart"
              ]
             ],
             [
-             "concat",
+             "let",
+             "rest",
              [
-              "case",
+              "slice",
               [
-               "all",
+               "var",
+               "base"
+              ],
+              0,
+              [
+               "var",
+               "typeStart"
+              ]
+             ],
+             "typeWord",
+             [
+              "slice",
+              [
+               "var",
+               "base"
+              ],
+              [
+               "var",
+               "typeStart"
+              ]
+             ],
+             [
+              "concat",
+              [
+               "case",
                [
-                "<",
+                "all",
                 [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
-                ]
-               ],
-               [
-                ">",
-                [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                10
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  10
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "Northeast ",
-                  "Northwest ",
-                  "Southeast ",
-                  "Southwest "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  10
+                 ],
+                 [
+                  "literal",
+                  [
+                   "Northeast ",
+                   "Northwest ",
+                   "Southeast ",
+                   "Southwest "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  10
+                 ],
+                 "Northeast ",
+                 "NE ",
+                 "Northwest ",
+                 "NW ",
+                 "Southeast ",
+                 "SE ",
+                 "Southwest ",
+                 "SW ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  10
-                ],
-                "Northeast ",
-                "NE ",
-                "Northwest ",
-                "NW ",
-                "Southeast ",
-                "SE ",
-                "Southwest ",
-                "SW ",
-                ""
-               ],
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                10
-               ]
-              ],
-              [
-               "all",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
                 ]
                ],
                [
-                ">",
+                "all",
                 [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                6
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  6
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "North ",
-                  "South "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  6
+                 ],
+                 [
+                  "literal",
+                  [
+                   "North ",
+                   "South "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  6
+                 ],
+                 "North ",
+                 "N ",
+                 "South ",
+                 "S ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  6
-                ],
-                "North ",
-                "N ",
-                "South ",
-                "S ",
-                ""
-               ],
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                6
-               ]
-              ],
-              [
-               "all",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
                 ]
                ],
                [
-                ">",
+                "all",
                 [
-                 "length",
+                 "<",
                  [
                   "var",
-                  "rest"
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
                  ]
                 ],
-                5
-               ],
-               [
-                "in",
                 [
-                 "slice",
+                 ">",
                  [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  5
                 ],
                 [
-                 "literal",
+                 "in",
                  [
-                  "East ",
-                  "West "
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  5
+                 ],
+                 [
+                  "literal",
+                  [
+                   "East ",
+                   "West "
+                  ]
                  ]
                 ]
-               ]
-              ],
-              [
-               "concat",
+               ],
                [
-                "match",
+                "concat",
+                [
+                 "match",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  5
+                 ],
+                 "East ",
+                 "E ",
+                 "West ",
+                 "W ",
+                 ""
+                ],
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 0,
                  5
-                ],
-                "East ",
-                "E ",
-                "West ",
-                "W ",
-                ""
+                ]
                ],
                [
-                "slice",
+                "all",
                 [
-                 "var",
-                 "rest"
-                ],
-                5
-               ]
-              ],
-              [
-               "all",
-               [
-                ">",
-                [
-                 "length",
+                 ">",
                  [
-                  "var",
-                  "rest"
-                 ]
-                ],
-                8
-               ],
-               [
-                "==",
-                [
-                 "slice",
-                 [
-                  "var",
-                  "rest"
+                  "length",
+                  [
+                   "var",
+                   "rest"
+                  ]
                  ],
-                 0,
                  8
                 ],
-                "Highway "
+                [
+                 "==",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  0,
+                  8
+                 ],
+                 "Highway "
+                ],
+                [
+                 "in",
+                 [
+                  "slice",
+                  [
+                   "var",
+                   "rest"
+                  ],
+                  8,
+                  9
+                 ],
+                 [
+                  "literal",
+                  [
+                   "0",
+                   "1",
+                   "2",
+                   "3",
+                   "4",
+                   "5",
+                   "6",
+                   "7",
+                   "8",
+                   "9"
+                  ]
+                 ]
+                ]
                ],
                [
-                "in",
+                "concat",
+                "Hwy ",
                 [
                  "slice",
                  [
                   "var",
                   "rest"
                  ],
-                 8,
-                 9
-                ],
-                [
-                 "literal",
-                 [
-                  "0",
-                  "1",
-                  "2",
-                  "3",
-                  "4",
-                  "5",
-                  "6",
-                  "7",
-                  "8",
-                  "9"
-                 ]
-                ]
-               ]
-              ],
-              [
-               "concat",
-               "Hwy ",
-               [
-                "slice",
-                [
-                 "var",
-                 "rest"
-                ],
-                8
-               ]
-              ],
-              [
-               "var",
-               "rest"
-              ]
-             ],
-             [
-              "match",
-              [
-               "var",
-               "typeWord"
-              ],
-              " Alley",
-              " Aly",
-              " Avenue",
-              " Ave",
-              " Boulevard",
-              " Blvd",
-              " Circle",
-              " Cir",
-              " Court",
-              " Ct",
-              " Crescent",
-              " Cres",
-              " Drive",
-              " Dr",
-              " Expressway",
-              " Expy",
-              " Freeway",
-              " Fwy",
-              " Highway",
-              " Hwy",
-              " Lane",
-              " Ln",
-              " Parkway",
-              " Pkwy",
-              " Place",
-              " Pl",
-              " Plaza",
-              " Plz",
-              " Road",
-              " Rd",
-              " Square",
-              " Sq",
-              " Street",
-              " St",
-              " Terrace",
-              " Ter",
-              " Trail",
-              " Trl",
-              " Turnpike",
-              " Tpke",
-              [
-               "var",
-               "typeWord"
-              ]
-             ],
-             [
-              "case",
-              [
-               "any",
-               [
-                "<",
-                [
-                 "var",
-                 "typeStart"
-                ],
-                [
-                 "var",
-                 "baseLength"
+                 8
                 ]
                ],
                [
-                "in",
-                " ",
-                [
-                 "var",
-                 "base"
-                ]
+                "var",
+                "rest"
                ]
               ],
               [
                "match",
                [
                 "var",
-                "tail"
+                "typeWord"
                ],
-               " North",
-               " N",
-               " South",
-               " S",
-               " East",
-               " E",
-               " West",
-               " W",
-               " Northeast",
-               " NE",
-               " Northwest",
-               " NW",
-               " Southeast",
-               " SE",
-               " Southwest",
-               " SW",
-               " N",
-               " N",
-               " S",
-               " S",
-               " E",
-               " E",
-               " W",
-               " W",
-               " NE",
-               " NE",
-               " NW",
-               " NW",
-               " SE",
-               " SE",
-               " SW",
-               " SW",
+               " Alley",
+               " Aly",
+               " Avenue",
+               " Ave",
+               " Boulevard",
+               " Blvd",
+               " Circle",
+               " Cir",
+               " Court",
+               " Ct",
+               " Crescent",
+               " Cres",
+               " Drive",
+               " Dr",
+               " Expressway",
+               " Expy",
+               " Freeway",
+               " Fwy",
+               " Highway",
+               " Hwy",
+               " Lane",
+               " Ln",
+               " Parkway",
+               " Pkwy",
+               " Place",
+               " Pl",
+               " Plaza",
+               " Plz",
+               " Road",
+               " Rd",
+               " Square",
+               " Sq",
+               " Street",
+               " St",
+               " Terrace",
+               " Ter",
+               " Trail",
+               " Trl",
+               " Turnpike",
+               " Tpke",
+               [
+                "var",
+                "typeWord"
+               ]
+              ],
+              [
+               "case",
+               [
+                "any",
+                [
+                 "<",
+                 [
+                  "var",
+                  "typeStart"
+                 ],
+                 [
+                  "var",
+                  "baseLength"
+                 ]
+                ],
+                [
+                 "in",
+                 " ",
+                 [
+                  "var",
+                  "base"
+                 ]
+                ]
+               ],
+               [
+                "match",
+                [
+                 "var",
+                 "tail"
+                ],
+                " North",
+                " N",
+                " South",
+                " S",
+                " East",
+                " E",
+                " West",
+                " W",
+                " Northeast",
+                " NE",
+                " Northwest",
+                " NW",
+                " Southeast",
+                " SE",
+                " Southwest",
+                " SW",
+                " N",
+                " N",
+                " S",
+                " S",
+                " E",
+                " E",
+                " W",
+                " W",
+                " NE",
+                " NE",
+                " NW",
+                " NW",
+                " SE",
+                " SE",
+                " SW",
+                " SW",
+                [
+                 "var",
+                 "tail"
+                ]
+               ],
                [
                 "var",
                 "tail"
                ]
-              ],
-              [
-               "var",
-               "tail"
               ]
              ]
             ]
@@ -13592,68 +13799,16 @@
          ]
         ]
        ]
-      ]
-     ],
-     [
-      "case",
-      [
-       "all",
-       [
-        "any",
-        [
-         "has",
-         "name"
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name2"
-         ],
-         [
-          "has",
-          "pgf:name2"
-         ]
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name3"
-         ],
-         [
-          "has",
-          "pgf:name3"
-         ]
-        ]
-       ]
       ],
       [
        "case",
        [
-        "has",
-        "script"
-       ],
-       [
-        "case",
+        "all",
         [
          "any",
          [
-          "is-supported-script",
-          [
-           "get",
-           "name"
-          ]
+          "has",
+          "name"
          ],
          [
           "has",
@@ -13661,320 +13816,145 @@
          ]
         ],
         [
-         "format",
+         "!",
          [
-          "case",
+          "any",
           [
            "has",
-           "name:en"
+           "name2"
           ],
           [
-           "var",
-           "streetName"
+           "has",
+           "pgf:name2"
+          ]
+         ]
+        ],
+        [
+         "!",
+         [
+          "any",
+          [
+           "has",
+           "name3"
           ],
           [
-           "coalesce",
+           "has",
+           "pgf:name3"
+          ]
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "has",
+         "script"
+        ],
+        [
+         "case",
+         [
+          "any",
+          [
+           "is-supported-script",
            [
             "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "name:en"
+            "name"
            ]
+          ],
+          [
+           "has",
+           "pgf:name"
           ]
          ],
-         {},
-         "\n",
-         {},
          [
-          "case",
+          "format",
           [
-           "all",
-           [
-            "!",
-            [
-             "has",
-             "name:en"
-            ]
-           ],
+           "case",
            [
             "has",
             "name:en"
            ],
            [
-            "!",
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "name:en"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "case",
+           [
+            "all",
+            [
+             "!",
+             [
+              "has",
+              "name:en"
+             ]
+            ],
             [
              "has",
-             "script"
+             "name:en"
+            ],
+            [
+             "!",
+             [
+              "has",
+              "script"
+             ]
             ]
-           ]
-          ],
-          "",
-          [
-           "coalesce",
-           [
-            "get",
-            "pgf:name"
            ],
+           "",
            [
-            "get",
-            "name"
-           ]
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
+            "coalesce",
             [
              "get",
-             "script"
+             "pgf:name"
             ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ],
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ]
-       ],
-       [
-        "format",
-        [
-         "var",
-         "streetName"
-        ],
-        {}
-       ]
-      ],
-      [
-       "all",
-       [
-        "any",
-        [
-         "has",
-         "name"
-        ],
-        [
-         "has",
-         "pgf:name"
-        ]
-       ],
-       [
-        "any",
-        [
-         "has",
-         "name2"
-        ],
-        [
-         "has",
-         "pgf:name2"
-        ]
-       ],
-       [
-        "!",
-        [
-         "any",
-         [
-          "has",
-          "name3"
-         ],
-         [
-          "has",
-          "pgf:name3"
-         ]
-        ]
-       ]
-      ],
-      [
-       "case",
-       [
-        "all",
-        [
-         "has",
-         "script"
-        ],
-        [
-         "has",
-         "script2"
-        ]
-       ],
-       [
-        "format",
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "case",
-        [
-         "has",
-         "script2"
-        ],
-        [
-         "format",
-         [
-          "var",
-          "streetName"
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name2"
-          ],
-          [
-           "get",
-           "name2"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
             [
              "get",
-             "script2"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
+             "name"
             ]
            ]
-          ]
-         }
-        ],
-        [
-         "format",
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
          [
           "case",
           [
@@ -13986,220 +13966,9 @@
            "streetName"
           ],
           [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name2"
-           ],
-           [
-            "get",
-            "name2"
-           ]
-          ]
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
            "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
+           "name:en"
           ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ]
-       ]
-      ],
-      [
-       "case",
-       [
-        "all",
-        [
-         "has",
-         "script"
-        ],
-        [
-         "has",
-         "script2"
-        ],
-        [
-         "has",
-         "script3"
-        ]
-       ],
-       [
-        "format",
-        [
-         "case",
-         [
-          "has",
-          "name:en"
-         ],
-         [
-          "var",
-          "streetName"
-         ],
-         [
-          "get",
-          "name:en"
-         ]
-        ],
-        {},
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name"
-         ],
-         [
-          "get",
-          "name"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name2"
-         ],
-         [
-          "get",
-          "name2"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script2"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        },
-        "\n",
-        {},
-        [
-         "coalesce",
-         [
-          "get",
-          "pgf:name3"
-         ],
-         [
-          "get",
-          "name3"
-         ]
-        ],
-        {
-         "text-font": [
-          "case",
-          [
-           "==",
-           [
-            "get",
-            "script3"
-           ],
-           "Devanagari"
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Devanagari Regular v1"
-           ]
-          ],
-          [
-           "literal",
-           [
-            "Noto Sans Regular"
-           ]
-          ]
-         ]
-        }
-       ],
-       [
-        "case",
-        [
-         "!",
-         [
-          "has",
-          "script"
          ]
         ],
         [
@@ -14208,86 +13977,56 @@
           "var",
           "streetName"
          ],
-         {},
-         "\n",
-         {},
+         {}
+        ]
+       ],
+       [
+        "all",
+        [
+         "any",
          [
-          "coalesce",
-          [
-           "get",
-           "pgf:name2"
-          ],
-          [
-           "get",
-           "name2"
-          ]
+          "has",
+          "name"
          ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script2"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         },
-         "\n",
-         {},
          [
-          "coalesce",
-          [
-           "get",
-           "pgf:name3"
-          ],
-          [
-           "get",
-           "name3"
-          ]
+          "has",
+          "pgf:name"
+         ]
+        ],
+        [
+         "any",
+         [
+          "has",
+          "name2"
          ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script3"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
+         [
+          "has",
+          "pgf:name2"
+         ]
         ],
         [
          "!",
+         [
+          "any",
+          [
+           "has",
+           "name3"
+          ],
+          [
+           "has",
+           "pgf:name3"
+          ]
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "all",
+         [
+          "has",
+          "script"
+         ],
          [
           "has",
           "script2"
@@ -14306,125 +14045,8 @@
            "streetName"
           ],
           [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name2"
-           ],
-           [
-            "get",
-            "name2"
-           ]
-          ]
-         ],
-         {},
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
            "get",
-           "pgf:name"
-          ],
-          [
-           "get",
-           "name"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         },
-         "\n",
-         {},
-         [
-          "coalesce",
-          [
-           "get",
-           "pgf:name3"
-          ],
-          [
-           "get",
-           "name3"
-          ]
-         ],
-         {
-          "text-font": [
-           "case",
-           [
-            "==",
-            [
-             "get",
-             "script3"
-            ],
-            "Devanagari"
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Devanagari Regular v1"
-            ]
-           ],
-           [
-            "literal",
-            [
-             "Noto Sans Regular"
-            ]
-           ]
-          ]
-         }
-        ],
-        [
-         "format",
-         [
-          "case",
-          [
-           "has",
            "name:en"
-          ],
-          [
-           "var",
-           "streetName"
-          ],
-          [
-           "coalesce",
-           [
-            "get",
-            "name:en"
-           ],
-           [
-            "get",
-            "pgf:name3"
-           ],
-           [
-            "get",
-            "name3"
-           ]
           ]
          ],
          {},
@@ -14504,6 +14126,591 @@
            ]
           ]
          }
+        ],
+        [
+         "case",
+         [
+          "has",
+          "script2"
+         ],
+         [
+          "format",
+          [
+           "var",
+           "streetName"
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name2"
+            ],
+            [
+             "get",
+             "name2"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ]
+        ]
+       ],
+       [
+        "case",
+        [
+         "all",
+         [
+          "has",
+          "script"
+         ],
+         [
+          "has",
+          "script2"
+         ],
+         [
+          "has",
+          "script3"
+         ]
+        ],
+        [
+         "format",
+         [
+          "case",
+          [
+           "has",
+           "name:en"
+          ],
+          [
+           "var",
+           "streetName"
+          ],
+          [
+           "get",
+           "name:en"
+          ]
+         ],
+         {},
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name"
+          ],
+          [
+           "get",
+           "name"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         },
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name2"
+          ],
+          [
+           "get",
+           "name2"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script2"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         },
+         "\n",
+         {},
+         [
+          "coalesce",
+          [
+           "get",
+           "pgf:name3"
+          ],
+          [
+           "get",
+           "name3"
+          ]
+         ],
+         {
+          "text-font": [
+           "case",
+           [
+            "==",
+            [
+             "get",
+             "script3"
+            ],
+            "Devanagari"
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Devanagari Regular v1"
+            ]
+           ],
+           [
+            "literal",
+            [
+             "Noto Sans Regular"
+            ]
+           ]
+          ]
+         }
+        ],
+        [
+         "case",
+         [
+          "!",
+          [
+           "has",
+           "script"
+          ]
+         ],
+         [
+          "format",
+          [
+           "var",
+           "streetName"
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name3"
+           ],
+           [
+            "get",
+            "name3"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script3"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "!",
+          [
+           "has",
+           "script2"
+          ]
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name2"
+            ],
+            [
+             "get",
+             "name2"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name3"
+           ],
+           [
+            "get",
+            "name3"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script3"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ],
+         [
+          "format",
+          [
+           "case",
+           [
+            "has",
+            "name:en"
+           ],
+           [
+            "var",
+            "streetName"
+           ],
+           [
+            "coalesce",
+            [
+             "get",
+             "name:en"
+            ],
+            [
+             "get",
+             "pgf:name3"
+            ],
+            [
+             "get",
+             "name3"
+            ]
+           ]
+          ],
+          {},
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name"
+           ],
+           [
+            "get",
+            "name"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          },
+          "\n",
+          {},
+          [
+           "coalesce",
+           [
+            "get",
+            "pgf:name2"
+           ],
+           [
+            "get",
+            "name2"
+           ]
+          ],
+          {
+           "text-font": [
+            "case",
+            [
+             "==",
+             [
+              "get",
+              "script2"
+             ],
+             "Devanagari"
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Devanagari Regular v1"
+             ]
+            ],
+            [
+             "literal",
+             [
+              "Noto Sans Regular"
+             ]
+            ]
+           ]
+          }
+         ]
         ]
        ]
       ]
