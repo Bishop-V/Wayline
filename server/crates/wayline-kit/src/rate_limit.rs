@@ -15,6 +15,8 @@ const SHRINK_THRESHOLD: usize = 4_096;
 /// The most visitors counted in one window, so a flood from many addresses can't grow the
 /// table without end.
 const MAX_VISITORS: usize = 100_000;
+/// The counters that further new visitors share once the table is full.
+const SHARED_COUNTERS: usize = 4_096;
 
 fn visitor_key(address: IpAddr) -> IpAddr {
     match address {
@@ -33,8 +35,8 @@ fn visitor_key(address: IpAddr) -> IpAddr {
 ///
 /// Visitors are counted by a keyed hash of their address or IPv6 /64 network, never the address
 /// itself. The key lives only in memory and is replaced daily, and counts are dropped as each
-/// window ends. Once 100,000 visitors have been counted in a window, further new ones are let
-/// through uncounted until the next, and those already counted stay limited.
+/// window ends. Once 100,000 visitors have been counted in a window, further new ones share
+/// 4,096 counters until the next, so they are still limited, though some share a limit.
 #[derive(Debug)]
 pub struct RateLimiter {
     per_minute: u32,
@@ -47,6 +49,8 @@ struct State {
     rotated: Instant,
     window_start: Instant,
     counts: HashMap<u64, u32>,
+    /// Empty until the table first fills.
+    shared: Vec<u32>,
 }
 
 /// What the limiter decided about one request.
@@ -88,6 +92,7 @@ impl RateLimiter {
                 rotated: now,
                 window_start: now,
                 counts: HashMap::new(),
+                shared: Vec::new(),
             }),
         }
     }
@@ -106,24 +111,26 @@ impl RateLimiter {
             state.hasher = RandomState::new();
             state.rotated = now;
             clear_and_shrink(&mut state.counts);
+            state.shared.fill(0);
         }
         if now.duration_since(state.window_start) >= WINDOW {
             state.window_start = now;
             clear_and_shrink(&mut state.counts);
+            state.shared.fill(0);
         }
         let reset_secs = WINDOW
             .saturating_sub(now.duration_since(state.window_start))
             .as_secs()
             .max(1);
         let key = state.hasher.hash_one(visitor_key(visitor));
-        if state.counts.len() >= MAX_VISITORS && !state.counts.contains_key(&key) {
-            return Decision::Allowed {
-                limit: self.per_minute,
-                remaining: self.per_minute.saturating_sub(1),
-                reset_secs,
-            };
-        }
-        let count = state.counts.entry(key).or_insert(0);
+        let state = &mut *state;
+        let count = if state.counts.len() >= MAX_VISITORS && !state.counts.contains_key(&key) {
+            state.shared.resize(SHARED_COUNTERS, 0);
+            let slot = usize::try_from(key % SHARED_COUNTERS as u64).unwrap_or_default();
+            &mut state.shared[slot]
+        } else {
+            state.counts.entry(key).or_insert(0)
+        };
         if *count >= self.per_minute {
             return Decision::Limited {
                 limit: self.per_minute,
@@ -220,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn stops_counting_new_visitors_when_the_table_is_full() {
+    fn still_limits_new_visitors_when_the_table_is_full() {
         use std::sync::PoisonError;
 
         let limiter = RateLimiter::new(1);
@@ -237,18 +244,29 @@ mod tests {
                 filler += 1;
             }
         }
-        for _ in 0..2 {
-            assert!(matches!(
-                limiter.check_at(TWO, start),
-                Decision::Allowed { .. }
-            ));
-        }
+        // A new visitor is counted in a shared counter, and limited like anyone else.
+        assert!(matches!(
+            limiter.check_at(TWO, start),
+            Decision::Allowed { .. }
+        ));
+        assert!(matches!(
+            limiter.check_at(TWO, start),
+            Decision::Limited { .. }
+        ));
         assert!(matches!(
             limiter.check_at(ONE, start),
             Decision::Limited { .. }
         ));
-        let state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
-        assert_eq!(state.counts.len(), super::MAX_VISITORS);
+        {
+            let state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
+            assert_eq!(state.counts.len(), super::MAX_VISITORS);
+            assert_eq!(state.shared.len(), super::SHARED_COUNTERS);
+        }
+        let later = start + Duration::from_secs(61);
+        assert!(matches!(
+            limiter.check_at(TWO, later),
+            Decision::Allowed { .. }
+        ));
     }
 
     #[test]
