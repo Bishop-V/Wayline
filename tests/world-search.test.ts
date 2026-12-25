@@ -229,3 +229,22 @@ test('an address typed street first finds the place there, as one typed number f
   assert.equal(search.typedHouseNumber('harbourstrasse 12b'), '12b');
   assert.equal(search.typedHouseNumber('12 34'), undefined);
 });
+
+test('an answer that names an area carries it with the places', async () => {
+  const fetching = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({
+    source: { server: 'maps.example.org', name: 'Example' }, attribution: [],
+    results: [{ id: 'osm:node:5', type: 'place', name: 'FedEx Office', kind: 'post_office', lat: -10, lon: 30,
+      areas: ['New Harbour'], found_in: 'worldwide' }],
+    area: { name: 'New Harbour', what: 'fedex', lat: -10, lon: 30, bbox: [29.9, -10.1, 30.1, -9.9] },
+  });
+  try {
+    const places = await world.worldSearch('fedex new harbour', farAway);
+    const area = world.searchedArea(places);
+    assert.deepEqual(area, { name: 'New Harbour', what: 'fedex', point: [30, -10],
+      bounds: [[29.9, -10.1], [30.1, -9.9]], places });
+    assert.equal(world.searchedArea([...places]), undefined);
+  } finally {
+    globalThis.fetch = fetching;
+  }
+});

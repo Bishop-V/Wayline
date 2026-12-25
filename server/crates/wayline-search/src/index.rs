@@ -701,7 +701,7 @@ fn can_be_misspelt(word: &str) -> bool {
 }
 
 /// Whether one letter was missed, added or changed, or two neighbours swapped.
-fn one_mistake(typed: &str, meant: &str) -> bool {
+pub(crate) fn one_mistake(typed: &str, meant: &str) -> bool {
     let (typed, meant): (Vec<char>, Vec<char>) = (typed.chars().collect(), meant.chars().collect());
     let same_start = typed.iter().zip(&meant).take_while(|(a, b)| a == b).count();
     let (typed, meant) = (&typed[same_start..], &meant[same_start..]);

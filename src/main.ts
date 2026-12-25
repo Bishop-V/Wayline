@@ -58,7 +58,7 @@ import { savedListsView } from './saved-lists-ui';
 import { shownSavedPlaces } from './saved-lists';
 import type { ListSync, SyncMode } from './list-sync';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
-import { unanswered, worldSearch } from './world-search';
+import { searchedArea, unanswered, worldSearch } from './world-search';
 import {
   categories, findPlaceByReference, kindLabel, nearbyAreaAt, normalize, osmFeature,
   parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState,
@@ -2020,7 +2020,7 @@ function geocodeEverywhere(query: string, center: Point, signal: AbortSignal) {
   const local = geocode(query, center, signal).catch((): Place[] => []);
   const world = placesWorldwide(query, center);
   const all = Promise.all([local, world]).then(([found, places]) => [...found, ...places]);
-  return { local, all, unreachable: world.then((places) => places === unanswered) };
+  return { local, all, area: world.then(searchedArea), unreachable: world.then((places) => places === unanswered) };
 }
 const hasFullResults = () => Boolean(activeBrowse || submittedSearch);
 /**

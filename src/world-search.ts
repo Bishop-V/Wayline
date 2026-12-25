@@ -2,7 +2,7 @@
 // know the region, so this is what finds Vancouver, a station in another city or a street there. It asks this
 // site's Wayline server first, whose search reads its own data and then a worldwide geocoder, and falls back to
 // the older /api/geocode endpoint (a Photon geocoder over OpenStreetMap data) when the server has no search.
-import type { Place, Point } from './places';
+import type { Place, PlaceBounds, Point } from './places';
 import { ServerProblem, serverSearch, serverSearchSuggest, thisSite } from './server-api';
 import type { SearchResult } from './server-api';
 import { lookupTimeLimit, timeLimit } from './time-limit';
@@ -104,13 +104,26 @@ export async function worldSuggestions(text: string, center: Point, limit = 5, s
   }
 }
 
+/** The area a search named, as in "coffee oslo": what was looked for there and what the server found. */
+export type SearchedArea = { name: string; what: string; point: Point; bounds: PlaceBounds; places: Place[] };
+
+const areas = new WeakMap<Place[], SearchedArea>();
+
+/** The area behind an answer from `worldSearch`, when the server read the search as naming one. */
+export const searchedArea = (places: Place[]) => areas.get(places);
+
 /** The server's answer, or undefined when this site's server has no search, so the older endpoint is asked. */
 async function fromServer(q: string, center: Point, limit: number) {
   try {
     const answer = await serverSearch(thisSite(), {
       q, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 20)),
     }, { signal: timeLimit(lookupTimeLimit) });
-    return answer.results.flatMap((result) => serverResultPlace(result) ?? []);
+    const places = answer.results.flatMap((result) => serverResultPlace(result) ?? []);
+    if (answer.area) {
+      const { name, what, lat, lon, bbox: [west, south, east, north] } = answer.area;
+      areas.set(places, { name, what, point: [lon, lat], bounds: [[west, south], [east, north]], places });
+    }
+    return places;
   } catch (error) {
     if (error instanceof ServerProblem && error.slug === 'rate-limited') {
       pausedUntil = Date.now() + 10_000;
