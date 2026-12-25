@@ -338,7 +338,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
-  }).concat(trafficSignalLayer(), restroomLayer());
+  }).concat(trafficSignalLayer(), restroomLayer(webPins));
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
