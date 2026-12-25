@@ -1,6 +1,6 @@
 # Notes for contributors and coding agents
 
-This file is the single source of truth for Wayline's codebase and contributor rules. `CLAUDE.md` and `.github/copilot-instructions.md` point here.
+This file is the single source of truth for Wayline's codebase and contributor rules. Claude Code reads it directly, and `.github/copilot-instructions.md` points here.
 
 ## Product and codebase invariants
 
