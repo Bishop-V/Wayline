@@ -403,3 +403,11 @@ A host that pins a release tag can follow `stable` (the newest release) or `unst
 3. **Update and switch:** `nix flake update wayline`, then `sudo nixos-rebuild switch`.
 
 Each later update is steps 2 and 3, or [the machine that deploys it can do them by itself](../server/RUNNING.md#updating-a-server-by-itself-from-the-machine-that-deploys-it). To go back, run `sudo nixos-rebuild switch --rollback` and put the old `flake.lock` back. To pin a release again, name its tag in place of the branch.
+
+## Correcting MOTIS time zones
+
+For a server that builds its own transit data (`data.transit.enabled`). MOTIS carries its own copy of the time zone rules, so trips can be an hour out after a government changes its clocks. `wayline data sync` now corrects the timetables it gives MOTIS, which needs one sync after upgrading:
+
+1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The transit data is rebuilt even though the timetables haven't changed, and MOTIS is restarted as after any sync.
+2. `sudo wayline doctor` says which zones MOTIS had wrong, and whether the timetables were corrected.
+

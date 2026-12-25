@@ -18,6 +18,7 @@ chrono.workspace = true
 clap.workspace = true
 flate2.workspace = true
 fs4.workspace = true
+jiff.workspace = true
 osmpbf.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
@@ -35,6 +36,7 @@ wayline-model.workspace = true
 wayline-packs.workspace = true
 wayline-places.workspace = true
 wayline-search.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

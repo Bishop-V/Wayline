@@ -16,3 +16,4 @@ pub mod stage;
 pub mod stages;
 pub mod sync;
 pub mod tiles;
+pub mod transit_zones;

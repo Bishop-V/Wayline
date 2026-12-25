@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-25:** A server with its own transit data: run `wayline data sync` once after upgrading, then check `wayline doctor`. It rebuilds the data with corrected time zones where MOTIS has old rules ([Moving a server](../docs/migration.md#correcting-motis-time-zones)).
 - **2026-12-24:** The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
 - **2026-12-24:** The accounts database moves to schema version 7 at the next start, which adds a `private` column to the `sync_keys` table and a `sync_passkeys` table. It happens by itself, and going back to 0.5.0 also means going back to a copy of the file from before.
 - **2026-12-23:** On NixOS, a host can follow a branch instead of changing the tag in its flake for each version: `stable` is the newest release, and `unstable` the newest commit of `main` that passed every check. [Following a branch](../docs/migration.md#following-a-branch-on-nixos) has the one change. A pinned tag keeps working. The container image has a `stable` tag too, the same as `latest`.
@@ -32,6 +33,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- Transit times could be an hour out where a government had changed its clocks and MOTIS didn't know yet, as in Alberta and British Columbia in winter. `wayline data sync` now asks MOTIS what it makes of each timetable's time zone and corrects the copy it gets; `wayline doctor` reports it. Opening hours now follow the system's time zone rules, not a copy built into Wayline.
 - With `services.wayline.follow`, the deploying machine keeps the server's built libraries through a garbage collection, so the next update doesn't build them again.
 - A boundary or other area whose outline is only partly in the extract is left out, as documented, instead of being kept as whichever parts closed. Near the edge of a download, a place no longer takes a region from such a fragment. `wayline data sync` counts these in its log.
 - The server limits how many password checks run at once, counts `/api/account/` requests toward each visitor's rate limit, shares one readiness check between requests that arrive together, and keeps the count of a much-tried name when it has to drop some.
