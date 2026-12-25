@@ -61,7 +61,7 @@ import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search'
 import { searchedArea, unanswered, worldSearch } from './world-search';
 import {
   categories, findPlaceByReference, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState,
+  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState, sharedPlaceByReference,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -1789,7 +1789,9 @@ async function openSharedPlace(fly = true) {
   const finish = beginSearchLoading();
   finishPlaceLoading = finish;
   try {
-    const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference) : undefined;
+    // An area comes before OpenStreetMap's bare tags, which have no outline.
+    const match = reference ? await findPlaceByReference(reference).catch(() => undefined) ?? await areaByReference(reference)
+      ?? await sharedPlaceByReference(reference, fallback?.point) : undefined;
     const place = match && onMap(match.point) ? match : fallback;
     if (request !== shareRequest || previousView !== view || !place || !onMap(place.point)) return;
     if (view !== 'explore') switchView('explore');

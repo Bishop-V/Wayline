@@ -49,6 +49,26 @@ export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: st
   return fields;
 }
 
+/** The tags that say what a place is, the more telling first. */
+const kindKeys = ['amenity', 'shop', 'tourism', 'leisure', 'historic', 'railway', 'highway', 'public_transport', 'aeroway', 'office', 'craft', 'place', 'natural'];
+
+/**
+ * A named place read from OpenStreetMap alone, for a shared link to somewhere this site has no data for. A way or
+ * relation has no single position in the answer, so it takes the one the link carries. Nothing when it can't be read.
+ */
+export async function liveOsmPlace(feature: string, linked?: Place['point']): Promise<Place | undefined> {
+  try {
+    const { tags, element } = await loadElement(feature);
+    const node = [element.getAttribute('lon'), element.getAttribute('lat')];
+    const point: Place['point'] | undefined = node[0] && node[1] ? [Number(node[0]), Number(node[1])] : linked;
+    if (!tags.name || !point) return;
+    const kind = kindKeys.map((key) => tags[key]).find((value) => value && value !== 'yes' && value !== 'no') ?? 'place';
+    return { ...placeFieldsFromTags(tags, element.getAttribute('timestamp')), id: 'osm:' + feature, osm: feature, name: tags.name, kind, point };
+  } catch {
+    return;
+  }
+}
+
 const cache = new Map<string, Promise<Partial<Place>>>();
 
 /** Drops what was read of a feature, so the next look sees an edit. */
