@@ -73,6 +73,8 @@ export interface MapView {
    */
   keepInView(point: Point): void;
   jumpTo?(center: Point, zoom: number): void;
+  /** Frames a box of west, south, east and north at once, with no animation. */
+  showBounds?(bounds: readonly [number, number, number, number]): void;
   mark(point: Point, fly?: boolean, place?: Place): void;
   showArea(area: MapArea, fly?: boolean): void;
   clearMark(): void;

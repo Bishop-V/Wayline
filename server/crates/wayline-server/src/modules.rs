@@ -32,8 +32,9 @@ pub struct Modules {
     entries: Vec<Entry>,
     tasks: Mutex<Vec<BackgroundTask>>,
     check_only: bool,
-    /// When only checking settings, the modules whose sections were read and checked.
-    checked: Vec<&'static str>,
+    /// When only checking settings, the modules whose sections were read and checked, each with
+    /// the area its section states.
+    checked: Vec<(&'static str, Vec<Vec<[f64; 2]>>)>,
     /// Old paths that modules still serve, outside the API base. See `legacy.rs`.
     legacy: Vec<Router>,
 }
@@ -69,7 +70,7 @@ impl Modules {
             return Ok(None);
         };
         if self.check_only {
-            self.checked.push(M::NAME);
+            self.checked.push((M::NAME, section.coverage));
             return Ok(None);
         }
         let coverage = section.coverage;
@@ -127,7 +128,7 @@ impl Modules {
     pub fn coverage(&self) -> BTreeMap<String, Coverage> {
         self.entries
             .iter()
-            .filter_map(|entry| {
+            .map(|entry| {
                 let mut rings = entry.coverage.clone();
                 if let Some([west, south, east, north]) = (entry.reach)() {
                     if rings.is_empty() {
@@ -144,7 +145,15 @@ impl Modules {
                         ]);
                     }
                 }
-                Coverage::from_rings(&rings).map(|area| (entry.name.to_owned(), area))
+                (entry.name, rings)
+            })
+            .chain(
+                self.checked
+                    .iter()
+                    .map(|(name, coverage)| (*name, coverage.clone())),
+            )
+            .filter_map(|(name, rings)| {
+                Coverage::from_rings(&rings).map(|area| (name.to_owned(), area))
             })
             .collect()
     }
@@ -155,7 +164,7 @@ impl Modules {
         self.entries
             .iter()
             .map(|entry| entry.name)
-            .chain(self.checked.iter().copied())
+            .chain(self.checked.iter().map(|(name, _)| *name))
             .map(str::to_owned)
             .collect()
     }

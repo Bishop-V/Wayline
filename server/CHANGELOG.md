@@ -15,6 +15,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `wayline doctor` lists modules with their own `coverage`, and warns when one reaches outside the server's, or when `data.basemap.bbox` leaves out part of the area the server covers.
 - A search naming an area, such as "fedex new westminster" or "ramen in Kyoto", looks for the rest inside that area when nothing is called all of it. `GET /api/wayline/v1/search` says so in `area`, and the web app goes there. It can ask the geocoder once more than before, within the same spacing and cache, and needs no new setting.
 - Search covers the whole map a server serves, not only its place data: `GET /api/wayline/v1/places` and `GET /api/wayline/v1/search` also find the places in the basemap `wayline data sync` cuts, anywhere it reaches. Those have no opening hours or ratings. `/places` says `partial` when a box is too wide to read all of. No setting is needed for a basemap the data build makes; `basemap` under `[modules.places]` and `[modules.search]` names another file, or `off`.
 - `wayline data areas list`, `set`, `add` and `remove` choose the areas by name, and say what will be downloaded. `wayline init` asks for them, and takes `--areas`.
@@ -28,6 +29,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- On a first visit, with no saved view or location, the web app that `wayline` serves opens on the area the server states it covers instead of its wide default view.
+- On the web app that `wayline` serves, departure boards no longer have a “Calgary time” label, and **About** no longer lists the built-in city's towns as what's covered. Its transit data credits are unchanged.
 - The web app that `wayline` serves takes its area from the server, not from the region built into it: where directions and transit are offered and whose search results come first follow `server.identity.coverage` (filled in from `[data] areas`) and each module’s own `coverage`. A server that states none has no limit in the app. To limit it, set `server.identity.coverage`.
 - A host that installs Wayline with Nix no longer runs the server's tests while building it, and an update that leaves `Cargo.lock` and the manifests alone builds only Wayline's own crates. A new Wayline version on its own, or a change only to tests or notes, no longer rebuilds more than it has to. A garbage collection removes the built libraries, so the build after one takes them again.
 - The web app's account settings are a page of their own, with an address for each section, such as `#account=connections`. People can link the Mangrove account they already have there, so their reviews count as one reviewer. Neither needs a setting, a registration or a database change.

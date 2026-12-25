@@ -67,7 +67,7 @@ import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, Pla
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
-import { asset, coverageAt, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
+import { asset, coverageAt, coverageNames, coveredBounds, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
@@ -2834,8 +2834,9 @@ function openAbout() {
   const provenance = byId('map-provenance');
   if (!provenance.hidden) return;
   if (onlineBasemap) {
-    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map. `
-      + `The full place index, address search and local transit cover ${region.area}.`;
+    // A server says for itself what it covers, so its site names no built-in towns.
+    const indexed = coverageNames('search') ? ` The full place index, address search and local transit cover ${region.area}.` : '';
+    provenance.textContent = `Basemap: ${onlineBasemap.name}. Place pages and suggested edits work anywhere on the map.${indexed}`;
     provenance.hidden = false;
     return;
   }
@@ -3400,11 +3401,31 @@ async function startMap() {
     finish();
     openFromAddress();
     mapView?.onMoveEnd(scheduleAddressSync);
+    if (!start) openOnServerArea();
     mapReadyForLocation = true;
     centerOnInitialLocation();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
     if (activeBrowse) void searchPanel.run(false, true);
     if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
+  });
+}
+
+/**
+ * A server's world map has nowhere of its own to open. With no view kept and nothing asked for, it opens on what
+ * the server says it covers, unless the person has moved the map or opened something first.
+ */
+function openOnServerArea() {
+  if (!onlineBasemap?.wrap) return;
+  // The address soon follows the map, so a view asked for since is told by the camera, not the address.
+  const camera = () => JSON.stringify([mapView?.center(), mapView?.browseViewport().zoom]);
+  const untouched = camera();
+  const linked = parseAddress(location.hash).camera;
+  void serverCoverage?.then(() => {
+    const area = coveredBounds();
+    const opened = parseAddress(location.hash);
+    if (!area || linked || !initialLocationPending || camera() !== untouched || opened.panel.kind !== 'none'
+      || parseRouteLink(location.hash) || editorInAddress() || accountInAddress() || view !== 'explore' || draftingSearch || submittedSearch || activeBrowse || selected) return;
+    mapView?.showBounds?.(area);
   });
 }
 
@@ -3449,6 +3470,7 @@ syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
 // A server's own site keeps to what that server says it covers.
-if (serverData) void thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {});
+const serverCoverage = serverData
+  ? thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {}) : undefined;
 void startMap();
 void watchSharedLocation();

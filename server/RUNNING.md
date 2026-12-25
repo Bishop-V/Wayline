@@ -241,6 +241,8 @@ Changing the list and syncing again is the whole switch, in either direction.
 - **The area**, so apps only ask your server about places it knows. An overlay must set it.
 - **A privacy policy**, linked in `privacy_policy_url`.
 - **Metrics** stay on a private address. They are never passed on by Caddy.
+- **Module areas**: a module with its own `coverage` is listed. It's a warning only when that area reaches outside the server's.
+- **The basemap's box**: `data.basemap.bbox`, when a downloaded basemap is cut to it, holds the whole area the server covers.
 - **The data release**, when `data.folder/current` exists, has a readable `release.json`.
 - **Configured module paths** for `modules.search.index` and `modules.places.store` exist.
 - **The web app**, when `web.root` is set, has an `index.html` in that folder.
