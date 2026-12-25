@@ -12,7 +12,10 @@ mod tile;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, PoisonError, RwLock},
+    sync::{
+        Arc, LazyLock, Mutex, PoisonError, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use anyhow::Context as _;
@@ -68,6 +71,8 @@ pub struct Found {
 pub struct Basemap {
     archive: archive::Archive,
     kept: Mutex<Kept>,
+    /// Set once a damaged tile has been logged: every look at that spot reads it again.
+    damaged: AtomicBool,
 }
 
 #[derive(Debug, Default)]
@@ -84,6 +89,7 @@ impl Basemap {
             archive: archive::Archive::open(path)
                 .with_context(|| format!("opening the basemap {}", path.display()))?,
             kept: Mutex::default(),
+            damaged: AtomicBool::new(false),
         })
     }
 
@@ -141,7 +147,12 @@ impl Basemap {
                     Ok(None) => continue,
                     // A damaged tile leaves a hole, and the rest is still listed.
                     Err(error) => {
-                        tracing::warn!(%error, "couldn't read a tile of the basemap");
+                        if !self.damaged.swap(true, Ordering::Relaxed) {
+                            tracing::warn!(
+                                %error,
+                                "couldn't read a tile of the basemap; other damaged tiles in it aren't logged"
+                            );
+                        }
                         found.complete = false;
                         continue;
                     }
