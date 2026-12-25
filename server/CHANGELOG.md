@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-25:** `config/Caddyfile` no longer has the old Wikimedia sign-in route, which finished sign-ins for any app. With photo uploads behind Caddy, set `wikimedia_client_id` under `[modules.context]`, then remove the route from your own Caddy settings ([Moving a server](../docs/migration.md#removing-the-old-wikimedia-sign-in-route-from-caddy)).
 - **2026-12-25:** A server with its own transit data: run `wayline data sync` once after upgrading, then check `wayline doctor`. It rebuilds the data with corrected time zones where MOTIS has old rules ([Moving a server](../docs/migration.md#correcting-motis-time-zones)).
 - **2026-12-24:** The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
 - **2026-12-24:** The accounts database moves to schema version 7 at the next start, which adds a `private` column to the `sync_keys` table and a `sync_passkeys` table. It happens by itself, and going back to 0.5.0 also means going back to a copy of the file from before.
