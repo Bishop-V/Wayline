@@ -1,10 +1,12 @@
 // The Layers button, its quick row, the "Map details" panel and the travel time bar, laid out like Google Maps'.
 import './map-layers.css';
 import region from '../config/region.json';
-import type { FeatureCollection } from 'geojson';
 import type { MapView } from './map-renderer';
 import type { Point } from './places';
-import { coverageAt, onlineBasemap } from './region';
+import { onlineBasemap } from './region';
+import { linesInView, railLinesOnce } from './rail-lines';
+import { transitLinesMinZoom } from './map-overlay-style';
+import type { FeatureCollection } from 'geojson';
 import { byId, element, externalLink, icon } from './ui';
 import {
   aqiBands, aqiScaleAt, chooseType, detailChoices, fetchTravelTimeArea, layerSources, quickChoices, readLayerState, satellitePreview, showRegionalTransitLegend, toggleDetail,
@@ -151,11 +153,22 @@ export function setupMapLayers(options: MapLayersOptions) {
     noteTimer = window.setTimeout(() => notes.replaceChildren(), 6000);
   }
 
+  let railLines: FeatureCollection | undefined;
   function renderTrainLegend() {
     const lines = transit?.lightRail?.lines;
     const map = options.map();
-    const inTransitCoverage = map ? Boolean(coverageAt(map.center(), 'transit')) : false;
-    trainLegend.hidden = !showRegionalTransitLegend(state.transit, Boolean(lines), inTransitCoverage);
+    // The box names the region's lines, so it waits for them to be on screen: wherever the map is, Transit
+    // may be on, and a server that states no coverage counts every place as covered.
+    if (state.transit && lines && !railLines) {
+      void railLinesOnce().then((loaded) => {
+        railLines = loaded;
+        renderTrainLegend();
+      }).catch(() => undefined);
+    }
+    const view = map?.browseViewport();
+    const inView = Boolean(lines && railLines && view && view.zoom >= transitLinesMinZoom
+      && linesInView(railLines, Object.keys(lines), view.mapBounds));
+    trainLegend.hidden = !showRegionalTransitLegend(state.transit, Boolean(lines), inView);
     if (trainLegend.hidden || trainLegend.childElementCount) return;
     trainLegend.setAttribute('aria-label', transit?.lightRail?.label ?? 'Rail lines');
     const named = Object.values(lines!).map((color) => {

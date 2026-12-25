@@ -56,3 +56,15 @@ test('no rail lines at all is an error the map can show', async () => {
   const { fetcher } = fakeServer([]);
   await assert.rejects(rail.loadRailLines(fetcher), /unavailable/);
 });
+
+test('a region’s lines count as in view only where they run, whatever the server says it covers', () => {
+  const line = (number: string, from: number[], to: number[]) => ({
+    type: 'Feature' as const, properties: { route_short_name: number },
+    geometry: { type: 'MultiLineString' as const, coordinates: [[from, to]] },
+  });
+  const data = { type: 'FeatureCollection' as const, features: [line('1', [5.3, 60.3], [5.4, 60.4]), line('9', [-60, 10], [-59, 11])] };
+  assert.equal(rail.linesInView(data, ['1'], [[5.35, 60.35], [5.5, 60.5]]), true);
+  // Another city, though its own line 9 is on screen.
+  assert.equal(rail.linesInView(data, ['1'], [[-60.5, 9], [-58, 12]]), false);
+  assert.equal(rail.linesInView(data, ['1'], [[130, -35], [131, -34]]), false);
+});
