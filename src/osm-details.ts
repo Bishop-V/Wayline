@@ -57,7 +57,10 @@ function linkedKind(tags: Record<string, string>) {
   const kind = kindKeys.map((key) => tags[key]).find((value) => value && value !== 'yes' && value !== 'no');
   // Country and state boundaries often carry no `place` tag, yet are areas: see place-description.ts.
   if (tags.boundary === 'aboriginal_lands') return tags.boundary;
-  if (tags.boundary === 'administrative' && !(kind && isNamedArea({ kind }))) return 'administrative';
+  if (tags.boundary === 'administrative' && !(kind && isNamedArea({ kind }))) {
+    // Level 2 is OpenStreetMap's level for a country.
+    return tags.admin_level === '2' ? 'country' : 'administrative';
+  }
   return kind ?? 'place';
 }
 
