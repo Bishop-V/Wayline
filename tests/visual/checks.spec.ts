@@ -825,3 +825,24 @@ test('a change in the map editor gets as far as review without sending anything'
   await expect(editor.getByRole('button', { name: 'Save to OpenStreetMap' })).toBeDisabled();
   expect(sent).toEqual([]);
 });
+
+test('a live vehicle picked from the list opens its own page, which closes again', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  if (isMobile) await page.locator('#map-type-toggle').click();
+  else {
+    await page.locator('#map-type-toggle').hover();
+    await page.locator('#map-layer-quick [data-layer=more]').click();
+  }
+  const panel = page.locator('#map-details-panel');
+  if (await panel.locator('#map-transit-options').isHidden()) await panel.locator('[data-layer=transit]').click();
+  await panel.locator('#toggle-live').click();
+  // On a phone the layers sheet lies over the legend.
+  if (isMobile) await page.locator('#map-details-close').click();
+  await page.locator('#live-list summary').click();
+  await page.locator('#live-list button').first().click();
+  const vehicle = page.locator('#view-trip');
+  await expect(vehicle).toContainText('trip isn’t known');
+  await page.screenshot({ path: testInfo.outputPath('live-vehicle-page.png') });
+  await vehicle.getByRole('button', { name: 'Close vehicle' }).click();
+  await expect(vehicle).toBeHidden();
+});

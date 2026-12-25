@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+import type { MapView } from '../src/map-renderer.ts';
+
+let server: ViteDevServer;
+let window: Window;
+let trips: typeof import('../src/vehicle-trips.ts');
+const globals = ['window', 'document', 'WebSocket', 'fetch'] as const;
+const originals = globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+
+class QuietSocket extends EventTarget {
+  static readonly OPEN = 1;
+  readyState = 0;
+  send() {}
+  close() { this.readyState = 3; }
+}
+
+const stop = (name: string, minute: number) => ({ name, location: [5.3 + minute / 1000, 60.39], departure: `2026-12-14T18:0${minute}:00Z` });
+const trip = {
+  source: {}, providers: [{ name: 'MOTIS' }], trip_id: 't', duration_s: 300,
+  start_time: '2026-12-14T18:00:00Z', end_time: '2026-12-14T18:05:00Z',
+  legs: [{ mode: 'BUS', duration_s: 300, start_time: '2026-12-14T18:00:00Z', end_time: '2026-12-14T18:05:00Z',
+    from: stop('North Gate', 0), to: stop('Harbour', 5), intermediate_stops: [stop('Market', 2)], shape: '' }],
+};
+
+before(async () => {
+  window = new Window({ url: 'https://maps.example.org/wayline/' });
+  Object.assign(globalThis, {
+    window, document: window.document, WebSocket: QuietSocket,
+    fetch: async (input: URL) => input.pathname.endsWith('/transit/trips/20261214_18%3A00_city_9')
+      ? Response.json(trip) : new Response('{}', { status: 404 }),
+  });
+  server = await createServer({
+    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
+    server: { middlewareMode: true, watch: null, ws: false },
+  });
+  trips = await server.ssrLoadModule('/src/vehicle-trips.ts') as typeof trips;
+});
+after(async () => {
+  for (const [name, descriptor] of originals) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+    else Reflect.deleteProperty(globalThis, name);
+  }
+  await window.happyDOM.close();
+  await server.close();
+});
+
+test('a picked vehicle shows its stops and route, and closing removes both', async () => {
+  const panel = document.createElement('section');
+  const routes: unknown[] = [];
+  const rings: unknown[] = [];
+  const picker = trips.setupVehicleTrips(() => ({
+    setRoute: (journey?: unknown) => routes.push(journey),
+    setSelectedVehicle: (location?: unknown) => rings.push(location),
+  } as unknown as MapView), {
+    panel, show: () => {}, close: () => {},
+    routeTime: (value) => Object.assign(document.createElement('time'), { textContent: value }),
+  });
+  await picker.open({ id: 'v', location: [5.3, 60.39], route: '1', headsign: 'Harbour', trip: '20261214_18:00_city_9' });
+  assert.equal(panel.querySelector('h1')!.textContent, 'Line 1 to Harbour');
+  assert.deepEqual([...panel.querySelectorAll('li span')].map((name) => name.textContent), ['North Gate', 'Market', 'Harbour']);
+  assert.ok(routes.at(-1));
+  assert.deepEqual(rings.at(-1), [5.3, 60.39]);
+
+  await picker.open({ id: 'w', location: [5.3, 60.39], route: '' });
+  assert.match(panel.textContent!, /trip isn’t known/);
+  assert.equal(routes.at(-1), undefined);
+
+  picker.stop();
+  assert.equal(panel.textContent, '');
+  assert.equal(rings.at(-1), undefined);
+});

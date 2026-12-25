@@ -1,22 +1,35 @@
-import type { FeatureCollection, Point } from 'geojson';
-import type { MapView } from './map-renderer';
+import type { FeatureCollection, Point as Position } from 'geojson';
+import type { MapView, Vehicles } from './map-renderer';
+import { vehicleName, type PickedVehicle } from './vehicle-trips';
+import type { Point } from './places';
 import { followVehicles } from './live-connection';
 import type { LiveVehicles } from './live-connection';
 import { thisSiteMeta } from './server-api';
 import type { LiveVehiclesInView } from './server-api';
-import { byId, externalLink } from './ui';
+import { byId, element, externalLink } from './ui';
 
-const empty: FeatureCollection<Point> = { type: 'FeatureCollection', features: [] };
+const empty: FeatureCollection<Position> = { type: 'FeatureCollection', features: [] };
 /** How long a feed nobody was watching may take to answer before it counts as unavailable. */
 const firstReport = 10_000;
 
-function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Point> {
+function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Position> {
   return {
     type: 'FeatureCollection',
-    features: vehicles.map(({ id, location, line_name: route = '' }) => ({
-      type: 'Feature', id, geometry: { type: 'Point', coordinates: location }, properties: { route: route ?? '' },
-    })),
+    features: vehicles.map((vehicle) => {
+      const { id, location, line_name: route = '' } = vehicle;
+      // Read from the timetable by servers that have it.
+      const { headsign, timetable_trip_id: trip } = vehicle as { headsign?: string | null; timetable_trip_id?: string | null };
+      return {
+        type: 'Feature', id, geometry: { type: 'Point', coordinates: location },
+        properties: { id, route: route ?? '', headsign: headsign ?? '', trip: trip ?? '' },
+      };
+    }),
   };
+}
+
+function picked({ geometry, properties }: Vehicles['features'][number]): PickedVehicle {
+  const { id, route, headsign, trip } = properties as Record<string, string>;
+  return { id, location: geometry.coordinates as Point, route, headsign: headsign || undefined, trip: trip || undefined };
 }
 
 /** What the legend says about the vehicles in view. */
@@ -28,11 +41,14 @@ export function vehicleSummary({ feeds, vehicles, more }: LiveVehiclesInView, wa
   return waiting && feeds.some(({ updated_at }) => !updated_at) ? 'Loading vehicles…' : 'Live vehicles are unavailable right now.';
 }
 
-export function setupLiveTransit(map: MapView) {
+export function setupLiveTransit(map: MapView, pick: (vehicle: PickedVehicle) => boolean = () => false) {
   const button = byId<HTMLButtonElement>('toggle-live');
   const panel = byId('live-legend');
   const label = panel.querySelector<HTMLElement>('span')!;
   const credit = byId('live-credit');
+  // The map's drawings can't be reached from the keyboard, so the legend lists the same vehicles.
+  const listing = document.getElementById('live-list');
+  const list = listing?.querySelector('ul');
   let live: LiveVehicles | undefined;
   let latest: LiveVehiclesInView | undefined;
   let waiting = false;
@@ -43,9 +59,29 @@ export function setupLiveTransit(map: MapView) {
     if (label.textContent !== text) label.textContent = text;
   }
 
+  function listVehicles({ features }: FeatureCollection<Position>) {
+    if (!listing || !list) return;
+    listing.hidden = !features.length;
+    // Rebuilding under someone's focus would lose their place.
+    if (list.contains(document.activeElement)) return;
+    const choices = features.map(picked).sort((a, b) => vehicleName(a).localeCompare(vehicleName(b), 'en', { numeric: true }));
+    list.replaceChildren(...choices.slice(0, 40).map((vehicle) => {
+      const item = element('li');
+      const choose = element('button', 'text-button', vehicleName(vehicle));
+      choose.type = 'button';
+      choose.addEventListener('click', () => pick(vehicle));
+      item.append(choose);
+      return item;
+    }));
+  }
+
+  map.onVehicle?.({ card: (feature) => vehicleName(picked(feature)), click: (feature) => pick(picked(feature)) });
+
   function show(vehicles: LiveVehiclesInView) {
     latest = vehicles;
-    map.setVehicles(features(vehicles));
+    const drawn = features(vehicles);
+    map.setVehicles(drawn);
+    listVehicles(drawn);
     say(vehicleSummary(vehicles, waiting));
     const shown = new Set(vehicles.vehicles.map(({ feed }) => feed));
     const credits = vehicles.feeds.filter(({ id }) => shown.has(id))
@@ -68,6 +104,7 @@ export function setupLiveTransit(map: MapView) {
       failed: () => {
         latest = undefined;
         map.setVehicles(empty);
+        listVehicles(empty);
         credit.replaceChildren();
         say('Live vehicles are unavailable right now.');
       },
@@ -90,6 +127,7 @@ export function setupLiveTransit(map: MapView) {
     } else {
       stop();
       map.setVehicles(empty);
+      listVehicles(empty);
       credit.replaceChildren();
     }
   });

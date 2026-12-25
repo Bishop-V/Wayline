@@ -214,14 +214,14 @@
     & .category-bar { visibility: hidden; }
   }
 }
-#app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #view-recents:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
+#app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #view-recents:not([hidden]), #view-trip:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
   --map-controls-bottom: var(--resting-controls-bottom);
   & .results-panel { display: none; }
 }
 .sidebar-body:has(> section:not([hidden]) > .place-detail:not([hidden])) { padding: 0; }
 .sidebar-body section:has(> .place-detail:not([hidden])) > :not(.place-detail) { display: none; }
 
-#app:has(.results-panel:not([hidden]) :is(#view-saved:not([hidden]) > #saved-detail[hidden], #view-recents:not([hidden]))) {
+#app:has(.results-panel:not([hidden]) :is(#view-saved:not([hidden]) > #saved-detail[hidden], #view-recents:not([hidden]), #view-trip:not([hidden]))) {
   @media (width > 600px) {
     --map-content-left: calc(var(--sidebar-offset) + var(--place-pane-width));
 
@@ -1937,3 +1937,9 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   .saved-list-tools > button:not(.icon-button) { min-height: 2.75rem; }
 }
 .saved-sync-note { font-size: 0.8125rem; }
+
+.vehicle-preview { width: max-content; max-width: 16rem; padding: 0.4rem 0.6rem; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); }
+.trip-view > p, .trip-view div > p { padding-inline: 1rem; }
+.trip-view .route-service-stops { padding: 0 1rem; list-style: none; }
+#live-list { flex-basis: 100%; }
+#live-list ul { max-height: 10rem; overflow-y: auto; margin: 0.35rem 0 0; padding: 0; list-style: none; }
