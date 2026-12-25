@@ -16,7 +16,7 @@ The server should be easy to pick up cold, whether by a new contributor or a cod
 
 | What | Where | Who reads it |
 | --- | --- | --- |
-| Rules for every contributor and agent, including server-specific rules | [AGENTS.md](../../AGENTS.md) at the root (`CLAUDE.md` and the Copilot instructions point to it) | Everyone, first |
+| Rules for every contributor and agent, including server-specific rules | [AGENTS.md](../../AGENTS.md) at the root (the Copilot instructions point to it) | Everyone, first |
 | Server workflows and commands | This page and [Extending the server](extending.md) | Anyone changing the server |
 | The plan and the design | `docs/backend/` (these pages) | Anyone choosing what to build |
 | How one crate works | `server/crates/<crate>/README.md` | Anyone changing that crate |
