@@ -52,7 +52,16 @@ fn the_stage_writes_cells_of_details() {
                 ("traffic_signals", "blinker"),
             ],
         ),
-        node(4, -114.0650, 51.0510, &[("amenity", "toilets")]),
+        node(
+            4,
+            -114.0650,
+            51.0510,
+            &[
+                ("amenity", "toilets"),
+                ("female", "yes"),
+                ("wheelchair", "designated"),
+            ],
+        ),
         node(
             5,
             -114.0651,
@@ -137,6 +146,10 @@ fn the_stage_writes_cells_of_details() {
     assert_eq!(
         of("traffic_signals"),
         [serde_json::json!({"type": "Point", "coordinates": [-114.07, 51.05009]})]
+    );
+    assert!(
+        text.contains(r#""detail":"toilets","female":true,"wheelchair":true}"#),
+        "{text}"
     );
     let toilets = of("toilets");
     assert_eq!(toilets.len(), 2, "{toilets:?}");
