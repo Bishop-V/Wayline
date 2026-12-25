@@ -293,12 +293,15 @@ export function setupAccount(dialog: HTMLDialogElement, topButton: HTMLButtonEle
   }
 
   async function refresh() {
+    const before = account;
     try {
       account = await currentAccount();
     } catch (error) {
       setStatus(message(error));
       return;
     }
+    // Still signed out: the form is already drawn, and drawing it again would empty what's been typed into it.
+    if (account === null && before === null) return;
     render();
   }
 

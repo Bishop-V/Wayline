@@ -238,6 +238,51 @@ test('reviews show a picture, stars and the date, with their source behind an in
   await page.screenshot({ path: testInfo.outputPath('reviews-dark-source-open.png') });
 });
 
+test('a review by a linked key can be edited and deleted by its signed-in owner', async ({ page }) => {
+  const mine = 'linked-key';
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/reviews(\?|$)/, (route) => route.fulfill({
+    json: { reviews: [{ signature: 'one', license: 'CC-BY-4.0', issued: '2026-12-15T12:00:00Z', kid: mine, rating: 80, opinion: 'Mine.' }] },
+  }));
+  // Like the server, which names a reviewer as your own only when the request carries your session.
+  await page.route('**/api/wayline/v1/reviewers/pictures', async (route) => {
+    const signedIn = !!(await route.request().allHeaders()).cookie;
+    await route.fulfill({ json: { pictures: [], own: signedIn ? [mine] : [] } });
+  });
+  const current = { key: {}, publicKey: 'current-key', addedAt: '2026-12-01T12:00:00Z' };
+  await page.route('**/api/account/review-key', (route) => route.fulfill({
+    json: { current, old: [] }, headers: { 'X-Wayline-Accounts': '1' },
+  }));
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('tab', { name: 'Reviews' }).click();
+  const review = detail.locator('.detail-review-list > li').filter({ hasText: 'Mine.' });
+  await expect(review).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Edit' })).toBeHidden();
+
+  // Signing in draws the open place's reviews again. The page isn't reloaded, so the place stays open.
+  const username = 'checker' + crypto.randomUUID().slice(0, 8);
+  const password = 'a long enough password';
+  expect((await page.request.post('api/account/register', { data: { username, password } })).ok()).toBe(true);
+  await page.context().clearCookies();
+  // Opening the dialog asks who is signed in. The answer is held until the form is filled in, as on a slow connection.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/account/me', async (route) => { await held; await route.continue(); });
+  await page.locator('#account-button').click();
+  const account = page.locator('#account');
+  await account.getByLabel('Username').fill(username);
+  await account.getByLabel('Password').fill(password);
+  const answered = page.waitForResponse('**/api/account/me');
+  answer();
+  await (await answered).finished();
+  await expect(account.getByLabel('Username')).toHaveValue(username);
+  await account.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#account-button')).toHaveAccessibleName(`Account: ${username}`);
+  await page.keyboard.press('Escape');
+  await expect(review.getByRole('button', { name: 'Edit' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Delete' })).toBeVisible();
+});
+
 test('weather keeps its source behind an info button, on a town page and in This area', async ({ page }, testInfo) => {
   await page.route(/\/api\/wayline\/v1\/weather(\?|$)/, (route) => route.fulfill({
     json: { temperature_c: -4.6, symbol: 'partlycloudy_day', attribution: [] },

@@ -63,6 +63,25 @@ pub struct SearchResults {
     pub results: Vec<SearchResult>,
     /// Whose data the results come from, to credit beside them.
     pub attribution: Vec<Provider>,
+    /// Set when the query was read as what to look for and an area to look in: the results are
+    /// from inside it, and none means nothing there is called that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<SearchArea>,
+}
+
+/// An area a search named, such as the city in "coffee oslo".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct SearchArea {
+    /// The area's name.
+    pub name: String,
+    /// The rest of the query: what was looked for there.
+    pub what: String,
+    /// Latitude of its centre.
+    pub lat: f64,
+    /// Longitude of its centre.
+    pub lon: f64,
+    /// The box searched, as west, south, east and north.
+    pub bbox: [f64; 4],
 }
 
 /// The answer to `GET /api/wayline/v1/reverse`: what is at a point.

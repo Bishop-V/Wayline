@@ -42,6 +42,9 @@ function setup(options: {
   onMap?: (point: Point) => boolean;
   searchPlaces?: () => Promise<Place[]>;
   geocodeAll?: () => Promise<Place[]>;
+  area?: { name: string; what: string; point: Point; bounds: [Point, Point]; places: Place[] };
+  terms?: never;
+  framed?: Point[][];
 } = {}) {
   win.document.body.innerHTML = `<div id="search-dock">
     <input id="search-input" value="">
@@ -91,7 +94,11 @@ function setup(options: {
     browseCuisine,
     browseType,
     wideBrowsePane: () => false,
-    map: () => undefined,
+    map: () => options.framed && ({
+      fitPoints: (points: Point[]) => { options.framed!.push(points); },
+      browseViewport: () => undefined,
+      namedPlacesNearby: () => [],
+    } as never),
     hoverPreview: () => undefined,
     isExploreView: () => true,
     isPanelCollapsed: () => false,
@@ -136,10 +143,12 @@ function setup(options: {
     geocodeEverywhere: () => ({
       local: Promise.resolve([]),
       all: options.geocodeAll ? options.geocodeAll() : Promise.resolve([]),
+      area: Promise.resolve(options.area),
     }),
     searchPlaces: options.searchPlaces ?? (async () => []),
     browseCandidates: async () => [],
-    loadBrowseTerms: async () => ({ categories: new Map(), kinds: new Map(), cuisines: new Map() } as never),
+    loadBrowseTerms: async () => options.terms
+      ?? (new Map() as never),
     placeDetails: async (value) => value,
     placeRating: async () => undefined,
     placeRatings: async () => () => undefined,
@@ -154,6 +163,8 @@ function setup(options: {
     calls,
     selectedPlaces,
     remembered,
+    browse: () => activeBrowse,
+    location: () => browseLocation,
     setSubmittedSearch: (query: string | undefined) => { submittedSearch = query; },
     setSelected: (value: Place | undefined) => { selected = value; },
     text: (id: string) => win.document.getElementById(id)!.textContent,
@@ -234,4 +245,51 @@ test('run shows empty-state status when a submitted text search has no matches',
   await searchPanel.run(true);
   assert.equal(text('place-heading'), 'Search results');
   assert.equal(text('explore-status'), 'No matching places or addresses.');
+});
+
+const newWestminster = (places: Place[], what = 'fedex') => ({
+  name: 'New Westminster', what, point: [-122.91, 49.21] as Point,
+  bounds: [[-122.96, 49.16], [-122.87, 49.24]] as [Point, Point], places,
+});
+
+test('a search naming an area lists what is found there', async () => {
+  const fedex = place('1', 'FedEx Office', 'world');
+  const { searchPanel, setSubmittedSearch, text, remembered } = setup({ area: newWestminster([fedex]) });
+  setSubmittedSearch('fedex new westminster');
+  await searchPanel.run(true);
+  assert.equal(text('place-heading'), 'Search results in New Westminster');
+  assert.equal(text('explore-status'), '');
+  assert.deepEqual(searchPanel.ranked.map(({ name }) => name), ['FedEx Office']);
+  assert.deepEqual(remembered, ['fedex new westminster']);
+});
+
+test('an area with nothing by that name says so instead of listing its namesakes', async () => {
+  const { searchPanel, setSubmittedSearch, text } = setup({
+    area: newWestminster([]),
+    geocodeAll: async () => [place('2', 'New Westminster Police', 'world')],
+  });
+  setSubmittedSearch('fedex new westminster');
+  await searchPanel.run(true);
+  assert.equal(text('explore-status'), 'No matches for “fedex” in New Westminster.');
+  assert.equal(searchPanel.ranked.length, 0);
+});
+
+test('a kind of place in an area becomes the category search there', async () => {
+  const terms = new Map([['coffee', { category: 'coffee' }]]) as never;
+  const { searchPanel, setSubmittedSearch, browse, location } = setup({ area: newWestminster([], 'coffee'), terms });
+  setSubmittedSearch('coffee new westminster');
+  await searchPanel.run(true);
+  assert.equal(browse()?.category, 'coffee');
+  assert.deepEqual(location(), { point: [-122.91, 49.21], name: 'New Westminster' });
+});
+
+test('the map goes to what was found in the named area, or to the area when nothing was', async () => {
+  for (const found of [[place('1', 'FedEx Office', 'world')], []]) {
+    const framed: Point[][] = [];
+    const area = newWestminster(found);
+    const { searchPanel, setSubmittedSearch } = setup({ area, framed });
+    setSubmittedSearch('fedex new westminster');
+    await searchPanel.run(false, true);
+    assert.deepEqual(framed, [found.length ? found.map(({ point }) => point) : area.bounds]);
+  }
 });
