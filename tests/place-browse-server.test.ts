@@ -107,3 +107,23 @@ test('says which lists left places out for unknown hours, or did not reach the w
     delete (answer as { partial?: boolean }).partial;
   }
 });
+
+test('a shared link to a stop the server has no data for opens as the stop', async () => {
+  (globalThis as Record<string, unknown>).DOMParser = win.DOMParser;
+  const before = globalThis.fetch;
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/api/0.6/node/77')) {
+      return new Response('<osm><node id="77" lat="49.2259" lon="-123.0038" timestamp="2026-05-01T10:00:00Z">'
+        + '<tag k="highway" v="bus_stop"/><tag k="name" v="Station Loop"/></node></osm>', { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const place = await places.sharedPlaceByReference('node/77', [-123, 49.22]);
+    assert.deepEqual([place?.name, place?.kind, place?.id, place?.point], ['Station Loop', 'bus_stop', 'osm:node/77', [-123.0038, 49.2259]]);
+    assert.equal(await places.sharedPlaceByReference('node/78', [-123, 49.22]), undefined);
+  } finally {
+    globalThis.fetch = before;
+  }
+});

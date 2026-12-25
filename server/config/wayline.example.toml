@@ -25,9 +25,8 @@ requests_per_minute = 600
 
 [server.cors]
 # Public reads answer any web origin, with no cookies or credentials, so web apps on other
-# sites can use this server. This list is for endpoints that need a sign-in, which arrive
-# with accounts: origins like "https://maps.example.org". Empty means only the site serving
-# the API.
+# sites can use this server. This list is accepted but has no effect: from a browser,
+# endpoints that need a sign-in work only on the site serving the API.
 allowed_origins = []
 
 [server.identity]

@@ -332,6 +332,14 @@ export async function findPlaceByReference(reference: string) {
   return known?.name && known.kind && known.point ? { ...known, id: 'osm:' + reference, name: known.name, kind: known.kind, point: known.point } : undefined;
 }
 
+/** The place a shared link names: from this site's data or its server, else from OpenStreetMap itself. */
+export async function sharedPlaceByReference(reference: string, linked?: Point) {
+  const known = await findPlaceByReference(reference).catch(() => undefined);
+  if (known || !osmReference.test(reference)) return known;
+  const { liveOsmPlace } = await import('./osm-details');
+  return liveOsmPlace(reference, linked);
+}
+
 export async function poiPlaceIndex(): Promise<PinIndex> {
   const { places, index, poiOrder } = await loadCatalog();
   if (index && poiOrder) {

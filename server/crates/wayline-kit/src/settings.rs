@@ -566,13 +566,13 @@ impl Default for RateLimitSettings {
 /// The `[server.cors]` section.
 ///
 /// Public reads answer any origin, with no cookies or credentials, so a web app on any site
-/// can use this server. This list is for endpoints that need a sign-in, which arrive with
-/// accounts.
+/// can use this server. This list was meant for endpoints that need a sign-in, but it has no
+/// effect: those answer only the site that serves the API. It's still read, and checked, so
+/// that settings files naming it keep working.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CorsSettings {
-    /// Origins such as `https://maps.example.org` allowed to call endpoints that need a
-    /// sign-in. Empty means only the site serving the API.
+    /// Origins such as `https://maps.example.org`. Not used.
     pub allowed_origins: Vec<String>,
 }
 
