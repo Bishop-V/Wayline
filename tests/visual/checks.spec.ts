@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mapPalette } from '../../src/map-palette';
 import { poiSymbol } from '../../src/poi-symbols';
-import region from '../../config/region.json' with { type: 'json' };
 import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
@@ -95,12 +94,12 @@ test('searching a category puts its places on the map', async ({ page }) => {
 });
 
 test('a search from somewhere else does not carry the map to the server’s own region', async ({ page }) => {
-  await openTown(page, '15/0/0');
-  const [lon, lat] = region.center;
+  // Far outside the small square the demo server says it covers, around 0°, 0°.
+  await openTown(page, '15/10/10');
   // Two branches of one chain, known only in the server's own region, far from what the map shows.
   await page.route(/\/api\/wayline\/v1\/search(\?|\/suggest)/, (route) => route.fulfill({
     json: {
-      results: [0, 0.01].map((step, index) => ({ id: `osm:node:${900 + index}`, name: 'Parcel Shop', type: 'place', kind: 'shop', lat: lat + step, lon, areas: [] })),
+      results: [0, 0.01].map((step, index) => ({ id: `osm:node:${900 + index}`, name: 'Parcel Shop', type: 'place', kind: 'shop', lat: step, lon: 0, areas: [] })),
       attribution: [],
     },
   }));
@@ -112,7 +111,7 @@ test('a search from somewhere else does not carry the map to the server’s own 
   // Give a camera move, if one were coming, time to happen.
   await page.waitForTimeout(1500);
   const [, , at] = /map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(page.url())!;
-  expect(Math.abs(Number(at))).toBeLessThan(1);
+  expect(Number(at)).toBeCloseTo(10, 0);
 });
 
 test('a search typed before the map has loaded looks from where the person last was', async ({ page }) => {

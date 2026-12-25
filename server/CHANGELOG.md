@@ -25,6 +25,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- The web app that `wayline` serves takes its area from the server, not from the region built into it: where directions and transit are offered and whose search results come first follow `server.identity.coverage` (filled in from `[data] areas`) and each module’s own `coverage`. A server that states none has no limit in the app. To limit it, set `server.identity.coverage`.
 - A host that installs Wayline with Nix no longer runs the server's tests while building it, and an update that leaves `Cargo.lock` and the manifests alone builds only Wayline's own crates. A new Wayline version on its own, or a change only to tests or notes, no longer rebuilds more than it has to. A garbage collection removes the built libraries, so the build after one takes them again.
 - The web app's account settings are a page of their own, with an address for each section, such as `#account=connections`. People can link the Mangrove account they already have there, so their reviews count as one reviewer. Neither needs a setting, a registration or a database change.
 - The web app that `wayline` serves uses the server's own `osm_client_id` and `wikimedia_client_id`, so the ready-made app from a release can sign people in on any site. Before, those IDs had to be built into it ([#342](https://github.com/Bishop-V/Wayline/pull/342)).

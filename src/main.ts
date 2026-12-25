@@ -67,7 +67,7 @@ import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, Pla
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
 import { creditButton } from './credit-button';
-import { asset, coverageAt, onlineBasemap, onMap, showMapStatus } from './region';
+import { asset, coverageAt, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
 import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
@@ -84,7 +84,7 @@ import {
 } from './mangrove';
 import type { ReviewDraft } from './mangrove';
 import { accountReviewKeys, forgetReviewKeys, ownReviewers, signingKey } from './review-key';
-import { reviewerPictureAddress, serverReviewerPictures, thisSite } from './server-api';
+import { reviewerPictureAddress, serverReviewerPictures, thisSite, thisSiteMeta } from './server-api';
 import type { AccountReviewKey, WaylineAccount } from './account-api';
 import { accountName } from './account-picture-rules';
 import type { ReviewSort } from './reviews';
@@ -3433,5 +3433,7 @@ setupOfflineMenu(byId<HTMLDialogElement>('offline-maps'), byId<HTMLButtonElement
 syncRouteTiming();
 setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
 setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
+// A server's own site keeps to what that server says it covers.
+if (serverData) void thisSiteMeta().then(({ server }) => useServerCoverage(server)).catch(() => {});
 void startMap();
 void watchSharedLocation();
