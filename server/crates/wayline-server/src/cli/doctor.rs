@@ -21,6 +21,7 @@ use tokio::{
 };
 use wayline_build::{
     stage::Stage,
+    stages::transit::{TRANSIT_FOLDER, ZONES_FILE, ZoneReport},
     sync::{CURRENT_LINK, MANIFEST_FILE, missing_tools, read_manifest},
 };
 use wayline_kit::{DataSettings, Settings, Shared};
@@ -132,6 +133,9 @@ fn review_data(settings: &DataSettings) -> Vec<Finding> {
     }
     if folder.is_dir() {
         findings.push(check_built_data(folder));
+        if settings.transit.enabled {
+            findings.extend(check_planner_zones(folder));
+        }
     }
     findings
 }
@@ -270,6 +274,47 @@ fn check_built_data(folder: &Path) -> Finding {
             ),
         },
     }
+}
+
+/// What the last sync found of MOTIS's time zone rules, when there is transit data.
+fn check_planner_zones(folder: &Path) -> Option<Finding> {
+    let transit = folder.join(CURRENT_LINK).join(TRANSIT_FOLDER);
+    if !transit.is_dir() {
+        return None;
+    }
+    let report = fs::read(transit.join(ZONES_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<ZoneReport>(&bytes).ok());
+    Some(match report {
+        None => Finding::new(
+            Level::Warning,
+            "MOTIS's time zone rules weren't checked for the transit data; `wayline data sync` checks them",
+        ),
+        Some(report) if !report.uncorrected.is_empty() => {
+            let zones: Vec<&str> = report.uncorrected.iter().map(String::as_str).collect();
+            Finding::new(
+                Level::Warning,
+                format!(
+                    "MOTIS has old time zone rules for {} and the timetables can't be corrected, so trips there may be an hour out; a newer MOTIS may have the new rules",
+                    zones.join(", ")
+                ),
+            )
+        }
+        Some(report) if !report.corrected.is_empty() => {
+            let zones: Vec<&str> = report.corrected.keys().map(String::as_str).collect();
+            Finding::new(
+                Level::Ok,
+                format!(
+                    "MOTIS has old time zone rules for {}; the timetables it was given are corrected",
+                    zones.join(", ")
+                ),
+            )
+        }
+        Some(_) => Finding::new(
+            Level::Ok,
+            "MOTIS's time zone rules agree with this system's",
+        ),
+    })
 }
 
 /// Checks the external programs needed by the selected data stages.
@@ -662,8 +707,9 @@ mod tests {
     use wayline_server::{App, build_modules, router};
 
     use super::{
-        Level, check_built_data, check_data_folder, check_extract, check_running, check_sync_tools,
-        local_address, parse_response, review, review_data,
+        CURRENT_LINK, Level, TRANSIT_FOLDER, ZONES_FILE, check_built_data, check_data_folder,
+        check_extract, check_planner_zones, check_running, check_sync_tools, local_address,
+        parse_response, review, review_data,
     };
 
     fn temp_path(name: &str) -> PathBuf {
@@ -1174,5 +1220,25 @@ base_path = "/wayline/"
         drop(listener);
         let found = check_running(address, "wayline.test").await;
         assert_eq!(found.level, Level::Warning, "{}", found.message);
+    }
+
+    #[test]
+    fn a_planner_with_old_zone_rules_is_reported() {
+        let folder = temp_path("planner-zones");
+        let transit = folder.join(CURRENT_LINK).join(TRANSIT_FOLDER);
+        assert_eq!(check_planner_zones(&folder), None);
+        fs::create_dir_all(&transit).expect("a folder");
+        let finding = |report: &str| {
+            fs::write(transit.join(ZONES_FILE), report).expect("a report");
+            check_planner_zones(&folder).expect("a finding")
+        };
+        let corrected =
+            finding(r#"{"corrected":{"America/Edmonton":"Etc/GMT+6"},"uncorrected":[]}"#);
+        assert_eq!(corrected.level, Level::Ok);
+        assert!(corrected.message.contains("America/Edmonton"));
+        let uncorrected = finding(r#"{"corrected":{},"uncorrected":["Europe/Example"]}"#);
+        assert_eq!(uncorrected.level, Level::Warning);
+        assert!(uncorrected.message.contains("Europe/Example"));
+        let _ = fs::remove_dir_all(&folder);
     }
 }
