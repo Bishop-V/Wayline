@@ -93,3 +93,19 @@ In `wayline-build`'s `house_numbers.rs`, `HouseNumbers::missing` previously clon
 
 Peak memory in `addresses` dropped by 25 MB on Alberta; wall time is dominated by full-file PBF passes and stayed within run-to-run jitter on the shared machine.
 
+## Shared search ranking in WebAssembly (prototype)
+
+25 Dec 2026, on the same 4-core Intel Xeon Platinum 8581C, compiling `wayline-core` (pure, safe Rust with no I/O) to `wasm32-unknown-unknown` (`--release`, `opt-level = "z"`, `lto = true`, `strip = true`) via a temporary JSON C-ABI harness and benchmarking it in Node.js against the equivalent JavaScript ranking over 5,000 synthetic places across 200 queries:
+
+| Metric | Value |
+| --- | --- |
+| `.wasm` size (raw) | 94,982 bytes (92.8 KiB) |
+| `.wasm` size (gzip) | 40,888 bytes (39.9 KiB) |
+| Parity vs JS (8 test queries) | 8 / 8 exact match |
+| JS ranking (median / slowest 5%) | 4.20 ms / 4.80 ms |
+| Wasm, pre-encoded JSON input (median / slowest 5%) | 9.91 ms / 10.49 ms |
+| Wasm, including per-query JSON encode (median / slowest 5%) | 12.97 ms / 13.54 ms |
+
+Because `wayline-core` is intentionally free of `unsafe` and I/O, the prototype passed candidates as JSON across the WebAssembly boundary. That serialization and parsing overhead makes the Wasm call ~2.4× slower (pre-encoded) to ~3.1× slower (encoding every query) than JS on 5,000 places, while adding ~40 KiB gzipped on top of the existing `@sqlite.org/sqlite-wasm` worker.
+
+**Recommendation:** keep `src/place-search.ts` on JavaScript for now. Revisit switching to `wayline-core` in WebAssembly once `wayline-search` shares the same ranking logic and a binary or persistent candidate-buffer boundary (avoiding per-query JSON marshalling) is in place.
