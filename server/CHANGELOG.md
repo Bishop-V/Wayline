@@ -42,6 +42,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Fixed
 
 - A live vehicle on a stretch its trip drives both ways no longer faces backwards: how it has moved decides which direction it takes.
+- A damaged tile in the basemap is logged once, not on every request that reads it.
 - Search results from the worldwide geocoder no longer give "yes" as a place's type.
 - Transit times could be an hour out where a government had changed its clocks and MOTIS didn't know yet, as in Alberta and British Columbia in winter. `wayline data sync` now asks MOTIS what it makes of each timetable's time zone and corrects the copy it gets; `wayline doctor` reports it. Opening hours now follow the system's time zone rules, not a copy built into Wayline.
 - With `services.wayline.follow`, the deploying machine keeps the server's built libraries through a garbage collection, so the next update doesn't build them again.
