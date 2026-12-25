@@ -92,11 +92,17 @@ export function serverResultPlace(result: SearchResult): Place | undefined {
   };
 }
 
+/**
+ * The map's position as this site's server is told it, to about 1 km, so "nearest" is measured from the view. The
+ * server rounds it to about 10 km before anything is asked of the worldwide geocoder.
+ */
+const near = (degrees: number) => degrees.toFixed(2);
+
 /** Suggestions from this site's index while typing, or undefined when its server can't answer. */
 export async function worldSuggestions(text: string, center: Point, limit = 5, signal?: AbortSignal): Promise<Place[] | undefined> {
   try {
     const answer = await serverSearchSuggest(thisSite(), {
-      q: text, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 10)),
+      q: text, lat: near(center[1]), lon: near(center[0]), limit: String(Math.min(limit, 10)),
     }, { signal: timeLimit(lookupTimeLimit, signal) });
     return answer.results.flatMap((result) => serverResultPlace(result) ?? []);
   } catch {
@@ -116,7 +122,7 @@ export const searchedArea = (places: Place[]) => areas.get(places);
 async function fromServer(q: string, center: Point, limit: number) {
   try {
     const answer = await serverSearch(thisSite(), {
-      q, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(Math.min(limit, 20)),
+      q, lat: near(center[1]), lon: near(center[0]), limit: String(Math.min(limit, 20)),
     }, { signal: timeLimit(lookupTimeLimit) });
     const places = answer.results.flatMap((result) => serverResultPlace(result) ?? []);
     if (answer.area) {
@@ -158,7 +164,7 @@ export function worldSearch(text: string, center: Point, zoom?: number, limit = 
   if (q.length < 3) return Promise.resolve([]);
   if (Date.now() < pausedUntil) return Promise.resolve(unanswered as Place[]);
   const params = new URLSearchParams({
-    q, lat: center[1].toFixed(1), lon: center[0].toFixed(1), limit: String(limit),
+    q, lat: near(center[1]), lon: near(center[0]), limit: String(limit),
     ...(zoom !== undefined && Number.isFinite(zoom) ? { zoom: String(Math.round(zoom)) } : {}),
   });
   const key = params.toString().toLowerCase();

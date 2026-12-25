@@ -123,7 +123,7 @@ test('a search typed before the map has loaded looks from where the person last 
   const asked = page.waitForRequest(/\/api\/wayline\/v1\/search\/suggest\?/);
   await page.locator('#search-input').fill('Parcel Shop');
   const params = new URL((await asked).url()).searchParams;
-  expect([params.get('lat'), params.get('lon')]).toEqual(['10.0', '20.0']);
+  expect([params.get('lat'), params.get('lon')]).toEqual(['10.00', '20.00']);
 });
 
 test('choosing a search result opens the place without zooming', async ({ page }) => {
