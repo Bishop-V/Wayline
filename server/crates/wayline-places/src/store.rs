@@ -264,6 +264,24 @@ impl PlaceStore {
         Ok(Some(place))
     }
 
+    /// Which of these ids the store has a place for.
+    pub async fn known(&self, ids: &[String]) -> anyhow::Result<std::collections::HashSet<String>> {
+        let mut known = std::collections::HashSet::with_capacity(ids.len());
+        // SQLite takes only so many values in one statement.
+        for some in ids.chunks(500) {
+            let mut query = sqlx::QueryBuilder::new("SELECT id FROM places WHERE id IN (");
+            let mut list = query.separated(", ");
+            for id in some {
+                list.push_bind(id);
+            }
+            query.push(")");
+            for row in query.build().fetch_all(&self.pool).await? {
+                known.insert(row.try_get("id")?);
+            }
+        }
+        Ok(known)
+    }
+
     /// Up to `limit` places inside `bounds` (west, south, east, north), of the given kinds or
     /// any kind, nearest the middle of the bounds first, and whether there were more.
     pub async fn places_in(

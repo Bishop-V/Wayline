@@ -282,6 +282,10 @@ pub struct PlacesInArea {
     pub places: Vec<PlaceSummary>,
     /// Whether the area holds more places than the list, farther from its middle.
     pub more: bool,
+    /// Whether the area was too wide to read all of from the map, so that its outer parts may
+    /// hold places the list doesn't. Missing when the whole area was read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
     /// Who made the data.
     pub attribution: Vec<Provider>,
 }

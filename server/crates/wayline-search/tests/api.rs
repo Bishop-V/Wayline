@@ -17,6 +17,7 @@ use axum::{
 };
 use serde_json::Value;
 use tower::ServiceExt;
+use wayline_basemap::{fixture, fixture::Point};
 use wayline_kit::{Module, Release, Shared};
 use wayline_search::{Config, ESTIMATED_ID, Entry, IndexWriter, Record, Search};
 
@@ -437,6 +438,69 @@ async fn the_category_chips_come_in_order() {
     );
 }
 
+/// An app whose basemap holds these places.
+async fn app_with_map(name: &str, geocoder: SocketAddr, points: &[Point<'_>]) -> Router {
+    let archive = std::env::temp_dir().join(format!(
+        "wayline-search-map-{name}-{}.pmtiles",
+        std::process::id()
+    ));
+    fixture::write(&archive, [-20.0, -60.0, 40.0, 70.0], points).expect("a basemap");
+    let config = Config {
+        index: build_index(name).display().to_string(),
+        basemap: archive.display().to_string(),
+        photon_url: format!("http://{geocoder}/api/"),
+        photon_spacing_ms: Some(0),
+        ..Config::default()
+    };
+    let search = Arc::new(Search::build(config, &Shared::new()).await.expect("build"));
+    search.routes()
+}
+
+fn on_the_map(node: u64, name: &'static str, kind: &'static str, lon: f64) -> Point<'static> {
+    Point {
+        node,
+        name,
+        kind,
+        lon,
+        lat: 50.0,
+    }
+}
+
+#[tokio::test]
+async fn names_and_kinds_are_found_on_the_map_where_the_index_has_none() {
+    let (address, asked) = fake_geocoder().await;
+    let app = app_with_map(
+        "found",
+        address,
+        &[
+            // The index has this one too.
+            on_the_map(1, "Mill Cafe", "cafe", 10.0),
+            on_the_map(70, "Harbour Courier", "courier", 10.02),
+            on_the_map(71, "Corner Coffee", "cafe", 10.03),
+        ],
+    )
+    .await;
+
+    let (_, _, answer) = get_json(&app, "/search?q=courier&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:70", "osm:relation:5"]);
+    assert_eq!(answer["results"][0]["found_in"], "index");
+    assert_eq!(
+        asked.lock().unwrap_or_else(PoisonError::into_inner).len(),
+        1,
+        "the geocoder is still asked"
+    );
+
+    let (_, _, answer) = get_json(&app, "/search?category=coffee&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:1", "osm:node:71"]);
+
+    let (_, _, answer) = get_json(&app, "/search/suggest?q=harbour&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:70"]);
+
+    // With no position there is nowhere to read the map around.
+    let (_, _, answer) = get_json(&app, "/search?q=courier").await;
+    assert_eq!(ids(&answer), ["osm:relation:5"]);
+}
+
 fn names(answer: &Value) -> Vec<&str> {
     answer["results"]
         .as_array()
@@ -512,4 +576,60 @@ async fn a_kind_of_place_in_an_area_comes_from_the_index() {
     assert_eq!(names(&answer), ["Mill Cafe"]);
     assert_eq!(answer["area"]["name"], "Riverton");
     assert!(taken(&asked).is_empty());
+}
+
+#[tokio::test]
+async fn the_map_is_searched_inside_a_named_area_too() {
+    let (geocoder, _) = fake_geocoder().await;
+    let app = app_with_map(
+        "area-map",
+        geocoder,
+        &[Point {
+            node: 80,
+            name: "Courier Depot",
+            kind: "courier",
+            lon: 30.02,
+            lat: -10.0,
+        }],
+    )
+    .await;
+
+    let (_, _, answer) = get_json(&app, "/search?q=courier%20in%20New%20Harbour").await;
+    assert_eq!(answer["area"]["name"], "New Harbour");
+    assert_eq!(names(&answer), ["Courier Depot"]);
+}
+
+#[tokio::test]
+async fn a_basemap_does_not_widen_where_search_says_it_covers() {
+    // The map holds no addresses or streets, so a client must still take those from the
+    // worldwide geocoder there.
+    let archive = std::env::temp_dir().join(format!(
+        "wayline-search-reach-{}.pmtiles",
+        std::process::id()
+    ));
+    fixture::write(&archive, [-20.0, -60.0, 40.0, 70.0], &[]).expect("a basemap");
+    let config = Config {
+        basemap: archive.display().to_string(),
+        photon_url: String::new(),
+        ..Config::default()
+    };
+    let search = Search::build(config, &Shared::new()).await.expect("build");
+    assert_eq!(wayline_kit::Module::reach(&search), None);
+}
+
+#[tokio::test]
+async fn a_name_cut_short_is_suggested_from_the_map() {
+    let (geocoder, _) = fake_geocoder().await;
+    let app = app_with_map(
+        "typing",
+        geocoder,
+        &[on_the_map(90, "Harbour Courier", "courier", 10.02)],
+    )
+    .await;
+
+    let (_, _, answer) = get_json(&app, "/search/suggest?q=harbour%20cour&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:90"]);
+    // A submitted search takes whole words.
+    let (_, _, answer) = get_json(&app, "/search?q=harbour%20cour&lat=50&lon=10").await;
+    assert!(!ids(&answer).contains(&"osm:node:90"));
 }

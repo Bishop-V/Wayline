@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 # Crates in this workspace. Which crate may depend on which is checked by `cargo xtask check`.
 wayline-model = { path = "crates/wayline-model" }
+wayline-basemap = { path = "crates/wayline-basemap" }
 wayline-kit = { path = "crates/wayline-kit" }
 wayline-packs = { path = "crates/wayline-packs" }
 wayline-places = { path = "crates/wayline-places" }

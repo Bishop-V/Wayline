@@ -25,6 +25,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection},
 };
 use tower::ServiceExt as _;
+use wayline_basemap::{fixture, fixture::Point};
 use wayline_kit::{Module as _, Private, Release, Shared, Visitor};
 use wayline_places::{
     Config, PlaceStore, Places, STORE_FILL_RTREE, STORE_SCHEMA, STORE_SCHEMA_VERSION,
@@ -793,6 +794,13 @@ async fn openstreetmap(
             },
         }]}))
         .into_response(),
+        // Something the place data has no kind for.
+        ("node", "92.json") => Json(json!({"version": "0.6", "elements": [{
+            "type": "node", "id": 92, "lat": 38.72, "lon": -9.17,
+            "timestamp": "2026-12-01T00:00:00Z", "version": 1,
+            "tags": {"natural": "peak", "name": "Little Hill"},
+        }]}))
+        .into_response(),
         _ => StatusCode::GONE.into_response(),
     }
 }
@@ -909,4 +917,142 @@ async fn a_refresh_says_so_when_openstreetmap_cannot_be_reached() {
         place["name"], "Café Estrela",
         "the stored place still answers"
     );
+}
+
+#[tokio::test]
+async fn places_the_store_lacks_come_from_the_map_and_open() {
+    let store = write_store("map", STORE_SCHEMA_VERSION).await;
+    let point = |node, name, lon, lat| Point {
+        node,
+        name,
+        kind: "cafe",
+        lon,
+        lat,
+    };
+    let archive = store.with_file_name("map.pmtiles");
+    fixture::write(
+        &archive,
+        [-20.0, 30.0, 0.0, 45.0],
+        &[
+            // The store has this one, so it is listed once, as the store says.
+            point(10, "Café Estrela", -9.16, 38.71),
+            point(90, "Map Café", -9.161, 38.711),
+            point(91, "Another Café", -9.2, 38.75),
+        ],
+    )
+    .expect("a basemap");
+    let config = Config {
+        store: store.display().to_string(),
+        basemap: archive.display().to_string(),
+        // Nothing listens there, so opening a listed place gets only what the map says.
+        osm_api: "http://127.0.0.1:9".to_owned(),
+        ..Config::default()
+    };
+    let module = Places::build(config, &Shared::new())
+        .await
+        .expect("the module builds");
+    assert_eq!(module.reach(), Some([-20.0, 30.0, 0.0, 45.0]));
+    let app = std::sync::Arc::new(module).routes();
+
+    // Not listed yet, so there is nothing to open.
+    let (status, _, _) = get(&app, "/places/osm:node:90").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, answer) = get(&app, "/places?bbox=-9.3,38.6,-9.0,38.8&kind=cafe").await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = answer["places"].as_array().expect("places");
+    let ids: Vec<&str> = listed
+        .iter()
+        .map(|place| place["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(ids, ["osm:node:10", "osm:node:90", "osm:node:91"]);
+    assert_eq!(listed[0]["opening_hours"], "Mo-Fr 08:00-19:00");
+    assert!(listed[1].get("opening_hours").is_none());
+    assert_eq!(answer["more"], false);
+    assert!(answer.get("partial").is_none());
+
+    let (status, _, answer) = get(&app, "/places?bbox=-9.3,38.6,-9.0,38.8&limit=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["more"], true);
+
+    // Too wide to read every tile of.
+    let (_, _, answer) = get(&app, "/places?bbox=-10,38,-8,40").await;
+    assert_eq!(answer["partial"], true);
+
+    let (status, _, place) = get(&app, "/places/osm:node:90").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(place["name"], "Map Café");
+    assert!(place.get("opening_hours").is_none());
+    assert!(place.get("open").is_none());
+}
+
+/// The module over the test store and a basemap of these places, with a stand-in
+/// `OpenStreetMap`.
+async fn app_over_map(store: &Path, archive: &Path) -> Router {
+    let (osm, _) = fake_openstreetmap().await;
+    let config = Config {
+        store: store.display().to_string(),
+        basemap: archive.display().to_string(),
+        osm_api: format!("http://{osm}"),
+        ..Config::default()
+    };
+    let module = Places::build(config, &Shared::new())
+        .await
+        .expect("the module builds");
+    std::sync::Arc::new(module).routes()
+}
+
+#[tokio::test]
+async fn a_listed_place_opens_whatever_its_kind_unless_it_was_deleted() {
+    let store = write_store("kinds", STORE_SCHEMA_VERSION).await;
+    let archive = store.with_file_name("kinds.pmtiles");
+    let point = |node, name, kind| Point {
+        node,
+        name,
+        kind,
+        lon: -9.17,
+        lat: 38.72,
+    };
+    fixture::write(
+        &archive,
+        [-20.0, 30.0, 0.0, 45.0],
+        // 93 is gone from OpenStreetMap; the map was cut before.
+        &[point(92, "Little Hill", "peak"), point(93, "Gone", "peak")],
+    )
+    .expect("a basemap");
+    let app = app_over_map(&store, &archive).await;
+    get(&app, "/places?bbox=-9.3,38.6,-9.0,38.8&kind=peak").await;
+
+    let (status, _, place) = get(&app, "/places/osm:node:92").await;
+    assert_eq!(status, StatusCode::OK, "{place}");
+    assert_eq!(place["name"], "Little Hill");
+    let (status, _, _) = get(&app, "/places/osm:node:93").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_damaged_basemap_leaves_the_stores_places_listed() {
+    let store = write_store("damaged", STORE_SCHEMA_VERSION).await;
+    let archive = store.with_file_name("damaged.pmtiles");
+    fixture::write(
+        &archive,
+        [-20.0, 30.0, 0.0, 45.0],
+        &[Point {
+            node: 94,
+            name: "Lost",
+            kind: "cafe",
+            lon: -9.16,
+            lat: 38.71,
+        }],
+    )
+    .expect("a basemap");
+    // Cut off the end of the only tile.
+    let bytes = std::fs::read(&archive).expect("the archive");
+    std::fs::write(&archive, &bytes[..bytes.len() - 6]).expect("a damaged archive");
+    let app = app_over_map(&store, &archive).await;
+
+    let (status, _, answer) = get(&app, "/places?bbox=-9.3,38.6,-9.0,38.8&kind=cafe").await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["places"][0]["id"], "osm:node:10");
+    assert_eq!(answer["partial"], true);
 }

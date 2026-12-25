@@ -4,7 +4,7 @@
 //! The store itself is only ever written by the build. What was read again is kept in memory
 //! beside it, and gives way as soon as a newer build has a later edit of the place.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, net::IpAddr, sync::Arc, time::Duration};
 
 use chrono::Utc;
 use serde::Deserialize;
@@ -24,6 +24,11 @@ const KEPT_FOR: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 /// How many places one visitor may refresh in a minute.
 const PER_MINUTE: u32 = 20;
+
+/// How many places known only from the map are read from OpenStreetMap in a minute, by all
+/// visitors together. Listing gives anyone hundreds of ids to open, and OpenStreetMap blocks
+/// servers that ask for too much.
+const LISTED_PER_MINUTE: u32 = 30;
 
 /// A place as OpenStreetMap has it now.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +86,7 @@ pub(crate) struct Refreshes {
     upstream: Upstream,
     api: String,
     limiter: RateLimiter,
+    listed: RateLimiter,
     asked: Cache<String, Arc<Reread>, UpstreamError>,
     kept: Cache<String, Arc<Reread>>,
 }
@@ -91,6 +97,7 @@ impl Refreshes {
             upstream,
             api: api.trim_end_matches('/').to_owned(),
             limiter: RateLimiter::new(PER_MINUTE),
+            listed: RateLimiter::new(LISTED_PER_MINUTE),
             asked: Cache::new(cache_entries),
             kept: Cache::new(cache_entries),
         }
@@ -104,6 +111,24 @@ impl Refreshes {
                 retry_after_secs, ..
             } => Some(retry_after_secs),
         }
+    }
+
+    /// Counts a read of a place known only from the map: false when this minute's are used.
+    pub(crate) fn may_read_listed(&self) -> bool {
+        let everyone = IpAddr::from([0, 0, 0, 0]);
+        matches!(self.listed.check(everyone), Decision::Allowed { .. })
+    }
+
+    /// Whether a place was read again and found to be gone.
+    pub(crate) fn deleted(&self, id: &str) -> bool {
+        self.kept
+            .get(&id.to_owned())
+            .is_some_and(|(reread, _)| reread.object.is_none())
+    }
+
+    /// Whether a place has been read again and is still kept.
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.kept.get(&id.to_owned()).is_some()
     }
 
     /// The stored place, with what was read again since.

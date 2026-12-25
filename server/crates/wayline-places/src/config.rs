@@ -8,6 +8,9 @@ use wayline_kit::{UpstreamSettings, Validate};
 pub struct Config {
     /// The place store the data build writes (`work/places.sqlite` in its work folder).
     pub store: String,
+    /// A basemap archive to list places from where the place store has none. Empty takes the
+    /// one the data build put beside the store; `off` reads none.
+    pub basemap: String,
     /// Wikidata's Action API address, or a mirror of it, for a place's main image.
     pub wikidata_url: String,
     /// Wikimedia Commons' Action API address, or a mirror of it, for its photos.
@@ -26,6 +29,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             store: String::new(),
+            basemap: String::new(),
             wikidata_url: "https://www.wikidata.org/w/api.php".to_owned(),
             commons_url: "https://commons.wikimedia.org/w/api.php".to_owned(),
             mangrove_url: "https://api.mangrove.reviews/reviews".to_owned(),
