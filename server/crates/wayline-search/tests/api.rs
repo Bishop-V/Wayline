@@ -36,7 +36,19 @@ const MILL: &str = r#"{"type":"FeatureCollection","features":[
                    "name":"Mill"}},
     {"geometry":{"type":"Point","coordinates":[-41.0,21.0]},
      "properties":{"osm_type":"R","osm_id":41,"osm_key":"place","osm_value":"town","type":"city",
+                   "name":"Mill"}},
+    {"geometry":{"type":"Point","coordinates":[-42.0,22.0]},
+     "properties":{"osm_type":"N","osm_id":42,"osm_key":"place","osm_value":"farm","type":"house",
                    "name":"Mill"}}]}"#;
+
+/// A station named without the word, and a shop with its name.
+const RIVERSIDE: &str = r#"{"type":"FeatureCollection","features":[
+    {"geometry":{"type":"Point","coordinates":[-50.0,30.0]},
+     "properties":{"osm_type":"N","osm_id":50,"osm_key":"railway","osm_value":"station","type":"house",
+                   "name":"Riverside"}},
+    {"geometry":{"type":"Point","coordinates":[-51.0,31.0]},
+     "properties":{"osm_type":"N","osm_id":51,"osm_key":"shop","osm_value":"bakery","type":"house",
+                   "name":"Riverside"}}]}"#;
 
 /// A town with an extent, and things that only share its name.
 const HARBOUR: &str = r#"{"type":"FeatureCollection","features":[
@@ -70,6 +82,8 @@ async fn fake_geocoder() -> (SocketAddr, Asked) {
                         NOTHING
                     } else if query.starts_with("q=mill&") {
                         MILL
+                    } else if query.starts_with("q=riverside+station&") {
+                        RIVERSIDE
                     } else if query.contains("&bbox=") {
                         if query.starts_with("q=fedex&") {
                             INSIDE
@@ -666,6 +680,17 @@ async fn a_name_only_sharing_a_word_still_finds_the_town_or_station_called_that(
     // A station is named with the word or without it, and loose matches are left out.
     let (_, _, answer) = get_json(&app, "/search?q=riverside").await;
     assert_eq!(names(&answer), ["Riverside Park"]);
+    taken(&asked);
+    let (_, _, answer) = get_json(&app, "/search?q=riverside%20station").await;
+    assert_eq!(names(&answer).first(), Some(&"Riverside"));
+    taken(&asked);
+    // An address the server has isn't sent anywhere.
+    let (_, _, answer) = get_json(&app, "/search?q=12%20mill%20road%20riverton").await;
+    assert!(!names(&answer).is_empty());
+    assert!(taken(&asked).is_empty());
+    // What is here keeps a place in a short answer.
+    let (_, _, answer) = get_json(&app, "/search?q=mill&limit=1").await;
+    assert_eq!(names(&answer), ["Mill Cafe"]);
     taken(&asked);
 
     // Called exactly that: this server's answer is enough.

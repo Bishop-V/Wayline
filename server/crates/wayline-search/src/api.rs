@@ -1,7 +1,8 @@
 //! The v1 endpoints: `GET /search`, `GET /search/suggest` and `GET /reverse`.
 //!
-//! Searches read this server's own index first. `/search` asks the worldwide geocoder only
-//! when the index finds nothing, so places outside this server's data are still found.
+//! Searches read this server's own index first. `/search` asks the worldwide geocoder when the
+//! index finds nothing, so places outside this server's data are still found, and for a town or
+//! station called what was typed when nothing in the index is.
 //! `/search/suggest` runs on every key press, so it reads the index alone: sending each key
 //! press to a shared geocoder that allows one request a second would turn most of them away.
 //! `/reverse` reads the index alone too, so a visitor's exact position never leaves the server.
@@ -180,7 +181,8 @@ fn cached(max_age: u32, body: impl IntoResponse) -> Response {
 /// stations near me") or `category` is given, the results are places of that kind, nearest
 /// and most important first, and `q` with a `category` narrows them by name. Results come
 /// from this server's own data; when a search by name finds nothing there, the server asks a
-/// worldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is
+/// worldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word
+/// with `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is
 /// called, but that names an area ("fedex leeds", "ramen in Kyoto"), is searched for inside
 /// that area, and `area` says so. Neither the query nor
 /// the position is written to the logs.
@@ -271,6 +273,8 @@ pub(crate) async fn search(
     let wanted = normalise(&text);
     if in_index
         && !by_kind
+        // A number makes it likely an address, which stays here.
+        && !text.chars().any(|c| c.is_numeric())
         && !results
             .iter()
             .any(|result| normalise(&result.name) == wanted)
@@ -283,13 +287,19 @@ pub(crate) async fn search(
             near,
             limit,
         };
-        let mut found = namesakes(&beyond, &text).await?;
-        if !found.is_empty() {
-            found.retain(|other| results.iter().all(|result| result.id != other.id));
-            found.append(&mut results);
-            found.truncate(limit);
-            results = found;
-            attribution.push(photon_provider());
+        match namesakes(&beyond, &text).await? {
+            Some(mut found) => {
+                found.retain(|other| results.iter().all(|result| result.id != other.id));
+                // What is here keeps at least one place in the answer.
+                found.truncate(MOST_NAMESAKES.min(limit.saturating_sub(1)));
+                if !found.is_empty() {
+                    found.append(&mut results);
+                    found.truncate(limit);
+                    results = found;
+                    attribution.push(photon_provider());
+                }
+            }
+            None => max_age = NOTHING_FOUND_MAX_AGE,
         }
     }
     // The worldwide geocoder only finds names, so a search by kind stays with the index.
@@ -342,28 +352,25 @@ pub(crate) async fn search(
 /// How long a search that already has places from here waits for the geocoder.
 const NAMESAKE_WAIT: Duration = Duration::from_secs(3);
 
-/// The geocoder's places that are what was typed, when nothing here is: a town or country called
-/// exactly that, or a station named with or without the word. A shop's namesake far away, or a
-/// loose match, isn't one. Nothing when the geocoder is busy, down or slow, as what is here still
-/// answers.
-async fn namesakes(beyond: &Beyond<'_>, text: &str) -> Result<Vec<SearchResult>, ApiProblem> {
-    let Ok(found) = tokio::time::timeout(NAMESAKE_WAIT, beyond.whole(text)).await else {
-        return Ok(Vec::new());
+/// The most places added to a search that already has some from here.
+const MOST_NAMESAKES: usize = 3;
+
+/// The geocoder's places that are what was typed, when nothing here is
+/// ([`photon::namesakes`]). `None` when it couldn't be asked: it has other searches waiting, is
+/// down or is slow, and what is here still answers.
+async fn namesakes(
+    beyond: &Beyond<'_>,
+    text: &str,
+) -> Result<Option<Vec<SearchResult>>, ApiProblem> {
+    if !beyond.photon.spare_turn() {
+        return Ok(None);
+    }
+    let Ok(body) = tokio::time::timeout(NAMESAKE_WAIT, beyond.ask(text, beyond.near)).await else {
+        return Ok(None);
     };
-    let Ok(found) = found? else {
-        return Ok(Vec::new());
-    };
-    let wanted = normalise(text);
-    Ok(found
-        .results
-        .into_iter()
-        .filter(|result| {
-            let name = normalise(&result.name);
-            let station = result.kind.as_deref() == Some("station");
-            (name == wanted && (station || result.result_type == ResultType::Area))
-                || (station && wanted == normalise(&format!("{} station", result.name)))
-        })
-        .collect())
+    Ok(body?
+        .ok()
+        .map(|body| photon::namesakes(&body, text, normalise)))
 }
 
 /// What a search found once this server's index had nothing for its words.

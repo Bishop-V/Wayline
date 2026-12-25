@@ -832,7 +832,8 @@ export interface paths {
          *     stations near me") or `category` is given, the results are places of that kind, nearest
          *     and most important first, and `q` with a `category` narrows them by name. Results come
          *     from this server's own data; when a search by name finds nothing there, the server asks a
-         *     worldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is
+         *     worldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word
+         *     with `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is
          *     called, but that names an area ("fedex leeds", "ramen in Kyoto"), is searched for inside
          *     that area, and `area` says so. Neither the query nor
          *     the position is written to the logs.
