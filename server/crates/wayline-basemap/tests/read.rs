@@ -1,5 +1,8 @@
 //! Reading places out of an archive.
 
+// Needs the fixture archives. The workspace's tests turn the feature on through the crates using them.
+#![cfg(feature = "fixture")]
+
 use wayline_basemap::{Basemap, Basemaps, fixture, fixture::Point};
 
 fn point(node: u64, name: &'static str, lon: f64, lat: f64) -> Point<'static> {

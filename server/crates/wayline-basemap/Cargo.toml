@@ -12,10 +12,6 @@ publish.workspace = true
 # Small archives for tests.
 fixture = []
 
-[[test]]
-name = "read"
-required-features = ["fixture"]
-
 [dependencies]
 anyhow.workspace = true
 flate2.workspace = true
