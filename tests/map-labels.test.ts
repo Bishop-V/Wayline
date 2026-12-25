@@ -239,6 +239,26 @@ test('saved places keep their pins however crowded the district is', async () =>
   assert.equal((await shown(15)).length, 65);
 });
 
+test('a station and its bus loop show the shared name once, and another stop keeps its own', async () => {
+  const at = (metresEast: number) => [20 + metresEast / (111_320 * Math.cos(40 * Math.PI / 180)), 40] as [number, number];
+  const places = [
+    { id: 'nodes:700', name: 'Riverside', kind: 'station', point: at(0) },
+    { id: 'nodes:701', name: 'Riverside', kind: 'bus_station', point: at(120) },
+    { id: 'nodes:702', name: 'Mill Lane', kind: 'bus_station', point: at(-120) },
+  ];
+  const scale = 512 * 2 ** 17 / 360;
+  const viewport = (): PoiViewport => ({
+    zoom: 17, moving: false, canReusePanBuffer: true, labelsReady: true,
+    bounds: [19.99, 39.99, 20.01, 40.01], width: 1200, height: 800,
+    project: ([lon]) => ({ x: 600 + (lon - 20) * scale, y: 400 }),
+    labelCollides: () => false, areaLabelIds: () => [],
+  });
+  const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(viewport, resolve).setSaved(
+    places.map((place) => ({ place, mark: { icon: 'star', color: 'yellow' } as never }))));
+  assert.equal(frame.pins.length, 3);
+  assert.deepEqual(frame.pins.filter(({ label }) => label.side).map(({ place }) => place.name).sort(), ['Mill Lane', 'Riverside']);
+});
+
 test('pins stand closer with each zoom in, with no jump round zoom 13', () => {
   for (let zoom = 10.5; zoom < 19; zoom += 0.25) {
     assert.ok(renderer.pinRadius(zoom + 0.25) <= renderer.pinRadius(zoom), `further apart at ${zoom + 0.25}`);
