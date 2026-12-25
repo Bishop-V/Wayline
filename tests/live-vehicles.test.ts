@@ -197,8 +197,8 @@ test('nothing is asked for zoomed out, and a vehicle with a direction is drawn a
   const [socket] = FakeSocket.all;
   socket.open();
   socket.answer({ type: 'vehicles', id: 'map', ...inView([
-    { ...tram, bearing: 90 }, { ...tram, id: 'b', bearing: 0, kind: 'tram' }, { ...tram, id: 'c' },
-    { ...tram, id: 'd', bearing: 10, kind: 'ferry' },
+    { ...tram, bearing: 90 }, { ...tram, id: 'b', bearing: 0, mode: 'light-rail' }, { ...tram, id: 'c' },
+    { ...tram, id: 'd', bearing: 10, mode: 'ferry' },
   ]) });
   const drawn = () => shown.at(-1)!.features.map(({ properties }) => (properties as unknown as { icon: string }).icon);
   assert.deepEqual(drawn(), ['wayline-vehicle-bus', 'wayline-vehicle-train', '', '']);

@@ -25,8 +25,8 @@ function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Point> {
   };
 }
 
-/** A vehicle's kind, which not every server or feed says. */
-const kindOf = (vehicle: object) => (vehicle as { kind?: string | null }).kind;
+/** The kind of service a vehicle runs, such as `bus` or `light-rail`, which not every server or feed says. */
+const kindOf = (vehicle: object) => (vehicle as { mode?: string | null }).mode;
 const zoomIn = 'Zoom in to see live vehicles.';
 
 /** What the legend says about the vehicles in view. */
