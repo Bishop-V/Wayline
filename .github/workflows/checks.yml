@@ -31,12 +31,15 @@ jobs:
       - uses: actions/checkout@v5
       - name: Compare with the target branch
         id: scope
+        # A branch name can hold characters a shell reads as commands, so it goes in as a variable.
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then
             for part in server nix android; do echo "$part=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
-          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git fetch --depth=1 origin "$BASE_REF"
           changed=$(git diff --name-only FETCH_HEAD HEAD)
           workflow='^\.github/workflows/checks\.yml$'
           touches() {
@@ -220,11 +223,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Fetch the target branch
-        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch --depth=1 origin "$BASE_REF"
       - name: Find the target branch's API description
         id: base
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if git cat-file -e "origin/${{ github.base_ref }}:server/openapi.json" 2>/dev/null; then
+          if git cat-file -e "origin/$BASE_REF:server/openapi.json" 2>/dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "The target branch has no server/openapi.json yet, so there is nothing to compare."
