@@ -997,7 +997,11 @@ const measure = createMeasureTool(byId('measure-panel'), {
   touch: () => coarsePointer.matches,
 });
 const recents = setupRecents({
-  open: (place) => void selectPlace(place),
+  open: (place) => {
+    // The side bar's recent places can be clicked with Directions open, where a place page would stay hidden.
+    if (view === 'route') switchView('explore');
+    void selectPlace(place);
+  },
   search: (query) => {
     searchInput.value = query;
     searchInput.dispatchEvent(new Event('input', { bubbles: true }));

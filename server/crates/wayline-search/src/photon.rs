@@ -502,7 +502,11 @@ fn result(feature: Feature) -> Option<SearchResult> {
         result_type,
         name,
         kind: if result_type == ResultType::Place {
-            non_empty(&properties.osm_value)
+            // A tag such as building=yes is named by its key: "yes" is no kind of place.
+            match properties.osm_value.as_deref() {
+                Some("yes" | "no") => non_empty(&properties.osm_key),
+                _ => non_empty(&properties.osm_value),
+            }
         } else {
             None
         },
@@ -655,11 +659,15 @@ mod tests {
                            "type":"house","housenumber":"12","street":"Mill Road","city":"Riverton"}},
             {"geometry":{"type":"Point","coordinates":[13.41,52.53]},
              "properties":{"osm_type":"N","osm_key":"amenity","name":"No id"}},
+            {"geometry":{"type":"Point","coordinates":[13.42,52.54]},
+             "properties":{"osm_type":"W","osm_id":11,"osm_key":"building","osm_value":"yes",
+                           "type":"house","name":"Riverton Freight Hub"}},
             {"geometry":{"type":"Point","coordinates":[13.41]},
              "properties":{"osm_type":"N","osm_id":1,"name":"No position"}}
         ]}"#;
         let results = results(body);
-        assert_eq!(results.len(), 3);
+        assert_eq!(results.len(), 4);
+        assert_eq!(results[3].kind.as_deref(), Some("building"));
         assert_eq!(results[0].id, "osm:node:42");
         assert_eq!(results[0].result_type, ResultType::Place);
         assert_eq!(results[0].kind.as_deref(), Some("cafe"));

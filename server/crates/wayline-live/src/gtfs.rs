@@ -77,6 +77,12 @@ pub struct TripDescriptor {
     /// `trip_id` in the timetable.
     #[prost(string, optional, tag = "1")]
     pub trip_id: Option<String>,
+    /// When the trip was scheduled to start, `HH:MM:SS`, past 24 after midnight.
+    #[prost(string, optional, tag = "2")]
+    pub start_time: Option<String>,
+    /// The service day it belongs to, `YYYYMMDD`.
+    #[prost(string, optional, tag = "3")]
+    pub start_date: Option<String>,
     /// `route_id` in the timetable.
     #[prost(string, optional, tag = "5")]
     pub route_id: Option<String>,

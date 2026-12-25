@@ -18,7 +18,7 @@ function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Position>
     features: vehicles.map((vehicle) => {
       const { id, location, line_name: route = '' } = vehicle;
       // Read from the timetable by servers that have it.
-      const { headsign, timetable_trip_id: trip } = vehicle as { headsign?: string | null; timetable_trip_id?: string | null };
+      const { headsign, timetable_trip_id: trip } = vehicle;
       return {
         type: 'Feature', id, geometry: { type: 'Point', coordinates: location },
         properties: { id, route: route ?? '', headsign: headsign ?? '', trip: trip ?? '' },

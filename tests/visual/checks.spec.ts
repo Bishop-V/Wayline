@@ -826,6 +826,7 @@ test('a change in the map editor gets as far as review without sending anything'
   expect(sent).toEqual([]);
 });
 
+<<<<<<< HEAD
 test('a live vehicle picked from the list opens its own page, which closes again', async ({ page, isMobile }, testInfo) => {
   await openTown(page);
   if (isMobile) await page.locator('#map-type-toggle').click();
@@ -845,4 +846,17 @@ test('a live vehicle picked from the list opens its own page, which closes again
   await page.screenshot({ path: testInfo.outputPath('live-vehicle-page.png') });
   await vehicle.getByRole('button', { name: 'Close vehicle' }).click();
   await expect(vehicle).toBeHidden();
+=======
+test('a recent place in the side bar opens with directions up', async ({ page }) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('button', { name: 'Directions' }).first().click();
+  await expect(page.locator('#view-route')).toBeVisible();
+  const recent = page.locator('#map-sidebar .sidebar-recent-list button').first();
+  // A phone has no side bar.
+  test.skip(!await recent.isVisible(), 'no side bar at this size');
+  await recent.click();
+  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+  await expect(page.locator('#view-route')).toBeHidden();
+>>>>>>> origin/main
 });
