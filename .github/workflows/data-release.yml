@@ -104,6 +104,11 @@ jobs:
             if [ "$base" = "release.json" ]; then
               continue
             fi
+            # GitHub Releases rejects 0-byte assets; clients create verified empty files locally.
+            if [ ! -s "$file" ]; then
+              echo "Skipping empty asset $base"
+              continue
+            fi
             assets+=("$file")
           done
           if [ "${#assets[@]}" -gt 0 ]; then
