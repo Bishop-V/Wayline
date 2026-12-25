@@ -1,5 +1,6 @@
 import { isNeighbourhood, loadAreas } from './areas';
 import { deviceTimeZone, timeZoneAt } from './region-time';
+import { withScrollArrows } from './scroll-arrows';
 import { setPlacePhoto } from './place-photos';
 import { browseCandidates, kindLabel, nearbyAreaAt, nearbyPlaces, placeDetails, rankBrowsePlaces } from './places';
 import { coverPhotos } from './commons-live';
@@ -53,7 +54,7 @@ export function renderLocalityRecommendations(
       const list = element('div', 'locality-card-list');
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', label);
-      section.append(element('h3', '', label), list);
+      section.append(element('h3', '', label), withScrollArrows(list, label.toLowerCase()));
       for (const item of places) {
         const button = element('button', 'locality-card');
         button.type = 'button';

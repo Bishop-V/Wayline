@@ -4,7 +4,10 @@
 .place-media h3 { margin: 0; font-size: 1rem; }
 .place-media h4 { margin: 0.85rem 0 0.45rem; font-size: 0.875rem; }
 .place-media-add .lucide { width: 18px; height: 18px; }
-.place-media-strip, .place-media-street-list { display: flex; gap: 0.45rem; margin: 0.6rem 0 0; padding: 0 0 0.25rem; list-style: none; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.place-media-strip, .place-media-street-list { display: flex; gap: 0.45rem; margin: 0; padding: 0 0 0.25rem; list-style: none; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 2rem; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.place-media .scroll-row { margin-top: 0.6rem; }
+.place-media .scroll-row:has(> [hidden]:not(button)) { display: none; }
+.place-media h4 + .scroll-row { margin-top: 0; }
 .place-media-strip[hidden] { display: none; }
 .place-media-strip li, .place-media-street-list li { flex: 0 0 auto; scroll-snap-align: start; }
 .place-media-photo { display: block; padding: 0; border: 0; border-radius: 8px; background: var(--soft); overflow: hidden; }
