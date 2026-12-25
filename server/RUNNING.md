@@ -19,8 +19,9 @@ Street routing and accounts need a little more: see [Routing](#routing) and [Acc
 | --- | --- |
 | `wayline init` | Writes a short `wayline.toml`, asking for anything not given as an option |
 | `wayline check` | Checks the settings file and stops |
-| `wayline data sync` | Builds the map data from the `[data]` settings into a new release and points `current` at it |
-| `wayline doctor` | Checks the settings, the data folder, the tools data sync needs and the running server, and lists what to fix before going public |
+| `wayline data sync` | Builds the map data from the `[data]` settings (or downloads a pre-built release when `data.release_url` is set) into a new release and points `current` at it |
+| `wayline data export` | Verifies a finished release folder and packs it for publishing (`--flat` for release asset hosts), writing `release.json` last |
+| `wayline doctor` | Checks the settings, the data folder, the data source and age, the tools local sync needs and the running server, and lists what to fix before going public |
 | `wayline serve` | Starts the server. This is what `wayline` does with no command |
 | `wayline spec` | Prints the API's OpenAPI description |
 | `wayline version` | Prints the program's version and the API version it serves. With `--check`, also says whether a newer release is out |
@@ -200,6 +201,26 @@ The server updates its own database files when it starts, and refuses to start w
 ## Updating map data
 
 After `wayline data sync` publishes a release, it reloads the running server itself with `systemctl reload` of `update.service` (`wayline`), unless given `--no-reload`; elsewhere, `kill -HUP` on the process does the same. Published release files are made readable for the server user automatically, and the server loads the new search index, place store and map files without restarting or dropping requests. A module that can't open its new data keeps using its current data and logs the error.
+
+### Building data on another machine
+
+To keep the serving host free of heavy map builds, build the release elsewhere and publish it with `wayline data export`:
+
+```sh
+wayline data export --release /path/to/data/current --output ./dist-release
+```
+
+Add `--flat` when uploading to a host without nested paths (such as GitHub Releases), which records each file's flat `asset` name in `release.json`. Upload every data file first and `release.json` last so a half-uploaded release never looks complete.
+
+On the serving host, set `release_url` under `[data]` instead of `areas`, `extract` or `extract_url`:
+
+```toml
+[data]
+folder = "/var/lib/wayline/data"
+release_url = "https://releases.example.org/wayline-data/latest"
+```
+
+`wayline data sync` then downloads only files whose SHA-256 changed, resumes interrupted downloads, checks free disk space first, verifies every file's size and hash, and swaps `current` in one step. Any failure leaves the previous release serving and records the error in `last-sync.json`, which `wayline doctor` reports along with the release's source and age. No build tools (`osmium`, `pmtiles`) are needed on the serving host.
 
 ## Change the area
 
