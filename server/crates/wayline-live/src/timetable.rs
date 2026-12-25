@@ -23,6 +23,9 @@ use zip::ZipArchive;
 const TABLE_BYTES: u64 = 2 << 30;
 /// A vehicle farther than this from its trip's way, in metres, isn't following it.
 const OFF_ROUTE: f64 = 200.0;
+/// How much farther than the nearest piece of a trip's way, in metres, another piece may be and
+/// still be the one the vehicle is on: the two directions of one road are this close.
+const SAME_ROAD: f64 = 20.0;
 
 /// Which file a table came from, to tell when a sync has replaced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -320,21 +323,38 @@ impl Timetable {
         .map(|(_, _, day)| day)
     }
 
-    /// The direction of the trip's way where it passes nearest to a position, in degrees
-    /// clockwise from north.
-    pub(crate) fn heading_at(&self, trip: &Trip, at: [f64; 2]) -> Option<f32> {
+    /// The direction of the trip's way where the vehicle is, in degrees clockwise from north.
+    /// Where the way runs back along itself, `moving`, the direction the vehicle has been
+    /// going, says which of the pieces about equally near is the one it is on.
+    pub(crate) fn heading_at(&self, trip: &Trip, at: [f64; 2], moving: Option<f32>) -> Option<f32> {
         let shape = &self.shapes[trip.shape? as usize];
-        shape
-            .windows(2)
-            .filter(|pair| pair[0] != pair[1])
-            .map(|pair| {
-                let from = metres(at, pair[0].map(f64::from));
-                let to = metres(at, pair[1].map(f64::from));
-                (distance_to_segment(from, to), from, to)
-            })
-            .filter(|(distance, ..)| *distance <= OFF_ROUTE)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, from, to)| degrees(to[0] - from[0], to[1] - from[1]))
+        let pieces = || {
+            shape
+                .windows(2)
+                .filter(|pair| pair[0] != pair[1])
+                .map(|pair| {
+                    let from = metres(at, pair[0].map(f64::from));
+                    let to = metres(at, pair[1].map(f64::from));
+                    let heading = degrees(to[0] - from[0], to[1] - from[1]);
+                    (distance_to_segment(from, to), heading)
+                })
+                .filter(|&(distance, _)| distance <= OFF_ROUTE)
+        };
+        let nearest = pieces().min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let Some(moving) = moving else {
+            return Some(nearest.1);
+        };
+        let agrees = |heading: f32| {
+            let turn = (heading - moving).rem_euclid(360.0);
+            turn.min(360.0 - turn) <= 90.0
+        };
+        if agrees(nearest.1) {
+            return Some(nearest.1);
+        }
+        let other = pieces()
+            .filter(|&(distance, heading)| distance <= nearest.0 + SAME_ROAD && agrees(heading))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        Some(other.unwrap_or(nearest).1)
     }
 }
 
@@ -368,6 +388,36 @@ fn distance_to_segment(from: [f64; 2], to: [f64; 2]) -> f64 {
 #[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_move_picks_the_direction_where_the_way_doubles_back() {
+        // East, back west along the same road, then north.
+        let table = Timetable {
+            zone: None,
+            routes: Vec::new(),
+            route_index: HashMap::new(),
+            trips: HashMap::new(),
+            shapes: vec![vec![
+                [-123.14, 49.25],
+                [-123.12, 49.25],
+                [-123.14, 49.25],
+                [-123.14, 49.27],
+            ]],
+        };
+        let trip = Trip {
+            route: 0,
+            headsign: None,
+            shape: Some(0),
+            times: None,
+        };
+        let heading = |at, moving| table.heading_at(&trip, at, moving);
+        let on_the_road = [-123.13, 49.25];
+        assert_eq!(heading(on_the_road, None), Some(90.0));
+        assert_eq!(heading(on_the_road, Some(80.0)), Some(90.0));
+        assert_eq!(heading(on_the_road, Some(265.0)), Some(270.0));
+        // Only one piece passes here, so the way's direction stands whatever the move says.
+        assert_eq!(heading([-123.14, 49.26], Some(180.0)), Some(0.0));
+    }
 
     #[test]
     fn a_run_after_midnight_belongs_to_the_day_before() {

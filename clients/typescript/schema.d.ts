@@ -2399,6 +2399,8 @@ export interface components {
             privacy: components["schemas"]["Privacy"];
             /** @description A signature over the document by `key`, once servers sign their documents. */
             signature?: string | null;
+            /** @description The credit the server's timetables ask to be shown, as plain text. Absent when none. */
+            transit_credit?: string | null;
         };
         /**
          * @description The two kinds of server.
