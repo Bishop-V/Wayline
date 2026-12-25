@@ -271,7 +271,16 @@ pub(crate) async fn search(
     // A place from here may only share a word with what was typed, such as a shop with a
     // country's name in its own, so then the geocoder is asked for what is called that.
     let wanted = normalise(&text);
-    if in_index
+    // A station is often mapped without the word, and then the geocoder, asked with it, only
+    // lists what is named after the station, as this server's own map does.
+    let station = without_station(&text)
+        .filter(|_| !results.is_empty())
+        .filter(|_| {
+            !results
+                .iter()
+                .any(|result| result.kind.as_deref() == Some("station"))
+        });
+    if (in_index || station.is_some())
         && !by_kind
         // A number makes it likely an address, which stays here.
         && !text.chars().any(|c| c.is_numeric())
@@ -287,7 +296,7 @@ pub(crate) async fn search(
             near,
             limit,
         };
-        match namesakes(&beyond, &text).await? {
+        match namesakes(&beyond, &text, station).await? {
             Some(mut found) => {
                 found.retain(|other| results.iter().all(|result| result.id != other.id));
                 // What is here keeps at least one place in the answer.
@@ -304,6 +313,7 @@ pub(crate) async fn search(
     }
     // The worldwide geocoder only finds names, so a search by kind stays with the index.
     if !in_index
+        && station.is_none()
         && !by_kind
         && let Some(photon) = &search.photon
     {
@@ -355,20 +365,32 @@ const NAMESAKE_WAIT: Duration = Duration::from_secs(3);
 /// The most places added to a search that already has some from here.
 const MOST_NAMESAKES: usize = 3;
 
+/// The name a search for a station is about: "Central" of "Central station".
+fn without_station(text: &str) -> Option<&str> {
+    let (name, last) = text.rsplit_once(' ')?;
+    last.eq_ignore_ascii_case("station").then_some(name)
+}
+
 /// The geocoder's places that are what was typed, when nothing here is
-/// ([`photon::namesakes`]). `None` when it couldn't be asked: it has other searches waiting, is
+/// ([`photon::namesakes`]). With `station`, the name of the station typed, it is asked for that
+/// name among stations only. `None` when it couldn't be asked: it has other searches waiting, is
 /// down or is slow, and what is here still answers.
 async fn namesakes(
     beyond: &Beyond<'_>,
     text: &str,
+    station: Option<&str>,
 ) -> Result<Option<Vec<SearchResult>>, ApiProblem> {
     if !beyond.photon.spare_turn() {
         return Ok(None);
     }
-    let Ok(body) = tokio::time::timeout(NAMESAKE_WAIT, beyond.ask(text, beyond.near)).await else {
+    let mut query = beyond.query(station.unwrap_or(text), beyond.near)?;
+    if station.is_some() {
+        query.push(("osm_tag", "railway:station".to_owned()));
+    }
+    let Ok(body) = tokio::time::timeout(NAMESAKE_WAIT, beyond.send(&query)).await else {
         return Ok(None);
     };
-    Ok(body?
+    Ok(body
         .ok()
         .map(|body| photon::namesakes(&body, text, normalise)))
 }

@@ -9,6 +9,7 @@ use std::{
 
 use wayline_build::{
     areas::{AREAS_FOLDER, OUTLINE_FILE, Wanted, outline_rings},
+    export::{ExportOptions, export_release},
     stage::{Outcome, Stage},
     stages::{
         self, Basemap, BasemapPlan, COVERAGE_FILE, Coverage, MainRoads, MapAssets, PackPlan, Packs,
@@ -29,6 +30,54 @@ pub(crate) struct SyncArgs {
     /// Don't ask the running server to load a new release; reload it yourself.
     #[arg(long)]
     pub(crate) no_reload: bool,
+}
+
+/// Options for `wayline data export`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ExportArgs {
+    /// Finished release folder to export. Defaults to `<data.folder>/current`.
+    #[arg(long, value_name = "PATH")]
+    pub(crate) release: Option<PathBuf>,
+    /// Destination directory for the exported release.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) output: PathBuf,
+    /// Write files directly under `--output` using flat asset names and record `asset` in
+    /// `release.json`, for hosts without nested paths (such as release assets).
+    #[arg(long)]
+    pub(crate) flat: bool,
+}
+
+/// Runs `wayline data export`.
+pub(crate) fn run_export(data: &DataSettings, args: &ExportArgs) -> ExitCode {
+    let release = match &args.release {
+        Some(path) => path.clone(),
+        None if !data.folder.is_empty() => Path::new(&data.folder).join(CURRENT_LINK),
+        None => {
+            say("set --release <PATH> or configure data.folder");
+            return ExitCode::from(2);
+        }
+    };
+    let options = ExportOptions {
+        release,
+        output: args.output.clone(),
+        flat: args.flat,
+    };
+    match export_release(&options) {
+        Ok(report) => {
+            say(&format!(
+                "exported release {} ({} files, {} bytes) to {}",
+                report.release_id,
+                report.files,
+                report.bytes,
+                options.output.display()
+            ));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            say(&format!("data export failed: {error:#}"));
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The areas `data.areas` names, as sync takes them.
