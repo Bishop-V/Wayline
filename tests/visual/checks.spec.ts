@@ -825,3 +825,15 @@ test('a change in the map editor gets as far as review without sending anything'
   await expect(editor.getByRole('button', { name: 'Save to OpenStreetMap' })).toBeDisabled();
   expect(sent).toEqual([]);
 });
+
+test('a recent place picked from the side bar while planning directions opens its page', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no side bar to pick from while directions are open');
+  await page.addInitScript((place) => localStorage.setItem('wayline:recent-places',
+    JSON.stringify([{ place, viewed: Date.now() }])),
+    { id: 'places:recent-cafe', name: 'Harbour Light Cafe', kind: 'cafe', point: [cafe.lon, cafe.lat] });
+  await openTown(page);
+  await page.locator('#tab-route').click();
+  await expect(page.locator('#view-route')).toBeVisible();
+  await page.locator('.map-sidebar .sidebar-recent').first().click();
+  await expect(page.locator('#place-detail').getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+});
