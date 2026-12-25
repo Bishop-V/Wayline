@@ -223,6 +223,7 @@ fallback = []
 # [modules.search]
 # enabled = true
 # index = ""                     # e.g. "/var/lib/wayline/data/current/search"; empty: no index
+# basemap = ""                   # places from the map too; empty: the release's, "off": none
 # photon_url = "https://photon.komoot.io/api/"
 # photon_spacing_ms = 1000       # unset: 1000 for the public server, 0 for any other
 # photon_max_waiting = 4         # searches that may wait for their turn; more get 429
@@ -249,6 +250,7 @@ fallback = []
 # [modules.places]
 # enabled = true
 # store = "/var/lib/wayline/data/current/places.sqlite"
+# basemap = ""                   # places from the map too; empty: the release's, "off": none
 # wikidata_url = "https://www.wikidata.org/w/api.php"
 # commons_url = "https://commons.wikimedia.org/w/api.php"
 # mangrove_url = "https://api.mangrove.reviews/reviews"

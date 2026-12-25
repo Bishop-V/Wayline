@@ -21,7 +21,7 @@ use wayline_model::{
     SearchCategory, SearchResult, SearchResults,
 };
 
-use crate::{ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, categories, photon};
+use crate::{ESTIMATED_ID, Hit, Query, Record, Search, SearchIndex, categories, map, photon};
 
 /// The longest query accepted, in characters, as for the old geocoder path.
 const LONGEST_QUERY: usize = 200;
@@ -223,6 +223,10 @@ pub(crate) async fn search(
         }
     };
     let by_kind = !kinds.is_empty();
+    let mapped = match near {
+        Some(near) => map::search(&search, &text, &kinds, near, limit, map::SEARCH_TILES).await,
+        None => Vec::new(),
+    };
     let mut results = Vec::new();
     if let Some(index) = search.index().await {
         let index_query = Query {
@@ -240,13 +244,17 @@ pub(crate) async fn search(
     }
     let mut attribution = vec![openstreetmap()];
     let mut max_age = INDEX_MAX_AGE;
+    let in_index = !results.is_empty();
+    if let Some(near) = near {
+        results = map::beside(results, mapped.clone(), near, limit);
+    }
     // The worldwide geocoder only finds names, so a search by kind stays with the index.
-    if results.is_empty()
+    if !in_index
         && !by_kind
         && let Some(photon) = &search.photon
     {
         let mut params = HashMap::from([
-            ("q".to_owned(), text),
+            ("q".to_owned(), text.clone()),
             ("limit".to_owned(), limit.min(10).to_string()),
         ]);
         if let Some([lon, lat]) = near {
@@ -266,17 +274,20 @@ pub(crate) async fn search(
                 .insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
             problem
         });
-        let body = match body {
-            Ok(body) => body,
+        match body {
+            Ok(body) => {
+                results = map::with_worldwide(results, photon::results(&body), &text, limit);
+                attribution.push(photon_provider());
+                max_age = if results.is_empty() {
+                    NOTHING_FOUND_MAX_AGE
+                } else {
+                    WORLDWIDE_MAX_AGE
+                };
+            }
+            // What the map has still answers.
+            Err(_) if !results.is_empty() => max_age = NOTHING_FOUND_MAX_AGE,
             Err(response) => return Ok(response),
-        };
-        results = photon::results(&body);
-        attribution.push(photon_provider());
-        max_age = if results.is_empty() {
-            NOTHING_FOUND_MAX_AGE
-        } else {
-            WORLDWIDE_MAX_AGE
-        };
+        }
     }
     let answer = SearchResults {
         source: search.source.clone(),
@@ -321,7 +332,7 @@ pub(crate) async fn suggest(
             .last()
             .is_some_and(|word| word.chars().count() >= 2);
         let index_query = Query {
-            text,
+            text: text.clone(),
             near,
             limit,
             prefix,
@@ -332,6 +343,10 @@ pub(crate) async fn suggest(
             .into_iter()
             .map(from_index)
             .collect();
+    }
+    if let Some(near) = near {
+        let found = map::search(&search, &text, &[], near, limit, map::SUGGEST_TILES).await;
+        results = map::beside(results, found, near, limit);
     }
     let answer = SearchResults {
         source: search.source.clone(),

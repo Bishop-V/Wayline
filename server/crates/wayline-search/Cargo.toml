@@ -17,10 +17,12 @@ tantivy.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
+wayline-basemap.workspace = true
 wayline-kit.workspace = true
 wayline-model.workspace = true
 
 [dev-dependencies]
+wayline-basemap = { workspace = true, features = ["fixture"] }
 tower.workspace = true
 
 [lints]

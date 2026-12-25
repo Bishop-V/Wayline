@@ -595,6 +595,8 @@ export interface paths {
          * Places in an area
          * @description The places from this server's map data inside a box, nearest its middle first, with what a
          *     map or a list needs to show and filter them: name, kind, position, opening hours, cuisine.
+         *     Where the place data has none, they come from the map itself, which has no opening hours;
+         *     `partial` says a box was too wide to read all of from the map.
          *     `kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says
          *     whether it had others, farther from the middle. Ids open with `GET /places/{id}`.
          */
@@ -1952,6 +1954,11 @@ export interface components {
             attribution: components["schemas"]["Provider"][];
             /** @description Whether the area holds more places than the list, farther from its middle. */
             more: boolean;
+            /**
+             * @description Whether the area was too wide to read all of from the map, so that its outer parts may
+             *     hold places the list doesn't. Missing when the whole area was read.
+             */
+            partial?: boolean;
             /** @description The places, nearest the middle of the area first. */
             places: components["schemas"]["PlaceSummary"][];
             /** @description The server that answered. */

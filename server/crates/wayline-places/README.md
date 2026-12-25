@@ -18,6 +18,12 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 
 Not built yet: writing reviews from the server (apps sign and send them to Mangrove themselves), a subtitle and related places.
 
+## Beyond the place store
+
+The store holds what one data build covers, often a city, while the basemap usually reaches much further. `GET /places` also lists the places of [the basemap](../wayline-basemap/README.md) inside the box that the store has no record of, matched by id, so nothing is listed twice and the store stays the source wherever it has a place. Those carry `id`, `name`, `kind`, `lat`, `lon` and sometimes `cuisine`. One list reads at most 1,000 tiles from the middle of the box outwards, and says `partial: true` when the box held more. The server document's `places` coverage includes the basemap's box.
+
+A place listed this way can be opened by its id until the server restarts: it is read from OpenStreetMap, as a refresh is, and is only what the map says when OpenStreetMap can't be reached.
+
 ## Privacy
 
 Photo, review and refresh lookups ask Wikimedia, Mangrove and OpenStreetMap about a place, never about a visitor: they carry Wayline's `User-Agent` and nothing else of the request, and a list is shared by everyone who opens that place.
@@ -33,11 +39,12 @@ Photo, review and refresh lookups ask Wikimedia, Mangrove and OpenStreetMap abou
 - `refresh.rs`: reading a place again from OpenStreetMap after an edit, and what is kept of it
 - `reviews.rs`: finding a place's reviews on Mangrove, and summing up their ratings
 - `routes.rs`: handlers and their OpenAPI descriptions
+- `map.rs`: the places the basemap adds
 - `tests/api.rs`: the endpoint tests, over a small store written by the test
 
 ## Depends on
 
-`wayline-kit` (its shared HTTP client, cache and rate limit for the Wikimedia, Mangrove and OpenStreetMap calls) and `wayline-model`, `sqlx` for the store, `url` for query strings, and `opening-hours`, `chrono` and `chrono-tz` to read opening hours. `wayline-build` depends on this crate for the store's tables and the tag rules.
+`wayline-basemap`, `wayline-kit` (its shared HTTP client, cache and rate limit for the Wikimedia, Mangrove and OpenStreetMap calls) and `wayline-model`, `sqlx` for the store, `url` for query strings, and `opening-hours`, `chrono` and `chrono-tz` to read opening hours. `wayline-build` depends on this crate for the store's tables and the tag rules.
 
 ## Settings
 
@@ -46,6 +53,7 @@ Off unless `wayline.toml` has a `[modules.places]` section. See [`server/config/
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `store` | none, needed | The place store (`work/places.sqlite` in the build's work folder). Opened read-only when the server starts, which fails if it is missing or has another version. A new build takes effect after SIGHUP |
+| `basemap` | the data release's | A basemap archive to list places from where the store has none. Empty takes the one `data sync` put beside the store; `off` reads none |
 | `wikidata_url` | `https://www.wikidata.org/w/api.php` | Wikidata's Action API, or a mirror of it |
 | `commons_url` | `https://commons.wikimedia.org/w/api.php` | Wikimedia Commons' Action API, or a mirror of it |
 | `mangrove_url` | `https://api.mangrove.reviews/reviews` | Mangrove's reviews address, or a mirror of it |

@@ -106,6 +106,11 @@ impl Refreshes {
         }
     }
 
+    /// Whether a place has been read again and is still kept.
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.kept.get(&id.to_owned()).is_some()
+    }
+
     /// The stored place, with what was read again since.
     pub(crate) fn current(&self, place: StoredPlace) -> Option<StoredPlace> {
         match self.kept.get(&place.id) {

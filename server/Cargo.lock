@@ -3641,6 +3641,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wayline-basemap"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "tracing",
+]
+
+[[package]]
 name = "wayline-build"
 version = "0.5.0"
 dependencies = [
@@ -3768,6 +3777,7 @@ dependencies = [
  "tracing",
  "url",
  "utoipa",
+ "wayline-basemap",
  "wayline-kit",
  "wayline-model",
 ]
@@ -3800,6 +3810,7 @@ dependencies = [
  "tower",
  "tracing",
  "utoipa",
+ "wayline-basemap",
  "wayline-kit",
  "wayline-model",
 ]

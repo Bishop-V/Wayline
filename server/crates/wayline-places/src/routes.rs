@@ -19,7 +19,7 @@ use wayline_model::{
     ProblemKind, Provider,
 };
 
-use crate::{Places, StoredPlace};
+use crate::{Places, StoredPlace, map};
 
 /// How long a client may keep a place or area: the data changes only with a new build.
 const MAX_AGE: u32 = 3_600;
@@ -168,6 +168,8 @@ fn bounds(value: Option<&str>) -> Result<[f64; 4], ApiProblem> {
 ///
 /// The places from this server's map data inside a box, nearest its middle first, with what a
 /// map or a list needs to show and filter them: name, kind, position, opening hours, cuisine.
+/// Where the place data has none, they come from the map itself, which has no opening hours;
+/// `partial` says a box was too wide to read all of from the map.
 /// `kind` keeps only places of those kinds. A box holds at most `limit` places; `more` says
 /// whether it had others, farther from the middle. Ids open with `GET /places/{id}`.
 #[utoipa::path(
@@ -220,25 +222,32 @@ pub(crate) async fn places_in_area(
         .places_in(bounds, &kinds, limit)
         .await
         .map_err(|error| failed(&error))?;
+    let mut listed: Vec<PlaceSummary> = found
+        .into_iter()
+        .filter_map(|place| places.refreshes.current_summary(place))
+        .map(|place| PlaceSummary {
+            id: place.id,
+            name: place.name,
+            kind: place.kind,
+            lat: place.lat,
+            lon: place.lon,
+            opening_hours: place.opening_hours,
+            cuisine: place.cuisine,
+            wikidata: place.wikidata,
+        })
+        .collect();
+    let map = places
+        .on_map(bounds, kinds)
+        .await
+        .map_err(|error| failed(&error))?;
+    let (more, partial) = map::merge(&places.basemaps, &mut listed, map, bounds, limit, more);
     Ok(cached(
         MAX_AGE,
         Json(PlacesInArea {
             source: places.source.clone(),
-            places: found
-                .into_iter()
-                .filter_map(|place| places.refreshes.current_summary(place))
-                .map(|place| PlaceSummary {
-                    id: place.id,
-                    name: place.name,
-                    kind: place.kind,
-                    lat: place.lat,
-                    lon: place.lon,
-                    opening_hours: place.opening_hours,
-                    cuisine: place.cuisine,
-                    wikidata: place.wikidata,
-                })
-                .collect(),
+            places: listed,
             more,
+            partial,
             attribution: vec![openstreetmap()],
         }),
     ))
@@ -358,12 +367,13 @@ pub(crate) async fn refresh(
     Path(id): Path<String>,
 ) -> Result<Response, ApiProblem> {
     // Only places this server has are worth asking OpenStreetMap about.
-    if places
-        .store()
-        .place(&id)
-        .await
-        .map_err(|error| failed(&error))?
-        .is_none()
+    if places.basemaps.listed(&id).is_none()
+        && places
+            .store()
+            .place(&id)
+            .await
+            .map_err(|error| failed(&error))?
+            .is_none()
     {
         return Err(not_found("place"));
     }

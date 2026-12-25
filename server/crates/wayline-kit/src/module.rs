@@ -41,6 +41,12 @@ pub trait Module: Send + Sync + Sized + 'static {
         Vec::new()
     }
 
+    /// A box (west, south, east, north) the module also answers for, beyond the area its
+    /// settings or the server's state, such as that of a map it reads places from.
+    fn reach(&self) -> Option<[f64; 4]> {
+        None
+    }
+
     /// Called when a new data release is in place, to swap indexes without a restart.
     fn on_release(&self, _release: &Release) -> impl Future<Output = anyhow::Result<()>> + Send {
         async { Ok(()) }

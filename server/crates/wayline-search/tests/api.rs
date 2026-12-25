@@ -17,6 +17,7 @@ use axum::{
 };
 use serde_json::Value;
 use tower::ServiceExt;
+use wayline_basemap::{fixture, fixture::Point};
 use wayline_kit::{Module, Release, Shared};
 use wayline_search::{Config, ESTIMATED_ID, Entry, IndexWriter, Record, Search};
 
@@ -409,4 +410,67 @@ async fn the_category_chips_come_in_order() {
         categories[3]["kinds"],
         serde_json::json!(["cafe", "coffee_shop"])
     );
+}
+
+/// An app whose basemap holds these places.
+async fn app_with_map(name: &str, geocoder: SocketAddr, points: &[Point<'_>]) -> Router {
+    let archive = std::env::temp_dir().join(format!(
+        "wayline-search-map-{name}-{}.pmtiles",
+        std::process::id()
+    ));
+    fixture::write(&archive, [-20.0, -60.0, 40.0, 70.0], points).expect("a basemap");
+    let config = Config {
+        index: build_index(name).display().to_string(),
+        basemap: archive.display().to_string(),
+        photon_url: format!("http://{geocoder}/api/"),
+        photon_spacing_ms: Some(0),
+        ..Config::default()
+    };
+    let search = Arc::new(Search::build(config, &Shared::new()).await.expect("build"));
+    search.routes()
+}
+
+fn on_the_map(node: u64, name: &'static str, kind: &'static str, lon: f64) -> Point<'static> {
+    Point {
+        node,
+        name,
+        kind,
+        lon,
+        lat: 50.0,
+    }
+}
+
+#[tokio::test]
+async fn names_and_kinds_are_found_on_the_map_where_the_index_has_none() {
+    let (address, asked) = fake_geocoder().await;
+    let app = app_with_map(
+        "found",
+        address,
+        &[
+            // The index has this one too.
+            on_the_map(1, "Mill Cafe", "cafe", 10.0),
+            on_the_map(70, "Harbour Courier", "courier", 10.02),
+            on_the_map(71, "Corner Coffee", "cafe", 10.03),
+        ],
+    )
+    .await;
+
+    let (_, _, answer) = get_json(&app, "/search?q=courier&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:70", "osm:relation:5"]);
+    assert_eq!(answer["results"][0]["found_in"], "index");
+    assert_eq!(
+        asked.lock().unwrap_or_else(PoisonError::into_inner).len(),
+        1,
+        "the geocoder is still asked"
+    );
+
+    let (_, _, answer) = get_json(&app, "/search?category=coffee&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:1", "osm:node:71"]);
+
+    let (_, _, answer) = get_json(&app, "/search/suggest?q=harbour&lat=50&lon=10").await;
+    assert_eq!(ids(&answer), ["osm:node:70"]);
+
+    // With no position there is nowhere to read the map around.
+    let (_, _, answer) = get_json(&app, "/search?q=courier").await;
+    assert_eq!(ids(&answer), ["osm:relation:5"]);
 }

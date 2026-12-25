@@ -1,0 +1,79 @@
+//! Reading places out of an archive.
+
+use wayline_basemap::{Basemap, Basemaps, fixture, fixture::Point};
+
+fn point(node: u64, name: &'static str, lon: f64, lat: f64) -> Point<'static> {
+    Point {
+        node,
+        name,
+        kind: "cafe",
+        lon,
+        lat,
+    }
+}
+
+fn release(name: &str, points: &[Point<'_>]) -> std::path::PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("wayline-basemap-{name}-{}", std::process::id()));
+    let archive = folder.join("site/maps/basemap/test.pmtiles");
+    fixture::write(&archive, [-10.0, -40.0, 30.0, 60.0], points).expect("an archive");
+    folder
+}
+
+#[test]
+fn places_are_read_from_the_middle_and_a_cut_area_says_so() {
+    let folder = release(
+        "read",
+        &[
+            point(1, "Far Café", 10.2, 50.0),
+            point(2, "Near Café", 10.0, 50.0),
+            point(3, "Elsewhere", 20.0, -30.0),
+        ],
+    );
+    let map = Basemap::open(&folder.join("site/maps/basemap/test.pmtiles")).expect("opens");
+    assert_eq!(map.bounds(), [-10.0, -40.0, 30.0, 60.0]);
+
+    let all = map
+        .pois([9.7, 49.9, 10.3, 50.1], 10_000, |_| true)
+        .expect("reads");
+    assert!(all.complete);
+    assert_eq!(all.pois.len(), 2);
+    let near = &all.pois[0];
+    assert_eq!(
+        (near.id.as_str(), near.name.as_str()),
+        ("osm:node:2", "Near Café")
+    );
+    assert!((near.lon - 10.0).abs() < 1e-4 && (near.lat - 50.0).abs() < 1e-4);
+
+    // One tile is the middle one only.
+    let cut = map
+        .pois([9.99, 49.99, 10.01, 50.01], 1, |_| true)
+        .expect("reads");
+    assert!(!cut.complete);
+
+    let outside = map
+        .pois([100.0, 10.0, 101.0, 11.0], 100, |_| true)
+        .expect("reads");
+    assert!(outside.complete && outside.pois.is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn the_release_beside_a_modules_data_is_used_unless_turned_off() {
+    let folder = release("beside", &[point(1, "A", 0.0, 0.0)]);
+    assert!(
+        Basemaps::new("", Some(&folder))
+            .expect("built")
+            .get()
+            .is_some()
+    );
+    assert!(
+        Basemaps::new("off", Some(&folder))
+            .expect("built")
+            .get()
+            .is_none()
+    );
+    assert!(Basemaps::new("", None).expect("built").get().is_none());
+    assert!(Basemaps::new("/no/such.pmtiles", None).is_err());
+    let _ = std::fs::remove_dir_all(folder);
+}

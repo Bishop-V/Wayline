@@ -493,6 +493,11 @@ export function summaryPlace(summary: PlaceSummary): Place | undefined {
 /** What `browseCandidates` answers with when the server could not, as against an area with nothing in it. */
 export const unansweredBrowse: readonly Place[] = Object.freeze([]);
 
+/** Lists from `browseCandidates` whose area was too wide for the server to read all of. */
+export const partialBrowse = new WeakSet<readonly Place[]>();
+/** Lists from an "open now" search that left out places because their hours aren't known. */
+export const unknownHoursBrowse = new WeakSet<readonly Place[]>();
+
 /**
  * The places this site's server has in the bounds, of the given kinds, when the site has no place list of its own.
  * The box is cut to the server's widest around the centre; nothing when the server can't answer.
@@ -506,7 +511,9 @@ async function serverBrowse(kinds: readonly string[] | undefined, [[west, south]
       ...(kinds?.length ? { kind: kinds.slice(0, 50).join(',') } : {}),
       limit: '500',
     }, { signal: AbortSignal.timeout(8000) });
-    return answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
+    const places = answer.places.flatMap((summary) => summaryPlace(summary) ?? []);
+    if (answer.partial) partialBrowse.add(places);
+    return places;
   } catch {
     return unansweredBrowse as Place[];
   }
@@ -524,14 +531,17 @@ export async function browseCandidates(query: BrowseQuery, center: Point, { kind
   const candidates = local ? await indexedBrowse(kind ? [kind] : kinds, searchBounds)
     : await serverBrowse(kind ? [kind] : kinds, searchBounds ?? nearbyIndexBounds(center, widestServerBox / 2), center);
   if (candidates === unansweredBrowse) return candidates;
-  return candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
+  const matches = candidates.filter((place) => (!bounds || withinPlaceBounds(place.point, bounds))
     && (!area || area.contains(place.point))
     && (!kind || place.kind === kind)
     && (!kinds || kinds.includes(place.kind))
     && (!limitToNearby || proximity(place.point) <= nearbyRadius ** 2)
-    && (!query.openNow || isOpen(place.openingHours) === true)
     && (!query.cuisine || cuisineTerms(place.cuisine).includes(query.cuisine)
       || (foodAndDrinkKinds.has(place.kind) && ` ${normalize(place.name)} `.includes(` ${query.cuisine} `))));
+  const open = query.openNow ? matches.filter((place) => isOpen(place.openingHours) === true) : matches;
+  if (partialBrowse.has(candidates)) partialBrowse.add(open);
+  if (query.openNow && matches.some((place) => isOpen(place.openingHours) === undefined)) unknownHoursBrowse.add(open);
+  return open;
 }
 
 const foodAndDrinkKinds = new Set<string>([...categories.food.kinds, ...categories.coffee.kinds, ...categories.bars.kinds, 'ice_cream', 'bakery']);

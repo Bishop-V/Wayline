@@ -14,6 +14,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- Search covers the whole map a server serves, not only its place data: `GET /api/wayline/v1/places` and `GET /api/wayline/v1/search` also find the places in the basemap `wayline data sync` cuts, anywhere it reaches. Those have no opening hours or ratings. `/places` says `partial` when a box is too wide to read all of. No setting is needed for a basemap the data build makes; `basemap` under `[modules.places]` and `[modules.search]` names another file, or `off`.
 - `wayline data areas list`, `set`, `add` and `remove` choose the areas by name, and say what will be downloaded. `wayline init` asks for them, and takes `--areas`.
 - Reviews written with a Mangrove account before linking it show as the account's own, with its picture, **Edit** and **Delete**. For this the `accounts` module now asks Mangrove about review keys; `[modules.accounts] mangrove_url` says where, and empty turns it off. No database change.
 - In `hybrid` and `transitous` modes, departure boards for stops outside the server's own timetables come from Transitous, credited on the board, within the existing Transitous limits. `GET /api/wayline/v1/transit/departures` takes `lat` and `lon` beside `stop`, and can answer `answered_by` and `no_timetable`, so the web app says "Wayline has no timetable for this stop" instead of "No upcoming departures". Needs no new setting; a server in `local` mode never asks Transitous.

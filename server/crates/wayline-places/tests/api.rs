@@ -25,6 +25,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection},
 };
 use tower::ServiceExt as _;
+use wayline_basemap::{fixture, fixture::Point};
 use wayline_kit::{Module as _, Private, Release, Shared, Visitor};
 use wayline_places::{
     Config, PlaceStore, Places, STORE_FILL_RTREE, STORE_SCHEMA, STORE_SCHEMA_VERSION,
@@ -909,4 +910,71 @@ async fn a_refresh_says_so_when_openstreetmap_cannot_be_reached() {
         place["name"], "Café Estrela",
         "the stored place still answers"
     );
+}
+
+#[tokio::test]
+async fn places_the_store_lacks_come_from_the_map_and_open() {
+    let store = write_store("map", STORE_SCHEMA_VERSION).await;
+    let point = |node, name, lon, lat| Point {
+        node,
+        name,
+        kind: "cafe",
+        lon,
+        lat,
+    };
+    let archive = store.with_file_name("map.pmtiles");
+    fixture::write(
+        &archive,
+        [-20.0, 30.0, 0.0, 45.0],
+        &[
+            // The store has this one, so it is listed once, as the store says.
+            point(10, "Café Estrela", -9.16, 38.71),
+            point(90, "Map Café", -9.161, 38.711),
+            point(91, "Another Café", -9.2, 38.75),
+        ],
+    )
+    .expect("a basemap");
+    let config = Config {
+        store: store.display().to_string(),
+        basemap: archive.display().to_string(),
+        // Nothing listens there, so opening a listed place gets only what the map says.
+        osm_api: "http://127.0.0.1:9".to_owned(),
+        ..Config::default()
+    };
+    let module = Places::build(config, &Shared::new())
+        .await
+        .expect("the module builds");
+    assert_eq!(module.reach(), Some([-20.0, 30.0, 0.0, 45.0]));
+    let app = std::sync::Arc::new(module).routes();
+
+    // Not listed yet, so there is nothing to open.
+    let (status, _, _) = get(&app, "/places/osm:node:90").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, answer) = get(&app, "/places?bbox=-9.3,38.6,-9.0,38.8&kind=cafe").await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = answer["places"].as_array().expect("places");
+    let ids: Vec<&str> = listed
+        .iter()
+        .map(|place| place["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(ids, ["osm:node:10", "osm:node:90", "osm:node:91"]);
+    assert_eq!(listed[0]["opening_hours"], "Mo-Fr 08:00-19:00");
+    assert!(listed[1].get("opening_hours").is_none());
+    assert_eq!(answer["more"], false);
+    assert!(answer.get("partial").is_none());
+
+    let (status, _, answer) = get(&app, "/places?bbox=-9.3,38.6,-9.0,38.8&limit=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["more"], true);
+
+    // Too wide to read every tile of.
+    let (_, _, answer) = get(&app, "/places?bbox=-10,38,-8,40").await;
+    assert_eq!(answer["partial"], true);
+
+    let (status, _, place) = get(&app, "/places/osm:node:90").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(place["name"], "Map Café");
+    assert!(place.get("opening_hours").is_none());
+    assert!(place.get("open").is_none());
 }

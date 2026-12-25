@@ -18,6 +18,9 @@ type ReleaseReload =
 struct Entry {
     name: &'static str,
     coverage: Vec<Vec<[f64; 2]>>,
+    /// The server's own coverage, for a module that states none.
+    server_coverage: Vec<Vec<[f64; 2]>>,
+    reach: Box<dyn Fn() -> Option<[f64; 4]> + Send + Sync>,
     routes: Router,
     ready: ReadyCheck,
     reload: ReleaseReload,
@@ -96,9 +99,12 @@ impl Modules {
             let module = Arc::clone(&release_module);
             Box::pin(async move { module.on_release(&release).await })
         });
+        let reach_module = Arc::clone(&module);
         self.entries.push(Entry {
             name: M::NAME,
             coverage,
+            server_coverage: shared.coverage().to_vec(),
+            reach: Box::new(move || reach_module.reach()),
             routes,
             ready,
             reload,
@@ -116,12 +122,29 @@ impl Modules {
         self.legacy.iter().cloned()
     }
 
-    /// The area of each module that states one, by name, for the server document.
+    /// The area of each module that states one, or answers beyond the server's, by name, for
+    /// the server document.
     pub fn coverage(&self) -> BTreeMap<String, Coverage> {
         self.entries
             .iter()
             .filter_map(|entry| {
-                Coverage::from_rings(&entry.coverage).map(|area| (entry.name.to_owned(), area))
+                let mut rings = entry.coverage.clone();
+                if let Some([west, south, east, north]) = (entry.reach)() {
+                    if rings.is_empty() {
+                        rings = entry.server_coverage.clone();
+                    }
+                    // With no stated area there is no limit to widen.
+                    if !rings.is_empty() {
+                        rings.push(vec![
+                            [west, south],
+                            [east, south],
+                            [east, north],
+                            [west, north],
+                            [west, south],
+                        ]);
+                    }
+                }
+                Coverage::from_rings(&rings).map(|area| (entry.name.to_owned(), area))
             })
             .collect()
     }
