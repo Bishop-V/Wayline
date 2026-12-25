@@ -128,7 +128,7 @@ Releases publish the program for x86-64 and ARM Linux and a container image, fro
 
 ## How it extends later
 
-- **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. How accounts work across servers is proposed in [accounts across servers](accounts-across-servers.md). Endpoints that need a sign-in use the origin list in `server.cors.allowed_origins`, separate from public reads.
+- **Accounts.** The document's `access` already says whether a server needs a sign-in and where. Tokens are kept per server in the apps. How accounts work across servers is proposed in [accounts across servers](accounts-across-servers.md). Endpoints that need a sign-in work only on their own site, separate from public reads. (`server.cors.allowed_origins` is accepted but has no effect.)
 - **Delegated registries.** Use the same documents; only the way apps fetch the list changes, behind the discovery interface in `wayline-core`.
 - **A shared standard for any app** ([future plans](community-servers.md#future-plans-a-discovery-standard-for-any-app)). The server document is its own type, separate from the rest of `/meta`, and its module names are plain strings. A neutral entry could point at it, and Wayline's module names could become service names such as `wayline:transit`, without changing clients.
 - **New modules** add a name to `modules` and, where needed, their own area in `module_coverage`. Adding fields to the document is additive, and CI refuses breaking changes inside v1.
