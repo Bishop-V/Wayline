@@ -122,6 +122,8 @@ pub(crate) fn build_server_document(
         contact: identity.contact.clone(),
         kind: identity.kind,
         coverage: Coverage::from_rings(&identity.coverage),
+        transit_credit: Some(identity.transit_credit.trim().to_owned())
+            .filter(|credit| !credit.is_empty()),
         floors: identity
             .floors
             .map(|[lowest, highest]| FloorRange { lowest, highest }),

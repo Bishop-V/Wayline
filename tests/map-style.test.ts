@@ -308,3 +308,16 @@ test('railway track is a pale hairline with ticks close in, and yards wait until
     assert.equal(draws(14, { kind: 'rail', service: 'yard' }), true);
   }
 });
+
+test('a driveway or bus loop named after its station goes unnamed, and real streets keep their names', () => {
+  const layer = mapStyle('light').layers.find((l) => l.id === 'roads_labels_minor_access');
+  const text = layer?.type === 'symbol' ? layer.layout?.['text-field'] : undefined;
+  const parsed = createExpression(text, { type: 'formatted', 'property-type': 'data-driven', expression: { interpolated: false, parameters: ['zoom', 'feature'] } } as never);
+  assert.equal(parsed.result, 'success');
+  const shown = (name: string, kind_detail: string) => String((parsed.value as { evaluate: (...args: unknown[]) => unknown })
+    .evaluate({ zoom: 17 }, { type: 2, properties: { kind: 'minor_road', kind_detail, name } }));
+  assert.equal(shown('Riverside LRT Station', 'service'), '');
+  assert.equal(shown('Harbour Bus Loop', 'service'), '');
+  assert.equal(shown('Station Road', 'service'), 'Station Rd');
+  assert.equal(shown('Old Station', 'residential'), 'Old Station');
+});

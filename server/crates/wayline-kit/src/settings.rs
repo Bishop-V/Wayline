@@ -117,6 +117,10 @@ pub struct DataSettings {
     /// Where to download the extract from, an `https://` address. Sync downloads it again only
     /// when the server says it changed. Set this or `extract`.
     pub extract_url: String,
+    /// Where to download a pre-built data release from, an `https://` address holding
+    /// `release.json` and the release's files. Empty builds locally from `areas`, `extract`, or
+    /// `extract_url`.
+    pub release_url: String,
     /// How many releases to keep, the current one included, so an older one can be put back.
     pub keep_releases: u32,
     /// Build only these stages. Empty means every stage.
@@ -359,6 +363,7 @@ impl Default for DataSettings {
             areas: Vec::new(),
             extract: String::new(),
             extract_url: String::new(),
+            release_url: String::new(),
             keep_releases: 2,
             stages: Vec::new(),
             basemap: BasemapSettings::default(),
@@ -421,6 +426,9 @@ impl Validate for DataSettings {
         }
         if !self.extract_url.is_empty() && !self.extract_url.starts_with("https://") {
             return Err("data.extract_url must start with https://".into());
+        }
+        if !self.release_url.is_empty() && !self.release_url.starts_with("https://") {
+            return Err("data.release_url must start with https://".into());
         }
         if self.keep_releases == 0 {
             return Err("data.keep_releases must be at least 1".into());
@@ -595,6 +603,9 @@ pub struct IdentitySettings {
     /// The area the server has data for: polygons, each a closed list of
     /// `[longitude, latitude]` points with no holes. Empty means not stated.
     pub coverage: Vec<Vec<[f64; 2]>>,
+    /// The credit the timetables this server plans trips with ask to be shown, as plain text.
+    /// Empty when they ask for none.
+    pub transit_credit: String,
     /// For an overlay inside a building, the lowest and highest floor, like `[-1, 4]`.
     pub floors: Option<[i32; 2]>,
     /// Where people sign in, for a server that only signed-in people may use. Absent means
@@ -615,6 +626,7 @@ impl Default for IdentitySettings {
             contact: String::new(),
             kind: ServerKind::Region,
             coverage: Vec::new(),
+            transit_credit: String::new(),
             floors: None,
             sign_in_url: None,
             privacy_policy_url: None,

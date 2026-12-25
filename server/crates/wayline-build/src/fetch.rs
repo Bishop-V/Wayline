@@ -313,12 +313,12 @@ pub fn download_files(
 /// Puts rustls's *ring* provider in place, if none is yet. The server's HTTP client explains
 /// why it is *ring*.
 #[allow(deprecated)]
-fn install_tls_provider() {
+pub(crate) fn install_tls_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
 /// Follows up to five redirects, never from `https` to anything else.
-fn https_redirects() -> reqwest::redirect::Policy {
+pub(crate) fn https_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         let secure_start = attempt
             .previous()

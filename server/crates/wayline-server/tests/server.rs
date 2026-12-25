@@ -278,7 +278,8 @@ async fn the_server_document_is_served_in_both_places() {
     let (router, _) = server(
         "[server.identity]\nid = \"campus.example.edu\"\nname = \"Example campus\"\n\
          operator = \"Example University\"\ncontact = \"maps@example.edu\"\nkind = \"overlay\"\n\
-         coverage = [[[-1.0, 50.0], [-0.9, 50.0], [-0.9, 50.1], [-1.0, 50.0]]]\nfloors = [-1, 4]\n",
+         coverage = [[[-1.0, 50.0], [-0.9, 50.0], [-0.9, 50.1], [-1.0, 50.0]]]\nfloors = [-1, 4]\n\
+         transit_credit = \" Campus shuttle timetables. \"\n",
     )
     .await;
     let document = json(get_path(&router, "/.well-known/wayline-server").await).await;
@@ -294,6 +295,7 @@ async fn the_server_document_is_served_in_both_places() {
         document["floors"],
         serde_json::json!({"lowest": -1, "highest": 4})
     );
+    assert_eq!(document["transit_credit"], "Campus shuttle timetables.");
     assert!(document.get("key").is_none());
 
     let meta = json(get_path(&router, "/api/wayline/v1/meta").await).await;
