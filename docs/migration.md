@@ -412,3 +412,10 @@ For a site with photo uploads behind Caddy. The `/api/wikimedia/oauth2/access_to
 2. Remove the `@wikimediaToken` block from your Caddy settings, including any copy in a public-facing Caddy, and reload or restart Caddy.
 3. Open a place and choose **Add photo** to check the sign-in finishes.
 
+## Correcting MOTIS time zones
+
+For a server that builds its own transit data (`data.transit.enabled`). MOTIS carries its own copy of the time zone rules, so trips can be an hour out after a government changes its clocks. `wayline data sync` now corrects the timetables it gives MOTIS, which needs one sync after upgrading:
+
+1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The transit data is rebuilt even though the timetables haven't changed, and MOTIS is restarted as after any sync.
+2. `sudo wayline doctor` says which zones MOTIS had wrong, and whether the timetables were corrected.
+

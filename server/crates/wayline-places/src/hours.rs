@@ -4,12 +4,13 @@
 use std::str::FromStr as _;
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
-use chrono_tz::Tz;
 use opening_hours::{
     Context, OpeningHours, RuleKind,
     localization::{Coordinates, TzLocation},
 };
 use wayline_model::{OpenState, OpenStatus};
+
+use crate::zone::Zone;
 
 /// How far ahead to look for the next change. Hours that change less often than this read as
 /// open or closed with no time given.
@@ -24,8 +25,8 @@ pub(crate) fn open_state(
     lon: f64,
     at: DateTime<Utc>,
 ) -> Option<OpenState> {
-    let zone = Tz::from_str(time_zone?).ok()?;
-    let mut location = TzLocation::new(zone);
+    let zone = Zone::named(time_zone?)?;
+    let mut location = TzLocation::new(zone.clone());
     if let Some(coordinates) = Coordinates::new(lat, lon) {
         // Coordinates make sunrise and sunset rules exact.
         location = location.with_coords(coordinates);
@@ -34,15 +35,15 @@ pub(crate) fn open_state(
         .ok()?
         .with_context(Context::default().with_locale(location));
     let now = at.with_timezone(&zone);
-    let (kind, comment) = hours.state(now);
+    let (kind, comment) = hours.state(now.clone());
     let status = match kind {
         RuleKind::Open => OpenStatus::Open,
         RuleKind::Closed => OpenStatus::Closed,
         RuleKind::Unknown => OpenStatus::Unknown,
     };
     let changes_at = hours
-        .next_change(now)
-        .filter(|next| *next - now <= LOOK_AHEAD)
+        .next_change(now.clone())
+        .filter(|next| next.clone() - now <= LOOK_AHEAD)
         .map(|next| next.to_rfc3339_opts(SecondsFormat::Secs, false));
     let comment = comment.trim();
     Some(OpenState {
@@ -63,6 +64,44 @@ mod tests {
         DateTime::parse_from_rfc3339(text)
             .map(|time| time.with_timezone(&Utc))
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn winter_hours_follow_the_clocks_a_place_keeps_now() {
+        // Alberta and British Columbia stopped turning their clocks back in 2026; Ontario didn't.
+        for (zone, lat, lon, half_past_nine) in [
+            ("America/Edmonton", 53.5, -113.5, "2026-12-15T15:30:00Z"),
+            ("America/Vancouver", 49.3, -123.1, "2026-12-15T16:30:00Z"),
+            ("America/Toronto", 43.7, -79.4, "2026-12-15T14:30:00Z"),
+        ] {
+            let open = |time| {
+                open_state("Mo-Su 09:00-17:00", Some(zone), lat, lon, at(time)).expect("a state")
+            };
+            assert_eq!(open(half_past_nine).status, OpenStatus::Open, "{zone}");
+            // An hour earlier it isn't open yet, and opens in half an hour.
+            let early = at(half_past_nine) - chrono::TimeDelta::hours(1);
+            let state =
+                open_state("Mo-Su 09:00-17:00", Some(zone), lat, lon, early).expect("a state");
+            assert_eq!(state.status, OpenStatus::Closed, "{zone}");
+        }
+    }
+
+    #[test]
+    fn hours_across_a_clock_change_keep_their_wall_clock_times() {
+        // London puts its clocks forward on 28 March 2027, so Monday opens an hour earlier in UTC.
+        let state = open_state(
+            "Mo 09:00-17:00; Sa 09:00-17:00",
+            Some("Europe/London"),
+            51.5,
+            -0.1,
+            at("2027-03-27T18:00:00Z"),
+        )
+        .expect("a state");
+        assert_eq!(state.status, OpenStatus::Closed);
+        assert_eq!(
+            state.changes_at.as_deref(),
+            Some("2027-03-29T09:00:00+01:00")
+        );
     }
 
     #[test]
