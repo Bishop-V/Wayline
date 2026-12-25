@@ -2543,7 +2543,7 @@
           "search"
         ],
         "summary": "Search by name or kind of place",
-        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. Neither the query nor\nthe position is written to the logs.",
+        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is\ncalled, but that names an area (\"fedex leeds\", \"ramen in Kyoto\"), is searched for inside\nthat area, and `area` says so. Neither the query nor\nthe position is written to the logs.",
         "operationId": "search",
         "parameters": [
           {
@@ -6124,6 +6124,45 @@
           }
         }
       },
+      "SearchArea": {
+        "type": "object",
+        "description": "An area a search named, such as the city in \"coffee oslo\".",
+        "required": [
+          "name",
+          "what",
+          "lat",
+          "lon",
+          "bbox"
+        ],
+        "properties": {
+          "bbox": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "The box searched, as west, south, east and north."
+          },
+          "lat": {
+            "type": "number",
+            "format": "double",
+            "description": "Latitude of its centre."
+          },
+          "lon": {
+            "type": "number",
+            "format": "double",
+            "description": "Longitude of its centre."
+          },
+          "name": {
+            "type": "string",
+            "description": "The area's name."
+          },
+          "what": {
+            "type": "string",
+            "description": "The rest of the query: what was looked for there."
+          }
+        }
+      },
       "SearchCategories": {
         "type": "object",
         "description": "The answer to `GET /api/wayline/v1/search/categories`.",
@@ -6244,6 +6283,17 @@
           "attribution"
         ],
         "properties": {
+          "area": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SearchArea",
+                "description": "Set when the query was read as what to look for and an area to look in: the results are\nfrom inside it, and none means nothing there is called that."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attribution": {
             "type": "array",
             "items": {

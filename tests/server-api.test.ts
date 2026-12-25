@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   getJson,
   postJson,
+  serverReviewerPictures,
   ServerProblem,
   ServerUnreachable,
   serverDocument,
@@ -42,6 +43,14 @@ test('reads meta from the server root without cookies', async () => {
   assert.equal(seen[0], 'https://maps.example.org/wayline/api/wayline/v1/meta');
   assert.equal(init[0].credentials, 'omit');
   assert.equal(answer.server.id, 'maps.example.org');
+});
+
+test('sends the sign-in cookie only when asked, and only to the same site', async () => {
+  const init: RequestInit[] = [];
+  const fetch = answering(200, { pictures: [], own: [] }, [], init);
+  await serverReviewerPictures('https://maps.example.org/', ['one'], { fetch });
+  await serverReviewerPictures('https://maps.example.org/', ['one'], { fetch, session: true });
+  assert.deepEqual(init.map((request) => request.credentials), ['omit', 'same-origin']);
 });
 
 test('reads the well-known server document', async () => {

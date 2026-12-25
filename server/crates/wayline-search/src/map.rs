@@ -1,8 +1,6 @@
 //! Places found in the basemap by name or kind, near where the visitor is looking, and how
 //! they join what the index and the worldwide geocoder answer.
 
-use std::sync::Arc;
-
 use wayline_basemap::Poi;
 use wayline_model::{FoundIn, ResultType, SearchResult};
 
@@ -19,13 +17,34 @@ const AROUND: f64 = 0.15;
 const NEARBY: f64 = 0.45;
 
 /// The map's places near `near` that have every word of `text` in a name and, when `kinds`
-/// isn't empty, are of one of them. Nearest first. None when there is no basemap, or it can't
-/// be read: the index and the geocoder still answer.
+/// isn't empty, are of one of them. Nearest first.
 pub(crate) async fn search(
     search: &Search,
     text: &str,
     kinds: &[String],
     near: [f64; 2],
+    limit: usize,
+    tiles: usize,
+) -> Vec<SearchResult> {
+    let [lon, lat] = near;
+    let across = AROUND / lat.to_radians().cos().abs().max(0.2);
+    let bbox = [
+        (lon - across).max(-180.0),
+        (lat - AROUND).max(-90.0),
+        (lon + across).min(180.0),
+        (lat + AROUND).min(90.0),
+    ];
+    within(search, text, kinds, bbox, near, limit, tiles).await
+}
+
+/// The same inside a box, nearest `from` first. None when there is no basemap, or it can't be
+/// read: the index and the geocoder still answer.
+pub(crate) async fn within(
+    search: &Search,
+    text: &str,
+    kinds: &[String],
+    bbox: [f64; 4],
+    from: [f64; 2],
     limit: usize,
     tiles: usize,
 ) -> Vec<SearchResult> {
@@ -37,17 +56,8 @@ pub(crate) async fn search(
         return Vec::new();
     }
     let kinds = kinds.to_vec();
-    let [lon, lat] = near;
-    let across = AROUND / lat.to_radians().cos().abs().max(0.2);
-    let bbox = [
-        (lon - across).max(-180.0),
-        (lat - AROUND).max(-90.0),
-        (lon + across).min(180.0),
-        (lat + AROUND).min(90.0),
-    ];
-    let reading = Arc::clone(&basemap);
     let found = tokio::task::spawn_blocking(move || {
-        reading.pois(bbox, tiles, |poi| {
+        basemap.pois(bbox, tiles, |poi| {
             (kinds.is_empty() || kinds.contains(&poi.kind)) && has_words(poi, &words)
         })
     })
@@ -60,7 +70,7 @@ pub(crate) async fn search(
         }
         Err(_) => return Vec::new(),
     };
-    pois.sort_by(|a, b| away([a.lon, a.lat], near).total_cmp(&away([b.lon, b.lat], near)));
+    pois.sort_by(|a, b| away([a.lon, a.lat], from).total_cmp(&away([b.lon, b.lat], from)));
     pois.truncate(limit);
     search.basemaps.remember(&pois);
     pois.into_iter().map(result).collect()

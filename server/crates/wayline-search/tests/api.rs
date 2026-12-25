@@ -29,6 +29,24 @@ const WORLDWIDE: &str = r#"{"type":"FeatureCollection","features":[
 /// The geocoder's answer when it finds nothing.
 const NOTHING: &str = r#"{"type":"FeatureCollection","features":[]}"#;
 
+/// A town with an extent, and things that only share its name.
+const HARBOUR: &str = r#"{"type":"FeatureCollection","features":[
+    {"geometry":{"type":"Point","coordinates":[30.0,-10.0]},
+     "properties":{"osm_type":"R","osm_id":20,"osm_key":"place","osm_value":"city","type":"city",
+                   "name":"New Harbour","extent":[29.9,-9.9,30.1,-10.1]}},
+    {"geometry":{"type":"Point","coordinates":[30.01,-10.01]},
+     "properties":{"osm_type":"W","osm_id":21,"osm_key":"man_made","osm_value":"bridge","type":"house",
+                   "name":"New Harbour Bridge","city":"New Harbour"}}]}"#;
+
+/// What a search for "fedex" inside that town gets back.
+const INSIDE: &str = r#"{"type":"FeatureCollection","features":[
+    {"geometry":{"type":"Point","coordinates":[30.02,-10.02]},
+     "properties":{"osm_type":"N","osm_id":30,"osm_key":"amenity","osm_value":"post_office",
+                   "type":"house","name":"FedEx Office","city":"New Harbour"}},
+    {"geometry":{"type":"Point","coordinates":[30.0,-10.0]},
+     "properties":{"osm_type":"N","osm_id":31,"osm_key":"amenity","osm_value":"police",
+                   "type":"house","name":"New Harbour Police"}}]}"#;
+
 type Asked = Arc<Mutex<Vec<String>>>;
 
 async fn fake_geocoder() -> (SocketAddr, Asked) {
@@ -41,6 +59,14 @@ async fn fake_geocoder() -> (SocketAddr, Asked) {
                     let query = query.unwrap_or_default();
                     let answer = if query.starts_with("q=nowhere") {
                         NOTHING
+                    } else if query.contains("&bbox=") {
+                        if query.starts_with("q=fedex&") {
+                            INSIDE
+                        } else {
+                            HARBOUR
+                        }
+                    } else if query.to_lowercase().contains("harbour") {
+                        HARBOUR
                     } else {
                         WORLDWIDE
                     };
@@ -473,4 +499,102 @@ async fn names_and_kinds_are_found_on_the_map_where_the_index_has_none() {
     // With no position there is nowhere to read the map around.
     let (_, _, answer) = get_json(&app, "/search?q=courier").await;
     assert_eq!(ids(&answer), ["osm:relation:5"]);
+}
+
+fn names(answer: &Value) -> Vec<&str> {
+    answer["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .map(|result| result["name"].as_str().expect("a name"))
+        .collect()
+}
+
+fn taken(asked: &Asked) -> Vec<String> {
+    std::mem::take(&mut *asked.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+#[tokio::test]
+async fn a_search_naming_an_area_looks_for_the_rest_inside_it() {
+    let (geocoder, asked) = fake_geocoder().await;
+    let app = app(None, Some(geocoder)).await;
+
+    for query in [
+        "fedex%20new%20harbour",
+        "new%20harbour%20fedex",
+        "fedex%20in%20New%20Harbour",
+    ] {
+        let (status, _, answer) = get_json(&app, &format!("/search?q={query}")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&answer), ["FedEx Office"], "{query}");
+        assert_eq!(answer["area"]["name"], "New Harbour");
+        assert_eq!(answer["area"]["what"], "fedex");
+        assert_eq!(
+            answer["area"]["bbox"],
+            serde_json::json!([29.9, -10.1, 30.1, -9.9])
+        );
+        // One call more than a search by name; the look inside the area is then cached.
+        let asked = taken(&asked);
+        if query.starts_with("fedex%20new") {
+            assert_eq!(asked.len(), 2, "{asked:?}");
+            assert!(asked[1].contains("bbox=29.9000%2C-10.1000%2C30.1000%2C-9.9000"));
+        } else {
+            assert_eq!(asked.len(), 1, "{query}: {asked:?}");
+        }
+    }
+
+    // Nothing there is called that: say so rather than list what shares the area's name.
+    let (_, _, answer) = get_json(&app, "/search?q=teleporter%20new%20harbour").await;
+    assert_eq!(names(&answer), [""; 0]);
+    assert_eq!(answer["area"]["what"], "teleporter");
+}
+
+#[tokio::test]
+async fn the_whole_name_of_something_is_not_split() {
+    let (geocoder, asked) = fake_geocoder().await;
+    let app = app(None, Some(geocoder)).await;
+
+    let (_, _, answer) = get_json(&app, "/search?q=new%20harbour%20bridge").await;
+    assert!(names(&answer).contains(&"New Harbour Bridge"));
+    assert_eq!(answer.get("area"), None);
+    assert_eq!(taken(&asked).len(), 1);
+
+    // "in" with no area after it: the whole text is searched, as before.
+    let (_, _, answer) = get_json(&app, "/search?q=jack%20in%20the%20box").await;
+    assert_eq!(answer.get("area"), None);
+    let asked = taken(&asked);
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].starts_with("q=jack+in+the+box"), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_kind_of_place_in_an_area_comes_from_the_index() {
+    let (geocoder, asked) = fake_geocoder().await;
+    let app = app(Some(build_index("area-kind")), Some(geocoder)).await;
+
+    let (_, _, answer) = get_json(&app, "/search?q=coffee%20near%20Riverton").await;
+    assert_eq!(names(&answer), ["Mill Cafe"]);
+    assert_eq!(answer["area"]["name"], "Riverton");
+    assert!(taken(&asked).is_empty());
+}
+
+#[tokio::test]
+async fn the_map_is_searched_inside_a_named_area_too() {
+    let (geocoder, _) = fake_geocoder().await;
+    let app = app_with_map(
+        "area-map",
+        geocoder,
+        &[Point {
+            node: 80,
+            name: "Courier Depot",
+            kind: "courier",
+            lon: 30.02,
+            lat: -10.0,
+        }],
+    )
+    .await;
+
+    let (_, _, answer) = get_json(&app, "/search?q=courier%20in%20New%20Harbour").await;
+    assert_eq!(answer["area"]["name"], "New Harbour");
+    assert_eq!(names(&answer), ["Courier Depot"]);
 }

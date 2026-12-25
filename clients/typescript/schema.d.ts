@@ -832,7 +832,9 @@ export interface paths {
          *     stations near me") or `category` is given, the results are places of that kind, nearest
          *     and most important first, and `q` with a `category` narrows them by name. Results come
          *     from this server's own data; when a search by name finds nothing there, the server asks a
-         *     worldwide geocoder, and those results say `worldwide` in `found_in`. Neither the query nor
+         *     worldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is
+         *     called, but that names an area ("fedex leeds", "ramen in Kyoto"), is searched for inside
+         *     that area, and `area` says so. Neither the query nor
          *     the position is written to the logs.
          */
         get: operations["search"];
@@ -2246,6 +2248,25 @@ export interface components {
             /** @description The server that answered. */
             source: components["schemas"]["Source"];
         };
+        /** @description An area a search named, such as the city in "coffee oslo". */
+        SearchArea: {
+            /** @description The box searched, as west, south, east and north. */
+            bbox: number[];
+            /**
+             * Format: double
+             * @description Latitude of its centre.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Longitude of its centre.
+             */
+            lon: number;
+            /** @description The area's name. */
+            name: string;
+            /** @description The rest of the query: what was looked for there. */
+            what: string;
+        };
         /** @description The answer to `GET /api/wayline/v1/search/categories`. */
         SearchCategories: {
             /** @description The categories, in the order to show them. */
@@ -2299,6 +2320,7 @@ export interface components {
         };
         /** @description The answer to `GET /api/wayline/v1/search` and `GET /api/wayline/v1/search/suggest`. */
         SearchResults: {
+            area?: components["schemas"]["SearchArea"] | null;
             /** @description Whose data the results come from, to credit beside them. */
             attribution: components["schemas"]["Provider"][];
             /** @description The results, best first. */

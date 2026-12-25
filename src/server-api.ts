@@ -169,14 +169,16 @@ export async function postJson<P extends JsonPostPath>(
   server: string | URL,
   path: P,
   body: PostBody<P>,
-  options: Options = {},
+  // `session` sends this site's sign-in cookie along, which no other server ever gets. Leave it off unless the
+  // answer depends on who is asking.
+  options: Options & { session?: boolean } = {},
 ): Promise<PostAnswer<P>> {
   const url = buildUrl(server, path, options);
   const send = options.fetch ?? fetch;
   return readAnswer<PostAnswer<P>>(url, () =>
     send(url, {
       method: 'POST',
-      credentials: 'omit',
+      credentials: options.session ? 'same-origin' : 'omit',
       cache: 'no-store',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -274,8 +276,11 @@ export function liveAddress(server: string | URL) {
   return url;
 }
 
-/** Which reviewers are accounts on this server showing a picture with their reviews, from `/reviewers/pictures`. */
-export const serverReviewerPictures = (server: string | URL, kids: string[], options?: Options) =>
+/**
+ * Which reviewers are accounts on this server showing a picture with their reviews, from `/reviewers/pictures`.
+ * Asked with the session, the answer also says which of them are the signed-in account.
+ */
+export const serverReviewerPictures = (server: string | URL, kids: string[], options?: Options & { session?: boolean }) =>
   postJson(server, '/api/wayline/v1/reviewers/pictures', { kids }, options);
 
 /** Where a reviewer's picture is served, with its version so a changed picture isn't taken from a cache. */

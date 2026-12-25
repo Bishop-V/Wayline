@@ -331,6 +331,46 @@ struct Properties {
     county: Option<String>,
     state: Option<String>,
     country: Option<String>,
+    /// West, north, east and south of an area's extent.
+    extent: Option<Vec<f64>>,
+}
+
+/// A settlement or other area in a Photon answer.
+#[derive(Debug)]
+pub(crate) struct Area {
+    pub(crate) name: String,
+    pub(crate) point: [f64; 2],
+    /// West, south, east and north, when Photon knows the area's extent.
+    pub(crate) extent: Option<[f64; 4]>,
+}
+
+/// The areas in a Photon answer, in its order.
+pub(crate) fn areas(body: &[u8]) -> Vec<Area> {
+    let Ok(answer) = serde_json::from_slice::<Answered>(body) else {
+        return Vec::new();
+    };
+    answer
+        .features
+        .into_iter()
+        .filter_map(|feature| {
+            let extent = feature
+                .properties
+                .extent
+                .as_deref()
+                .and_then(|extent| match *extent {
+                    [a, b, c, d] => Some([a.min(c), b.min(d), a.max(c), b.max(d)]),
+                    _ => None,
+                })
+                // One this wide wraps round the world's edge, and can't be searched as a box.
+                .filter(|[west, _, east, _]| east - west < 180.0);
+            let found = result(feature)?;
+            (found.result_type == ResultType::Area).then_some(Area {
+                name: found.name,
+                point: [found.lon, found.lat],
+                extent,
+            })
+        })
+        .collect()
 }
 
 /// Photon's layers that are settlements and administrative areas rather than places.

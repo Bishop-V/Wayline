@@ -14,7 +14,18 @@ Under `/api/wayline/v1/`. Each answer carries `source` and an `attribution` list
 | `GET /search/suggest?q=&lat=&lon=&limit=` | The same while typing: the last word may be cut short once it has two letters. 5 by default, at most 10. Reads the index alone, since a shared geocoder allowing one call a second can't keep up with key presses |
 | `GET /reverse?lat=&lon=` | The nearest address within 60 m and the nearest place within 40 m, with the areas they're in. An address worked out from its neighbours (`estimated`) is given only when it is less than half as far as a mapped one. Reads the index alone, so a visitor's exact position never leaves the server. `covered` is false when there is no index |
 
-Results have an `id` (`osm:node:1`), a `type` (`place`, `area` or `address`), a `name`, a `kind` for places (an OpenStreetMap value such as `cafe`), `lat` and `lon`, and `areas` (smallest first). Answers from the index may be cached for 5 minutes, answers from the fallback for an hour, or a minute when it found nothing. Only a name search the index can't answer leaves the server, as its words and a position rounded to a tenth of a degree. Bad parameters are `invalid-request` problems; a fallback that is busy or down, when the index had nothing, is `upstream-unavailable` with `Retry-After`.
+Results have an `id` (`osm:node:1`), a `type` (`place`, `area` or `address`), a `name`, a `kind` for places (an OpenStreetMap value such as `cafe`), `lat` and `lon`, and `areas` (smallest first). Answers from the index may be cached for 5 minutes, answers from the fallback for an hour, or a minute when it found nothing. Only a name search the index can't answer leaves the server, as its words and a position rounded to a tenth of a degree (for [what and where](#what-and-where), the words of each half and the area's box). Bad parameters are `invalid-request` problems; a fallback that is busy or down, when the index had nothing, is `upstream-unavailable` with `Retry-After`.
+
+## What and where
+
+A search that nothing is called can name an area as well as what to look for. When the index has nothing for the words:
+
+- **"X in Y" or "X near Y".** Y is looked up in the index, then with the geocoder. When it is an area, X is searched for inside it; when it isn't, the whole text is searched as typed.
+- **Otherwise** the whole text is searched first. If no result is called all of it (an address also counts the areas it's in), and words at the start or end are the name of an area, in the geocoder's answer or in the index, the rest is searched for inside that area. Longer names are tried first.
+
+Inside an area, a kind of place ("coffee") comes from the index, and a name is asked of the geocoder with the area's extent as `bbox` (a box of about 5 km each way when it has none). Only results called what was looked for are kept. The answer then has `area`, with its `name`, `what` was looked for, its centre and box; no results means nothing there is called that. A search asks the geocoder at most twice. `/search/suggest` doesn't split.
+
+A limit: an area outside the index that the geocoder's answer for the whole text doesn't include is only found when "in" or "near" names it.
 
 ## Settings
 
@@ -73,6 +84,7 @@ Given a position, a search by name or kind also finds the places of [the basemap
 
 - `lib.rs`: the module, its settings, its OpenAPI description and the `/api/geocode` handler
 - `api.rs`: the `/search`, `/search/suggest`, `/search/categories` and `/reverse` handlers
+- `area.rs`: telling what is looked for from where
 - `categories.rs`: the category chips and the everyday words for kinds of place. The web app keeps the same lists in `src/places.ts` and `src/place-search.ts` until its search moves to the server; change both together until then
 - `index.rs`: the fields, the word splitter, `IndexWriter`, `SearchIndex`, the ranking and `nearest`
 - `map.rs`: what the basemap adds, and how the three sources are ordered
