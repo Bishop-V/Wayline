@@ -1,11 +1,12 @@
-//! The `street-markings` stage: lane lines, lane arrows and crosswalks mapped only as a point on
-//! the road, for the closest zooms, in small grid cells the web map loads around the view.
+//! The `street-markings` stage: lane lines, lane arrows, crosswalks and the sidewalks noted only
+//! on their road, for the closest zooms, in small grid cells the web map loads around the view.
 //!
-//! It follows `scripts/prepare-street-markings.mjs`, which it replaces for the cells, and gives
-//! the same features: lane counts from `lanes`, arrows from `turn:lanes`, and lines that stop
-//! short of every junction, so they end at the crosswalk or the cross street. Only roads with
-//! lane tags are kept in full; junctions come from the nodes those roads share with every other
-//! road. Which side people drive on comes from country outlines bundled with the build
+//! Lanes and arrows follow `scripts/prepare-street-markings.mjs`, which the stage replaces for
+//! the cells: lane counts from `lanes`, arrows from `turn:lanes`, and lines that stop short of
+//! every junction, so they end at the crosswalk or the cross street. A crosswalk runs from curb
+//! to curb of the road as the map draws it, whether it is mapped as a point on the road or as a
+//! footway across it. Only roads with lane or sidewalk tags are kept in full; junctions come
+//! from the nodes those roads share with every other road. Which side people drive on comes from country outlines bundled with the build
 //! (`data/left-driving.json`, the places `@rapideditor/country-coder` marks as driving on the
 //! left). The regional file the Android app and offline packs read still comes from the script.
 
@@ -19,6 +20,10 @@ use std::{
 
 use anyhow::Context as _;
 use osmpbf::{Element, ElementReader};
+
+pub mod crossings;
+
+use crossings::{Style, crossing_style, crosswalk_line, offset_line, road_width, sidewalk_sides};
 
 use crate::{
     stage::{Context, Stage, replace_folder, write_atomically},
@@ -41,6 +46,10 @@ const JUNCTION_SPAN: f64 = 30.0;
 const CROSSWALK_REACH: f64 = 30.0;
 /// Lane lines shorter than this are left out.
 const SHORTEST_LINE: f64 = 12.0;
+/// A sidewalk's line runs this far outside the curb.
+const SIDEWALK_GAP: f64 = 1.0;
+/// Pieces of sidewalk shorter than this are left out.
+const SHORTEST_SIDEWALK: f64 = 3.0;
 const MAX_LANES: i64 = 8;
 
 /// The kind of road a lane road draws as, which sets its drawn width.
@@ -374,8 +383,20 @@ fn merge(spans: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 /// One marking, as GeoJSON written the way the Node script wrote it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Marking {
-    /// A crosswalk mapped only as a point, drawn across the road.
-    Crossing(Vec<[f64; 2]>),
+    /// A crosswalk, from curb to curb.
+    Crossing {
+        /// What is painted.
+        style: Style,
+        /// Across the road.
+        line: Vec<[f64; 2]>,
+    },
+    /// A sidewalk that only its road's tags note.
+    Sidewalk {
+        /// `left` or `right` of the road, in the way's direction.
+        side: &'static str,
+        /// Beside the road.
+        line: Vec<[f64; 2]>,
+    },
     /// Lane lines along a clear stretch of road.
     Lanes {
         /// Lanes on the road.
@@ -415,7 +436,10 @@ impl Marking {
     /// The kind, as the `marking` property says it.
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Crossing(_) => "crossing",
+            // A name of its own, so that nothing draws stripes where there are none.
+            Self::Crossing { style, .. } if style.unmarked() => "crossing_unmarked",
+            Self::Crossing { .. } => "crossing",
+            Self::Sidewalk { .. } => "sidewalk",
             Self::Lanes { .. } => "lanes",
             Self::Arrow { .. } => "arrow",
         }
@@ -424,8 +448,14 @@ impl Marking {
     /// The feature as one line of GeoJSON.
     pub fn to_json(&self) -> String {
         match self {
-            Self::Crossing(line) => format!(
-                r#"{{"type":"Feature","properties":{{"marking":"crossing"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+            Self::Crossing { style, line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"{}","style":"{}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                self.kind(),
+                style.name,
+                points_json(line)
+            ),
+            Self::Sidewalk { side, line } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"sidewalk","side":"{side}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
                 points_json(line)
             ),
             Self::Lanes { lanes, road, line } => format!(
@@ -449,7 +479,9 @@ impl Marking {
 
     fn points(&self) -> Box<dyn Iterator<Item = &[f64; 2]> + '_> {
         match self {
-            Self::Crossing(line) | Self::Lanes { line, .. } => Box::new(line.iter()),
+            Self::Crossing { line, .. }
+            | Self::Sidewalk { line, .. }
+            | Self::Lanes { line, .. } => Box::new(line.iter()),
             Self::Arrow { rings, .. } => Box::new(rings.iter().flatten()),
         }
     }
@@ -485,75 +517,21 @@ impl Marking {
 pub trait Lookups {
     /// Whether three or more road ends meet at the node.
     fn junction(&self, id: i64) -> bool;
-    /// 1 for a crosswalk mapped as a point, 2 for one mapped as a footway across the road.
-    fn crossing(&self, id: i64) -> u8;
+    /// Whether a crosswalk is mapped at the node.
+    fn crossing(&self, id: i64) -> bool;
     /// Whether people drive on the left at the point.
     fn drives_left(&mut self, point: [f64; 2]) -> bool;
 }
 
-/// The markings of one road: lane lines that stop short of each junction, an arrow in each turn
-/// lane before the junction it leads to, and a crosswalk across the road wherever one is mapped
-/// only as a point. `drawn` holds crosswalk nodes already drawn, so a node shared by two roads
-/// gets one.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece to match the Node script"
-)]
-pub fn way_markings(
-    coordinates: &[[f64; 2]],
+/// The stretches of a road between its junctions, as distances along it. A stretch ends at the
+/// crosswalk before a junction, when there is one.
+fn open_stretches(
     nodes: &[i64],
-    tags: &BTreeMap<String, String>,
-    lookups: &mut impl Lookups,
-    drawn: &mut HashSet<i64>,
-) -> Vec<Marking> {
-    let yes = |key: &str| tags.get(key).is_some_and(|value| value != "no");
-    let Some(layout) = lane_layout(tags) else {
-        return Vec::new();
-    };
-    if coordinates.len() < 2 || yes("bridge") || yes("tunnel") || yes("covered") {
-        return Vec::new();
-    }
-    let projection = Projection::new(coordinates[0]);
-    let points: Vec<[f64; 2]> = coordinates
-        .iter()
-        .map(|point| projection.to(*point))
-        .collect();
-    let mut distances = vec![0.0];
-    for i in 1..points.len() {
-        let step = (points[i][0] - points[i - 1][0]).hypot(points[i][1] - points[i - 1][1]);
-        distances.push(distances[i - 1] + step);
-    }
-    let length = distances[distances.len() - 1];
-    if length == 0.0 {
-        return Vec::new();
-    }
-    let lat0 = coordinates[0][1];
-    let width = layout.road.drawn_width(lat0);
-    let mut markings = Vec::new();
-
-    let inner = nodes.len().saturating_sub(2);
-    for (i, id) in nodes.iter().enumerate().skip(1).take(inner) {
-        if lookups.crossing(*id) != 1 || drawn.contains(id) {
-            continue;
-        }
-        let (Some(before), Some(after), Some(&[x, y])) =
-            (points.get(i - 1), points.get(i + 1), points.get(i))
-        else {
-            continue;
-        };
-        drawn.insert(*id);
-        let (dx, dy) = (after[0] - before[0], after[1] - before[1]);
-        let mut norm = dx.hypot(dy);
-        if norm == 0.0 {
-            norm = 1.0;
-        }
-        let (nx, ny) = (dy / norm * width * 0.55, -dx / norm * width * 0.55);
-        markings.push(Marking::Crossing(vec![
-            projection.from([x - nx, y - ny]),
-            projection.from([x + nx, y + ny]),
-        ]));
-    }
-
+    distances: &[f64],
+    lat0: f64,
+    lookups: &impl Lookups,
+) -> Vec<[f64; 2]> {
+    let length = distances.last().copied().unwrap_or_default();
     let reach = (Road::Major.drawn_width(lat0) / 2.0 + JUNCTION_CLEARANCE).max(5.0);
     let at = |i: usize| distances.get(i).copied();
     let mut junctions: Vec<f64> = nodes
@@ -565,7 +543,7 @@ pub fn way_markings(
     let crosswalks: Vec<f64> = nodes
         .iter()
         .enumerate()
-        .filter(|(_, id)| lookups.crossing(**id) != 0)
+        .filter(|(_, id)| lookups.crossing(**id))
         .filter_map(|(i, _)| at(i))
         .collect();
     junctions.sort_by(f64::total_cmp);
@@ -604,6 +582,100 @@ pub fn way_markings(
     if from < length {
         open.push([from, length]);
     }
+    open
+}
+
+/// How far along a line in metres each of its points is.
+fn distances_of(points: &[[f64; 2]]) -> Vec<f64> {
+    let mut distances = vec![0.0];
+    for i in 1..points.len() {
+        let step = (points[i][0] - points[i - 1][0]).hypot(points[i][1] - points[i - 1][1]);
+        distances.push(distances[i - 1] + step);
+    }
+    distances
+}
+
+/// A way that is on the ground, so markings on it show.
+fn on_the_ground(tags: &BTreeMap<String, String>) -> bool {
+    !["bridge", "tunnel", "covered", "area"]
+        .iter()
+        .any(|key| tags.get(*key).is_some_and(|value| value != "no"))
+}
+
+/// The lines of a road's sidewalks that no way of their own draws.
+pub fn sidewalk_markings(
+    coordinates: &[[f64; 2]],
+    nodes: &[i64],
+    tags: &BTreeMap<String, String>,
+    lookups: &impl Lookups,
+) -> Vec<Marking> {
+    let sides = sidewalk_sides(tags);
+    let width = tags
+        .get("highway")
+        .zip(coordinates.first())
+        .and_then(|(highway, [_, lat])| road_width(highway, *lat));
+    let (Some(width), true) = (width, sides != [false, false] && on_the_ground(tags)) else {
+        return Vec::new();
+    };
+    let projection = Projection::new(coordinates[0]);
+    let points: Vec<[f64; 2]> = coordinates
+        .iter()
+        .map(|point| projection.to(*point))
+        .collect();
+    let distances = distances_of(&points);
+    let mut markings = Vec::new();
+    for [start, end] in open_stretches(nodes, &distances, coordinates[0][1], lookups) {
+        if end - start < SHORTEST_SIDEWALK {
+            continue;
+        }
+        let line = slice(&points, &distances, start, end);
+        for (shown, side, sign) in [(sides[0], "left", 1.0), (sides[1], "right", -1.0)] {
+            if shown {
+                markings.push(Marking::Sidewalk {
+                    side,
+                    line: offset_line(&line, sign * (width / 2.0 + SIDEWALK_GAP))
+                        .into_iter()
+                        .map(|point| projection.from(point))
+                        .collect(),
+                });
+            }
+        }
+    }
+    markings
+}
+
+/// The lane markings of one road: lines that stop short of each junction, and an arrow in each
+/// turn lane before the junction it leads to.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece to match the Node script"
+)]
+pub fn way_markings(
+    coordinates: &[[f64; 2]],
+    nodes: &[i64],
+    tags: &BTreeMap<String, String>,
+    lookups: &mut impl Lookups,
+) -> Vec<Marking> {
+    let yes = |key: &str| tags.get(key).is_some_and(|value| value != "no");
+    let Some(layout) = lane_layout(tags) else {
+        return Vec::new();
+    };
+    if coordinates.len() < 2 || yes("bridge") || yes("tunnel") || yes("covered") {
+        return Vec::new();
+    }
+    let projection = Projection::new(coordinates[0]);
+    let points: Vec<[f64; 2]> = coordinates
+        .iter()
+        .map(|point| projection.to(*point))
+        .collect();
+    let distances = distances_of(&points);
+    if distances.last() == Some(&0.0) {
+        return Vec::new();
+    }
+    let lat0 = coordinates[0][1];
+    let width = layout.road.drawn_width(lat0);
+    let mut markings = Vec::new();
+    let open = open_stretches(nodes, &distances, lat0, lookups);
 
     if draws_lane_lines(&layout) {
         for [start, end] in &open {
@@ -728,11 +800,11 @@ pub fn drives_left(point: [f64; 2]) -> bool {
     })
 }
 
-/// Node facts for the roads with lanes.
+/// Node facts for the roads that are drawn along.
 #[derive(Debug, Default)]
 struct Table {
     arms: HashMap<i64, u8>,
-    crossing: HashMap<i64, u8>,
+    crossing: HashSet<i64>,
     sides: HashMap<(i64, i64), bool>,
 }
 
@@ -740,8 +812,8 @@ impl Lookups for Table {
     fn junction(&self, id: i64) -> bool {
         self.arms.get(&id).is_some_and(|arms| *arms >= 3)
     }
-    fn crossing(&self, id: i64) -> u8 {
-        self.crossing.get(&id).copied().unwrap_or(0)
+    fn crossing(&self, id: i64) -> bool {
+        self.crossing.contains(&id)
     }
     fn drives_left(&mut self, [lon, lat]: [f64; 2]) -> bool {
         // As the Node script did: one answer per quarter degree, from the first point asked.
@@ -764,7 +836,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -793,7 +865,7 @@ impl Stage for StreetMarkings {
     }
 }
 
-/// A road with lanes, as the Node script's Osmium export gave it.
+/// A road that is drawn along, as the Node script's Osmium export gave it.
 #[derive(Debug)]
 struct LaneRoad {
     coordinates: Vec<[f64; 2]>,
@@ -801,10 +873,41 @@ struct LaneRoad {
     tags: BTreeMap<String, String>,
 }
 
+/// Where a road passes a node that a crosswalk may be on.
+#[derive(Debug, Clone, Copy)]
+struct Passing {
+    before: i64,
+    after: i64,
+    /// The road's kind, which sets its width once the node's position is known.
+    highway: &'static str,
+}
+
+/// The kinds of road, by their `highway` tag, that a crosswalk can cross.
+const CROSSED: [&str; 16] = [
+    "motorway",
+    "trunk",
+    "primary",
+    "secondary",
+    "tertiary",
+    "motorway_link",
+    "trunk_link",
+    "primary_link",
+    "secondary_link",
+    "tertiary_link",
+    "residential",
+    "unclassified",
+    "living_street",
+    "road",
+    "service",
+    "busway",
+];
+
 /// What the markings need from the extract.
 struct Roads {
-    lane_roads: Vec<LaneRoad>,
+    /// Roads with lane or sidewalk tags.
+    roads: Vec<LaneRoad>,
     table: Table,
+    crosswalks: Vec<Marking>,
 }
 
 const LANE_KEYS: [&str; 4] = [
@@ -814,126 +917,270 @@ const LANE_KEYS: [&str; 4] = [
     "turn:lanes:backward",
 ];
 
-fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
-    let open = || {
-        ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
-    };
-    // First, the roads with lane tags and the footways and cycleways that cross roads.
-    let mut candidates: Vec<(Vec<i64>, BTreeMap<String, String>)> = Vec::new();
-    let mut crossing_ways: Vec<Vec<i64>> = Vec::new();
-    open()?
-        .for_each(|element| {
-            let Element::Way(way) = element else { return };
-            let mut lane_tag = false;
-            let mut crossing = false;
-            for (key, value) in way.tags() {
-                lane_tag |= LANE_KEYS.contains(&key);
-                crossing |= matches!(key, "footway" | "cycleway") && value == "crossing";
-            }
-            if crossing {
-                crossing_ways.push(way.refs().collect());
-            }
-            if lane_tag {
-                let tags: BTreeMap<String, String> = way
-                    .tags()
-                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                    .collect();
-                if lane_layout(&tags).is_some() {
-                    candidates.push((way.refs().collect(), tags));
-                }
-            }
-        })
-        .context("reading the extract's roads with lanes")?;
+/// A crossing mapped as a footway or cycleway across the road.
+struct CrossingWay {
+    nodes: Vec<i64>,
+    style: Style,
+}
 
-    let in_table: HashSet<i64> = candidates
-        .iter()
-        .flat_map(|(refs, _)| refs.iter().copied())
-        .collect();
-    let wanted: HashSet<i64> = in_table
-        .iter()
-        .copied()
-        .chain(crossing_ways.iter().flatten().copied())
-        .collect();
+/// The roads kept in full, the crossing ways and the crossing points.
+#[derive(Default)]
+struct Mapped {
+    roads: Vec<(Vec<i64>, BTreeMap<String, String>)>,
+    crossing_ways: Vec<CrossingWay>,
+    /// Each `highway=crossing` node that doesn't say `crossing=no`.
+    points: HashMap<i64, Style>,
+}
 
-    // Then the nodes' positions and crosswalk points, and every road end that meets them.
-    let mut positions: HashMap<i64, [f64; 2]> = HashMap::with_capacity(wanted.len());
-    let mut table = Table::default();
-    let mut node = |id: i64, lon: f64, lat: f64, tags: &mut dyn Iterator<Item = (&str, &str)>| {
-        if !wanted.contains(&id) {
-            return;
-        }
-        positions.insert(id, [lon, lat]);
-        if in_table.contains(&id) {
-            let (mut highway_crossing, mut not_crossing) = (false, false);
-            for (key, value) in tags {
-                highway_crossing |= key == "highway" && value == "crossing";
-                not_crossing |= key == "crossing" && value == "no";
-            }
-            if highway_crossing && !not_crossing {
-                table.crossing.entry(id).or_insert(1);
-            }
+fn open_extract(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
+    ElementReader::from_path(extract).with_context(|| format!("opening {}", extract.display()))
+}
+
+fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
+    let mut mapped = Mapped::default();
+    let point = |id: i64, tags: &mut dyn Iterator<Item = (&str, &str)>, mapped: &mut Mapped| {
+        let tags: Vec<(&str, &str)> = tags.collect();
+        let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+        if tag("highway") == Some("crossing") && tag("crossing") != Some("no") {
+            mapped.points.insert(id, crossing_style(tag));
         }
     };
-    let mut arm_ways: Vec<Vec<i64>> = Vec::new();
-    open()?
+    open_extract(extract)?
         .for_each(|element| match element {
-            Element::Node(n) => node(n.id(), n.lon(), n.lat(), &mut n.tags()),
-            Element::DenseNode(n) => node(n.id(), n.lon(), n.lat(), &mut n.tags()),
+            Element::Node(n) => point(n.id(), &mut n.tags(), &mut mapped),
+            Element::DenseNode(n) => point(n.id(), &mut n.tags(), &mut mapped),
             Element::Way(way) => {
-                let junction_road = way
-                    .tags()
-                    .find(|(key, _)| *key == "highway")
-                    .is_some_and(|(_, value)| is_junction_road(value));
-                if junction_road {
-                    let refs: Vec<i64> = way.refs().collect();
-                    if refs.iter().any(|id| in_table.contains(id)) {
-                        arm_ways.push(refs);
+                let mut wanted = false;
+                let mut crossing = false;
+                for (key, value) in way.tags() {
+                    wanted |= LANE_KEYS.contains(&key) || key.starts_with("sidewalk");
+                    crossing |= matches!(key, "footway" | "cycleway") && value == "crossing";
+                }
+                let tag = |key: &str| way.tags().find(|(k, _)| *k == key).map(|(_, v)| v);
+                if crossing && tag("highway").is_some() && tag("crossing") != Some("no") {
+                    mapped.crossing_ways.push(CrossingWay {
+                        nodes: way.refs().collect(),
+                        style: crossing_style(tag),
+                    });
+                }
+                if wanted {
+                    let tags: BTreeMap<String, String> = way
+                        .tags()
+                        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                        .collect();
+                    let drawn = lane_layout(&tags).is_some()
+                        || (sidewalk_sides(&tags) != [false, false]
+                            && tags
+                                .get("highway")
+                                .is_some_and(|highway| CROSSED.contains(&highway.as_str())));
+                    if drawn {
+                        mapped.roads.push((way.refs().collect(), tags));
                     }
                 }
             }
             Element::Relation(_) => {}
         })
-        .context("reading the extract's road nodes")?;
+        .context("reading the extract's roads and crossings")?;
+    Ok(mapped)
+}
 
-    for ids in &arm_ways {
-        let closed = ids.len() > 2 && ids.first() == ids.last();
-        for (i, id) in ids.iter().enumerate() {
-            if !in_table.contains(id) || (closed && i == ids.len() - 1) {
-                continue;
-            }
-            let ends = if !closed && (i == 0 || i == ids.len() - 1) {
-                1
-            } else {
-                2
+/// How many road ends meet at each node of the kept roads, and the roads through each node that
+/// may have a crosswalk, in node order so the output is the same every time.
+type Meetings = (HashMap<i64, u8>, BTreeMap<i64, Vec<Passing>>);
+
+/// Reads them from the extract.
+fn read_meetings(
+    extract: &Path,
+    kept: &HashSet<i64>,
+    crossed: &HashSet<i64>,
+) -> anyhow::Result<Meetings> {
+    let mut arms: HashMap<i64, u8> = HashMap::new();
+    let mut passing: BTreeMap<i64, Vec<Passing>> = BTreeMap::new();
+    open_extract(extract)?
+        .for_each(|element| {
+            let Element::Way(way) = element else { return };
+            let tag = |key: &str| way.tags().find(|(k, _)| *k == key).map(|(_, v)| v);
+            let Some(highway) = tag("highway") else {
+                return;
             };
-            let arms = table.arms.entry(*id).or_insert(0);
-            *arms = arms.saturating_add(ends);
+            let junction_road = is_junction_road(highway);
+            let crossable = CROSSED
+                .into_iter()
+                .find(|kind| *kind == highway)
+                .filter(|_| {
+                    !["bridge", "tunnel", "covered", "area"]
+                        .into_iter()
+                        .any(|key| tag(key).is_some_and(|value| value != "no"))
+                });
+            if !junction_road && crossable.is_none() {
+                return;
+            }
+            let ids: Vec<i64> = way.refs().collect();
+            let closed = ids.len() > 2 && ids.first() == ids.last();
+            for (i, id) in ids.iter().enumerate() {
+                if closed && i == ids.len() - 1 {
+                    continue;
+                }
+                if junction_road && kept.contains(id) {
+                    let ends = if !closed && (i == 0 || i == ids.len() - 1) {
+                        1
+                    } else {
+                        2
+                    };
+                    let count = arms.entry(*id).or_insert(0);
+                    *count = count.saturating_add(ends);
+                }
+                if let Some(highway) = crossable.filter(|_| crossed.contains(id)) {
+                    let before = i.checked_sub(1).map(|at| ids[at]);
+                    let before = before.or_else(|| closed.then(|| ids[ids.len() - 2]));
+                    passing.entry(*id).or_default().push(Passing {
+                        before: before.unwrap_or(*id),
+                        after: ids.get(i + 1).copied().unwrap_or(*id),
+                        highway,
+                    });
+                }
+            }
+        })
+        .context("reading the extract's road nodes")?;
+    Ok((arms, passing))
+}
+
+/// A crosswalk at every node where a road meets a mapped crossing way or has a crossing point,
+/// once each.
+fn crosswalks(
+    mapped: &Mapped,
+    passing: &BTreeMap<i64, Vec<Passing>>,
+    positions: &HashMap<i64, [f64; 2]>,
+) -> Vec<Marking> {
+    let mut through: HashMap<i64, Vec<(usize, usize)>> = HashMap::new();
+    for (way, crossing) in mapped.crossing_ways.iter().enumerate() {
+        for (at, id) in crossing.nodes.iter().enumerate() {
+            if passing.contains_key(id) {
+                through.entry(*id).or_default().push((way, at));
+            }
         }
     }
-    // Footways and cycleways across a road mark its nodes, over a crosswalk point.
-    for refs in &crossing_ways {
-        let line = line_of(refs, &positions);
-        if line.is_none() {
+    let mut markings = Vec::new();
+    for (id, roads) in passing {
+        let ways = through.get(id).map(Vec::as_slice).unwrap_or_default();
+        let point = mapped.points.get(id);
+        if ways.is_empty() && point.is_none() {
             continue;
         }
-        for id in refs {
-            if in_table.contains(id) {
-                table.crossing.insert(*id, 2);
-            }
+        let Some(&here) = positions.get(id) else {
+            continue;
+        };
+        let projection = Projection::new(here);
+        let local = |id: &i64| positions.get(id).map(|position| projection.to(*position));
+        // The widest road through the node is the one the stripes have to cover.
+        let widest = roads
+            .iter()
+            .filter_map(|road| Some((road_width(road.highway, here[1])?, road)))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((width, road)) = widest else {
+            continue;
+        };
+        let (Some(before), Some(after)) = (local(&road.before), local(&road.after)) else {
+            continue;
+        };
+        let mut arms: Vec<Vec<[f64; 2]>> = Vec::new();
+        let mut style = None;
+        for &(way, at) in ways {
+            let crossing = &mapped.crossing_ways[way];
+            let back = crossing.nodes[..=at].iter().rev().filter_map(local);
+            arms.push(back.collect());
+            arms.push(crossing.nodes[at..].iter().filter_map(local).collect());
+            style = Some(style.map_or(crossing.style, |style: Style| {
+                style.or_more_exact(crossing.style)
+            }));
         }
+        let style = match (style, point) {
+            (Some(way), Some(&node)) => way.or_more_exact(node),
+            (Some(way), None) => way,
+            (None, Some(&node)) => node,
+            (None, None) => continue,
+        };
+        let along = [after[0] - before[0], after[1] - before[1]];
+        markings.push(Marking::Crossing {
+            style,
+            line: crosswalk_line(along, width, &arms)
+                .into_iter()
+                .map(|point| projection.from(point))
+                .collect(),
+        });
     }
+    markings
+}
 
-    let mut lane_roads = Vec::new();
-    for (nodes, tags) in candidates {
-        if let Some(coordinates) = line_of(&nodes, &positions) {
-            lane_roads.push(LaneRoad {
-                coordinates,
+fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
+    // First the roads with lane or sidewalk tags, the crossing ways and the crossing points.
+    let mapped = read_mapped(extract)?;
+    let kept: HashSet<i64> = mapped
+        .roads
+        .iter()
+        .flat_map(|(refs, _)| refs.iter().copied())
+        .collect();
+    let crossed: HashSet<i64> = mapped
+        .crossing_ways
+        .iter()
+        .flat_map(|way| way.nodes.iter().copied())
+        .chain(mapped.points.keys().copied())
+        .collect();
+
+    // Then every road end that meets them, and the roads that pass each possible crosswalk.
+    let (arms, passing) = read_meetings(extract, &kept, &crossed)?;
+    let wanted: HashSet<i64> =
+        kept.iter()
+            .copied()
+            .chain(
+                mapped
+                    .crossing_ways
+                    .iter()
+                    .flat_map(|way| way.nodes.iter().copied()),
+            )
+            .chain(passing.iter().flat_map(|(id, roads)| {
+                roads.iter().flat_map(|road| [*id, road.before, road.after])
+            }))
+            .collect();
+
+    // Last the positions of the nodes all of those need.
+    let mut positions: HashMap<i64, [f64; 2]> = HashMap::with_capacity(wanted.len());
+    let mut node = |id: i64, lon: f64, lat: f64| {
+        if wanted.contains(&id) {
+            positions.insert(id, [lon, lat]);
+        }
+    };
+    open_extract(extract)?
+        .for_each(|element| match element {
+            Element::Node(n) => node(n.id(), n.lon(), n.lat()),
+            Element::DenseNode(n) => node(n.id(), n.lon(), n.lat()),
+            Element::Way(_) | Element::Relation(_) => {}
+        })
+        .context("reading the extract's node positions")?;
+
+    // Lane lines stop at a crosswalk, whichever way it is mapped.
+    let table = Table {
+        arms,
+        crossing: crossed,
+        sides: HashMap::new(),
+    };
+    let crosswalks = crosswalks(&mapped, &passing, &positions);
+    let roads = mapped
+        .roads
+        .into_iter()
+        .filter_map(|(nodes, tags)| {
+            Some(LaneRoad {
+                coordinates: line_of(&nodes, &positions)?,
                 nodes,
                 tags,
-            });
-        }
-    }
-    Ok(Roads { lane_roads, table })
+            })
+        })
+        .collect();
+    Ok(Roads {
+        roads,
+        table,
+        crosswalks,
+    })
 }
 
 /// A way's line, as Osmium's export made it: repeated points dropped, and nothing when a node
@@ -951,10 +1198,10 @@ fn line_of(refs: &[i64], positions: &HashMap<i64, [f64; 2]>) -> Option<Vec<[f64;
 
 fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()> {
     let Roads {
-        lane_roads,
+        roads,
         mut table,
+        crosswalks,
     } = roads;
-    let mut drawn = HashSet::new();
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
     let mut totals: BTreeMap<&str, usize> = BTreeMap::new();
@@ -970,25 +1217,28 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         }
         Ok(())
     };
-    for road in lane_roads {
-        for marking in way_markings(
-            &road.coordinates,
-            &road.nodes,
-            &road.tags,
-            &mut table,
-            &mut drawn,
-        ) {
-            *totals.entry(marking.kind()).or_default() += 1;
-            let text = marking.to_json();
-            for cell in marking.cells() {
-                pending.entry(cell).or_default().push(text.clone());
-                buffered += 1;
-            }
+    let mut add = |marking: Marking| -> anyhow::Result<()> {
+        *totals.entry(marking.kind()).or_default() += 1;
+        let text = marking.to_json();
+        for cell in marking.cells() {
+            pending.entry(cell).or_default().push(text.clone());
+            buffered += 1;
         }
         if buffered >= 50_000 {
             flush(&mut pending)?;
             buffered = 0;
         }
+        Ok(())
+    };
+    for road in roads {
+        let lanes = way_markings(&road.coordinates, &road.nodes, &road.tags, &mut table);
+        let sidewalks = sidewalk_markings(&road.coordinates, &road.nodes, &road.tags, &table);
+        for marking in lanes.into_iter().chain(sidewalks) {
+            add(marking)?;
+        }
+    }
+    for marking in crosswalks {
+        add(marking)?;
     }
     flush(&mut pending)?;
 
@@ -1028,6 +1278,8 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         lanes = totals.get("lanes").copied().unwrap_or(0),
         arrows = totals.get("arrow").copied().unwrap_or(0),
         crossings = totals.get("crossing").copied().unwrap_or(0),
+        unmarked_crossings = totals.get("crossing_unmarked").copied().unwrap_or(0),
+        sidewalks = totals.get("sidewalk").copied().unwrap_or(0),
         "prepared street markings"
     );
     Ok(())

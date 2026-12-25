@@ -10,7 +10,11 @@ use wayline_build::{
     stage::{Context, Stage as _},
     stages::{
         STREET_MARKINGS_FOLDER, StreetMarkings,
-        street_markings::{Road, draws_lane_lines, drives_left, lane_arrow, lane_layout},
+        street_markings::{
+            Road,
+            crossings::{crossing_style, crosswalk_line, road_width, sidewalk_sides},
+            draws_lane_lines, drives_left, lane_arrow, lane_layout,
+        },
     },
 };
 
@@ -146,4 +150,196 @@ fn the_stage_writes_cells_of_markings() {
     );
     assert!(!context.work_file("street-markings.buckets").exists());
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn crossing_tags_say_what_is_painted() {
+    for (given, expected) in [
+        (&[("crossing:markings", "zebra")][..], "zebra"),
+        (&[("crossing:markings", "lines")], "lines"),
+        (&[("crossing:markings", "ladder:skewed")], "ladder"),
+        (&[("crossing:markings", "dashes")], "dashes"),
+        (&[("crossing:markings", "dots")], "dots"),
+        (&[("crossing:markings", "surface")], "surface"),
+        (&[("crossing:markings", "pictograms")], "marked"),
+        (&[("crossing:markings", "yes")], "marked"),
+        (&[("crossing:markings", "yes;zebra")], "zebra"),
+        (
+            &[("crossing:markings", "no"), ("crossing_ref", "zebra")],
+            "none",
+        ),
+        (
+            &[("crossing:markings", "yes"), ("crossing_ref", "zebra")],
+            "zebra",
+        ),
+        (&[("crossing_ref", "zebra")], "zebra"),
+        (&[("crossing", "zebra")], "zebra"),
+        (&[("crossing", "marked")], "marked"),
+        (&[("crossing", "uncontrolled")], "marked"),
+        (&[("crossing", "unmarked")], "none"),
+        (&[("crossing", "traffic_signals")], "unknown"),
+        (&[], "unknown"),
+    ] {
+        let tags = tags(given);
+        let style = crossing_style(|key| tags.get(key).map(String::as_str));
+        assert_eq!(style.name, expected, "{given:?}");
+    }
+}
+
+#[test]
+fn sidewalk_tags_say_which_sides_only_the_road_notes() {
+    for (given, expected) in [
+        (&[("sidewalk", "both")][..], [true, true]),
+        (&[("sidewalk", "left")], [true, false]),
+        (&[("sidewalk", "right")], [false, true]),
+        (&[("sidewalk:left", "yes")], [true, false]),
+        (&[("sidewalk:right", "yes")], [false, true]),
+        (&[("sidewalk:both", "yes")], [true, true]),
+        (
+            &[("sidewalk", "both"), ("sidewalk:left", "separate")],
+            [false, true],
+        ),
+        (&[("sidewalk", "yes")], [false, false]),
+        (&[("sidewalk", "no")], [false, false]),
+        (&[("sidewalk", "none")], [false, false]),
+        (&[("sidewalk", "separate")], [false, false]),
+        (&[("sidewalk:both", "separate")], [false, false]),
+    ] {
+        assert_eq!(sidewalk_sides(&tags(given)), expected, "{given:?}");
+    }
+}
+
+/// How far a line in longitude and latitude runs, in metres.
+fn metres(line: &[serde_json::Value]) -> f64 {
+    let number = |at: &serde_json::Value| at.as_f64().expect("a number");
+    let point = |at: &serde_json::Value| (number(&at[0]), number(&at[1]));
+    line.windows(2)
+        .map(|pair| {
+            let ((x0, y0), (x1, y1)) = (point(&pair[0]), point(&pair[1]));
+            ((x1 - x0) * y0.to_radians().cos() * 111_195.0).hypot((y1 - y0) * 111_195.0)
+        })
+        .sum()
+}
+
+#[test]
+fn crosswalks_run_curb_to_curb_once_and_sidewalks_follow_their_side() {
+    let folder = std::env::temp_dir().join(format!("wayline-crosswalks-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("streets.osm.pbf");
+    // A street running east in Valparaíso, with no lane tags, split where a footway crosses it.
+    // The footway reaches well past both curbs, and its node also says it is a crossing. Farther
+    // east, an unmarked crossing point.
+    support::write(
+        &extract,
+        &[
+            node(1, -71.6200, -33.0400, &[]),
+            node(
+                2,
+                -71.6190,
+                -33.0400,
+                &[("highway", "crossing"), ("crossing:markings", "zebra")],
+            ),
+            node(
+                3,
+                -71.6180,
+                -33.0400,
+                &[("highway", "crossing"), ("crossing", "unmarked")],
+            ),
+            node(4, -71.6170, -33.0400, &[]),
+            node(5, -71.6190, -33.0402, &[]),
+            node(6, -71.6190, -33.0398, &[]),
+            way(
+                10,
+                &[1, 2],
+                &[("highway", "residential"), ("sidewalk", "left")],
+            ),
+            way(11, &[2, 3, 4], &[("highway", "residential")]),
+            way(
+                12,
+                &[5, 2, 6],
+                &[
+                    ("highway", "footway"),
+                    ("footway", "crossing"),
+                    ("crossing", "marked"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let cells = context.work_file(STREET_MARKINGS_FOLDER);
+    let mut features: Vec<serde_json::Value> = Vec::new();
+    for entry in fs::read_dir(&cells).expect("cells") {
+        let path = entry.expect("a file").path();
+        if path.ends_with("cells.json") {
+            continue;
+        }
+        let cell: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(path).expect("a cell")).expect("GeoJSON");
+        features.extend(cell["features"].as_array().expect("features").clone());
+    }
+    features.sort_by_key(ToString::to_string);
+    features.dedup();
+    let of = |marking: &str| -> Vec<&serde_json::Value> {
+        features
+            .iter()
+            .filter(|feature| feature["properties"]["marking"] == marking)
+            .collect()
+    };
+    let width = road_width("residential", -33.04).expect("a width");
+    let marked = of("crossing");
+    assert_eq!(marked.len(), 1, "{features:?}");
+    assert_eq!(marked[0]["properties"]["style"], "zebra");
+    let line = marked[0]["geometry"]["coordinates"]
+        .as_array()
+        .expect("a line");
+    assert!(
+        (metres(line) - width).abs() < 0.3,
+        "{} {width}",
+        metres(line)
+    );
+    let unmarked = of("crossing_unmarked");
+    assert_eq!(unmarked.len(), 1, "{features:?}");
+    assert_eq!(unmarked[0]["properties"]["style"], "none");
+    let sidewalks = of("sidewalk");
+    assert_eq!(sidewalks.len(), 1, "{features:?}");
+    assert_eq!(sidewalks[0]["properties"]["side"], "left");
+    // Left of an eastward street is north of it.
+    let latitude = sidewalks[0]["geometry"]["coordinates"][0][1]
+        .as_f64()
+        .expect("a latitude");
+    assert!(latitude > -33.04, "{latitude}");
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_crosswalk_covers_the_road_however_its_path_is_drawn() {
+    let east = [1.0, 0.0];
+    let ends = |line: Vec<[f64; 2]>| [line[0], *line.last().expect("an end")];
+    let close = |line: Vec<[f64; 2]>, expected: [[f64; 2]; 2]| {
+        for (point, wanted) in ends(line).iter().zip(expected) {
+            assert!(
+                (point[0] - wanted[0]).hypot(point[1] - wanted[1]) < 1e-6,
+                "{point:?} {wanted:?}"
+            );
+        }
+    };
+    // A point on the road: straight across it.
+    close(crosswalk_line(east, 8.0, &[]), [[0.0, 4.0], [0.0, -4.0]]);
+    // A path across at 45 degrees runs farther between the same curbs.
+    let slant = [
+        vec![[0.0, 0.0], [20.0, 20.0]],
+        vec![[0.0, 0.0], [-20.0, -20.0]],
+    ];
+    close(
+        crosswalk_line(east, 8.0, &slant),
+        [[-4.0, -4.0], [4.0, 4.0]],
+    );
+    // Mapped on one side only, or stopping short of the curb: it still reaches both.
+    let one = [vec![[0.0, 0.0], [0.0, 1.0]]];
+    close(crosswalk_line(east, 8.0, &one), [[0.0, -4.0], [0.0, 4.0]]);
 }
