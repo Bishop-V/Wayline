@@ -210,6 +210,40 @@ pub fn aliases(tags: &BTreeMap<String, String>, name: &str) -> Vec<String> {
     aliases
 }
 
+/// The tags whose value names the couriers or posts a place handles.
+const COURIER_KEYS: [&str; 7] = [
+    "post_office:service_provider",
+    "post_office:brand",
+    "post_office:parcel_from",
+    "post_office:parcel_to",
+    "post_office:parcel_pickup",
+    "post_office:letter_from",
+    "post_office:letter",
+];
+
+/// Values those tags take that name no one.
+const NOT_COURIERS: [&str; 8] = [
+    "yes", "no", "only", "limited", "none", "unknown", "some", "fixme",
+];
+
+/// The couriers and posts whose parcels or letters a place handles, such as a shop that takes
+/// in parcels. They find the place in a search but aren't its names.
+pub fn couriers(tags: &BTreeMap<String, String>) -> Vec<String> {
+    let mut couriers: Vec<String> = Vec::new();
+    for value in COURIER_KEYS.iter().filter_map(|key| tags.get(*key)) {
+        for courier in value.split(';').map(str::trim) {
+            let lower = courier.to_lowercase();
+            if !courier.is_empty()
+                && !NOT_COURIERS.contains(&lower.as_str())
+                && !couriers.iter().any(|seen| seen.to_lowercase() == lower)
+            {
+                couriers.push(courier.to_owned());
+            }
+        }
+    }
+    couriers
+}
+
 /// The object's Wikidata item, when the tag holds a well-formed one.
 pub fn wikidata(tags: &BTreeMap<String, String>) -> Option<String> {
     tags.get("wikidata")
@@ -219,4 +253,27 @@ pub fn wikidata(tags: &BTreeMap<String, String>) -> Option<String> {
                 && value[1..].bytes().all(|byte| byte.is_ascii_digit())
         })
         .cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn couriers_are_read_once_and_only_where_one_is_named() {
+        let tags: BTreeMap<String, String> = [
+            ("post_office", "post_partner"),
+            ("post_office:parcel_from", "FedEx; Purolator;DHL"),
+            ("post_office:service_provider", "fedex;DHL"),
+            ("post_office:letter_from", "yes"),
+            ("post_office:parcel_to", "no"),
+            ("post_office:brand", "Canada Post"),
+        ]
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .into();
+        assert_eq!(
+            couriers(&tags),
+            ["fedex", "DHL", "Canada Post", "Purolator"]
+        );
+    }
 }

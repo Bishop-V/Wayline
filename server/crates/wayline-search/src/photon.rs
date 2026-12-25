@@ -513,6 +513,7 @@ fn result(feature: Feature) -> Option<SearchResult> {
         lat,
         lon,
         areas,
+        couriers: Vec::new(),
         found_in: FoundIn::Worldwide,
         estimated: false,
     })

@@ -22,6 +22,7 @@ use sqlx::{
 };
 use wayline_model::{Coverage, CoverageType, PackManifest, PackPart, PackPartKind, PackSummary};
 use wayline_packs::{CATALOG_FILE, Catalog, FILES_FOLDER, PACK_FORMAT, PACKS_FOLDER};
+use wayline_places::tags::couriers;
 
 use super::{
     BASEMAP_FOLDER, FONTS_FOLDER, PLACE_STORE_FILE, SPRITES_FOLDER,
@@ -92,7 +93,8 @@ impl Stage for Packs {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: places found by the couriers they handle.
+        2
     }
 
     fn prepare(&self, context: &Context) -> anyhow::Result<()> {
@@ -691,7 +693,7 @@ async fn write_search(connection: &mut SqliteConnection) -> anyhow::Result<()> {
     };
 
     let places = sqlx::query(
-        "SELECT rowid AS item, name, kind, area_m2, street, wikidata, aliases, areas
+        "SELECT rowid AS item, name, kind, area_m2, street, wikidata, aliases, areas, tags
          FROM places ORDER BY rowid",
     )
     .fetch_all(&mut *connection)
@@ -729,6 +731,7 @@ async fn write_search(connection: &mut SqliteConnection) -> anyhow::Result<()> {
         }
         let kind: &str = place.try_get("kind")?;
         let street: Option<&str> = place.try_get("street")?;
+        let tags = serde_json::from_str(place.try_get("tags")?)?;
         finder
             .add(Found {
                 kind: "place",
@@ -737,7 +740,11 @@ async fn write_search(connection: &mut SqliteConnection) -> anyhow::Result<()> {
                 name: place.try_get("name")?,
                 other_names: texts(place, "aliases")?.join(" "),
                 // What it is, so "cafe" finds every café.
-                other_words: format!("{kind} {}", street.unwrap_or_default()),
+                other_words: format!(
+                    "{kind} {} {}",
+                    street.unwrap_or_default(),
+                    couriers(&tags).join(" ")
+                ),
                 areas: names_of(texts(place, "areas")?),
             })
             .await?;

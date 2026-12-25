@@ -249,3 +249,16 @@ test('an answer that names an area carries it with the places', async () => {
     globalThis.fetch = fetching;
   }
 });
+
+test('a place found by a courier it handles stays in the results, after one that is called that', async () => {
+  const at = (id: string, name: string, point: Point, extra: Partial<Place> = {}): Place =>
+    ({ id, name, point, kind: 'post_office', ...extra });
+  const partner = at('osm:node/11', 'Corner Mail Shop', near(inRegion, 0.001), { couriers: ['FedEx', 'DHL'], area: 'Riverton' });
+  const own = at('osm:node/12', 'FedEx Office', near(inRegion, 0.0015));
+  const distant = at('osm:node/13', 'FedEx Depot', near(inRegion, 0.05));
+  const ids = async (query: string) => (await search.searchPlaces(query, inRegion, [partner, own, distant], 5)).map(({ id }) => id);
+  assert.deepEqual(await ids('fedex'), ['osm:node/12', 'osm:node/11', 'osm:node/13']);
+  assert.deepEqual(await ids('dhl'), ['osm:node/11']);
+  assert.deepEqual(await ids('fedex riverton'), ['osm:node/11']);
+  assert.deepEqual(await ids('riverton'), []);
+});

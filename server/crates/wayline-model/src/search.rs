@@ -46,6 +46,10 @@ pub struct SearchResult {
     pub lon: f64,
     /// The areas it's in, smallest first, for a second line such as `Berlin, Germany`.
     pub areas: Vec<String>,
+    /// The couriers and posts it handles parcels or letters for, which its name may not say.
+    /// Missing when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub couriers: Vec<String>,
     /// Where it was found.
     pub found_in: FoundIn,
     /// True for a house number OpenStreetMap doesn't have, worked out from the houses beside

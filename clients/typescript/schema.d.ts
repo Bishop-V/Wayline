@@ -2298,6 +2298,11 @@ export interface components {
             /** @description The areas it's in, smallest first, for a second line such as `Berlin, Germany`. */
             areas: string[];
             /**
+             * @description The couriers and posts it handles parcels or letters for, which its name may not say.
+             *     Missing when there are none.
+             */
+            couriers?: string[];
+            /**
              * @description True for a house number OpenStreetMap doesn't have, worked out from the houses beside
              *     it: the house should be about here. Missing otherwise.
              */

@@ -14,6 +14,7 @@ fn entry(id: &str, record: Record, name: &str, kind: &str, point: [f64; 2]) -> E
         point,
         areas: Vec::new(),
         other_words: Vec::new(),
+        couriers: Vec::new(),
         importance: 0.1,
     }
 }
@@ -74,6 +75,7 @@ fn write(name: &str) -> PathBuf {
         Entry {
             areas: vec!["Berlin".to_owned()],
             other_words: vec!["10115".to_owned()],
+            couriers: Vec::new(),
             kind: None,
             ..entry(
                 "osm:way:209",
@@ -349,5 +351,48 @@ fn written_index_is_world_readable() {
     assert!(saw_meta, "missing meta.json");
     assert!(saw_managed, "missing .managed.json");
     assert!(saw_version, "missing wayline-index.json");
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn finds_a_place_by_the_couriers_it_handles() {
+    let folder = tempfolder("couriers");
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    let wellington = [174.776, -41.29];
+    let partner = Entry {
+        couriers: vec!["FedEx".to_owned(), "DHL".to_owned()],
+        areas: vec!["Wellington".to_owned()],
+        ..entry(
+            "osm:node:1",
+            Record::Place,
+            "Corner Mail Shop",
+            "post_office",
+            wellington,
+        )
+    };
+    let own = entry(
+        "osm:node:2",
+        Record::Place,
+        "FedEx",
+        "post_office",
+        [174.78, -41.29],
+    );
+    for entry in [partner, own] {
+        writer.add(&entry).expect("an entry");
+    }
+    writer.finish().expect("a finished index");
+    let index = SearchIndex::open(&folder).expect("opening the index");
+    let ids = |text: &str| -> Vec<String> {
+        search(&index, text, false, Some(wellington))
+            .into_iter()
+            .map(|hit| hit.id)
+            .collect()
+    };
+    assert_eq!(ids("fedex"), ["osm:node:2", "osm:node:1"]);
+    assert_eq!(ids("dhl"), ["osm:node:1"]);
+    assert_eq!(ids("fedex wellington"), ["osm:node:1"]);
+    let found = search(&index, "dhl", false, None);
+    assert_eq!(found[0].couriers, ["FedEx", "DHL"]);
+    assert_eq!(found[0].name, "Corner Mail Shop");
     let _ = fs::remove_dir_all(&folder);
 }

@@ -20,7 +20,7 @@ export type Place = {
   description?: string; openingHours?: string; checkDate?: string; lastEdited?: string; wheelchair?: string; operator?: string; network?: string;
   religion?: string;
   wikidata?: string; areaM2?: number; campus?: true; isShop?: true;
-  aliases?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
+  aliases?: string[]; couriers?: string[]; cuisine?: string; street?: string; houseNumber?: string; stopIds?: string[]; priceLevel?: PriceLevel;
   practicalDetails?: PracticalDetails;
   /** A house number the map data lacks, worked out from the houses beside it, so its spot is a good guess. */
   estimated?: true;
