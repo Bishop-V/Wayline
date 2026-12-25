@@ -3413,11 +3413,15 @@ async function startMap() {
  */
 function openOnServerArea() {
   if (!onlineBasemap?.wrap) return;
+  // The address soon follows the map, so a view asked for since is told by the camera, not the address.
+  const camera = () => JSON.stringify([mapView?.center(), mapView?.browseViewport().zoom]);
+  const untouched = camera();
+  const linked = parseAddress(location.hash).camera;
   void serverCoverage?.then(() => {
     const area = coveredBounds();
     const opened = parseAddress(location.hash);
-    if (!area || !initialLocationPending || opened.camera || opened.panel.kind !== 'none' || parseRouteLink(location.hash)
-      || view !== 'explore' || draftingSearch || submittedSearch || activeBrowse || selected) return;
+    if (!area || linked || !initialLocationPending || camera() !== untouched || opened.panel.kind !== 'none'
+      || parseRouteLink(location.hash) || editorInAddress() || accountInAddress() || view !== 'explore' || draftingSearch || submittedSearch || activeBrowse || selected) return;
     mapView?.showBounds?.(area);
   });
 }

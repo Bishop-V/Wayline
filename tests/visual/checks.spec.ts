@@ -114,8 +114,13 @@ test('a search from somewhere else does not carry the map to the server’s own 
   expect(Number(at)).toBeCloseTo(10, 0);
 });
 
-test('a first visit opens on the area the server says it covers', async ({ page }) => {
+for (const delay of [0, 3000]) test(`a first visit opens on the area the server says it covers, answering after ${delay} ms`, async ({ page }) => {
   await page.route((url) => url.hostname !== '127.0.0.1', (route) => route.abort());
+  // A slow answer arrives after the address has started following the map.
+  await page.route(/\/api\/wayline\/v1\/meta/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    await route.continue();
+  });
   await page.goto('./');
   // The address follows the map: from the whole world to the small square the demo server states, around 0°, 0°.
   await expect.poll(() => Number(/map=([\d.]+)\//.exec(page.url())?.[1] ?? 0)).toBeGreaterThan(8);
