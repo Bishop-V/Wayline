@@ -128,6 +128,26 @@ impl HouseNumbers {
         self.sorted = false;
     }
 
+    fn push_id(&mut self, street: u32, city: u32, number: u32, point: Point, plain: bool) {
+        let [lon, lat] = point.map(|degrees| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "180 degrees at this scale fits, and a cast stops at the ends"
+            )]
+            let scaled = (degrees * SCALE).round() as i32;
+            scaled
+        });
+        self.houses.push(House {
+            street,
+            number,
+            lon,
+            lat,
+            city,
+            plain,
+        });
+        self.sorted = false;
+    }
+
     fn sort(&mut self) {
         if !self.sorted {
             self.houses.sort_unstable();
@@ -135,15 +155,31 @@ impl HouseNumbers {
         }
     }
 
+    /// The houses with a number from `first` to `last` within a sorted street slice.
+    fn numbered_in(houses: &[House], first: u32, last: u32) -> &[House] {
+        let from = houses.partition_point(|house| house.number < first);
+        let to = houses[from..].partition_point(|house| house.number <= last) + from;
+        &houses[from..to]
+    }
+
     /// The houses with a number from `first` to `last` on a street.
     fn numbered(&self, street: u32, first: u32, last: u32) -> &[House] {
         let from = self
             .houses
             .partition_point(|house| (house.street, house.number) < (street, first));
-        let to = self
-            .houses
-            .partition_point(|house| (house.street, house.number) <= (street, last));
-        &self.houses[from..to.max(from)]
+        let to = self.houses[from..]
+            .partition_point(|house| (house.street, house.number) <= (street, last))
+            + from;
+        &self.houses[from..to]
+    }
+
+    /// The house of that number on the street nearest to a point, within `reach` metres.
+    fn nearest_in(houses: &[House], number: u32, point: Point, reach: f64) -> Option<(House, f64)> {
+        Self::numbered_in(houses, number, number)
+            .iter()
+            .map(|&house| (house, metres(house.point(), point)))
+            .filter(|&(_, distance)| distance <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// The house of that number on the street nearest to a point, within `reach` metres.
@@ -160,47 +196,46 @@ impl HouseNumbers {
     pub fn missing(mut self, extract: &Path) -> anyhow::Result<Vec<Address>> {
         self.sort();
         let mut found = Vec::new();
-        let mut on_lines = Vec::new();
+        let mut on_lines: Vec<(u32, u32, Point)> = Vec::new();
+        let empty_city = self.words.number("");
         for line in read_lines(extract)? {
+            let street = self.words.number(&line.street);
+            let city = line.city.as_deref().unwrap_or_default();
             for (number, point) in line.numbers() {
-                let street = self.words.number(&line.street);
                 if self
                     .nearest(street, number, point, SAME_HOUSE_WITHIN)
                     .is_none()
                 {
-                    found.push(estimate(
-                        &line.street,
-                        line.city.as_deref().unwrap_or_default(),
-                        number,
-                        point,
-                    ));
-                    on_lines.push((line.street.clone(), number, point));
+                    found.push(estimate(&line.street, city, number, point));
+                    on_lines.push((street, number, point));
                 }
             }
         }
         // A gap that a line already fills is no gap.
         for (street, number, point) in on_lines {
-            self.push(&street, "", number, point, false);
+            self.push_id(street, empty_city, number, point, false);
         }
         self.sort();
         found.extend(self.gaps());
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::with_capacity(found.len());
         found.retain(|address| seen.insert(address.id.clone()));
         Ok(found)
     }
 
     fn gaps(&self) -> Vec<Address> {
         let mut found = Vec::new();
-        for &house in &self.houses {
-            if house.plain {
-                self.fill_after(house, &mut found);
+        for street_houses in self.houses.chunk_by(|a, b| a.street == b.street) {
+            for &house in street_houses {
+                if house.plain {
+                    self.fill_after(street_houses, house, &mut found);
+                }
             }
         }
         found
     }
 
     /// Fills the gap between a house and the next one on its side of the street.
-    fn fill_after(&self, house: House, found: &mut Vec<Address>) {
+    fn fill_after(&self, street_houses: &[House], house: House, found: &mut Vec<Address>) {
         let House { street, number, .. } = house;
         let here = house.point();
         // The lowest number nearby on the same side: the next house along.
@@ -208,7 +243,7 @@ impl HouseNumbers {
             let next = number.checked_add(2 * (missing + 1))?;
             Some((
                 missing,
-                self.nearest(street, next, here, NEIGHBOURS_WITHIN)?,
+                Self::nearest_in(street_houses, next, here, NEIGHBOURS_WITHIN)?,
             ))
         }) else {
             return;
@@ -219,11 +254,10 @@ impl HouseNumbers {
         // The street's own step: the houses just before and just after the gap.
         let before = number
             .checked_sub(2)
-            .and_then(|before| self.nearest(street, before, here, NEIGHBOURS_WITHIN));
-        let after = next
-            .number
-            .checked_add(2)
-            .and_then(|after| self.nearest(street, after, next.point(), NEIGHBOURS_WITHIN));
+            .and_then(|before| Self::nearest_in(street_houses, before, here, NEIGHBOURS_WITHIN));
+        let after = next.number.checked_add(2).and_then(|after| {
+            Self::nearest_in(street_houses, after, next.point(), NEIGHBOURS_WITHIN)
+        });
         let steps: Vec<f64> = [before, after]
             .into_iter()
             .flatten()

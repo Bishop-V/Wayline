@@ -16,7 +16,7 @@ function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Point> {
     type: 'FeatureCollection',
     features: vehicles.map((vehicle) => {
       const { id, location, line_name: route = '', bearing } = vehicle;
-      const shape = typeof bearing === 'number' ? vehicleShape(kindOf(vehicle)) : undefined;
+      const shape = typeof bearing === 'number' ? vehicleShape(vehicle.mode) : undefined;
       return {
         type: 'Feature', id, geometry: { type: 'Point', coordinates: location },
         properties: { route: route ?? '', icon: shape ? vehicleImage(shape) : '', bearing: bearing ?? 0 },
@@ -25,8 +25,6 @@ function features({ vehicles }: LiveVehiclesInView): FeatureCollection<Point> {
   };
 }
 
-/** The kind of service a vehicle runs, such as `bus` or `light-rail`, which not every server or feed says. */
-const kindOf = (vehicle: object) => (vehicle as { mode?: string | null }).mode;
 const zoomIn = 'Zoom in to see live vehicles.';
 
 /** What the legend says about the vehicles in view. */
@@ -65,7 +63,7 @@ export function setupLiveTransit(map: MapView) {
     const { zoom } = map.browseViewport();
     // Trains are drawn from a little further out than buses.
     const vehicles = { ...all, vehicles: all.vehicles.filter((vehicle) =>
-      !(zoom < vehicleMinZoom[vehicleShape(kindOf(vehicle)) ?? 'bus'])) };
+      !(zoom < vehicleMinZoom[vehicleShape(vehicle.mode) ?? 'bus'])) };
     map.setVehicles(features(vehicles));
     say(all.vehicles.length && !vehicles.vehicles.length ? zoomIn : vehicleSummary(vehicles, waiting));
     const shown = new Set(vehicles.vehicles.map(({ feed }) => feed));

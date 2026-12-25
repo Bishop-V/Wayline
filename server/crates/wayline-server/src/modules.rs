@@ -1,6 +1,7 @@
 use std::{
     fmt,
     future::Future,
+    path::Path,
     pin::Pin,
     sync::{Arc, Mutex, PoisonError},
 };
@@ -251,6 +252,13 @@ pub async fn build_modules(
         .await?;
     // Departure boards carry the live module's alerts, and live connections can follow boards.
     let live = modules.add::<wayline_live::Live>(settings, shared).await?;
+    // The vehicles' lines and trips come from the timetables the last sync gave the planner.
+    if let Some(live) = &live
+        && settings.data.transit.enabled
+        && !settings.data.folder.is_empty()
+    {
+        live.use_timetables(&Path::new(&settings.data.folder).join("current/transit"));
+    }
     let transit_shared = match &live {
         Some(live) => &shared.clone().with_alerts(Arc::clone(live) as _),
         None => shared,
