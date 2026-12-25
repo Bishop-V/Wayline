@@ -129,6 +129,13 @@ for (const delay of [0, 3000]) test(`a first visit opens on the area the server 
   expect(Math.abs(Number(lon))).toBeLessThan(0.05);
 });
 
+test('a server’s site credits its own server’s timetables', async ({ page }) => {
+  await openTown(page);
+  // The server's answer arrives after the page's own wording is in place.
+  await expect(page.locator('#transit-provenance')).toContainText('Timetables by Demo Town Transit.');
+  await expect(page.locator('#about')).not.toContainText('Calgary');
+});
+
 test('a search typed before the map has loaded looks from where the person last was', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('wayline:last-view', JSON.stringify({ center: [20, 10], zoom: 12 })));
   // The map's code never arrives, so the search is made without a map.

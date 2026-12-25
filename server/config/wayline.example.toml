@@ -48,6 +48,9 @@ kind = "region"
 # The area this server has data for: polygons of [longitude, latitude] points, each closed
 # (ending where it starts), with no holes. Empty means not stated; an overlay must set it.
 coverage = []
+# The credit your timetables' licences ask you to show, as plain text. The web app shows it
+# under About and puts it in downloaded transit GPX files. Empty shows none.
+transit_credit = ""
 # For an overlay inside a building, the lowest and highest floor, like [-1, 4].
 # floors = [-1, 4]
 # For a server only signed-in people may use, where they sign in. Leave out for a public server.

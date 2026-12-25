@@ -411,3 +411,15 @@ For a server that builds its own transit data (`data.transit.enabled`). MOTIS ca
 1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The transit data is rebuilt even though the timetables haven't changed, and MOTIS is restarted as after any sync.
 2. `sudo wayline doctor` says which zones MOTIS had wrong, and whether the timetables were corrected.
 
+## Crediting your timetables
+
+For a server that plans transit trips and serves the web app. The app used to credit the City of Calgary's timetables whatever the server used. It now shows only what the server states, so a licence that asks for a credit needs it set.
+
+1. Add it to the settings file, for Calgary Transit's for example:
+
+   ```toml
+   [server.identity]
+   transit_credit = "Contains information licensed under the Open Government Licence – City of Calgary."
+   ```
+
+2. Restart `wayline`, then check **About** on the site.

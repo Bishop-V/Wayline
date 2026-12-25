@@ -595,6 +595,9 @@ pub struct IdentitySettings {
     /// The area the server has data for: polygons, each a closed list of
     /// `[longitude, latitude]` points with no holes. Empty means not stated.
     pub coverage: Vec<Vec<[f64; 2]>>,
+    /// The credit the timetables this server plans trips with ask to be shown, as plain text.
+    /// Empty when they ask for none.
+    pub transit_credit: String,
     /// For an overlay inside a building, the lowest and highest floor, like `[-1, 4]`.
     pub floors: Option<[i32; 2]>,
     /// Where people sign in, for a server that only signed-in people may use. Absent means
@@ -615,6 +618,7 @@ impl Default for IdentitySettings {
             contact: String::new(),
             kind: ServerKind::Region,
             coverage: Vec::new(),
+            transit_credit: String::new(),
             floors: None,
             sign_in_url: None,
             privacy_policy_url: None,
