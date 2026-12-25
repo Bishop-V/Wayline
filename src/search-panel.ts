@@ -14,7 +14,8 @@ import { directMatch, loadBrowseTerms as defaultLoadBrowseTerms, parseBrowseQuer
 import { placeRatings as defaultPlaceRatings } from './reviews';
 import { formatDistance } from './route-presentation';
 import { action, element, externalLink, icon, message, websiteUrl } from './ui';
-import { worldSuggestions as defaultWorldSuggestions } from './world-search';
+import { searchedArea, worldSuggestions as defaultWorldSuggestions } from './world-search';
+import type { SearchedArea } from './world-search';
 
 export const liveMatchLimit = 5;
 export const resultsPageSize = 12;
@@ -87,7 +88,7 @@ export type SearchPanelHost = {
   areaAt: (point: Point) => Promise<{ properties: { place: { name: string } } } | undefined>;
   firstPhoneNumber: (value: string) => string | undefined;
   placesWorldwide: (query: string, center: Point) => Promise<Place[]>;
-  geocodeEverywhere: (query: string, center: Point, signal: AbortSignal) => { local: Promise<Place[]>; all: Promise<Place[]>; unreachable?: Promise<boolean> };
+  geocodeEverywhere: (query: string, center: Point, signal: AbortSignal) => { local: Promise<Place[]>; all: Promise<Place[]>; unreachable?: Promise<boolean>; area?: Promise<SearchedArea | undefined> };
   searchPlaces?: typeof defaultSearchPlaces;
   browseCandidates?: typeof defaultBrowseCandidates;
   loadBrowseTerms?: typeof defaultLoadBrowseTerms;
@@ -240,6 +241,20 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     syncSelection();
   }
 
+  /** Moves the map to what a search found in the area it named, or to the area when there's nothing. */
+  function frameArea({ bounds }: SearchedArea, places: Place[]) {
+    const renderer = host.map();
+    if (!renderer) return;
+    const frame = Symbol();
+    categoryFrame = frame;
+    const points = places.length ? places.slice(0, resultsPageSize).map(({ point }) => point) : bounds;
+    renderer.fitPoints(points.filter(host.onMap), () => {
+      if (categoryFrame !== frame) return;
+      categoryFrame = undefined;
+      categoryViewport = renderer.browseViewport();
+    });
+  }
+
   function frameResults(places: Place[]) {
     const renderer = host.map();
     if (!renderer) return;
@@ -368,6 +383,9 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     host.syncSearchExtras();
   }
 
+  /** The last search that was read as what to look for and an area. */
+  let split: { query: string; what: string } | undefined;
+
   async function loadSuggestions(query: string) {
     const controller = new AbortController();
     host.setCurrentSearch(controller);
@@ -384,7 +402,13 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (controller.signal.aborted) return;
     const world = await host.placesWorldwide(query, bias);
-    if (!world.length || controller.signal.aborted || !host.draftingSearch()) return;
+    if (controller.signal.aborted || !host.draftingSearch()) return;
+    const found = searchedArea(world);
+    if (found?.places.length) {
+      displayLiveMatches(found.places.slice(0, liveMatchLimit));
+      return;
+    }
+    if (!world.length) return;
     const merged = await searchPlaces(query, bias, [...result, ...world], liveMatchLimit).catch(() => result);
     if (!controller.signal.aborted && host.draftingSearch()) displayLiveMatches(merged);
   }
@@ -415,7 +439,9 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
     const controller = new AbortController();
     host.setCurrentSearch(controller);
     const finish = host.beginSearchLoading(controller.signal);
-    const query = parseInput ? host.searchInput.value.trim() : host.submittedSearch() ?? (host.searchBeforePlace() ?? host.searchInput.value).trim();
+    const typed = parseInput ? host.searchInput.value.trim() : host.submittedSearch() ?? (host.searchBeforePlace() ?? host.searchInput.value).trim();
+    // Once the map has been moved, "Search this area" looks for the thing alone: the area is now the map's.
+    const query = searchArea && split?.query === typed ? split.what : typed;
     exploreStatus.textContent = (submit || (searchArea && host.submittedSearch())) && query ? 'Searching…' : '';
     try {
       if (parseInput && submit && query && !parseCoordinates(query)) {
@@ -625,6 +651,41 @@ export function createSearchPanel(panel: HTMLElement, host: SearchPanelHost): Se
       }
       const matches = await remote.all;
       if (controller.signal.aborted) return;
+      // The server read the words as what and where, and nothing here is called all of them.
+      const found = local.length || searchArea ? undefined : await remote.area;
+      if (controller.signal.aborted) return;
+      if (found) {
+        // A kind of place ("coffee") is the category search, in that area.
+        const kindOfPlace = textSearch ? parseBrowseQuery(found.what, await loadBrowseTerms()) : undefined;
+        if (controller.signal.aborted) return;
+        if (kindOfPlace) {
+          if (submit) host.rememberSearch(query);
+          host.updateBrowse(kindOfPlace);
+          host.setBrowseLocation({ point: found.point, name: found.name });
+          host.syncNearbySearchControl();
+          void run(false, true);
+          return;
+        }
+        const places = found.places;
+        const only = opensDirectly ? directMatch(found.what, found.point, places) : undefined;
+        if (only) {
+          controller.abort();
+          host.openDirectMatch(only, query);
+          return;
+        }
+        split = { query, what: found.what };
+        present(places, true);
+        if (textSearch) placeHeading.textContent = 'Search results in ' + found.name;
+        exploreStatus.textContent = places.length ? '' : `No matches for “${found.what}” in ${found.name}.`;
+        if (opensDirectly && places.length) host.rememberSearch(query);
+        if (textSearch) {
+          categoryViewport = viewport;
+          if (frame && host.isExploreView() && !host.resultsPanel.hidden && placeDetail.hidden && !host.finishPlaceLoading()) {
+            frameArea(found, places);
+          }
+        }
+        return;
+      }
       const result = matches.length ? await searchPlaces(query, center, [...matches, ...onMapNearby], limit, bounds) : local;
       if (controller.signal.aborted) return;
       const remoteDirect = opensDirectly ? directMatch(query, center, result) : undefined;

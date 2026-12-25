@@ -8,6 +8,7 @@
 //! `docs/backend/port-plan.md`.
 
 mod api;
+mod area;
 mod categories;
 mod index;
 mod photon;
