@@ -39,6 +39,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- Search results from the worldwide geocoder no longer give "yes" as a place's type.
 - Transit times could be an hour out where a government had changed its clocks and MOTIS didn't know yet, as in Alberta and British Columbia in winter. `wayline data sync` now asks MOTIS what it makes of each timetable's time zone and corrects the copy it gets; `wayline doctor` reports it. Opening hours now follow the system's time zone rules, not a copy built into Wayline.
 - With `services.wayline.follow`, the deploying machine keeps the server's built libraries through a garbage collection, so the next update doesn't build them again.
 - A boundary or other area whose outline is only partly in the extract is left out, as documented, instead of being kept as whichever parts closed. Near the edge of a download, a place no longer takes a region from such a fragment. `wayline data sync` counts these in its log.
