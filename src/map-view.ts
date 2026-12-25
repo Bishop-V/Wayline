@@ -32,7 +32,7 @@ import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
-import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
+import { streetMarkingZoom, streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
@@ -379,6 +379,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (request !== streetMarkingsRequest || map.style !== style || key === streetMarkingsKey) return;
       streetMarkingsKey = key;
       (map.getSource(streetMarkingsSource) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
+      // Cells that say how a crosswalk is painted draw it themselves, so the basemap's line across the road gives way.
+      const painted = features.some((feature) => feature.properties?.style !== undefined);
+      const layer = map.getLayer('roads_crossings');
+      if (layer) map.setLayerZoomRange(layer.id, layer.minzoom ?? 0, painted ? streetMarkingZoom.crossing : 24);
     });
   }
   map.on('moveend', showStreetMarkings);
