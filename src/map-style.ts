@@ -137,6 +137,8 @@ const symbolPriority: Record<string, number> = {
   roads_oneway: labelPriority.arrow,
   roads_oneway_local: labelPriority.arrow,
   roads_oneway_access: labelPriority.arrow,
+  // A ferry route's name gives way to every other.
+  ferry_labels: labelPriority.access,
   // Traffic lights are placed first, so street names and pins make room for them.
   traffic_signals: -1,
   // Restroom signs give way to street and place names, like other small places.
@@ -349,6 +351,23 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.layout['text-padding'] = 12;
     }
   }
+  const ferries: LayerSpecification = {
+    id: 'ferry_lines', type: 'line', source: 'basemap', 'source-layer': 'roads', filter: ['==', ['get', 'kind'], 'ferry'],
+    // Dashes 10 px long and 3.5 px apart; the basemap gives them in line widths.
+    paint: { 'line-color': palette.ferry, 'line-width': 1.25, 'line-dasharray': [8, 2.8] },
+  };
+  const ferryNames: LayerSpecification = {
+    id: 'ferry_labels', type: 'symbol', source: 'basemap', 'source-layer': 'roads', minzoom: 13,
+    filter: ['all', ['==', ['get', 'kind'], 'ferry'], ['has', 'name']],
+    layout: {
+      'symbol-placement': 'line', 'symbol-spacing': 325, 'text-size': 11, 'text-font': ['Noto Sans Regular'],
+      'text-field': ['coalesce', ['get', `name:${language}`], ['get', 'name']],
+    },
+    paint: {
+      'text-color': palette.ocean_label, 'text-halo-color': palette.water,
+      'text-halo-width': labelGlow.width, 'text-halo-blur': labelGlow.blur,
+    },
+  };
   // Crosswalks draw over the road they cross, with the lane lines and turn arrows, above every road at ground level.
   // The footpath layers under the roads only show their ends.
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
@@ -361,11 +380,13 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
-  }).concat(trafficSignalLayer(), restroomLayer());
+  }).concat(trafficSignalLayer(), restroomLayer(), ferryNames);
   // Sidewalks lie under the buildings as well as the roads, so neither is ever covered by them.
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0, ...sidewalkLayers(sidewalkLine as LineLayerSpecification, palette));
+  // Routes run over the water and under every bridge, pier, road and name.
+  styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {
     // Main-road bridges draw from the zoom main roads hand over to the basemap, like highway bridges, not from 12,
     // which left a gap in every highway at each river crossing in between.
