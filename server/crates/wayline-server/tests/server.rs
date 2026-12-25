@@ -200,6 +200,17 @@ async fn api_requests_are_rate_limited_with_headers() {
 }
 
 #[tokio::test]
+async fn the_old_geocoder_path_counts_toward_the_limit() {
+    let (router, _) = server("[server.rate_limit]\nrequests_per_minute = 1\n").await;
+    let first = get_path(&router, "/api/geocode?q=anything").await;
+    assert!(first.headers().contains_key("ratelimit"));
+    assert_eq!(
+        get_path(&router, "/api/geocode?q=anything").await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
 async fn api_rate_limits_ipv6_visitors_by_their_network() {
     let (router, _) =
         server("[server.rate_limit]\nrequests_per_minute = 1\n[modules.probe]\n").await;

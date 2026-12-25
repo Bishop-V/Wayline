@@ -1,3 +1,4 @@
+import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom } from './vehicle-icons';
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
@@ -318,16 +319,35 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       paint: { 'line-width': 5, 'line-color': ['get', 'color'] },
     });
     map.addSource('transit-vehicles', { type: 'geojson', data: vehicles });
+    for (const shape of ['bus', 'train'] as const) {
+      if (!map.hasImage(vehicleImage(shape))) {
+        // Drawn at the largest size they're shown at, so they stay sharp.
+        const pixelRatio = map.getPixelRatio() * vehicleLargest;
+        map.addImage(vehicleImage(shape), drawVehicle(shape, pixelRatio), { pixelRatio });
+      }
+    }
+    // A vehicle with no known direction, or of a kind with no drawing, is a dot.
     map.addLayer({
-      id: 'transit-vehicles', type: 'circle', source: 'transit-vehicles',
-      paint: {
-        'circle-color': '#245a8d', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 14, 7],
+      id: 'transit-vehicle-dots', type: 'circle', source: 'transit-vehicles', minzoom: vehicleMinZoom.train,
+      filter: ['==', ['get', 'icon'], ''],
+      paint: { 'circle-color': '#245a8d', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2, 'circle-radius': 6 },
+    });
+    map.addLayer({
+      id: 'transit-vehicles', type: 'symbol', source: 'transit-vehicles', minzoom: vehicleMinZoom.train,
+      filter: ['!=', ['get', 'icon'], ''],
+      layout: {
+        'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, vehicleLargest], 'icon-allow-overlap': true,
       },
     });
     map.addLayer({
-      id: 'transit-vehicle-labels', type: 'symbol', source: 'transit-vehicles', minzoom: 13,
-      layout: { 'text-field': ['get', 'route'], 'text-font': ['Noto Sans Regular'], 'text-anchor': 'top', 'text-offset': [0, 0.65], 'text-size': 12 },
+      id: 'transit-vehicle-labels', type: 'symbol', source: 'transit-vehicles', minzoom: vehicleMinZoom.train,
+      layout: {
+        'text-field': ['get', 'route'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
+        'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+        // Clear of the drawing, which lengthens toward street level.
+        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 2.2],
+      },
       paint: { 'text-color': '#173e65', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
     });
     updateTrainLayer();
@@ -523,6 +543,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     }, firstSymbol);
     // Place pins sit above everything else, as page-element pins did before.
     poi.addLayers(theme);
+    // A vehicle passes over a pin or stop beneath it. Line numbers stay below, giving way to place names.
+    for (const id of ['transit-vehicle-dots', 'transit-vehicles']) map.moveLayer(id);
     map.addLayer({
       id: 'arrival-entrance-markers', source: arrivalPointsId, type: 'symbol',
       filter: ['in', ['get', 'kind'], ['literal', ['entrance-main', 'entrance-secondary']]],

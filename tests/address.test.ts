@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accountAddress, accountSections, addressHash, panelKey, parseAccountAddress, parseAddress } from '../src/address.ts';
+import { accountAddress, accountSections, addressHash, panelKey, parseAccountAddress, parseAddress, readLinkedStop } from '../src/address.ts';
 import { parseMapHash } from '../src/embed-code.ts';
 import { parseRouteLink, routeLinkHash } from '../src/route-link.ts';
 
@@ -79,4 +79,13 @@ test('the account settings and their sections', () => {
   assert.deepEqual(parseAccountAddress(accountAddress()), {});
   assert.deepEqual(parseAccountAddress('#account=elsewhere'), {});
   assert.equal(parseAccountAddress('#map=13.25/48.85660/2.35220'), undefined);
+});
+
+test('a stop only the trip planner knows keeps its name and id in a link', () => {
+  const stop = { id: 'feed_Gare 12', name: 'Gare & Parc', rail: true as const };
+  const hash = addressHash({ kind: 'place', pin: [-73.5668, 45.5069], stop });
+  assert.deepEqual(parseAddress('#' + hash).panel, { kind: 'place', pin: [-73.5668, 45.5069], stop });
+  // A place with a reference of its own needs no more than that, and half a stop is just a pin.
+  assert.equal(readLinkedStop(new URLSearchParams('transit=a')), undefined);
+  assert.deepEqual(parseAddress('#pin=45.5,-73.5&name=x').panel, { kind: 'place', pin: [-73.5, 45.5] });
 });

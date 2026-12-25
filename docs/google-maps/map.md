@@ -37,6 +37,7 @@ How Google Maps draws the base map: its zoom scale, when detail appears, its col
 | Places show as small "mini-pins" by type: food and drink, shopping, outdoors, emergency, city services and so on. | [Layers help][hc-layers] | **Matches.** Category pins in [poi-symbols.ts](../../src/poi-symbols.ts). |
 | Colour families, as reported in October 2026: orange for food and drink, purple for attractions, pink for hotels, green for nature, red for health and emergencies, grey for government, worship and homes, and blues for services, parking, shopping and airports. | [BGR, Oct 2026][bgr-pins] (news); the 2017 redesign post on [Google's blog][blog-new-look] names only orange for food | **Partly.** Casinos, event centres, historic landmarks, museums, galleries and theatres share a violet; outdoor places are green ([observations](observations.md)). Other sights such as cinemas and aquariums are still teal. |
 | An older 2017 report used a different colour mapping. Treat it as out of date. | [Android Authority, 2017][aa-2017-icons] | |
+| Pins thin out zoomed further out, so a busy district shows mostly well-known places, with names, and more appear on zooming in. | [Observations](observations.md) (Ash's screenshots, 2026-12-25) | **Partly.** Pins are spaced further apart and need their names below street level; Wayline ranks places by kind and Wikidata, not popularity. |
 | Ads show as square pins instead of round ones, labelled Sponsored. | [Search help][hc-search], [Ads help][hc-ads] | **Won't match:** Wayline shows no ads. |
 
 ## Dark mode

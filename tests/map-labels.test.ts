@@ -216,3 +216,32 @@ test('a still map keeps each name where it is, whatever the map’s own labels d
   zoom = 16;
   assert.notEqual(await drawn(placement.scheduleLayout), first);
 });
+
+test('saved places keep their pins however crowded the district is', async () => {
+  // Cafés 60 pixels apart at zoom 15, closer than other pins may stand there.
+  const places = Array.from({ length: 64 }, (_, index) => ({
+    id: `nodes:${500 + index}`, name: `Neighbourhood Coffee House ${index}`, kind: 'cafe',
+    point: [20 + (index % 8) * 0.001, 40 - Math.floor(index / 8) * 0.001] as [number, number],
+  }));
+  const stop = { id: 'nodes:600', name: 'Market Street', kind: 'bus_stop', point: [20.02, 40] as [number, number] };
+  const shown = async (zoom: number) => {
+    const scale = 60_000 * 2 ** (zoom - 15);
+    const viewport = (): PoiViewport => ({
+      zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
+      bounds: [19.9, 39.9, 20.1, 40.1], width: 1600, height: 1200,
+      project: ([lon, lat]) => ({ x: 100 + (lon - 20) * scale, y: 100 + (40 - lat) * scale }),
+      labelCollides: () => false, areaLabelIds: () => [],
+    });
+    const frame = await new Promise<PinFrame>((resolve) => renderer.poiPlacement(viewport, resolve).setSaved(
+      [...places, stop].map((place) => ({ place, mark: { icon: 'star', color: 'yellow' } as never }))));
+    return frame.pins;
+  };
+  assert.equal((await shown(15)).length, 65);
+});
+
+test('pins stand closer with each zoom in, with no jump round zoom 13', () => {
+  for (let zoom = 10.5; zoom < 19; zoom += 0.25) {
+    assert.ok(renderer.pinRadius(zoom + 0.25) <= renderer.pinRadius(zoom), `further apart at ${zoom + 0.25}`);
+  }
+  assert.ok(Math.abs(renderer.pinRadius(12.99) - renderer.pinRadius(13)) < 0.5);
+});

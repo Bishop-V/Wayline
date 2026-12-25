@@ -24,7 +24,7 @@ export function overlay(name: OverlayName, theme: Theme): Overlay | undefined {
   switch (name) {
     case 'satellite': return satellite();
     case 'terrain': return terrain(theme === 'dark');
-    case 'transit': return transit();
+    case 'transit': return transit(theme === 'dark');
     case 'biking': return biking();
     case 'streetPhotos': return streetPhotos();
     case 'wildfires': return wildfires();
@@ -65,7 +65,7 @@ function terrain(dark: boolean): Overlay | undefined {
 /** From a city's own zoom. Any further out, the lines bunch into a blot over its name. */
 export const transitLinesMinZoom = 10;
 
-function transit(): Overlay {
+function transit(dark: boolean): Overlay {
   const metro: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['subway', 'light_rail', 'tram', 'monorail', 'funicular']]];
   const metroColor: ExpressionSpecification = ['match', ['get', 'kind_detail'],
     'subway', '#3c6bd8', 'light_rail', '#d13f52', 'tram', '#1d9a6c', 'monorail', '#8e56c2', '#c06a1d'];
@@ -74,13 +74,18 @@ function transit(): Overlay {
   return { layers: [
     { place: 'ground', spec: {
       id: overlayId('transit-casing'), ...rail,
-      filter: ['==', ['get', 'kind'], 'rail'], layout: { 'line-join': 'round', 'line-cap': 'round' },
+      filter: ['all', ['==', ['get', 'kind'], 'rail'], metro], layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': width(2.2, 7), 'line-opacity': 0.9 },
     } },
     { place: 'ground', spec: {
       id: overlayId('transit-rail'), ...rail,
-      filter: ['all', ['==', ['get', 'kind'], 'rail'], ['!', metro]], layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#5f6368', 'line-width': width(1.2, 4) },
+      // Yards and sidings are left out until close in, and drawn faintest there.
+      filter: ['all', ['==', ['get', 'kind'], 'rail'], ['!', metro], ['step', ['zoom'], ['!', ['has', 'service']], 14, true]],
+      layout: { 'line-join': 'round' },
+      paint: {
+        'line-color': dark ? '#68717f' : '#a6adb8', 'line-width': width(0.6, 1.8),
+        'line-opacity': ['case', ['has', 'service'], 0.5, 1],
+      },
     } },
     { place: 'ground', spec: {
       id: overlayId('transit-metro'), ...rail,

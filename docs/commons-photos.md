@@ -35,7 +35,7 @@ The dialog explains the Commons rules before sign-in: own photos only, the licen
 
 ## How sign-in works
 
-Wayline uses OAuth 2.0 with PKCE as a **non-confidential client**, so there is no client secret anywhere. The browser goes to Meta-Wiki to approve Wayline, comes back to the site with a one-time code, and swaps it for an access token. The swap goes through this site's Wayline server at `/api/wayline/v1/oauth/wikimedia/token` (see the [context module](../server/crates/wayline-context/README.md)), or the older `/api/wikimedia/oauth2/access_token` route in the [Caddyfile](../config/Caddyfile) and `vite.config.mjs` where that server isn't running yet, only so the browser does not depend on cross-origin access to Wikimedia's token endpoint; the server stores nothing. Uploads then go straight from the browser to Commons, using the Action API's `crossorigin` parameter.
+Wayline uses OAuth 2.0 with PKCE as a **non-confidential client**, so there is no client secret anywhere. The browser goes to Meta-Wiki to approve Wayline, comes back to the site with a one-time code, and swaps it for an access token. The swap goes through this site's Wayline server at `/api/wayline/v1/oauth/wikimedia/token` (see the [context module](../server/crates/wayline-context/README.md)), or the older `/api/wikimedia/oauth2/access_token` route in `vite.config.mjs` where that server isn't running in local development, only so the browser does not depend on cross-origin access to Wikimedia's token endpoint; the server stores nothing. Uploads then go straight from the browser to Commons, using the Action API's `crossorigin` parameter.
 
 Tokens last four hours and live in the tab's session storage. Wikimedia does not currently issue working refresh tokens to non-confidential clients ([T323855](https://phabricator.wikimedia.org/T323855)), so contributors sign in again after that.
 
@@ -58,7 +58,7 @@ This needs the maintainer's own Wikimedia account and is done once per site addr
    - Read and accept the developer agreement.
 3. Submit. Copy the **client application key** (client ID). Wikimedia also shows a secret; Wayline does not use it.
 4. Put the client ID in the Wayline server's settings as `wikimedia_client_id` under `[modules.context]`. The server finishes sign-ins only for that app, and gives the web app it serves the same ID. Where something else serves the web app's files, also put the ID in `config/contribute.json` under `wikimedia.clientId`, or build with `VITE_WIKIMEDIA_CLIENT_ID=<client id> npm run build`.
-5. Deploy the build and the updated Caddyfile, then reload Caddy.
+5. Deploy the build.
 
 Until an OAuth administrator approves the app, only the account that registered it can sign in. That is enough to test the whole flow. Approval usually takes a few days; the [OAuth app guidelines](https://meta.wikimedia.org/wiki/OAuth_app_guidelines) explain what reviewers check, and non-confidential OAuth 2 clients are an accepted case for browser apps.
 

@@ -1,12 +1,13 @@
 //! The v1 endpoints: `GET /search`, `GET /search/suggest` and `GET /reverse`.
 //!
-//! Searches read this server's own index first. `/search` asks the worldwide geocoder only
-//! when the index finds nothing, so places outside this server's data are still found.
+//! Searches read this server's own index first. `/search` asks the worldwide geocoder when the
+//! index finds nothing, so places outside this server's data are still found, and for a town or
+//! station called what was typed when nothing in the index is.
 //! `/search/suggest` runs on every key press, so it reads the index alone: sending each key
 //! press to a shared geocoder that allows one request a second would turn most of them away.
 //! `/reverse` reads the index alone too, so a visitor's exact position never leaves the server.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::{
     Json,
@@ -180,7 +181,8 @@ fn cached(max_age: u32, body: impl IntoResponse) -> Response {
 /// stations near me") or `category` is given, the results are places of that kind, nearest
 /// and most important first, and `q` with a `category` narrows them by name. Results come
 /// from this server's own data; when a search by name finds nothing there, the server asks a
-/// worldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is
+/// worldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word
+/// with `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is
 /// called, but that names an area ("fedex leeds", "ramen in Kyoto"), is searched for inside
 /// that area, and `area` says so. Neither the query nor
 /// the position is written to the logs.
@@ -266,8 +268,52 @@ pub(crate) async fn search(
         results = map::beside(results, mapped.clone(), near, limit);
     }
     let mut area = None;
+    // A place from here may only share a word with what was typed, such as a shop with a
+    // country's name in its own, so then the geocoder is asked for what is called that.
+    let wanted = normalise(&text);
+    // A station is often mapped without the word, and then the geocoder, asked with it, only
+    // lists what is named after the station, as this server's own map does.
+    let station = without_station(&text)
+        .filter(|_| !results.is_empty())
+        .filter(|_| {
+            !results
+                .iter()
+                .any(|result| result.kind.as_deref() == Some("station"))
+        });
+    if (in_index || station.is_some())
+        && !by_kind
+        // A number makes it likely an address, which stays here.
+        && !text.chars().any(|c| c.is_numeric())
+        && !results
+            .iter()
+            .any(|result| normalise(&result.name) == wanted)
+        && let Some(photon) = &search.photon
+    {
+        let beyond = Beyond {
+            search: &search,
+            photon,
+            index: index.as_ref(),
+            near,
+            limit,
+        };
+        match namesakes(&beyond, &text, station).await? {
+            Some(mut found) => {
+                found.retain(|other| results.iter().all(|result| result.id != other.id));
+                // What is here keeps at least one place in the answer.
+                found.truncate(MOST_NAMESAKES.min(limit.saturating_sub(1)));
+                if !found.is_empty() {
+                    found.append(&mut results);
+                    found.truncate(limit);
+                    results = found;
+                    attribution.push(photon_provider());
+                }
+            }
+            None => max_age = NOTHING_FOUND_MAX_AGE,
+        }
+    }
     // The worldwide geocoder only finds names, so a search by kind stays with the index.
     if !in_index
+        && station.is_none()
         && !by_kind
         && let Some(photon) = &search.photon
     {
@@ -311,6 +357,42 @@ pub(crate) async fn search(
         area,
     };
     Ok(cached(max_age, Json(answer)))
+}
+
+/// How long a search that already has places from here waits for the geocoder.
+const NAMESAKE_WAIT: Duration = Duration::from_secs(3);
+
+/// The most places added to a search that already has some from here.
+const MOST_NAMESAKES: usize = 3;
+
+/// The name a search for a station is about: "Central" of "Central station".
+fn without_station(text: &str) -> Option<&str> {
+    let (name, last) = text.rsplit_once(' ')?;
+    last.eq_ignore_ascii_case("station").then_some(name)
+}
+
+/// The geocoder's places that are what was typed, when nothing here is
+/// ([`photon::namesakes`]). With `station`, the name of the station typed, it is asked for that
+/// name among stations only. `None` when it couldn't be asked: it has other searches waiting, is
+/// down or is slow, and what is here still answers.
+async fn namesakes(
+    beyond: &Beyond<'_>,
+    text: &str,
+    station: Option<&str>,
+) -> Result<Option<Vec<SearchResult>>, ApiProblem> {
+    if !beyond.photon.spare_turn() {
+        return Ok(None);
+    }
+    let mut query = beyond.query(station.unwrap_or(text), beyond.near)?;
+    if station.is_some() {
+        query.push(("osm_tag", "railway:station".to_owned()));
+    }
+    let Ok(body) = tokio::time::timeout(NAMESAKE_WAIT, beyond.send(&query)).await else {
+        return Ok(None);
+    };
+    Ok(body
+        .ok()
+        .map(|body| photon::namesakes(&body, text, normalise)))
 }
 
 /// What a search found once this server's index had nothing for its words.
