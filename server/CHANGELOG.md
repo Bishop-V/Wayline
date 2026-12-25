@@ -8,6 +8,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-25:** The web app that `wayline` serves no longer credits the City of Calgary's timetables by itself. If yours ask for a credit, set `server.identity.transit_credit` to it ([moving a server](../docs/migration.md#crediting-your-timetables)).
+- **2026-12-25:** `config/Caddyfile` no longer has the old Wikimedia sign-in route, which finished sign-ins for any app. With photo uploads behind Caddy, set `wikimedia_client_id` under `[modules.context]`, then remove the route from your own Caddy settings ([Moving a server](../docs/migration.md#removing-the-old-wikimedia-sign-in-route-from-caddy)).
 - **2026-12-25:** A server with its own transit data: run `wayline data sync` once after upgrading, then check `wayline doctor`. It rebuilds the data with corrected time zones where MOTIS has old rules ([Moving a server](../docs/migration.md#correcting-motis-time-zones)).
 - **2026-12-24:** The download of one regional map that was built into the web app is gone. To let people keep maps on their device, name the areas under `[data.packs]`, switch on the `packs` module and run `wayline data sync`: [Areas to keep on a device](RUNNING.md#areas-to-keep-on-a-device) has the steps. They then show under **Offline maps** in the web app's menu ([#345](https://github.com/Bishop-V/Wayline/pull/345)).
 - **2026-12-24:** The accounts database moves to schema version 7 at the next start, which adds a `private` column to the `sync_keys` table and a `sync_passkeys` table. It happens by itself, and going back to 0.5.0 also means going back to a copy of the file from before.
@@ -15,6 +17,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `server.identity.transit_credit` names the credit your timetables ask for. `/meta` and the server document state it as `transit_credit`, and the web app shows it under **About** and in transit GPX files.
+- Live vehicles carry their line, kind of service, destination, direction and trip ID, taken from the synced timetable when the feed leaves them out, so a feed that sends only trip IDs shows line numbers.
 - `wayline doctor` lists modules with their own `coverage`, and warns when one reaches outside the server's, or when `data.basemap.bbox` leaves out part of the area the server covers.
 - A search naming an area, such as "fedex new westminster" or "ramen in Kyoto", looks for the rest inside that area when nothing is called all of it. `GET /api/wayline/v1/search` says so in `area`, and the web app goes there. It can ask the geocoder once more than before, within the same spacing and cache, and needs no new setting.
 - Search covers the whole map a server serves, not only its place data: `GET /api/wayline/v1/places` and `GET /api/wayline/v1/search` also find the places in the basemap `wayline data sync` cuts, anywhere it reaches. Those have no opening hours or ratings. `/places` says `partial` when a box is too wide to read all of. No setting is needed for a basemap the data build makes; `basemap` under `[modules.places]` and `[modules.search]` names another file, or `off`.
@@ -29,7 +33,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
-- A search for a name whose only local matches share a word with it, such as a shop named after a country, also lists the town, country or station called that, from the worldwide geocoder.
+- A search for a name whose only local matches share a word with it, such as a shop named after a country, also lists the town, country or station called that, from the worldwide geocoder. A search such as “Central station” also finds a station mapped as just “Central”.
 - On a first visit, with no saved view or location, the web app that `wayline` serves opens on the area the server states it covers instead of its wide default view.
 - On the web app that `wayline` serves, departure boards no longer have a “Calgary time” label, and **About** no longer lists the built-in city's towns as what's covered. Its transit data credits are unchanged.
 - The web app that `wayline` serves takes its area from the server, not from the region built into it: where directions and transit are offered and whose search results come first follow `server.identity.coverage` (filled in from `[data] areas`) and each module’s own `coverage`. A server that states none has no limit in the app. To limit it, set `server.identity.coverage`.
@@ -39,6 +43,10 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Fixed
 
+- A live vehicle on a stretch its trip drives both ways no longer faces backwards: how it has moved decides which direction it takes.
+- The old `/api/geocode` path counts toward each visitor's request limit, like the rest of the API.
+- A damaged tile in the basemap is logged once, not on every request that reads it.
+- Search results from the worldwide geocoder no longer give "yes" as a place's type.
 - Transit times could be an hour out where a government had changed its clocks and MOTIS didn't know yet, as in Alberta and British Columbia in winter. `wayline data sync` now asks MOTIS what it makes of each timetable's time zone and corrects the copy it gets; `wayline doctor` reports it. Opening hours now follow the system's time zone rules, not a copy built into Wayline.
 - With `services.wayline.follow`, the deploying machine keeps the server's built libraries through a garbage collection, so the next update doesn't build them again.
 - A boundary or other area whose outline is only partly in the extract is left out, as documented, instead of being kept as whichever parts closed. Near the edge of a download, a place no longer takes a region from such a fragment. `wayline data sync` counts these in its log.

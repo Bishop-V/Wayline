@@ -1590,21 +1590,28 @@ export interface components {
         LiveVehicle: {
             /**
              * Format: float
-             * @description Direction of travel in degrees clockwise from north, when the feed has it.
+             * @description Direction of travel in degrees clockwise from north. The feed's own when it sends one,
+             *     else worked out from the way the trip takes or the last move; left out when neither
+             *     can tell.
              */
             bearing?: number | null;
             /** @description The [`LiveFeed`] it comes from. */
             feed: string;
+            /** @description Where the trip is headed, when the timetable says. */
+            headsign?: string | null;
             /** @description Stable while the feed keeps the vehicle's ID. */
             id: string;
             /** @description The line's name, when the feed's route IDs hold one. */
             line_name?: string | null;
             /** @description Position as `[longitude, latitude]`. */
             location: number[];
+            mode?: components["schemas"]["TransitMode"] | null;
             /** @description When the position was measured, in RFC 3339 format. */
             observed_at: string;
             /** @description Feed route ID, when the vehicle is on a trip. */
             route_id?: string | null;
+            /** @description The trip as `GET /transit/trips/{id}` takes it, when the timetable knows it. */
+            timetable_trip_id?: string | null;
             /** @description Feed trip ID, when the vehicle is on a trip. */
             trip_id?: string | null;
         };
@@ -2378,6 +2385,8 @@ export interface components {
             privacy: components["schemas"]["Privacy"];
             /** @description A signature over the document by `key`, once servers sign their documents. */
             signature?: string | null;
+            /** @description The credit the server's timetables ask to be shown, as plain text. Absent when none. */
+            transit_credit?: string | null;
         };
         /**
          * @description The two kinds of server.

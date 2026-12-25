@@ -7,7 +7,7 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, poiLabelKey, poiMinZoom, poiPriority } from './poi-symbols';
+import { earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, isTransitKind, poiLabelKey, poiMinZoom, poiPriority } from './poi-symbols';
 import type { SavedMark } from './saved-lists';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
@@ -117,6 +117,15 @@ const pinPadding = 4;
 export const pinHeadCenter = 13;
 const pinHalfWidth = poiMarkerSize / 2 + pinPadding;
 const minPinSpacing = 46;
+/** From this zoom pins stand as close as `minPinSpacing` allows, and one may show without its name. */
+const streetZoom = 17;
+/** Up to zoom 13 a pin keeps at least this far from the next, then less with each zoom until street level. */
+const districtPinRadius = 52;
+/** How much room a pin reserves around itself, so how close the next may stand. Never grows on zooming in. */
+export const pinRadius = (zoom: number) => Math.max(minPinSpacing / 2, 64 - (zoom - poiOverlayZoom) * 11.5,
+  zoom >= streetZoom ? 0 : districtPinRadius - Math.max(0, zoom - 13) * 6);
+/** Short of street level a pin without its name says too little to be worth its room, except at a stop. */
+export const needsPinName = ({ kind }: Pick<Place, 'kind'>, zoom: number) => zoom < streetZoom && !isTransitKind(kind);
 const panLayoutInterval = 100;
 const minPanBuffer = 96;
 const maxPanBuffer = 192;
@@ -439,7 +448,9 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
     const overview = zoom < 13.5;
     const isRequired = (id: string) => resultKeys.has(id) || id === selectedKey;
     const isCampus = (place: Place) => campusKinds.includes(place.kind);
-    const iconSpacing = Math.max(minPinSpacing / 2, 64 - (zoom - poiOverlayZoom) * 11.5);
+    // Pins thin out to leave names and streets room, and more come in with each zoom toward street level.
+    const iconSpacing = pinRadius(zoom);
+    const needsName = (place: Place) => needsPinName(place, zoom);
     function pinSpacing(x: number, y: number, radius: number) {
       const headY = y - poiMarkerHeight + pinHeadCenter;
       return { left: x - radius, top: headY - radius, right: x + radius, bottom: headY + radius };
@@ -475,9 +486,10 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const radius = required ? minPinSpacing / 2 : iconSpacing;
       const spacing = pinSpacing(x, y, radius);
       if (!space.fits(rect) || !iconSpace.fits(spacing) || !dotSpace.fits(rect) || (avoidLabels && labelCollides(rect))) return false;
-      if (campus || overview || id === selectedKey || poiPriority(place, poiMinZoom(place)) === 0) {
+      const named = !required && needsName(place);
+      if (named || campus || overview || id === selectedKey || poiPriority(place, poiMinZoom(place)) === 0) {
         const label = placeLabel(pin, required);
-        if (!label.side && !required && (campus || overview)) return false;
+        if (!label.side && !required && (named || campus || overview)) return false;
         labels.set(id, label);
       }
       visible.set(id, pin);
@@ -614,27 +626,41 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
         if (group) placedGroups.add(group);
         visible.set(pin.id, pin);
       }
-      const pending: PlacedPoi[] = [];
-      for (const pin of pins) {
-        if (pin.label.side === 'center' || !canPlace(pin.id)) continue;
-        const bounds = pinBounds(pin.x, pin.y);
-        if (!space.fits(bounds)) continue;
-        space.add(bounds);
-        showPin(pin);
-        pending.push(pin);
-      }
+      // Centred names are on their grounds, so they keep their places before the pins are fitted round them.
       for (const pin of pins) {
         if (pin.label.side !== 'center' || !canPlace(pin.id)) continue;
         if (!keepExistingLabel(pin) && !keepLabel(pin)) {
           const label = positionLabel(pin, true);
           if (!label.side) {
-            if (isParkArea(pin.place)) continue;
+            if (isParkArea(pin.place) || (!carried && needsName(pin.place))) continue;
             const bounds = pinBounds(pin.x, pin.y);
             if (!space.fits(bounds)) continue;
             space.add(bounds);
           }
           labels.set(pin.id, label);
         }
+        showPin(pin);
+      }
+      const pending: PlacedPoi[] = [];
+      for (const pin of pins) {
+        if (pin.label.side === 'center' || !canPlace(pin.id)) continue;
+        const bounds = pinBounds(pin.x, pin.y);
+        const spacing = pinSpacing(pin.x, pin.y, iconSpacing);
+        // A pin carried from further out keeps its place; a new one also keeps its distance.
+        if (!space.fits(bounds) || (!carried && !isTransitKind(pin.place.kind) && !iconSpace.fits(spacing))) continue;
+        if (!carried && needsName(pin.place)) {
+          if (!keepExistingLabel(pin) && !keepLabel(pin)) {
+            let label = positionLabel(pin);
+            // A landmark's name is worth more than the street name it would cover.
+            if (!label.side && (pin.place.wikidata || poiPriority(pin.place, poiMinZoom(pin.place)) === 0)) {
+              label = placeLabel(pin, false, false, true);
+            }
+            if (!label.side) continue;
+            labels.set(pin.id, label);
+          }
+        } else pending.push(pin);
+        space.add(bounds);
+        iconSpace.add(spacing);
         showPin(pin);
       }
       // Reserve existing names before trying cached positions and alternatives.
@@ -659,7 +685,12 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       labels.set(pin.id, pin.label);
     }
 
-    return { addDot, addVisible, finishDots, canPlace, keep, labels, placeNewLabels, placeSettledPins, reserve, space, visible };
+    /** A newcomer found while the map is moving, held to what it will need once the map rests. */
+    const fitsMoving = (pin: PlacedPoi) => pin.label.side === 'center' || (space.fits(pinBounds(pin.x, pin.y)) &&
+      (isTransitKind(pin.place.kind) || iconSpace.fits(pinSpacing(pin.x, pin.y, iconSpacing))));
+
+    return { addDot, addVisible, finishDots, canPlace, fitsMoving, needsName, keep, labels, placeNewLabels,
+      placeSettledPins, reserve, space, visible };
   }
 
   function tileLayout(zoom: number, size: number, scale: number, column: number, row: number): PlacedPoi[] {
@@ -888,13 +919,17 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
           if (isParkArea(place)) continue;
           label = { side: '', text: label.text };
         }
-        if (label.side === 'center' || foreground.space.fits(pinBounds(x, y))) foreground.keep({ ...pin, label });
+        if (!label.side && foreground.needsName(place)) continue;
+        if (foreground.fitsMoving({ ...pin, label })) foreground.keep({ ...pin, label });
       }
     } else {
       // Pins already on screen keep their place before newcomers are fitted around them, so a pan or a
       // finished tile load never swaps one pin for its neighbour or moves a name to the other side.
+      // Newcomers go by how much they matter, not by which tile of the view they are in.
       const shown = (pin: PlacedPoi) => markers.has(pin.id) ? 0 : 1;
-      pendingPins.sort((a, b) => shown(a) - shown(b));
+      const rank = ({ place }: PlacedPoi) => poiPriority(place, poiMinZoom(place));
+      pendingPins.sort((a, b) => shown(a) - shown(b) || rank(a) - rank(b)
+        || poiMinZoom(a.place) - poiMinZoom(b.place) || Number(!!b.place.wikidata) - Number(!!a.place.wikidata));
       foreground.placeSettledPins(pendingPins, sameZoom && previousFont === labelFont);
     }
     const pins: PlacedPoi[] = [];

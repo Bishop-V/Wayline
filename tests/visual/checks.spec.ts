@@ -129,6 +129,13 @@ for (const delay of [0, 3000]) test(`a first visit opens on the area the server 
   expect(Math.abs(Number(lon))).toBeLessThan(0.05);
 });
 
+test('a server’s site credits its own server’s timetables', async ({ page }) => {
+  await openTown(page);
+  // The server's answer arrives after the page's own wording is in place.
+  await expect(page.locator('#transit-provenance')).toContainText('Timetables by Demo Town Transit.');
+  await expect(page.locator('#about')).not.toContainText('Calgary');
+});
+
 test('a search typed before the map has loaded looks from where the person last was', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('wayline:last-view', JSON.stringify({ center: [20, 10], zoom: 12 })));
   // The map's code never arrives, so the search is made without a map.
@@ -824,4 +831,58 @@ test('a change in the map editor gets as far as review without sending anything'
   // The town is on the live map, where the full editor can't save.
   await expect(editor.getByRole('button', { name: 'Save to OpenStreetMap' })).toBeDisabled();
   expect(sent).toEqual([]);
+});
+
+test('a recent place in the side bar opens with directions up', async ({ page }) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('button', { name: 'Directions' }).first().click();
+  await expect(page.locator('#view-route')).toBeVisible();
+  const recent = page.locator('#map-sidebar .sidebar-recent-list button').first();
+  // A phone has no side bar.
+  test.skip(!await recent.isVisible(), 'no side bar at this size');
+  await recent.click();
+  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+  await expect(page.locator('#view-route')).toBeHidden();
+});
+
+// OpenStreetMap's `opening_hours=off` means a place is closed for now. The town has no such place, so the café is
+// made one in the server's answers.
+test('a temporarily closed place says so on its page, in results and on its hover card', async ({ page }, testInfo) => {
+  const close = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    Object.values(value).forEach(close);
+    const record = value as { name?: unknown; opening_hours?: string; details?: { opening_hours?: string } };
+    if (record.name !== 'Harbour Light Cafe') return;
+    record.opening_hours = 'off';
+    if (record.details) record.details.opening_hours = 'off';
+  };
+  await page.route(/\/api\/wayline\/v1\/(places|search)\b(?!.*\/photos)/, async (route) => {
+    // The page drops requests it no longer needs, whose answers are then gone.
+    try {
+      const response = await route.fetch();
+      const json: unknown = await response.json();
+      close(json);
+      await route.fulfill({ response, json });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  });
+  await openTown(page);
+
+  await page.locator('#search-input').fill('Harbour Light');
+  await page.keyboard.press('Enter');
+  const result = page.locator('#place-list li', { hasText: 'Harbour Light Cafe' }).first();
+  await expect(result.getByText('Temporarily closed')).toBeVisible();
+
+  // A touch screen has no hover.
+  if (testInfo.project.name !== 'phone') {
+    await result.hover();
+    await expect(page.locator('.map-place-preview').getByText('Temporarily closed')).toBeVisible();
+  }
+
+  await result.getByRole('button').first().click();
+  const detail = page.locator('#place-detail');
+  await expect(detail.locator('.detail-closed')).toHaveText('Temporarily closed');
+  await expect(detail.locator('.detail-closed-row')).toContainText('Temporarily closed');
 });

@@ -1,8 +1,10 @@
 //! One agency's feeds: reading them, keeping the newest report and saying what it holds.
 
 use std::{
+    collections::HashMap,
+    path::PathBuf,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -15,12 +17,13 @@ use axum::http::{
 use prost::Message;
 use tokio::sync::{Notify, watch};
 use wayline_kit::{Upstream, UpstreamError};
-use wayline_model::{LiveFeed, LiveVehicle, Provider};
+use wayline_model::{LiveFeed, LiveVehicle, Provider, TransitMode};
 
 use crate::{
     alerts::{self, FeedAlert},
     config::FeedConfig,
-    gtfs::FeedMessage,
+    gtfs::{FeedMessage, TripDescriptor},
+    timetable::{self, Stamp, Timetable},
 };
 
 /// How long after an ordinary request a vehicle feed keeps being read.
@@ -36,6 +39,8 @@ const ALERTS_KEPT: Duration = Duration::from_secs(10 * 60);
 const IMPOSSIBLE_AGE: i64 = 365 * 24 * 60 * 60;
 /// The longest route ID that is shown as a line's name.
 const LONGEST_LINE_NAME: usize = 5;
+/// A move shorter than this, in metres, may be the position wandering while a vehicle stands.
+const REAL_MOVE: f64 = 20.0;
 
 /// A vehicle as the feed reported it.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +52,11 @@ struct Vehicle {
     route_id: Option<String>,
     line_name: Option<String>,
     trip_id: Option<String>,
+    timetable_trip_id: Option<String>,
+    headsign: Option<String>,
+    mode: Option<TransitMode>,
+    /// Where it was when it last really moved, to tell its direction from the next move.
+    moved_from: [f64; 2],
 }
 
 /// The newest report of a vehicle feed.
@@ -137,6 +147,10 @@ pub(crate) struct Feed {
     config: FeedConfig,
     upstream: Upstream,
     vehicles: Mutex<Option<Arc<VehicleReport>>>,
+    /// Where this feed's timetable is, set when the server builds one.
+    timetable_file: OnceLock<PathBuf>,
+    /// The timetable and the file it was read from, kept until that file changes.
+    timetable: Mutex<Option<(Stamp, Option<Arc<Timetable>>)>>,
     alerts: Mutex<Option<(Instant, Arc<Vec<FeedAlert>>)>>,
     /// Live connections with a view that touches this feed.
     watchers: AtomicUsize,
@@ -176,6 +190,8 @@ impl Feed {
             config,
             upstream,
             vehicles: Mutex::default(),
+            timetable_file: OnceLock::new(),
+            timetable: Mutex::default(),
             alerts: Mutex::default(),
             watchers: AtomicUsize::new(0),
             asked_at: Mutex::default(),
@@ -184,6 +200,39 @@ impl Feed {
             reports,
             warned_times: AtomicBool::new(false),
         }
+    }
+
+    /// Looks for this feed's timetable in `folder`.
+    pub(crate) fn use_timetables(&self, folder: &std::path::Path) {
+        let _ = self
+            .timetable_file
+            .set(folder.join(format!("{}.zip", self.id)));
+    }
+
+    /// The timetable as it is now, read again only when a sync has replaced it.
+    async fn current_timetable(&self) -> Option<Arc<Timetable>> {
+        let path = self.timetable_file.get()?;
+        let Some(stamp) = Stamp::of(path) else {
+            // A sync may be swapping releases right now, so what was read is kept.
+            return lock(&self.timetable)
+                .as_ref()
+                .and_then(|(_, table)| table.clone());
+        };
+        if let Some((read, table)) = lock(&self.timetable).as_ref()
+            && *read == stamp
+        {
+            return table.clone();
+        }
+        let file = path.clone();
+        let table = match tokio::task::spawn_blocking(move || Timetable::read(&file)).await {
+            Ok(Ok(table)) => Some(Arc::new(table)),
+            _ => {
+                tracing::warn!(target: "wayline::live", feed = %self.id, "a timetable couldn't be read, so its vehicles show only what the feed sends");
+                None
+            }
+        };
+        *lock(&self.timetable) = Some((stamp, table.clone()));
+        table
     }
 
     pub(crate) fn has_vehicles(&self) -> bool {
@@ -321,7 +370,9 @@ impl Feed {
         let Some(message) = self.read(&self.config.vehicles, validators).await? else {
             return Ok(false);
         };
-        let report = self.vehicle_report(message)?;
+        let table = self.current_timetable().await;
+        let before = lock(&self.vehicles).clone();
+        let mut report = self.vehicle_report(message, table.as_deref(), before.as_deref())?;
         let mut newest = lock(&self.vehicles);
         // A mirror behind the same address may answer with an older report now and then.
         if newest
@@ -329,6 +380,9 @@ impl Feed {
             .is_some_and(|before| before.timestamp >= report.timestamp)
         {
             return Ok(false);
+        }
+        if let Some(before) = newest.as_ref() {
+            keep_direction(before, &mut report);
         }
         *newest = Some(Arc::new(report));
         Ok(true)
@@ -346,7 +400,67 @@ impl Feed {
         Ok(())
     }
 
-    fn vehicle_report(&self, message: FeedMessage) -> Result<VehicleReport, FeedError> {
+    /// A line's name, when it is short enough to show on the map.
+    fn shown(name: &str) -> Option<String> {
+        (!name.is_empty() && name.chars().count() <= LONGEST_LINE_NAME).then(|| name.to_owned())
+    }
+
+    /// Fills in what the timetable knows about a vehicle's trip.
+    fn describe(
+        &self,
+        vehicle: &mut Vehicle,
+        trip: &TripDescriptor,
+        route_id: Option<&str>,
+        table: &Timetable,
+        last: Option<&Vehicle>,
+    ) {
+        let known = trip.trip_id.as_deref().and_then(|id| table.trip(id));
+        let route = route_id
+            .and_then(|id| {
+                table.route(id).or_else(|| {
+                    self.config
+                        .versioned_route_ids
+                        .then(|| table.route_of_line(self.line_of(id), |id| self.line_of(id)))
+                        .flatten()
+                })
+            })
+            .or_else(|| known.map(|trip| table.route_of(trip)));
+        if let Some(route) = route {
+            vehicle.mode = Some(route.mode);
+            if vehicle.route_id.is_none() {
+                vehicle.route_id = Some(self.global(&route.id));
+            }
+            vehicle.line_name = Self::shown(&route.short_name)
+                .or_else(|| vehicle.line_name.take())
+                .or_else(|| Self::shown(self.line_of(&route.id)));
+        }
+        let (Some(known), Some(id)) = (known, trip.trip_id.as_deref()) else {
+            return;
+        };
+        vehicle.headsign = known.headsign.as_deref().map(str::to_owned);
+        vehicle.timetable_trip_id = table
+            .start_of(
+                known,
+                trip.start_date.as_deref().filter(|date| !date.is_empty()),
+                trip.start_time.as_deref().filter(|time| !time.is_empty()),
+                vehicle.observed,
+            )
+            .map(|(date, time)| format!("{date}_{time}_{}", self.global(id)));
+        // Which way it has been going: its last real move, or what was settled on before it
+        // stopped.
+        let moving = last.and_then(|last| move_since(last, vehicle.location).or(last.bearing));
+        vehicle.bearing = vehicle
+            .bearing
+            .or_else(|| table.heading_at(known, vehicle.location, moving));
+    }
+
+    fn vehicle_report(
+        &self,
+        message: FeedMessage,
+        table: Option<&Timetable>,
+        before: Option<&VehicleReport>,
+    ) -> Result<VehicleReport, FeedError> {
+        let before = before.map(by_id).unwrap_or_default();
         let seconds = |value: Option<u64>| value.and_then(|value| i64::try_from(value).ok());
         let stated = seconds(message.header.and_then(|header| header.timestamp))
             .filter(|&timestamp| timestamp > 0);
@@ -380,8 +494,8 @@ impl Feed {
                     return None;
                 }
                 let trip = vehicle.trip.unwrap_or_default();
-                let route = trip.route_id.filter(|id| !id.is_empty());
-                Some(Vehicle {
+                let route = trip.route_id.clone().filter(|id| !id.is_empty());
+                let mut found = Vehicle {
                     id: self.global(&entity.id),
                     location,
                     bearing: position.bearing.filter(|bearing| bearing.is_finite()),
@@ -395,15 +509,23 @@ impl Feed {
                         .unwrap_or(timestamp),
                     line_name: route
                         .as_deref()
-                        .map(|id| self.line_of(id))
-                        .filter(|line| line.len() <= LONGEST_LINE_NAME)
-                        .map(str::to_owned),
-                    route_id: route.map(|id| self.global(&id)),
+                        .and_then(|id| Self::shown(self.line_of(id))),
+                    route_id: route.as_deref().map(|id| self.global(id)),
                     trip_id: trip
                         .trip_id
+                        .as_deref()
                         .filter(|id| !id.is_empty())
-                        .map(|id| self.global(&id)),
-                })
+                        .map(|id| self.global(id)),
+                    timetable_trip_id: None,
+                    headsign: None,
+                    mode: None,
+                    moved_from: location,
+                };
+                if let Some(table) = table {
+                    let last = before.get(found.id.as_str()).copied();
+                    self.describe(&mut found, &trip, route.as_deref(), table, last);
+                }
+                Some(found)
             })
             .collect();
         if wrong_times && !self.warned_times.swap(true, Ordering::Relaxed) {
@@ -469,6 +591,9 @@ impl Feed {
                     route_id: vehicle.route_id.clone(),
                     line_name: vehicle.line_name.clone(),
                     trip_id: vehicle.trip_id.clone(),
+                    timetable_trip_id: vehicle.timetable_trip_id.clone(),
+                    headsign: vehicle.headsign.clone(),
+                    mode: vehicle.mode,
                 })
             })
             .collect();
@@ -487,6 +612,36 @@ impl Feed {
                     .collect()
             })
             .unwrap_or_default()
+    }
+}
+
+fn by_id(report: &VehicleReport) -> HashMap<&str, &Vehicle> {
+    report
+        .vehicles
+        .iter()
+        .map(|vehicle| (vehicle.id.as_str(), vehicle))
+        .collect()
+}
+
+/// The direction of a vehicle's move to `location`, when it has really moved.
+fn move_since(last: &Vehicle, location: [f64; 2]) -> Option<f32> {
+    let [east, north] = timetable::metres(last.moved_from, location);
+    (east.hypot(north) >= REAL_MOVE).then(|| timetable::degrees(east, north))
+}
+
+/// Gives a vehicle that still has no direction the one of its last real move.
+fn keep_direction(before: &VehicleReport, report: &mut VehicleReport) {
+    let before = by_id(before);
+    for vehicle in &mut report.vehicles {
+        let Some(last) = before.get(vehicle.id.as_str()) else {
+            continue;
+        };
+        if let Some(moved) = move_since(last, vehicle.location) {
+            vehicle.bearing = vehicle.bearing.or(Some(moved));
+        } else {
+            vehicle.moved_from = last.moved_from;
+            vehicle.bearing = vehicle.bearing.or(last.bearing);
+        }
     }
 }
 
