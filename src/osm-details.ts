@@ -1,5 +1,6 @@
 // Place details read live from OpenStreetMap, for places outside the prepared place catalog.
 // The catalog is cut to the configured region, so this is what fills a place page anywhere else.
+import { isNamedArea } from './place-description';
 import { extractPracticalDetails } from './good-to-know';
 import { loadElement } from './osm-api';
 import type { Place } from './places';
@@ -52,6 +53,14 @@ export function placeFieldsFromTags(tags: Record<string, string>, timestamp?: st
 /** The tags that say what a place is, the more telling first. */
 const kindKeys = ['amenity', 'shop', 'tourism', 'leisure', 'historic', 'railway', 'highway', 'public_transport', 'aeroway', 'office', 'craft', 'place', 'natural'];
 
+function linkedKind(tags: Record<string, string>) {
+  const kind = kindKeys.map((key) => tags[key]).find((value) => value && value !== 'yes' && value !== 'no');
+  // Country and state boundaries often carry no `place` tag, yet are areas: see place-description.ts.
+  if (tags.boundary === 'aboriginal_lands') return tags.boundary;
+  if (tags.boundary === 'administrative' && !(kind && isNamedArea({ kind }))) return 'administrative';
+  return kind ?? 'place';
+}
+
 /**
  * A named place read from OpenStreetMap alone, for a shared link to somewhere this site has no data for. A way or
  * relation has no single position in the answer, so it takes the one the link carries. Nothing when it can't be read.
@@ -62,7 +71,7 @@ export async function liveOsmPlace(feature: string, linked?: Place['point']): Pr
     const node = [element.getAttribute('lon'), element.getAttribute('lat')];
     const point: Place['point'] | undefined = node[0] && node[1] ? [Number(node[0]), Number(node[1])] : linked;
     if (!tags.name || !point) return;
-    const kind = kindKeys.map((key) => tags[key]).find((value) => value && value !== 'yes' && value !== 'no') ?? 'place';
+    const kind = linkedKind(tags);
     return { ...placeFieldsFromTags(tags, element.getAttribute('timestamp')), id: 'osm:' + feature, osm: feature, name: tags.name, kind, point };
   } catch {
     return;

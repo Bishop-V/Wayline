@@ -127,3 +127,23 @@ test('a shared link to a stop the server has no data for opens as the stop', asy
     globalThis.fetch = before;
   }
 });
+
+test('a shared link to a boundary with no place tag opens as an area, without the mapper’s note', async () => {
+  (globalThis as Record<string, unknown>).DOMParser = win.DOMParser;
+  const before = globalThis.fetch;
+  globalThis.fetch = async (input: RequestInfo | URL) => String(input).includes('/api/0.6/relation/88')
+    ? new Response('<osm><relation id="88" timestamp="2026-05-01T10:00:00Z"><tag k="boundary" v="administrative"/>'
+      + '<tag k="admin_level" v="3"/><tag k="name" v="Northland"/><tag k="description" v="Code is XX-1, see the wiki"/>'
+      + '</relation></osm>', { status: 200 })
+    : new Response('{}', { status: 404 });
+  try {
+    const place = await places.sharedPlaceByReference('relation/88', [25, 60]);
+    assert.equal(place?.kind, 'administrative');
+    const { ownDescription } = await server.ssrLoadModule('/src/place-description.ts');
+    assert.equal(ownDescription(place!), undefined);
+    const { boundaryLookup } = await server.ssrLoadModule('/src/admin-areas.ts');
+    assert.match(boundaryLookup(place!)!.url.href, /lookup\?.*osm_ids=R88/);
+  } finally {
+    globalThis.fetch = before;
+  }
+});
