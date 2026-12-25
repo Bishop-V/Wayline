@@ -832,7 +832,8 @@ export interface paths {
          *     stations near me") or `category` is given, the results are places of that kind, nearest
          *     and most important first, and `q` with a `category` narrows them by name. Results come
          *     from this server's own data; when a search by name finds nothing there, the server asks a
-         *     worldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is
+         *     worldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word
+         *     with `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is
          *     called, but that names an area ("fedex leeds", "ramen in Kyoto"), is searched for inside
          *     that area, and `area` says so. Neither the query nor
          *     the position is written to the logs.
@@ -1589,21 +1590,28 @@ export interface components {
         LiveVehicle: {
             /**
              * Format: float
-             * @description Direction of travel in degrees clockwise from north, when the feed has it.
+             * @description Direction of travel in degrees clockwise from north. The feed's own when it sends one,
+             *     else worked out from the way the trip takes or the last move; left out when neither
+             *     can tell.
              */
             bearing?: number | null;
             /** @description The [`LiveFeed`] it comes from. */
             feed: string;
+            /** @description Where the trip is headed, when the timetable says. */
+            headsign?: string | null;
             /** @description Stable while the feed keeps the vehicle's ID. */
             id: string;
             /** @description The line's name, when the feed's route IDs hold one. */
             line_name?: string | null;
             /** @description Position as `[longitude, latitude]`. */
             location: number[];
+            mode?: components["schemas"]["TransitMode"] | null;
             /** @description When the position was measured, in RFC 3339 format. */
             observed_at: string;
             /** @description Feed route ID, when the vehicle is on a trip. */
             route_id?: string | null;
+            /** @description The trip as `GET /transit/trips/{id}` takes it, when the timetable knows it. */
+            timetable_trip_id?: string | null;
             /** @description Feed trip ID, when the vehicle is on a trip. */
             trip_id?: string | null;
         };

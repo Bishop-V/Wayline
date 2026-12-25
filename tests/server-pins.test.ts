@@ -164,6 +164,44 @@ test('a server that is down is not asked again and again', async () => {
   assert.equal(index.hasPlaces, false);
 });
 
+test('short of street level every pin has a name, and a busy area shows far more of them at street level', async () => {
+  const centre: [number, number] = [-73.57, 45.5];
+  city = grid(centre, 120, 0.0002, 'cafe');
+  const shown = async (zoom: number) => {
+    const world = 512 * 2 ** zoom;
+    const mercator = ([lon, lat]: [number, number]) => ({
+      x: (lon + 180) / 360 * world,
+      y: (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * world,
+    });
+    const origin = mercator(centre);
+    const half = 0.008 * 2 ** (15 - zoom);
+    const viewport = (): PoiViewport => ({
+      zoom, moving: false, canReusePanBuffer: true, labelsReady: true,
+      bounds: [centre[0] - half, centre[1] - half, centre[0] + half, centre[1] + half], width: 800, height: 600,
+      project: (point) => ({ x: mercator(point).x - origin.x + 400, y: mercator(point).y - origin.y + 300 }),
+      labelCollides: () => false, basemapYields: true, areaLabelIds: () => [],
+    });
+    let frame: PinFrame | undefined;
+    renderer.poiPlacement(viewport, (next) => { frame = next; }).scheduleLayout();
+    await until(() => !!frame?.pins.length);
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return frame!.pins.filter(({ x, y }) => x >= 0 && x <= 800 && y >= 0 && y <= 600);
+  };
+  const district = await shown(15);
+  assert.ok(district.every((pin) => pin.label.side), 'no pin without its name');
+  // At most one pin for each 80 pixel square of the view.
+  assert.ok(district.length <= 75, String(district.length));
+  const street = await shown(17);
+  assert.ok(street.length > district.length, `${street.length} against ${district.length}`);
+});
+
+test('a bus stop keeps its pin without a name, which other places only do from street level', () => {
+  assert.ok(renderer.needsPinName({ kind: 'cafe' }, 16.9));
+  assert.ok(!renderer.needsPinName({ kind: 'cafe' }, 17));
+  assert.ok(!renderer.needsPinName({ kind: 'bus_stop' }, 14));
+});
+
 for (const [zoom, kind] of [[14.5, 'cafe'], [17, 'cafe']] as const) {
   test(`pins fill the whole view at zoom ${zoom} once the places arrive, without moving the map`, async () => {
     const centre: [number, number] = [-9.139, 38.7139];

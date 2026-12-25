@@ -608,6 +608,13 @@ test('the copy message shows in full', async ({ page }) => {
   await onScreen(page, toast);
 });
 
+test('a link to a stop only the trip planner knows opens the stop', async ({ page }) => {
+  await openTown(page);
+  await page.goto('./#' + new URLSearchParams({ pin: '0.000600,0.001000', transit: 'demo_quay', name: 'Planner Quay' }).toString());
+  await expect(page.locator('#place-detail').getByRole('heading', { name: 'Planner Quay' })).toBeVisible();
+  await expect(page.locator('#dropped-pin')).toBeHidden();
+});
+
 test('a transit trip to another time zone shows each end on its own clock', async ({ page }, testInfo) => {
   await openTown(page);
   const stops = ['0.000600,0.001000||Harbour Light Cafe', '0.021000,0.021000||Old Town'];
@@ -817,4 +824,17 @@ test('a change in the map editor gets as far as review without sending anything'
   // The town is on the live map, where the full editor can't save.
   await expect(editor.getByRole('button', { name: 'Save to OpenStreetMap' })).toBeDisabled();
   expect(sent).toEqual([]);
+});
+
+test('a recent place in the side bar opens with directions up', async ({ page }) => {
+  await openTown(page);
+  const detail = await openCafe(page);
+  await detail.getByRole('button', { name: 'Directions' }).first().click();
+  await expect(page.locator('#view-route')).toBeVisible();
+  const recent = page.locator('#map-sidebar .sidebar-recent-list button').first();
+  // A phone has no side bar.
+  test.skip(!await recent.isVisible(), 'no side bar at this size');
+  await recent.click();
+  await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
+  await expect(page.locator('#view-route')).toBeHidden();
 });

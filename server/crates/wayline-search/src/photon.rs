@@ -226,6 +226,18 @@ impl Photon {
         answer
     }
 
+    /// Whether a search could go now without waiting behind another. A search that could do
+    /// without the geocoder asks only then, so it never makes one that can't wait longer.
+    pub(crate) fn spare_turn(&self) -> bool {
+        self.spacing.is_zero()
+            || (self.waiting.load(Ordering::SeqCst) == 0
+                && *self
+                    .next_turn
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    <= Instant::now())
+    }
+
     async fn ask(&self, query: &[(&'static str, String)]) -> Answer {
         self.wait_for_turn().await?;
         let response = self
@@ -378,6 +390,48 @@ const AREA_LAYERS: [&str; 7] = [
     "country", "state", "county", "city", "district", "locality", "other",
 ];
 
+/// The places and areas people call a town, region or country.
+const SETTLEMENTS: [&str; 6] = ["country", "state", "county", "city", "town", "village"];
+
+/// The results in a Photon answer that are what was typed: a town, region or country called
+/// exactly that, or a station named that with or without the word "station". `words` reduces a
+/// name to what is compared.
+pub(crate) fn namesakes(
+    body: &[u8],
+    text: &str,
+    words: impl Fn(&str) -> Vec<String>,
+) -> Vec<SearchResult> {
+    let Ok(answer) = serde_json::from_slice::<Answered>(body) else {
+        return Vec::new();
+    };
+    let wanted = words(text);
+    let with_station = words(&format!("{text} station"));
+    answer
+        .features
+        .into_iter()
+        .filter_map(|feature| {
+            let key = feature.properties.osm_key.as_deref();
+            let value = feature.properties.osm_value.as_deref();
+            let layer = feature.properties.layer.as_deref();
+            let settlement = (key == Some("place")
+                && value.is_some_and(|value| SETTLEMENTS.contains(&value)))
+                || (key == Some("boundary")
+                    && layer.is_some_and(|layer| SETTLEMENTS.contains(&layer)));
+            let station = value == Some("station");
+            let found = result(feature)?;
+            let name = words(&found.name);
+            let called = if station {
+                name == wanted
+                    || name == with_station
+                    || words(&format!("{} station", found.name)) == wanted
+            } else {
+                settlement && name == wanted
+            };
+            called.then_some(found)
+        })
+        .collect()
+}
+
 /// The search results in a Photon answer. Features with no OpenStreetMap id, no position or
 /// nothing to call them are left out; an answer that isn't Photon's shape gives none.
 pub(crate) fn results(body: &[u8]) -> Vec<SearchResult> {
@@ -448,7 +502,11 @@ fn result(feature: Feature) -> Option<SearchResult> {
         result_type,
         name,
         kind: if result_type == ResultType::Place {
-            non_empty(&properties.osm_value)
+            // A tag such as building=yes is named by its key: "yes" is no kind of place.
+            match properties.osm_value.as_deref() {
+                Some("yes" | "no") => non_empty(&properties.osm_key),
+                _ => non_empty(&properties.osm_value),
+            }
         } else {
             None
         },
@@ -601,11 +659,15 @@ mod tests {
                            "type":"house","housenumber":"12","street":"Mill Road","city":"Riverton"}},
             {"geometry":{"type":"Point","coordinates":[13.41,52.53]},
              "properties":{"osm_type":"N","osm_key":"amenity","name":"No id"}},
+            {"geometry":{"type":"Point","coordinates":[13.42,52.54]},
+             "properties":{"osm_type":"W","osm_id":11,"osm_key":"building","osm_value":"yes",
+                           "type":"house","name":"Riverton Freight Hub"}},
             {"geometry":{"type":"Point","coordinates":[13.41]},
              "properties":{"osm_type":"N","osm_id":1,"name":"No position"}}
         ]}"#;
         let results = results(body);
-        assert_eq!(results.len(), 3);
+        assert_eq!(results.len(), 4);
+        assert_eq!(results[3].kind.as_deref(), Some("building"));
         assert_eq!(results[0].id, "osm:node:42");
         assert_eq!(results[0].result_type, ResultType::Place);
         assert_eq!(results[0].kind.as_deref(), Some("cafe"));

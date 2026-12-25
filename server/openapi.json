@@ -2543,7 +2543,7 @@
           "search"
         ],
         "summary": "Search by name or kind of place",
-        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. A query that nothing is\ncalled, but that names an area (\"fedex leeds\", \"ramen in Kyoto\"), is searched for inside\nthat area, and `area` says so. Neither the query nor\nthe position is written to the logs.",
+        "description": "Places, areas and addresses whose names match every word of `q`, best first. With `lat`\nand `lon`, nearer results rank higher. When `q` names a kind of place (\"coffee\", \"gas\nstations near me\") or `category` is given, the results are places of that kind, nearest\nand most important first, and `q` with a `category` narrows them by name. Results come\nfrom this server's own data; when a search by name finds nothing there, the server asks a\nworldwide geocoder, and those results say `worldwide` in `found_in`. When its data only has places that share a word\nwith `q`, a town, region, country or station called that is added from the geocoder. A query that nothing is\ncalled, but that names an area (\"fedex leeds\", \"ramen in Kyoto\"), is searched for inside\nthat area, and `area` says so. Neither the query nor\nthe position is written to the logs.",
         "operationId": "search",
         "parameters": [
           {
@@ -4617,11 +4617,18 @@
               "null"
             ],
             "format": "float",
-            "description": "Direction of travel in degrees clockwise from north, when the feed has it."
+            "description": "Direction of travel in degrees clockwise from north. The feed's own when it sends one,\nelse worked out from the way the trip takes or the last move; left out when neither\ncan tell."
           },
           "feed": {
             "type": "string",
             "description": "The [`LiveFeed`] it comes from."
+          },
+          "headsign": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the trip is headed, when the timetable says."
           },
           "id": {
             "type": "string",
@@ -4642,6 +4649,17 @@
             },
             "description": "Position as `[longitude, latitude]`."
           },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitMode",
+                "description": "The kind of service, such as `bus` or `light-rail`, when the timetable knows the line."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "observed_at": {
             "type": "string",
             "description": "When the position was measured, in RFC 3339 format."
@@ -4652,6 +4670,13 @@
               "null"
             ],
             "description": "Feed route ID, when the vehicle is on a trip."
+          },
+          "timetable_trip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The trip as `GET /transit/trips/{id}` takes it, when the timetable knows it."
           },
           "trip_id": {
             "type": [

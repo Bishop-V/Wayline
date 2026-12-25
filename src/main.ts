@@ -39,7 +39,7 @@ import type { Theme } from './map-style';
 import { decodeLine, geocode, nearbyAddress, routeDistance } from './motis';
 import { parseDriveAvoid, readDriveAvoid, saveDriveAvoid } from './drive-options';
 import type { DriveAvoidOption } from './drive-options';
-import { addressHash, panelKey, parseAccountAddress, parseAddress } from './address';
+import { addressHash, panelKey, parseAccountAddress, parseAddress, readLinkedStop, writeLinkedStop } from './address';
 import type { AddressPanel } from './address';
 import { parseRouteLink, routeLinkHash } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
@@ -61,7 +61,7 @@ import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search'
 import { searchedArea, unanswered, worldSearch } from './world-search';
 import {
   categories, findPlaceByReference, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  parseCoordinates, pin, placeDetails, placeOverview, placePhotos, placeReference, samePlace, serverOpenState, sharedPlaceByReference,
+  linkedStopOf, parseCoordinates, pin, placeDetails, placeFromLinkedStop, placeOverview, placePhotos, placeReference, samePlace, serverOpenState, sharedPlaceByReference,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -868,6 +868,8 @@ function placeLink(place: Place) {
   const params = new URLSearchParams({ pin: lat.toFixed(6) + ',' + lon.toFixed(6) });
   const reference = placeReference(place);
   if (reference) params.set('place', reference);
+  const stop = linkedStopOf(place);
+  if (stop) writeLinkedStop(params, stop);
   url.hash = params.toString();
   return url.href;
 }
@@ -993,7 +995,11 @@ const measure = createMeasureTool(byId('measure-panel'), {
   touch: () => coarsePointer.matches,
 });
 const recents = setupRecents({
-  open: (place) => void selectPlace(place),
+  open: (place) => {
+    // The side bar's recent places can be clicked with Directions open, where a place page would stay hidden.
+    if (view === 'route') switchView('explore');
+    void selectPlace(place);
+  },
   search: (query) => {
     searchInput.value = query;
     searchInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1783,7 +1789,9 @@ async function openSharedPlace(fly = true) {
   const previousView = view;
   const params = new URLSearchParams(location.hash.slice(1));
   const reference = params.get('place');
-  const fallback = parseCoordinates(params.get('pin') ?? '');
+  const linked = parseCoordinates(params.get('pin') ?? '');
+  const stop = reference ? undefined : readLinkedStop(params);
+  const fallback = stop && linked ? placeFromLinkedStop(stop, linked.point) : linked;
   if (!reference && !fallback) return;
   cancelInitialLocationCentering();
   const finish = beginSearchLoading();
@@ -1825,7 +1833,7 @@ function currentPanel(): AddressPanel {
   if (droppedPin.active && droppedPin.point) return { kind: 'place', pin: droppedPin.point };
   const detail = view === 'explore' ? byId('place-detail') : view === 'saved' ? byId('saved-detail') : undefined;
   if (selected && panelShown && detail && !detail.hidden) {
-    return { kind: 'place', pin: selected.point, reference: placeReference(selected) };
+    return { kind: 'place', pin: selected.point, reference: placeReference(selected), stop: linkedStopOf(selected) };
   }
   if (view === 'saved' || view === 'recents') return panelShown ? { kind: 'list', list: view } : { kind: 'none' };
   const query = hasFullResults() ? submittedSearch ?? browseText(activeBrowse) : '';

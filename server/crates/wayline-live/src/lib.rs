@@ -8,6 +8,7 @@ pub mod config;
 mod feed;
 pub mod gtfs;
 mod socket;
+mod timetable;
 
 use std::{
     collections::HashMap,
@@ -127,6 +128,15 @@ impl AlertSource for Live {
 }
 
 impl Live {
+    /// Says which line, kind of service, destination and trip each vehicle is on, from the
+    /// GTFS zips in `folder` named after the feeds. Without them a vehicle has only what its
+    /// feed sends.
+    pub fn use_timetables(&self, folder: &std::path::Path) {
+        for feed in &self.feeds {
+            feed.use_timetables(folder);
+        }
+    }
+
     /// Lets live connections follow departure boards. Without it they get vehicles only.
     pub fn connect_boards(&self, boards: Arc<dyn BoardSource>) {
         let _ = self.boards.set(boards);
