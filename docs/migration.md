@@ -419,3 +419,10 @@ For a server that builds its own transit data (`data.transit.enabled`). MOTIS ca
 1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The transit data is rebuilt even though the timetables haven't changed, and MOTIS is restarted as after any sync.
 2. `sudo wayline doctor` says which zones MOTIS had wrong, and whether the timetables were corrected.
 
+
+## Marks inside buildings and toilet details
+
+The `indoor` stage now adds a point for each thing marked inside a building, and the `map-details` stage adds details to public toilets. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new versions of the two stages run by themselves. If the settings have a `data.stages` list, it needs `"indoor"` and `"map-details"`.
+2. **Check:** `indoor.geojson` under `/maps/` has a `facilities` list.
