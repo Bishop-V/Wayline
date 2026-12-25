@@ -312,7 +312,7 @@ fn crosswalks_run_curb_to_curb_once_and_sidewalks_follow_their_side() {
     let latitude = sidewalks[0]["geometry"]["coordinates"][0][1]
         .as_f64()
         .expect("a latitude");
-    assert!(latitude > -33.04, "{latitude}");
+    assert!(latitude > -33.04, "north of the street");
     let _ = fs::remove_dir_all(&folder);
 }
 
