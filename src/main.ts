@@ -1,4 +1,5 @@
 import './style.css';
+import { setupScrollArrows } from './scroll-arrows';
 
 import region from '../config/region.json';
 import { findOverview } from './place-description';
@@ -106,43 +107,6 @@ declare global {
 
 initializeIcons();
 
-function setupChipScroll(bar: HTMLElement, list: HTMLElement, previous: HTMLButtonElement, next: HTMLButtonElement) {
-
-  function updateEnds() {
-    previous.setAttribute('aria-disabled', String(list.scrollLeft <= 1));
-    next.setAttribute('aria-disabled', String(list.scrollLeft + list.clientWidth >= list.scrollWidth - 1));
-  }
-
-  function resize() {
-    const overflowing = list.clientWidth > 0 && list.scrollWidth > list.clientWidth + 1;
-    previous.hidden = next.hidden = !overflowing;
-    updateEnds();
-  }
-
-  function move(forward: boolean) {
-    const control = forward ? next : previous;
-    if (control.getAttribute('aria-disabled') === 'true') return;
-    const { left, right } = list.getBoundingClientRect();
-    const gutter = control.offsetWidth;
-    const chips = [...list.children].filter((chip) => chip.getClientRects().length).map((chip) => chip.getBoundingClientRect());
-    const target = forward ? chips.find((chip) => chip.right > right - gutter)
-      : chips.reverse().find((chip) => chip.left < left + gutter);
-    const distance = target ? (forward ? target.left - left - gutter : target.right - right + gutter) : 0;
-    const step = Math.max(gutter, list.clientWidth / 2);
-    const offset = forward ? Math.max(step, distance) : Math.min(-step, distance);
-    list.scrollBy({ left: offset, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }
-
-  previous.addEventListener('click', () => move(false));
-  next.addEventListener('click', () => move(true));
-  list.addEventListener('scroll', updateEnds, { passive: true });
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(resize);
-    observer.observe(bar);
-  } else window.addEventListener('resize', resize);
-  new MutationObserver(resize).observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
-  resize();
-}
 function readLocal<T>(key: string, fallback: T): T {
   try {
     const value = localStorage.getItem('wayline:' + key) ?? localStorage.getItem('bowmap:' + key);
@@ -3475,8 +3439,8 @@ setupOfflineMenu(byId<HTMLDialogElement>('offline-maps'), byId<HTMLButtonElement
   center: biasPoint,
 });
 syncRouteTiming();
-setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
-setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
+setupScrollArrows(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
+setupScrollArrows(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
 // A server's own site keeps to what that server says it covers.
 function serverTransitProvenance(credit?: string) {
   return 'MOTIS uses OpenStreetMap for street routing and published timetables for transit. Transit results use published schedules.'
