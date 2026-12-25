@@ -162,7 +162,7 @@ fn check_coverage(settings: &Settings, modules: &BTreeMap<String, Coverage>) -> 
         findings.push(Finding::new(
             Level::Warning,
             format!(
-                "these modules' `coverage` reaches outside the server's own, which apps go by to decide what to ask this server: {}",
+                "these modules' `coverage` reaches outside `server.identity.coverage`, so the server states a smaller area than they answer for: {}",
                 outside.join(", ")
             ),
         ));
