@@ -71,6 +71,14 @@ function sidewalkLayers(line: LineLayerSpecification, palette: ReturnType<typeof
   ];
 }
 
+/**
+ * A station's own driveway or bus loop, mapped under the station's name. Its pin already says that name, so the
+ * road goes unnamed. A street that only mentions a station, such as "Station Road", keeps its name.
+ */
+const stationDrive: ExpressionSpecification = ['all', ['==', ['get', 'kind_detail'], 'service'],
+  ['any', ...[' Station', ' Bus Loop', ' Bus Terminal'].map((ending): ExpressionSpecification =>
+    ['==', ['slice', ['coalesce', ['get', 'name'], ''], -ending.length], ending])]];
+
 function roadLayers(layer: LayerSpecification): LayerSpecification[] {
   if (layer.type !== 'line' && layer.type !== 'symbol') return [layer];
   const { id } = layer;
@@ -308,6 +316,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.layout['text-field'] = withShortStreetNames(layer.layout['text-field'], language) as ExpressionSpecification;
     }
     if (layer.id === 'roads_labels_minor') {
+      layer.layout['text-field'] = ['case', stationDrive, ['format', ''], layer.layout['text-field']] as ExpressionSpecification;
       layer.minzoom = roadBands.local.labelZoom;
       layer.layout['text-size'] = 12;
       layer.layout['symbol-spacing'] = 325;
