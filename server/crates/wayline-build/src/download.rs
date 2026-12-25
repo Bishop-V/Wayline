@@ -69,6 +69,13 @@ pub fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// How many whole hours ago an RFC 3339 timestamp was, clamped to 0 for clock skew.
+pub fn release_age_hours(created: &str) -> Option<i64> {
+    let parsed = chrono::DateTime::parse_from_rfc3339(created).ok()?;
+    let age = chrono::Utc::now().signed_duration_since(parsed.with_timezone(&chrono::Utc));
+    Some(age.num_hours().max(0))
+}
+
 /// Atomically writes `last-sync.json` in the data folder.
 pub fn write_last_sync(folder: &Path, status: &LastSync) -> anyhow::Result<()> {
     fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;

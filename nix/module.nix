@@ -222,11 +222,12 @@ in
 
     tools = lib.mkOption {
       type = lib.types.listOf lib.types.package;
-      default = [ pkgs.pmtiles ];
-      defaultText = lib.literalExpression "[ pkgs.pmtiles ]";
+      default = lib.optionals ((cfg.settings.data.release_url or "") == "") [ pkgs.pmtiles ];
+      defaultText = lib.literalExpression ''lib.optionals ((cfg.settings.data.release_url or "") == "") [ pkgs.pmtiles ]'';
       description = ''
         Programs on the PATH for the `wayline` command, such as `pmtiles` for the basemap
-        stage of `wayline data sync`.
+        stage of `wayline data sync`. Empty by default when `settings.data.release_url` is set,
+        since remote sync downloads pre-built releases instead of building locally.
       '';
     };
 
