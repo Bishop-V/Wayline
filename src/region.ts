@@ -65,6 +65,20 @@ export function useServerCoverage(server: ServerCoverage) {
   }));
 }
 
+/**
+ * The box around what a Wayline server states it covers, for where the map opens before anything else is known.
+ * Undefined when the server states nothing, or what it states spans most of the way around the world.
+ */
+export function coveredBounds(): Bounds | undefined {
+  const points = fromServer?.search?.polygons.flatMap(([outer]) => outer);
+  if (!points?.length) return;
+  let [west, south, east, north] = [180, 90, -180, -90];
+  for (const [lon, lat] of points) {
+    [west, south, east, north] = [Math.min(west, lon), Math.min(south, lat), Math.max(east, lon), Math.max(north, lat)];
+  }
+  return east - west <= 180 ? [west, south, east, north] : undefined;
+}
+
 /** Whether a point is inside a ring, by how many of its edges a line east of the point crosses. */
 function inRing([lon, lat]: Point, ring: readonly (readonly number[])[]) {
   let inside = false;
