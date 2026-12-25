@@ -9,6 +9,7 @@ use std::{
 };
 
 use anyhow::Context as _;
+use wayline_places::tags::couriers;
 use wayline_search::{Entry, IndexWriter, Record};
 
 use super::{
@@ -36,7 +37,8 @@ impl Stage for SearchIndex {
     fn version(&self) -> u32 {
         // The index's own schema version changes what's written too.
         // 2: every name kept as written, and stops less important than what they serve.
-        2_000 + wayline_search::INDEX_SCHEMA_VERSION
+        // 3: places found by the couriers they handle.
+        3_000 + wayline_search::INDEX_SCHEMA_VERSION
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -105,6 +107,7 @@ fn write_index(
                 .map(|parent| parent.name.clone())
                 .collect(),
             other_words: Vec::new(),
+            couriers: Vec::new(),
             importance: area_importance(area.level, area.wikidata.is_some()),
         })?;
     }
@@ -133,6 +136,7 @@ fn write_index(
             point: place.point,
             areas: area_names(place.point),
             other_words,
+            couriers: couriers(&place.tags),
         })
     })?;
 
@@ -158,6 +162,7 @@ fn write_index(
             point: address.point,
             areas: area_names(address.point),
             other_words,
+            couriers: Vec::new(),
             importance: 0.0,
         })
     })?;

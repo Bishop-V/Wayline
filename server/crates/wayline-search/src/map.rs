@@ -111,6 +111,7 @@ fn result(poi: Poi) -> SearchResult {
         lat: poi.lat,
         lon: poi.lon,
         areas: Vec::new(),
+        couriers: Vec::new(),
         found_in: FoundIn::Index,
     }
 }

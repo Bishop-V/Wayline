@@ -419,6 +419,15 @@ For a server that builds its own transit data (`data.transit.enabled`). MOTIS ca
 1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The transit data is rebuilt even though the timetables haven't changed, and MOTIS is restarted as after any sync.
 2. `sudo wayline doctor` says which zones MOTIS had wrong, and whether the timetables were corrected.
 
+## Finding places by the couriers they handle
+
+The search index and the offline areas now hold the couriers and posts each place handles, from OpenStreetMap's `post_office:*` tags.
+
+1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The search index is rebuilt, and offline areas too where `[data.packs]` names any.
+2. Search for a courier that a shop near you takes parcels for, and check the shop is listed.
+
+Until that sync, searches work as before.
+
 ## Marks inside buildings and toilet details
 
 The `indoor` stage now adds a point for each thing marked inside a building, and the `map-details` stage adds details to public toilets. After upgrading:
