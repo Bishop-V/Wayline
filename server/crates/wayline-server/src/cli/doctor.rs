@@ -5,6 +5,7 @@
 //! which server it is. It can't see the server from outside; it prints the command that does.
 
 use std::{
+    collections::BTreeMap,
     fs::{self, OpenOptions},
     io::ErrorKind,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -25,7 +26,7 @@ use wayline_build::{
     sync::{CURRENT_LINK, MANIFEST_FILE, missing_tools, read_manifest},
 };
 use wayline_kit::{DataSettings, Settings, Shared};
-use wayline_model::{ReadyReport, ServerKind};
+use wayline_model::{Coverage, ReadyReport, ServerKind};
 use wayline_server::build_modules;
 
 use super::{data, show, update};
@@ -76,6 +77,7 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
     findings.extend(review(&settings));
     match build_modules(&mut settings, &Shared::new(), true).await {
         Ok(modules) => {
+            findings.extend(check_coverage(&settings, &modules.coverage()));
             let names = modules.names();
             findings.push(if names.is_empty() {
                 Finding::new(
@@ -116,6 +118,43 @@ pub(crate) async fn run(mut settings: Settings, path: Option<&Path>) -> ExitCode
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Says when parts of the server cover different areas: a module with its own `coverage`, or a
+/// basemap box that leaves out some of what the server says it covers.
+fn check_coverage(settings: &Settings, modules: &BTreeMap<String, Coverage>) -> Vec<Finding> {
+    let identity = &settings.server.identity.coverage;
+    let server = Coverage::from_rings(identity);
+    let mut findings = Vec::new();
+    let own: Vec<&str> = modules
+        .iter()
+        .filter(|(_, area)| Some(*area) != server.as_ref())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !own.is_empty() {
+        findings.push(Finding::new(
+            Level::Warning,
+            format!(
+                "these modules have their own `coverage`, so apps use each in a different area from the rest of the server: {}",
+                own.join(", ")
+            ),
+        ));
+    }
+    let basemap = &settings.data.basemap;
+    if let Some([west, south, east, north]) = basemap.bbox
+        && !basemap.source.is_empty()
+        && basemap.boundaries.is_empty()
+        && identity
+            .iter()
+            .flatten()
+            .any(|&[lon, lat]| lon < west || lon > east || lat < south || lat > north)
+    {
+        findings.push(Finding::new(
+            Level::Warning,
+            "data.basemap.bbox leaves out part of server.identity.coverage, so the map is blank in places the server says it covers",
+        ));
+    }
+    findings
 }
 
 /// Checks that data sync can use its folder, extract and selected stages.
@@ -707,9 +746,9 @@ mod tests {
     use wayline_server::{App, build_modules, router};
 
     use super::{
-        CURRENT_LINK, Level, TRANSIT_FOLDER, ZONES_FILE, check_built_data, check_data_folder,
-        check_extract, check_planner_zones, check_running, check_sync_tools, local_address,
-        parse_response, review, review_data,
+        BTreeMap, CURRENT_LINK, Coverage, Level, TRANSIT_FOLDER, ZONES_FILE, check_built_data,
+        check_coverage, check_data_folder, check_extract, check_planner_zones, check_running,
+        check_sync_tools, local_address, parse_response, review, review_data,
     };
 
     fn temp_path(name: &str) -> PathBuf {
@@ -874,6 +913,33 @@ base_path = "/wayline/"
             ..DataSettings::default()
         };
         assert!(review_data(&settings).is_empty());
+    }
+
+    #[test]
+    fn says_when_parts_of_the_server_cover_different_areas() {
+        let square = |size: f64| {
+            vec![vec![
+                [0.0, 0.0],
+                [size, 0.0],
+                [size, size],
+                [0.0, size],
+                [0.0, 0.0],
+            ]]
+        };
+        let area = |size| Coverage::from_rings(&square(size)).expect("a ring");
+        let mut settings = Settings::default();
+        settings.server.identity.coverage = square(2.0);
+        settings.data.basemap.source = "https://example.org/world.pmtiles".into();
+        settings.data.basemap.bbox = Some([-1.0, -1.0, 3.0, 3.0]);
+        let same = BTreeMap::from([("routing".to_owned(), area(2.0))]);
+        assert_eq!(check_coverage(&settings, &same), []);
+
+        settings.data.basemap.bbox = Some([-1.0, -1.0, 1.0, 1.0]);
+        let smaller = BTreeMap::from([("routing".to_owned(), area(1.0))]);
+        let found = check_coverage(&settings, &smaller);
+        assert_eq!(found.len(), 2);
+        assert!(found[0].message.ends_with(": routing"));
+        assert!(found[1].message.starts_with("data.basemap.bbox"));
     }
 
     #[test]
