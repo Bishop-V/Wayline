@@ -940,9 +940,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -964,6 +964,19 @@
      12,
      0,
      12.5,
+     1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16.5,
      1
     ]
    },
@@ -1030,9 +1043,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -1054,6 +1067,19 @@
      12,
      0,
      12.5,
+     1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16.5,
      1
     ]
    },
@@ -1832,9 +1858,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -1907,9 +1933,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -2544,7 +2570,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#b8c3d1",
+    "line-color": "#d0dae3",
     "line-gap-width": [
      "interpolate",
      [
@@ -2559,9 +2585,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -2584,6 +2610,19 @@
      0,
      12.5,
      1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -2603,7 +2642,7 @@
     "is_link"
    ],
    "paint": {
-    "line-color": "#b8c3d1",
+    "line-color": "#d0dae3",
     "line-gap-width": [
      "interpolate",
      [
@@ -3865,9 +3904,9 @@
       "zoom"
      ],
      11,
-     "#d4dce6",
+     "#d8e0e7",
      16,
-     "#cad4e1"
+     "#d8e0e7"
     ],
     "line-width": [
      "interpolate",
@@ -3883,9 +3922,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -6030,35 +6069,85 @@
    "source": "basemap",
    "source-layer": "roads",
    "filter": [
-    "==",
-    "kind",
-    "rail"
-   ],
-   "paint": {
-    "line-dasharray": [
-     0.3,
-     0.75
-    ],
-    "line-opacity": 0.5,
-    "line-color": "#a6adb8",
-    "line-width": [
-     "interpolate",
+    "all",
+    [
+     "==",
      [
-      "exponential",
-      1.6
+      "get",
+      "kind"
      ],
+     "rail"
+    ],
+    [
+     "step",
      [
       "zoom"
      ],
-     3,
-     0,
-     6,
-     0.15,
-     18,
-     9
+     [
+      "!",
+      [
+       "has",
+       "service"
+      ]
+     ],
+     14,
+     true
+    ]
+   ],
+   "paint": {
+    "line-color": "#cdd0d4",
+    "line-width": 1
+   },
+   "minzoom": 12,
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   }
+  },
+  {
+   "id": "roads_rail_ticks",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "kind"
+     ],
+     "rail"
+    ],
+    [
+     "step",
+     [
+      "zoom"
+     ],
+     [
+      "!",
+      [
+       "has",
+       "service"
+      ]
+     ],
+     14,
+     true
+    ]
+   ],
+   "paint": {
+    "line-color": "#cdd0d4",
+    "line-width": 8,
+    "line-dasharray": [
+     0.1875,
+     3.1875
     ]
    },
-   "minzoom": 12
+   "minzoom": 13.5,
+   "layout": {
+    "line-join": "round",
+    "line-cap": "butt"
+   }
   },
   {
    "id": "boundaries_country",
@@ -6452,7 +6541,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#aab6c6",
+    "line-color": "#d0dae3",
     "line-gap-width": [
      "interpolate",
      [
@@ -6523,7 +6612,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#aab6c6",
+    "line-color": "#d0dae3",
     "line-gap-width": [
      "interpolate",
      [
@@ -6538,9 +6627,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -6563,6 +6652,19 @@
      0,
      13.5,
      0.8
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -6612,7 +6714,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#aab6c6",
+    "line-color": "#d0dae3",
     "line-gap-width": [
      "interpolate",
      [
@@ -6627,9 +6729,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -6652,6 +6754,19 @@
      0,
      13.5,
      0.8
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     0,
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -7316,7 +7431,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#cad4e1",
+    "line-color": "#d8e0e7",
     "line-width": [
      "interpolate",
      [
@@ -7331,9 +7446,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -7391,7 +7506,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#cad4e1",
+    "line-color": "#d8e0e7",
     "line-width": [
      "interpolate",
      [
@@ -7406,9 +7521,9 @@
      13,
      0.8,
      14,
-     1.4,
+     1.7,
      15,
-     2.8,
+     3.5,
      16,
      6,
      17,
@@ -7441,7 +7556,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#cad4e1",
+    "line-color": "#d8e0e7",
     "line-width": [
      "interpolate",
      [
@@ -7966,6 +8081,13 @@
        "funicular"
       ]
      ]
+    ],
+    [
+     "!",
+     [
+      "has",
+      "service"
+     ]
     ]
    ],
    "layout": {
@@ -7990,89 +8112,6 @@
      7
     ],
     "line-opacity": 0.9
-   }
-  },
-  {
-   "id": "wayline-layer-transit-rail",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 10,
-   "filter": [
-    "all",
-    [
-     "==",
-     [
-      "get",
-      "kind"
-     ],
-     "rail"
-    ],
-    [
-     "!",
-     [
-      "in",
-      [
-       "get",
-       "kind_detail"
-      ],
-      [
-       "literal",
-       [
-        "subway",
-        "light_rail",
-        "tram",
-        "monorail",
-        "funicular"
-       ]
-      ]
-     ]
-    ],
-    [
-     "step",
-     [
-      "zoom"
-     ],
-     [
-      "!",
-      [
-       "has",
-       "service"
-      ]
-     ],
-     14,
-     true
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "visibility": "none"
-   },
-   "paint": {
-    "line-color": "#a6adb8",
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.5
-     ],
-     [
-      "zoom"
-     ],
-     8,
-     0.6,
-     16,
-     1.8
-    ],
-    "line-opacity": [
-     "case",
-     [
-      "has",
-      "service"
-     ],
-     0.5,
-     1
-    ]
    }
   },
   {
@@ -8106,6 +8145,13 @@
        "monorail",
        "funicular"
       ]
+     ]
+    ],
+    [
+     "!",
+     [
+      "has",
+      "service"
      ]
     ]
    ],

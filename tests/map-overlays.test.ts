@@ -51,7 +51,7 @@ function fakeMap() {
   };
 }
 
-const lines = ['wayline-layer-transit-casing', 'wayline-layer-transit-rail', 'wayline-layer-transit-metro', 'wayline-layer-biking'];
+const lines = ['wayline-layer-transit-casing', 'wayline-layer-transit-metro', 'wayline-layer-biking'];
 
 test('transit and biking lines draw over the satellite pictures, whichever is turned on first', () => {
   const map = fakeMap();
@@ -76,17 +76,16 @@ test('transit lines start at a city’s own zoom, not where they would cover its
   for (const { spec } of overlay('transit', 'light')!.layers) assert.equal(spec.minzoom, 10, spec.id);
 });
 
-test('plain railways stay quiet in the transit layer: no white casing, and yards only close in', async () => {
+test('the transit layer colours running metro and tram track only', async () => {
   const { overlay } = await server.ssrLoadModule('/src/map-overlay-style.ts') as typeof import('../src/map-overlay-style.ts');
   const { featureFilter } = await import('@maplibre/maplibre-gl-style-spec');
   for (const theme of ['light', 'dark'] as const) {
-    const layers = overlay('transit', theme)!.layers.map(({ spec }) => spec as { id: string; filter: never });
-    const draws = (id: string, zoom: number, properties: Record<string, string>) => featureFilter(
-      layers.find((layer) => layer.id.endsWith(id))!.filter, 'layers[0].filter').filter({ zoom }, { type: 2, properties });
-    const main = { kind: 'rail', kind_detail: 'rail' }, yard = { ...main, service: 'yard' };
-    const tram = { kind: 'rail', kind_detail: 'tram' };
-    assert.ok(draws('transit-rail', 12, main) && !draws('transit-casing', 12, main));
-    assert.ok(!draws('transit-rail', 12, yard) && draws('transit-rail', 14, yard));
-    assert.ok(draws('transit-casing', 12, tram) && draws('transit-metro', 12, tram));
+    for (const { spec } of overlay('transit', theme)!.layers) {
+      const { filter } = featureFilter((spec as { filter: never }).filter, 'layers[0].filter');
+      const draws = (properties: Record<string, string>) => filter({ zoom: 16 }, { type: 2, properties });
+      assert.equal(draws({ kind: 'rail', kind_detail: 'tram' }), true, spec.id);
+      assert.equal(draws({ kind: 'rail', kind_detail: 'light_rail', service: 'yard' }), false, spec.id);
+      assert.equal(draws({ kind: 'rail', kind_detail: 'rail' }), false, spec.id);
+    }
   }
 });
