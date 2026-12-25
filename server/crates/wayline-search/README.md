@@ -60,6 +60,7 @@ A [tantivy](https://github.com/quickwit-oss/tantivy) index in one folder, opened
 - **Kind**, such as `cafe` or `fast_food`, found by its words ("fast food"). Areas have the kind `administrative`.
 - **Areas.** The names of the administrative areas it's in, smallest first, stored for showing under the name and searchable, so "cafe berlin" finds cafés in Berlin.
 - **Other words**: a place's street, an address's postcode and city.
+- **Couriers**: the couriers and posts a place handles parcels or letters for, from its `post_office:*` tags, so a shop that takes in parcels is found by "fedex". They count as other words do, so a place called that comes first, and a result lists them in `couriers` since its name may not say, each with `drop_off` (from `post_office:parcel_from`) and `pickup` (from `parcel_to` or `parcel_pickup`). An index built before this finds nothing by them until the next `wayline data sync`.
 - **Position and importance**, kept as fast fields for ranking.
 
 `wayline-index.json` beside tantivy's files records `INDEX_SCHEMA_VERSION`. `SearchIndex::open` refuses an index with another version, since its queries would quietly find less. Bump the version whenever the fields or the way words are split change, and the build writes the index again.

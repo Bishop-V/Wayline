@@ -79,3 +79,12 @@ test('a trip that crosses time zones shows both clocks', () => {
   assert.match(clock.range('2026-12-22T21:00:00Z', '2026-12-22T23:30:00Z', ['Europe/London', 'Europe/Paris']),
     /^Dec\.? 22,? 21:00\sGMT – Dec\.? 23,? 00:30\s(CET|GMT\+1)$/);
 });
+
+test('a town page shows the town’s own time, whatever clock directions use', () => {
+  const { clock, set24h } = setup(vancouver);
+  const at = '2026-07-01T07:48:00Z';
+  assert.equal(clock.timeIn(at, 'Asia/Taipei'), '3:48 p.m.');
+  assert.equal(clock.time(at), '11:48 p.m.', 'the trip’s clock is as it was');
+  set24h(true);
+  assert.equal(clock.timeIn(at, 'Asia/Taipei'), '15:48');
+});

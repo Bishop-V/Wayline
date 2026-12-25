@@ -214,3 +214,23 @@ test('nothing is asked for zoomed out, and a vehicle with a direction is drawn a
   assert.equal(socket.readyState, 3);
   assert.deepEqual(shown.at(-1)!.features, []);
 });
+
+test('a vehicle is picked from the map or the list, with what the timetable says about it', async () => {
+  const picks: unknown[] = [];
+  let handlers!: NonNullable<Parameters<NonNullable<MapView['onVehicle']>>[0]>;
+  let drawn!: Parameters<MapView['setVehicles']>[0];
+  document.body.innerHTML = '<button id="toggle-live" aria-pressed="false" hidden></button><div id="live-legend" hidden><span></span><span id="live-credit"></span><details id="live-list" hidden><ul></ul></details></div>';
+  live.setupLiveTransit({
+    setVehicles: (data: typeof drawn) => { drawn = data; },
+    onVehicle: (next: typeof handlers) => { handlers = next; },
+    onMoveEnd: () => {},
+    browseViewport: () => ({ zoom: 15, mapBounds: [[bounds[0], bounds[1]], [bounds[2], bounds[3]]] }),
+  } as unknown as MapView, (vehicle) => { picks.push(vehicle); return true; });
+  button().click();
+  FakeSocket.all[0].open();
+  FakeSocket.all[0].answer({ type: 'vehicles', id: 'map', ...inView([{ ...tram, headsign: 'Harbour', timetable_trip_id: '20261214_18:00_city_9' }]) });
+  assert.equal(handlers.card(drawn.features[0]), 'Line 1 to Harbour');
+  document.querySelector<HTMLButtonElement>('#live-list button')!.click();
+  assert.deepEqual(picks, [{ id: 'city_v1', location: [5.33, 60.39], route: '1', headsign: 'Harbour', trip: '20261214_18:00_city_9',
+    icon: '', bearing: 0 }]);
+});

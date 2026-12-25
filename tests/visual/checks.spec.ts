@@ -322,7 +322,7 @@ test('weather keeps its source behind an info button, on a town page and in This
 
   await page.route(/\/api\/wayline\/v1\/search\/suggest\?/, (route) => route.fulfill({
     json: {
-      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 0, lon: 0, areas: [], found_in: 'index', score: 1 }],
+      results: [{ id: 'osm:node:1', type: 'place', name: 'Fernhollow', kind: 'town', lat: 25.03, lon: 121.56, areas: [], found_in: 'index', score: 1 }],
       attribution: [],
     },
   }));
@@ -332,8 +332,17 @@ test('weather keeps its source behind an info button, on a town page and in This
   await expect(detail.getByRole('heading', { name: 'Fernhollow', exact: true })).toBeVisible();
   const weather = detail.locator('.locality-weather');
   await expect(weather).toContainText('-5°C');
+  // The town is eight hours from the clock this browser runs on, and shows its own time with no zone named.
+  const stamp = weather.locator('time');
+  const theirs = await stamp.evaluate((node: HTMLTimeElement) => new Intl.DateTimeFormat('en-CA', {
+    hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: 'Asia/Taipei',
+  }).format(Date.parse(node.dateTime)));
+  await expect(stamp).toHaveText(theirs);
   await expect(weather.getByRole('link', { name: 'MET Norway' })).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('town-weather.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: testInfo.outputPath('town-weather-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
   await weather.getByRole('button', { name: 'Forecast source and licence' }).click();
   await expect(weather.getByRole('link', { name: 'CC BY 4.0' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('town-weather-source-open.png') });
@@ -833,6 +842,27 @@ test('a change in the map editor gets as far as review without sending anything'
   expect(sent).toEqual([]);
 });
 
+test('a live vehicle picked from the list opens its own page, which closes again', async ({ page, isMobile }, testInfo) => {
+  await openTown(page);
+  if (isMobile) await page.locator('#map-type-toggle').click();
+  else {
+    await page.locator('#map-type-toggle').hover();
+    await page.locator('#map-layer-quick [data-layer=more]').click();
+  }
+  const panel = page.locator('#map-details-panel');
+  if (await panel.locator('#map-transit-options').isHidden()) await panel.locator('[data-layer=transit]').click();
+  await panel.locator('#toggle-live').click();
+  // On a phone the layers sheet lies over the legend.
+  if (isMobile) await page.locator('#map-details-close').click();
+  await page.locator('#live-list summary').click();
+  await page.locator('#live-list button').first().click();
+  const vehicle = page.locator('#view-trip');
+  await expect(vehicle).toContainText('trip isn’t known');
+  await page.screenshot({ path: testInfo.outputPath('live-vehicle-page.png') });
+  await vehicle.getByRole('button', { name: 'Close vehicle' }).click();
+  await expect(vehicle).toBeHidden();
+});
+
 test('a recent place in the side bar opens with directions up', async ({ page }) => {
   await openTown(page);
   const detail = await openCafe(page);
@@ -844,6 +874,32 @@ test('a recent place in the side bar opens with directions up', async ({ page })
   await recent.click();
   await expect(detail.getByRole('heading', { name: 'Harbour Light Cafe' })).toBeVisible();
   await expect(page.locator('#view-route')).toBeHidden();
+});
+
+test('a result found by a courier says so, inside a narrow panel', async ({ page }, testInfo) => {
+  const shop = { id: 'osm:node:1', type: 'place', name: 'Corner Market and Parcel Counter', kind: 'convenience', lat: 0, lon: 0,
+    areas: ['Fernhollow'], found_in: 'index', couriers: [{ name: 'FedEx', drop_off: true, pickup: true }] };
+  await page.route(/\/api\/wayline\/v1\/search(\/suggest)?\?/, (route) => route.fulfill({ json: { results: [shop], attribution: [] } }));
+  if (!testInfo.project.use.isMobile) await page.setViewportSize({ width: 640, height: 800 });
+  else await page.setViewportSize({ width: 320, height: 640 });
+  await openTown(page);
+  // Not cut off by the line it is on, nor past the edge of its row.
+  const fits = (element: Element) => {
+    const row = element.closest('li')!.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return element.scrollWidth <= element.clientWidth && box.width > 0
+      && box.left >= row.left && box.right <= row.right + 1 && box.bottom <= row.bottom + 1;
+  };
+  await page.locator('#search-input').fill('fedex');
+  const suggestion = page.locator('#live-search-matches li', { hasText: shop.name }).locator('.result-note');
+  await expect(suggestion).toHaveText('FedEx drop-off and pickup');
+  expect(await suggestion.evaluate(fits)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('courier-suggestion.png') });
+  await page.locator('#search-input').press('Enter');
+  const listed = page.locator('#place-list li', { hasText: shop.name }).getByText('FedEx drop-off and pickup');
+  await expect(listed).toBeVisible();
+  expect(await listed.evaluate(fits)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('courier-results.png') });
 });
 
 // OpenStreetMap's `opening_hours=off` means a place is closed for now. The town has no such place, so the café is
@@ -885,4 +941,36 @@ test('a temporarily closed place says so on its page, in results and on its hove
   const detail = page.locator('#place-detail');
   await expect(detail.locator('.detail-closed')).toHaveText('Temporarily closed');
   await expect(detail.locator('.detail-closed-row')).toContainText('Temporarily closed');
+});
+
+test('a long row of photos scrolls by arrows, with no scroll bar', async ({ page }, testInfo) => {
+  await openTown(page);
+  // Added after the town's own route, so this answer is the one given.
+  await page.route(/\/api\/wayline\/v1\/places\/[^/]+\/photos(\?|$)/, (route) => route.fulfill({
+    json: {
+      source: { server: 'demo.wayline.test', name: 'Wayline demo' },
+      id: 'osm:node:2',
+      photos: Array.from({ length: 8 }, (_, number) => ({
+        url: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Wayline_demo_${number}.jpg/960px-Wayline_demo_${number}.jpg`,
+        page: `https://commons.wikimedia.org/wiki/File:Wayline_demo_${number}.jpg`,
+        author: 'Wayline demo',
+        license: 'CC0',
+      })),
+      attribution: [],
+    },
+  }));
+  const detail = await openCafe(page);
+  const strip = detail.locator('.place-media-strip');
+  const next = detail.getByRole('button', { name: 'Next photos' });
+  const previous = detail.getByRole('button', { name: 'Previous photos' });
+  await next.scrollIntoViewIfNeeded();
+  await expect(next).toBeVisible();
+  await expect(previous).toBeHidden();
+  expect(await strip.evaluate((list: HTMLElement) => list.offsetHeight - list.clientHeight), 'room taken by a scroll bar').toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('photo-row.png') });
+  await next.click();
+  await expect.poll(() => strip.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0);
+  await expect(previous).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: testInfo.outputPath('photo-row-dark.png') });
 });

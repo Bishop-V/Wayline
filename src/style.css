@@ -214,14 +214,14 @@
     & .category-bar { visibility: hidden; }
   }
 }
-#app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #view-recents:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
+#app:not(:has(#view-route:not([hidden]), #view-saved:not([hidden]), #view-recents:not([hidden]), #view-trip:not([hidden]), #place-detail:not([hidden]), #place-heading:not([hidden]), #explore-status:not(:empty))) {
   --map-controls-bottom: var(--resting-controls-bottom);
   & .results-panel { display: none; }
 }
 .sidebar-body:has(> section:not([hidden]) > .place-detail:not([hidden])) { padding: 0; }
 .sidebar-body section:has(> .place-detail:not([hidden])) > :not(.place-detail) { display: none; }
 
-#app:has(.results-panel:not([hidden]) :is(#view-saved:not([hidden]) > #saved-detail[hidden], #view-recents:not([hidden]))) {
+#app:has(.results-panel:not([hidden]) :is(#view-saved:not([hidden]) > #saved-detail[hidden], #view-recents:not([hidden]), #view-trip:not([hidden]))) {
   @media (width > 600px) {
     --map-content-left: calc(var(--sidebar-offset) + var(--place-pane-width));
 
@@ -323,6 +323,9 @@
 }
 .category-bar:has(> .category-scroll:first-child:not([hidden]):is([aria-disabled="false"], :focus-visible)) { --chip-clip-left: calc(var(--chip-height) / 2); }
 .category-bar:has(> .category-scroll:last-child:not([hidden]):is([aria-disabled="false"], :focus-visible)) { --chip-clip-right: calc(var(--chip-height) / 2); }
+.scroll-row { position: relative; }
+.scroll-row > .category-scroll { inset-inline: 0.25rem auto; }
+.scroll-row > .category-scroll:last-child { inset-inline: auto 0.25rem; }
 .category-scroll { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: var(--chip-height); height: var(--chip-height); padding: 0; border: 0; border-radius: 50%; background: var(--panel); box-shadow: 0 2px 6px #0003; }
 .category-scroll:first-child { inset-inline-start: 0; }
 .category-scroll:last-child { inset-inline-end: 0; }
@@ -357,6 +360,8 @@
     & strong, & small { display: inline; }
     & strong { font-weight: 600; }
     & small { margin: 0 0 0 0.3rem; }
+    /* Why a result is listed stays on a line of its own, since after a long name it would be cut off. */
+    & small.result-note { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
   }
 }
 .suggestions .result-list { margin: 0; }
@@ -671,7 +676,7 @@
 .place-detail[data-locality] .detail-description-preview h3 { grid-column: 1 / -1; margin: 0; font-size: 1rem; }
 .locality-recommendations { padding: 0.85rem 0; border-top: 1px solid var(--border); }
 .locality-recommendations h3 { margin: 0 0 0.6rem; padding-inline: var(--detail-gutter); font-size: 1rem; }
-.locality-card-list { display: flex; gap: 0.5rem; padding: 0.2rem var(--detail-gutter) 0.4rem; overflow-x: auto; scrollbar-width: thin; scroll-snap-type: x proximity; scroll-padding-inline: var(--detail-gutter); }
+.locality-card-list { display: flex; gap: 0.5rem; padding: 0.2rem var(--detail-gutter) 0.4rem; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-inline: var(--detail-gutter); }
 .locality-card { flex: 0 0 min(9.5rem, 65%); display: grid; align-content: start; gap: 0.15rem; padding: 0 0 0.5rem; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); text-align: start; scroll-snap-align: start; }
 .locality-card:is(:hover, :focus-visible) { border-color: var(--detail-icon); }
 .locality-card:focus-visible { outline-offset: -2px; }
@@ -1937,3 +1942,9 @@ dialog p { margin-top: 0.75rem; line-height: 1.48; }
   .saved-list-tools > button:not(.icon-button) { min-height: 2.75rem; }
 }
 .saved-sync-note { font-size: 0.8125rem; }
+
+.vehicle-preview { width: max-content; max-width: 16rem; padding: 0.4rem 0.6rem; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); }
+.trip-view > p, .trip-view div > p { padding-inline: 1rem; }
+.trip-view .route-service-stops { padding: 0 1rem; list-style: none; }
+#live-list { flex-basis: 100%; }
+#live-list ul { max-height: 10rem; overflow-y: auto; margin: 0.35rem 0 0; padding: 0; list-style: none; }

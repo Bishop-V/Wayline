@@ -228,6 +228,7 @@
             <div id="route-along" class="route-along" hidden></div>
             <div id="route-details" hidden></div>
           </section>
+          <section id="view-trip" class="trip-view" aria-label="Live vehicle" hidden></section>
           <section id="view-recents" class="recents-view" aria-labelledby="recents-title" hidden>
             <h1 id="recents-title" tabindex="-1">Recents</h1>
             <p id="recents-empty" class="muted">Places, cities and regions you open show up here. They stay in this browser.</p>
@@ -325,6 +326,7 @@
           <div id="air-quality-legend" class="train-legend air-quality-legend" role="group" aria-label="Air quality" hidden></div>
           <div id="live-legend" class="train-legend" role="status" hidden>
             <span></span><span id="live-credit"></span>
+            <details id="live-list" hidden><summary>List vehicles</summary><ul></ul></details>
           </div>
         </div>
         <footer class="map-footer" aria-label="Map scale and attribution">

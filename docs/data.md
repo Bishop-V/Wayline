@@ -8,7 +8,7 @@
 
 ## Place overviews
 
-Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. Countries, regions, cities, neighbourhoods, islands and Indigenous lands are the exception: their text comes from Wikipedia only, and they have none without an article. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
+`wayline data sync` runs the `place-overviews` stage to write `site/maps/place-overviews.json` with English blurbs for landmarks and localities that carry OpenStreetMap Wikidata tags. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. Countries, regions, cities, neighbourhoods, islands and Indigenous lands are the exception: their text comes from Wikipedia only, and they have none without an article. `npm run data:prepare -- --overviews` remains for refreshing the regional `public/maps/place-overviews.json` used by offline packs. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
 
 ## Area outlines
 
