@@ -1,5 +1,6 @@
 //! Live vehicles, service alerts and the messages of the `/live` WebSocket.
 
+use crate::TransitMode;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -32,7 +33,9 @@ pub struct LiveVehicle {
     pub feed: String,
     /// Position as `[longitude, latitude]`.
     pub location: [f64; 2],
-    /// Direction of travel in degrees clockwise from north, when the feed has it.
+    /// Direction of travel in degrees clockwise from north. The feed's own when it sends one,
+    /// else worked out from the way the trip takes or the last move; left out when neither
+    /// can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bearing: Option<f32>,
     /// When the position was measured, in RFC 3339 format.
@@ -46,6 +49,15 @@ pub struct LiveVehicle {
     /// Feed trip ID, when the vehicle is on a trip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trip_id: Option<String>,
+    /// The trip as `GET /transit/trips/{id}` takes it, when the timetable knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timetable_trip_id: Option<String>,
+    /// Where the trip is headed, when the timetable says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headsign: Option<String>,
+    /// The kind of service, such as `bus` or `light-rail`, when the timetable knows the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<TransitMode>,
 }
 
 /// The vehicles inside a map view.

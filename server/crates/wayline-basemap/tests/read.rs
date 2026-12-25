@@ -110,3 +110,37 @@ fn what_one_module_listed_another_can_open() {
     search.remember([&found]);
     assert_eq!(places.listed(&found.id), Some(found));
 }
+
+#[test]
+fn a_damaged_map_is_logged_once_however_often_it_is_read() {
+    let folder = release(
+        "damaged",
+        &[point(1, "One", 10.0, 50.0), point(2, "Two", 10.2, 50.0)],
+    );
+    let archive = folder.join("site/maps/basemap/test.pmtiles");
+    let mut bytes = std::fs::read(&archive).expect("reads");
+    // The header says where the tiles start; everything from there on is spoiled.
+    let tiles = u64::from_le_bytes(bytes[56..64].try_into().expect("eight bytes"));
+    let tiles = usize::try_from(tiles).expect("fits");
+    bytes[tiles..].fill(0xff);
+    std::fs::write(&archive, bytes).expect("writes");
+
+    let log = folder.join("log");
+    let file = std::sync::Arc::new(std::fs::File::create(&log).expect("a log"));
+    let subscriber = tracing_subscriber::fmt().with_writer(file).finish();
+    let map = Basemap::open(&archive).expect("opens");
+    tracing::subscriber::with_default(subscriber, || {
+        for _ in 0..3 {
+            let found = map
+                .pois([9.7, 49.9, 10.3, 50.1], 10_000, |_| true)
+                .expect("the rest is still listed");
+            assert!(!found.complete);
+        }
+    });
+    let logged = std::fs::read_to_string(&log).expect("the log");
+    assert_eq!(
+        logged.matches("couldn't read a tile").count(),
+        1,
+        "{logged}"
+    );
+}

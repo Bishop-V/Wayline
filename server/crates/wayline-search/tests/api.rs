@@ -41,6 +41,12 @@ const MILL: &str = r#"{"type":"FeatureCollection","features":[
      "properties":{"osm_type":"N","osm_id":42,"osm_key":"place","osm_value":"farm","type":"house",
                    "name":"Mill"}}]}"#;
 
+/// A station called "Mill", which only a search for stations of that name finds.
+const MILL_STATION: &str = r#"{"type":"FeatureCollection","features":[
+    {"geometry":{"type":"Point","coordinates":[10.1,50.1]},
+     "properties":{"osm_type":"N","osm_id":60,"osm_key":"railway","osm_value":"station","type":"house",
+                   "name":"Mill"}}]}"#;
+
 /// A station named without the word, and a shop with its name.
 const RIVERSIDE: &str = r#"{"type":"FeatureCollection","features":[
     {"geometry":{"type":"Point","coordinates":[-50.0,30.0]},
@@ -82,6 +88,10 @@ async fn fake_geocoder() -> (SocketAddr, Asked) {
                         NOTHING
                     } else if query.starts_with("q=mill&") {
                         MILL
+                    } else if query.starts_with("q=Mill&")
+                        && query.contains("osm_tag=railway%3Astation")
+                    {
+                        MILL_STATION
                     } else if query.starts_with("q=riverside+station&") {
                         RIVERSIDE
                     } else if query.contains("&bbox=") {
@@ -697,4 +707,21 @@ async fn a_name_only_sharing_a_word_still_finds_the_town_or_station_called_that(
     let (_, _, answer) = get_json(&app, "/search?q=mill%20cafe").await;
     assert_eq!(names(&answer), ["Mill Cafe"]);
     assert!(taken(&asked).is_empty());
+}
+
+#[tokio::test]
+async fn a_station_mapped_without_the_word_is_found_with_it() {
+    let (geocoder, asked) = fake_geocoder().await;
+    // Only the map has anything, and it only has what is named after the station.
+    let app = app_with_map(
+        "station",
+        geocoder,
+        &[on_the_map(95, "Mill Station Bay 1", "bus_stop", 10.02)],
+    )
+    .await;
+
+    let (status, _, answer) = get_json(&app, "/search?q=Mill%20Station&lat=50&lon=10").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(names(&answer), ["Mill", "Mill Station Bay 1"]);
+    assert_eq!(taken(&asked).len(), 1);
 }

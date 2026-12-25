@@ -12,8 +12,8 @@ http://127.0.0.1:8088 {
 	header Referrer-Policy no-referrer
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 
-	# The Wayline server (wayline serve): the API, accounts and the older worldwide search path. The
-	# Wikimedia sign-in falls back to the route below when the server has no Wikimedia app set.
+	# The Wayline server (wayline serve): the API (with the Wikimedia sign-in for photo uploads), accounts and
+	# the older worldwide search path.
 	@wayline path /api/wayline/* /api/account/* /api/geocode /.well-known/wayline-server
 	handle @wayline {
 		reverse_proxy 127.0.0.1:8100
@@ -36,25 +36,6 @@ http://127.0.0.1:8088 {
 		header Cache-Control "no-store"
 		reverse_proxy 127.0.0.1:8097 {
 			header_down -Access-Control-Allow-Origin
-		}
-	}
-
-	# Wikimedia sign-in for Commons photo uploads: passes the browser's OAuth 2 code exchange
-	# to Meta-Wiki. Wayline's client is non-confidential, so no secret is stored here.
-	@wikimediaToken {
-		method POST
-		path /api/wikimedia/oauth2/access_token
-	}
-	handle @wikimediaToken {
-		rewrite * /w/rest.php/oauth2/access_token
-		header Cache-Control "no-store"
-		reverse_proxy https://meta.wikimedia.org {
-			header_up -*
-			header_up Host {upstream_hostport}
-			header_up Content-Type {http.request.header.Content-Type}
-			header_up Accept application/json
-			header_up User-Agent "Wayline/1.0 https://github.com/Bishop-V/Wayline"
-			header_down -Set-Cookie
 		}
 	}
 
