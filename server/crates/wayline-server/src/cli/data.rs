@@ -9,6 +9,7 @@ use std::{
 
 use wayline_build::{
     areas::{AREAS_FOLDER, OUTLINE_FILE, Wanted, outline_rings},
+    download::{DownloadPlan, DownloadReport, LastSync, download_release, write_last_sync},
     export::{ExportOptions, export_release},
     stage::{Outcome, Stage},
     stages::{
@@ -277,9 +278,23 @@ pub(crate) fn runnable_stages(data: &DataSettings) -> Result<Vec<&'static dyn St
 
 /// Runs `wayline data sync`.
 ///
-/// When it publishes a new release and `service` is running under systemd, it asks the server to
-/// load it (`systemctl reload`, which sends SIGHUP), so the new data is live without a restart.
+/// When `data.release_url` is set, downloads and verifies a pre-built release instead of running
+/// the local build stages. When it publishes a new release and `service` is running under systemd,
+/// it asks the server to load it (`systemctl reload`, which sends SIGHUP), so the new data is live
+/// without a restart.
 pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
+
+    if !data.release_url.is_empty() {
+        return run_remote(data, service, args);
+    }
+
     let (plan, chosen) = match plan(data, args.force).and_then(|plan| {
         let chosen = runnable_stages(data)?;
         Ok((plan, chosen))
@@ -290,13 +305,6 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
             return ExitCode::from(2);
         }
     };
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_writer(std::io::stderr)
-        .try_init();
 
     let coverage = |folder: &Path| fs::read(folder.join(CURRENT_LINK).join(COVERAGE_FILE)).ok();
     let folder = PathBuf::from(&data.folder);
@@ -305,8 +313,19 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
     let result = std::thread::spawn(move || sync(&plan, &chosen))
         .join()
         .unwrap_or_else(|_| Err(anyhow::anyhow!("the sync stopped unexpectedly")));
+    let finished_at = wayline_build::download::now_rfc3339();
     match result {
         Ok(report) => {
+            let _ = write_last_sync(
+                &folder,
+                &LastSync {
+                    source: "local".to_owned(),
+                    finished_at,
+                    release_id: Some(report.release.clone()),
+                    ok: true,
+                    error: None,
+                },
+            );
             say(&summary(&report));
             if report.published && !args.no_reload {
                 if !service.is_empty() {
@@ -324,9 +343,69 @@ pub(crate) fn run(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCo
             ExitCode::SUCCESS
         }
         Err(error) => {
+            let _ = write_last_sync(
+                &folder,
+                &LastSync {
+                    source: "local".to_owned(),
+                    finished_at,
+                    release_id: wayline_build::sync::current_release(&folder).ok().flatten(),
+                    ok: false,
+                    error: Some(format!("{error:#}")),
+                },
+            );
             say(&format!("data sync failed: {error:#}"));
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run_remote(data: &DataSettings, service: &str, args: &SyncArgs) -> ExitCode {
+    if data.folder.is_empty() {
+        say(
+            "data.folder isn't set; it names the folder sync writes into, such as /var/lib/wayline/data",
+        );
+        return ExitCode::from(2);
+    }
+    let download_plan = DownloadPlan {
+        folder: PathBuf::from(&data.folder),
+        url: data.release_url.clone(),
+        keep_releases: usize::try_from(data.keep_releases).unwrap_or(usize::MAX),
+        force: args.force,
+    };
+    let result = std::thread::spawn(move || download_release(&download_plan))
+        .join()
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("the download stopped unexpectedly")));
+    match result {
+        Ok(report) => {
+            say(&remote_summary(&report));
+            if report.published && !args.no_reload {
+                if !service.is_empty() {
+                    say(&reload(service));
+                }
+                for unit in &data.restart {
+                    say(&restart(unit));
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            say(&format!("data sync failed: {error:#}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn remote_summary(report: &DownloadReport) -> String {
+    if report.published {
+        format!(
+            "downloaded {} files ({} bytes, reused {}); current now points at releases/{}",
+            report.downloaded_files, report.downloaded_bytes, report.reused_files, report.release
+        )
+    } else {
+        format!(
+            "remote release unchanged; current still points at releases/{}",
+            report.release
+        )
     }
 }
 

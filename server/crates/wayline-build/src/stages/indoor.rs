@@ -4,9 +4,18 @@
 //! It follows the indoor part of `scripts/prepare-places.mjs`, which it replaces: every closed way
 //! or multipolygon tagged `indoor=room`, `indoor=area` or `indoor=corridor` that names its floors
 //! in `level` or `repeat_on` becomes a feature with its levels, its kind, its name (a room's `ref`
-//! when it has no name) and, when named, a point to label it.
+//! when it has no name) and, when named, a point to label it. A room that is toilets or stairs
+//! says so in `use`.
+//!
+//! Beside the spaces, a `facilities` list holds a point for each thing the map marks very close
+//! in ([`facilities`]) that names its floors. It is a list of its own, so that an app that only
+//! knows the spaces passes over it.
 
 use std::{fs, path::PathBuf};
+
+pub mod facilities;
+
+use facilities::{Facility, facility, floors, read_lines, toilet_flags, without_repeats};
 
 use crate::{
     geometry::{Shape, label_point},
@@ -106,7 +115,7 @@ impl Stage for Indoor {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -123,25 +132,44 @@ impl Stage for Indoor {
 
     fn run(&self, context: &Context) -> anyhow::Result<()> {
         let mut features = Vec::new();
+        let mut marked: Vec<Facility> = Vec::new();
         read_where(
             &context.extract,
             |tags| {
-                tags.get("indoor")
-                    .is_some_and(|kind| INDOOR_KINDS.contains(&kind.as_str()))
+                let tag = |key: &str| tags.get(key).map(String::as_str);
+                tag("indoor").is_some_and(|kind| INDOOR_KINDS.contains(&kind))
+                    || facility(tag).is_some()
             },
             |feature| {
+                let tag = |key: &str| feature.tags.get(key).map(String::as_str);
+                let levels = floors(tag);
+                if levels.is_empty() {
+                    return;
+                }
+                let is = facility(tag);
+                if let Some(what) = is {
+                    let (at, area) = match &feature.shape {
+                        Shape::Point(at) => (Some(*at), None),
+                        Shape::Polygons(polygons) => {
+                            (label_point(&feature.shape), Some(polygons.clone()))
+                        }
+                    };
+                    if let Some(at) = at {
+                        marked.push(Facility {
+                            osm: format!("{}/{}", feature.kind.as_str(), feature.id),
+                            kind: what,
+                            at,
+                            levels: levels.clone(),
+                            flags: toilet_flags(tag),
+                            area,
+                        });
+                    }
+                }
+                let kind = tag("indoor").unwrap_or_default();
                 let Shape::Polygons(polygons) = &feature.shape else {
                     return;
                 };
-                let tag = |key: &str| feature.tags.get(key).map(String::as_str);
-                let kind = tag("indoor").unwrap_or_default();
-                let mut levels = indoor_levels(tag("level").unwrap_or_default());
-                for level in indoor_levels(tag("repeat_on").unwrap_or_default()) {
-                    if !levels.contains(&level) {
-                        levels.push(level);
-                    }
-                }
-                if levels.is_empty() || polygons.is_empty() {
+                if !INDOOR_KINDS.contains(&kind) || polygons.is_empty() {
                     return;
                 }
                 let mut bbox = [
@@ -204,6 +232,9 @@ impl Stage for Indoor {
                         serde_json::to_string(kind).unwrap_or_default()
                     ),
                 ];
+                if let Some(used @ ("toilets" | "stairs")) = is {
+                    properties.push(format!(r#""use":"{used}""#));
+                }
                 if let Some(name) = name {
                     properties.push(format!(
                         r#""name":{}"#,
@@ -223,7 +254,12 @@ impl Stage for Indoor {
                 ));
             },
         )?;
-        let count = features.len();
+        marked.extend(read_lines(&context.extract)?);
+        let facilities: Vec<String> = without_repeats(marked)
+            .iter()
+            .map(Facility::to_json)
+            .collect();
+        let (count, facility_count) = (features.len(), facilities.len());
         write_atomically(&context.work_file(INDOOR_FILE), |part| {
             if let Some(folder) = part.parent() {
                 fs::create_dir_all(folder)?;
@@ -231,13 +267,18 @@ impl Stage for Indoor {
             fs::write(
                 part,
                 format!(
-                    r#"{{"type":"FeatureCollection","features":[{}]}}"#,
-                    features.join(",")
+                    r#"{{"type":"FeatureCollection","features":[{}],"facilities":[{}]}}"#,
+                    features.join(","),
+                    facilities.join(",")
                 ) + "\n",
             )?;
             Ok(())
         })?;
-        tracing::info!(spaces = count, "prepared indoor spaces");
+        tracing::info!(
+            spaces = count,
+            facilities = facility_count,
+            "prepared indoor spaces"
+        );
         Ok(())
     }
 }
