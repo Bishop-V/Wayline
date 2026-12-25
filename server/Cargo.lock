@@ -3825,6 +3825,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wayline-core"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "wayline-kit"
 version = "0.5.0"
 dependencies = [
