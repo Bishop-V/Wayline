@@ -265,10 +265,18 @@ test('a review by a linked key can be edited and deleted by its signed-in owner'
   const password = 'a long enough password';
   expect((await page.request.post('api/account/register', { data: { username, password } })).ok()).toBe(true);
   await page.context().clearCookies();
+  // Opening the dialog asks who is signed in. The answer is held until the form is filled in, as on a slow connection.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/account/me', async (route) => { await held; await route.continue(); });
   await page.locator('#account-button').click();
   const account = page.locator('#account');
   await account.getByLabel('Username').fill(username);
   await account.getByLabel('Password').fill(password);
+  const answered = page.waitForResponse('**/api/account/me');
+  answer();
+  await (await answered).finished();
+  await expect(account.getByLabel('Username')).toHaveValue(username);
   await account.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#account-button')).toHaveAccessibleName(`Account: ${username}`);
   await page.keyboard.press('Escape');
