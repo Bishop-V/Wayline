@@ -317,3 +317,65 @@ fn downloads_flat_assets_and_resumes_partial_file() {
     let _ = handle.join();
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn creates_empty_files_locally_without_requesting_them() {
+    let root = tempfolder("empty-file");
+    let data = root.join("data");
+    let state = Arc::new(ServerState {
+        files: Mutex::new(HashMap::new()),
+        hits: Mutex::new(HashMap::new()),
+        range_seen: AtomicBool::new(false),
+        requests: AtomicUsize::new(0),
+    });
+
+    let empty: &[u8] = b"";
+    let manifest = manifest_with_files(
+        "2026-12-25T040000Z-dddd4444",
+        &[(
+            "search/.tantivy-meta.lock",
+            empty,
+            Some("e3b0c44298fc-search_.tantivy-meta.lock"),
+        )],
+    );
+    // Intentionally omit the empty file from the HTTP server.
+    set_release(&state, &manifest, &[]);
+
+    let (url, handle) = start_server(state.clone());
+    let report = download_release(&DownloadPlan {
+        folder: data.clone(),
+        url: url.clone(),
+        keep_releases: 2,
+        force: false,
+    })
+    .expect("download with empty file");
+    assert!(report.published);
+    assert_eq!(report.downloaded_files, 0);
+    assert_eq!(
+        hit_count(&state, "e3b0c44298fc-search_.tantivy-meta.lock"),
+        0
+    );
+    assert_eq!(
+        fs::read(data.join(CURRENT_LINK).join("search/.tantivy-meta.lock")).expect("empty file"),
+        empty
+    );
+
+    // An empty file with a mismatched hash must still be refused.
+    let mut bad = manifest;
+    bad.id = "2026-12-25T050000Z-eeee5555".to_owned();
+    bad.files[0].sha256 = "0".repeat(64);
+    set_release(&state, &bad, &[]);
+    assert!(
+        download_release(&DownloadPlan {
+            folder: data.clone(),
+            url: url.clone(),
+            keep_releases: 2,
+            force: false,
+        })
+        .is_err()
+    );
+
+    stop_server(&url);
+    let _ = handle.join();
+    let _ = fs::remove_dir_all(&root);
+}
