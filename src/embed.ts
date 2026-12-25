@@ -4,7 +4,8 @@ import { areaByReference, areaForPlace, isNameOnly } from './areas';
 import { fullMapUrlFromEmbedUrl, mapHash, parseMapHash } from './embed-code';
 import type { MapPlaceHover, MapView } from './map-renderer';
 import type { Theme } from './map-style';
-import { findPlaceByReference, parseCoordinates, pin } from './places';
+import { readLinkedStop } from './address';
+import { findPlaceByReference, parseCoordinates, pin, placeFromLinkedStop } from './places';
 import type { Place, Point } from './places';
 import { onMap, showMapStatus } from './region';
 import { showNoMap } from './no-map';
@@ -151,7 +152,9 @@ async function applyHash() {
 
   const params = new URLSearchParams(location.hash.slice(1));
   const reference = params.get('place');
-  const fallback = parseCoordinates(params.get('pin') ?? '');
+  const linked = parseCoordinates(params.get('pin') ?? '');
+  const stop = reference ? undefined : readLinkedStop(params);
+  const fallback = stop && linked ? placeFromLinkedStop(stop, linked.point) : linked;
   if (reference || fallback) {
     setSummary(fallback?.name ?? 'Loading place…');
     const match = reference
