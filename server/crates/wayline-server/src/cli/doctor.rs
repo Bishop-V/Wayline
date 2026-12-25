@@ -21,6 +21,7 @@ use tokio::{
     time::timeout,
 };
 use wayline_build::{
+    download::{read_last_sync, release_age_hours},
     stage::Stage,
     stages::transit::{TRANSIT_FOLDER, ZONES_FILE, ZoneReport},
     sync::{CURRENT_LINK, MANIFEST_FILE, missing_tools, read_manifest},
@@ -182,7 +183,10 @@ fn check_coverage(settings: &Settings, modules: &BTreeMap<String, Coverage>) -> 
     findings
 }
 
-/// Checks that data sync can use its folder, extract and selected stages.
+/// Releases older than this trigger a staleness warning in `wayline doctor`.
+const STALE_RELEASE_DAYS: i64 = 30;
+
+/// Checks that data sync can use its folder, source, and (for local builds) selected stages.
 fn review_data(settings: &DataSettings) -> Vec<Finding> {
     if settings.folder.is_empty() {
         return Vec::new();
@@ -190,18 +194,107 @@ fn review_data(settings: &DataSettings) -> Vec<Finding> {
 
     let folder = Path::new(&settings.folder);
     let mut findings = vec![check_data_folder(folder)];
-    findings.push(check_extract(settings));
-    match data::runnable_stages(settings) {
-        Ok(stages) => findings.push(check_sync_tools(&stages)),
-        Err(message) => findings.push(Finding::new(Level::Problem, message)),
+    if !settings.release_url.is_empty() {
+        findings.push(Finding::new(
+            Level::Ok,
+            format!(
+                "data downloads pre-built releases from {}",
+                settings.release_url
+            ),
+        ));
+    } else {
+        findings.push(check_extract(settings));
+        match data::runnable_stages(settings) {
+            Ok(stages) => findings.push(check_sync_tools(&stages)),
+            Err(message) => findings.push(Finding::new(Level::Problem, message)),
+        }
     }
     if folder.is_dir() {
         findings.push(check_built_data(folder));
+        findings.extend(check_data_status(folder, settings));
         if settings.transit.enabled {
             findings.extend(check_planner_zones(folder));
         }
     }
     findings
+}
+
+/// Reports where the current data release came from, how old it is, and whether the last sync
+/// or download failed.
+fn check_data_status(folder: &Path, settings: &DataSettings) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let last_sync = read_last_sync(folder);
+    let current = read_manifest(&folder.join(CURRENT_LINK)).ok();
+
+    if let Some(manifest) = &current {
+        let source = last_sync
+            .as_ref()
+            .map(|status| status.source.as_str())
+            .filter(|source| !source.is_empty())
+            .or_else(|| (!settings.release_url.is_empty()).then_some(settings.release_url.as_str()))
+            .unwrap_or("local build");
+        match release_age_hours(&manifest.created) {
+            Some(hours) => {
+                let age = format_age(hours);
+                let level = if hours >= STALE_RELEASE_DAYS * 24 {
+                    Level::Warning
+                } else {
+                    Level::Ok
+                };
+                findings.push(Finding::new(
+                    level,
+                    format!(
+                        "data release {} is {age} old (source: {source})",
+                        manifest.id
+                    ),
+                ));
+            }
+            None => findings.push(Finding::new(
+                Level::Warning,
+                format!(
+                    "data release {} has an unreadable timestamp {:?} (source: {source})",
+                    manifest.id, manifest.created
+                ),
+            )),
+        }
+    }
+
+    if let Some(status) = last_sync
+        && !status.ok
+    {
+        let level = if current.is_some() {
+            Level::Warning
+        } else {
+            Level::Problem
+        };
+        let reason = status.error.as_deref().unwrap_or("unknown error");
+        let verb = if status.source == "local" {
+            "sync"
+        } else {
+            "download"
+        };
+        findings.push(Finding::new(
+            level,
+            format!(
+                "last data {verb} from {} failed ({}): {reason}",
+                status.source, status.finished_at
+            ),
+        ));
+    }
+
+    findings
+}
+
+fn format_age(hours: i64) -> String {
+    if hours < 1 {
+        "less than an hour".to_owned()
+    } else if hours == 1 {
+        "1 hour".to_owned()
+    } else if hours < 48 {
+        format!("{hours} hours")
+    } else {
+        format!("{} days", hours / 24)
+    }
 }
 
 /// Checks the data folder, or the nearest existing parent when sync still needs to create it.
@@ -1335,6 +1428,113 @@ base_path = "/wayline/"
         let uncorrected = finding(r#"{"corrected":{},"uncorrected":["Europe/Example"]}"#);
         assert_eq!(uncorrected.level, Level::Warning);
         assert!(uncorrected.message.contains("Europe/Example"));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn remote_release_skips_extract_and_tool_checks() {
+        let folder = temp_path("remote-release");
+        fs::create_dir_all(&folder).expect("create folder");
+        let data = DataSettings {
+            folder: folder.display().to_string(),
+            release_url: "https://releases.example.org/data".to_owned(),
+            ..DataSettings::default()
+        };
+        let findings = review_data(&data);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.level == Level::Ok && f.message.contains("releases.example.org")),
+            "{findings:?}"
+        );
+        assert!(
+            !findings.iter().any(|f| f.level == Level::Problem),
+            "{findings:?}"
+        );
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn data_status_reports_source_age_and_failed_download() {
+        use super::check_data_status;
+        use wayline_build::{
+            download::{LastSync, now_rfc3339, write_last_sync},
+            sync::{MANIFEST_FILE, Manifest, RELEASE_FORMAT_VERSION},
+        };
+
+        let folder = temp_path("data-status");
+        let release = folder.join("releases").join("rel-1");
+        fs::create_dir_all(&release).expect("release folder");
+        let data = DataSettings {
+            folder: folder.display().to_string(),
+            release_url: "https://releases.example.org/data".to_owned(),
+            ..DataSettings::default()
+        };
+
+        // Failed download with no current release is a Problem.
+        write_last_sync(
+            &folder,
+            &LastSync {
+                source: "https://releases.example.org/data".to_owned(),
+                finished_at: "2026-12-25T10:00:00Z".to_owned(),
+                release_id: None,
+                ok: false,
+                error: Some("connection reset".to_owned()),
+            },
+        )
+        .expect("write last sync");
+        let findings = check_data_status(&folder, &data);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].level, Level::Problem);
+        assert!(findings[0].message.contains("connection reset"));
+
+        // With a current release present, the failed download becomes a Warning and age/source show.
+        let write_manifest = |created: String| {
+            let manifest = Manifest {
+                format: RELEASE_FORMAT_VERSION,
+                id: "rel-1".to_owned(),
+                created,
+                builder: "wayline test".to_owned(),
+                fingerprint: "fp".to_owned(),
+                stages: vec![],
+                sources: vec![],
+                files: vec![],
+            };
+            fs::write(
+                release.join(MANIFEST_FILE),
+                serde_json::to_vec(&manifest).expect("json"),
+            )
+            .expect("write manifest");
+        };
+        write_manifest(now_rfc3339());
+        std::os::unix::fs::symlink("releases/rel-1", folder.join(CURRENT_LINK)).expect("symlink");
+
+        let findings = check_data_status(&folder, &data);
+        assert!(
+            findings.iter().any(|f| {
+                f.level == Level::Ok
+                    && f.message.contains("rel-1")
+                    && f.message.contains("releases.example.org")
+            }),
+            "{findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.level == Level::Warning && f.message.contains("connection reset")),
+            "{findings:?}"
+        );
+
+        // A release older than 30 days triggers a staleness Warning.
+        write_manifest("2025-01-01T00:00:00Z".to_owned());
+        let findings = check_data_status(&folder, &data);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.level == Level::Warning && f.message.contains("days old")),
+            "{findings:?}"
+        );
+
         let _ = fs::remove_dir_all(&folder);
     }
 }
