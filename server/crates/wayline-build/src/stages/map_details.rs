@@ -19,6 +19,7 @@ use std::{
 use anyhow::Context as _;
 use osmpbf::{Element, ElementReader, RelMemberType};
 
+use super::indoor::facilities::{SKIPPED_TOILET_ACCESS, flags_json, toilet_flags};
 use crate::{
     stage::{Context, Stage, replace_folder, write_atomically},
     tiles::js_round,
@@ -43,7 +44,6 @@ const SKIPPED_SIGNALS: [&str; 5] = [
 /// Lots underground or in a parking garage are drawn by the building, if at all.
 const SKIPPED_PARKING: [&str; 3] = ["underground", "multi-storey", "rooftop"];
 /// Restrooms that only staff or residents can use stay off the map.
-const SKIPPED_TOILET_ACCESS: [&str; 2] = ["private", "no"];
 /// Signal nodes closer than this belong to one junction, as on each approach of a divided road.
 const JUNCTION_METRES: f64 = 35.0;
 const METRES_PER_DEGREE: f64 = 111_195.0;
@@ -156,7 +156,8 @@ struct Cell {
     parking: Vec<Vec<Polygon>>,
     aisles: Vec<Ring>,
     signals: Vec<[f64; 2]>,
-    toilets: Vec<[f64; 2]>,
+    /// Each with who it is for and what it has.
+    toilets: Vec<([f64; 2], u8)>,
     toilet_keys: HashSet<(u8, i64)>,
 }
 
@@ -184,8 +185,13 @@ fn polygon_json(polygon: &Polygon) -> String {
 }
 
 fn feature(detail: &str, geometry: &str, coordinates: &str) -> String {
+    toilet_feature(detail, geometry, coordinates, 0)
+}
+
+fn toilet_feature(detail: &str, geometry: &str, coordinates: &str, flags: u8) -> String {
+    let flags = flags_json(flags);
     format!(
-        r#"{{"type":"Feature","properties":{{"detail":"{detail}"}},"geometry":{{"type":"{geometry}","coordinates":{coordinates}}}}}"#
+        r#"{{"type":"Feature","properties":{{"detail":"{detail}"{flags}}},"geometry":{{"type":"{geometry}","coordinates":{coordinates}}}}}"#
     )
 }
 
@@ -208,8 +214,9 @@ impl Cell {
         for point in signal_junctions(&self.signals) {
             features.push(feature("traffic_signals", "Point", &point_json(point)));
         }
-        for point in &self.toilets {
-            features.push(feature("toilets", "Point", &point_json(*point)));
+        for (point, flags) in &self.toilets {
+            let at = point_json(*point);
+            features.push(toilet_feature("toilets", "Point", &at, *flags));
         }
         (!features.is_empty()).then(|| {
             format!(
@@ -230,7 +237,7 @@ impl Stage for MapDetails {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -260,7 +267,8 @@ fn tag<'a>(tags: &BTreeMap<&str, &'a str>, key: &str) -> &'a str {
 enum Kind {
     Parking,
     Aisle,
-    Toilets,
+    /// With its [`toilet_flags`].
+    Toilets(u8),
 }
 
 /// The kind of a way or relation from its tags, when it is one this stage draws. `area` is
@@ -268,7 +276,7 @@ enum Kind {
 fn kind_of(tags: &BTreeMap<&str, &str>, area: bool) -> Option<Kind> {
     if tag(tags, "amenity") == "toilets" {
         return (area && !SKIPPED_TOILET_ACCESS.contains(&tag(tags, "access")))
-            .then_some(Kind::Toilets);
+            .then(|| Kind::Toilets(toilet_flags(|key| tags.get(key).copied())));
     }
     if tag(tags, "highway") == "service"
         && tag(tags, "service") == "parking_aisle"
@@ -341,7 +349,8 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
         let tags: BTreeMap<&str, &str> = tags.collect();
         if tag(&tags, "amenity") == "toilets" {
             if !SKIPPED_TOILET_ACCESS.contains(&tag(&tags, "access")) {
-                point_nodes.push((id, Kind::Toilets, at));
+                let flags = toilet_flags(|key| tags.get(key).copied());
+                point_nodes.push((id, Kind::Toilets(flags), at));
             }
         } else if tag(&tags, "highway") == "traffic_signals"
             && !SKIPPED_SIGNALS.contains(&tag(&tags, "traffic_signals"))
@@ -400,9 +409,9 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
         let point = degrees(at);
         let target = cells.entry(cell_of(point)).or_default();
         match kind {
-            Kind::Toilets => {
+            Kind::Toilets(flags) => {
                 if target.toilet_keys.insert((0, id)) {
-                    target.toilets.push(round_point(point));
+                    target.toilets.push((round_point(point), flags));
                 }
             }
             _ => target.signals.push(point),
@@ -416,11 +425,11 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
         match kind {
             Kind::Aisle => target.aisles.push(line),
             Kind::Parking => target.parking.push(vec![vec![line]]),
-            Kind::Toilets => {
+            Kind::Toilets(flags) => {
                 if let Some(point) = middle(&line)
                     && target.toilet_keys.insert((1, *id))
                 {
-                    target.toilets.push(round_point(point));
+                    target.toilets.push((round_point(point), *flags));
                 }
             }
         }
@@ -433,11 +442,11 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
         let target = cells.entry(cell_of(first)).or_default();
         match kind {
             Kind::Parking => target.parking.push(polygons),
-            Kind::Toilets => {
+            Kind::Toilets(flags) => {
                 if let Some(point) = middle(&polygons[0][0])
                     && target.toilet_keys.insert((2, *id))
                 {
-                    target.toilets.push(round_point(point));
+                    target.toilets.push((round_point(point), *flags));
                 }
             }
             Kind::Aisle => {}

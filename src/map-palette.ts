@@ -12,6 +12,8 @@ const day = {
   background: '#f4f4f5',
   earth: '#f4f4f5',
   water: '#90d0e8',
+  // Ferry routes are a small step from the water, so they read without looking like roads.
+  ferry: '#5dc3e0',
   park_a: '#c6ebd1',
   park_b: '#b5e3c3',
   wood_a: '#c1e6cb',
@@ -88,6 +90,7 @@ const night = {
   background: '#1d2229',
   earth: '#1d2229',
   water: '#123b4b',
+  ferry: '#27657c',
   park_a: '#1f3a2b',
   park_b: '#22402f',
   wood_a: '#1e3427',

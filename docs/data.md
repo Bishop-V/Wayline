@@ -8,7 +8,7 @@
 
 ## Place overviews
 
-Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog and import English blurbs for landmarks and localities with OpenStreetMap Wikidata tags. Use `--overviews` alone to refresh blurbs against the existing catalog. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. Countries, regions, cities, neighbourhoods, islands and Indigenous lands are the exception: their text comes from Wikipedia only, and they have none without an article. The generated `public/maps/place-overviews.json` is served locally and included in the offline map pack. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
+`wayline data sync` runs the `place-overviews` stage to write `site/maps/place-overviews.json` with English blurbs for landmarks and localities that carry OpenStreetMap Wikidata tags. The place panel uses the OpenStreetMap description when available, then checks for a Wikivoyage lead, a Wikipedia lead, or a Wikidata description. Countries, regions, cities, neighbourhoods, islands and Indigenous lands are the exception: their text comes from Wikipedia only, and they have none without an article. `npm run data:prepare -- --overviews` remains for refreshing the regional `public/maps/place-overviews.json` used by offline packs. Article excerpts are credited under CC BY-SA 4.0 and Wikidata descriptions under CC0.
 
 ## Area outlines
 
@@ -17,6 +17,12 @@ Run `npm run data:prepare -- --pois --overviews` to rebuild the place catalog an
 ## Traffic lights and parking
 
 `wayline data sync` builds map-detail grid cells for traffic lights, public restrooms, parking lots and parking aisles from the OpenStreetMap extract. The basemap leaves them out, so the map draws them at street zooms. `npm run data:prepare -- --details` still builds the regional `map-details.geojson` file used by Android and offline packs. To cover more than the region, see [Adding traffic lights and parking](migrations-old.md#adding-traffic-lights-and-parking).
+
+## Indoor floors and toilets
+
+The `indoor` stage writes `maps/indoor.geojson`. Its `features` are the rooms, areas and corridors that name a floor in `level` or `repeat_on`, with `use` set to `toilets` or `stairs` where the room is one. Its `facilities` list holds a point for each thing that names a floor: `facility` is `stairs` (`highway=steps`, or an indoor `room=stairs` or `stairs=yes`), `escalator` (steps with `conveying`), `elevator` (`highway=elevator`), `information` (`tourism=information` other than signs and boards, or `amenity=reception_desk`), `phone` (`amenity=telephone`), `toilets` (`amenity=toilets` or `room=toilets`) or `changing` (baby changing: `changing_table=yes`, `amenity=changing_table` or `room=baby_changing`). A floor tag is what counts as being inside; the stage doesn't check for a building around it.
+
+Toilets, here and in the map-detail cells, carry `male`, `female`, `unisex`, `wheelchair` and `changing_table`, each only when `true`. Toilets with `access=private` or `no` are left out.
 
 ## Lane lines and crosswalks
 

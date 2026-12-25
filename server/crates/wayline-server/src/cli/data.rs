@@ -14,7 +14,7 @@ use wayline_build::{
     stage::{Outcome, Stage},
     stages::{
         self, Basemap, BasemapPlan, COVERAGE_FILE, Coverage, MainRoads, MapAssets, PackPlan, Packs,
-        PacksPlan, PlaceReviews, Routing, RoutingPlan, Transit, TransitPlan,
+        PacksPlan, PlaceOverviews, PlaceReviews, Routing, RoutingPlan, Transit, TransitPlan,
     },
     sync::{CURRENT_LINK, Extract, INPUTS_FOLDER, Plan, Report, missing_stages, sync},
 };
@@ -189,6 +189,7 @@ fn every_stage(data: &DataSettings) -> Vec<&'static dyn Stage> {
         }))));
     }
     all.push(&PlaceReviews::MANGROVE);
+    all.push(&PlaceOverviews::WIKIMEDIA);
     all.push(&MapAssets::PROTOMAPS);
     if !data.basemap.source.is_empty() {
         let basemap = &data.basemap;

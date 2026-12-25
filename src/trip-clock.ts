@@ -11,6 +11,8 @@ export type RenderTime = (start: string, end?: string, className?: string, zones
 export type TripClock = {
   /** A time such as "9:30 a.m.", for an ISO date and time. In a `zone` with another clock, it's named: "10:30 a.m. CST". */
   time(value: string, zone?: string | null): string;
+  /** The time on the clock in a zone, without naming it: what a town page shows as the town's own time. */
+  timeIn(value: string, zone: string): string;
   /** A start and end time, with dates when the trip ends on another day, and both zones named when their clocks differ. */
   range(startTime: string, endTime: string, zones?: TimeZones): string;
   /** A moment as the trip's local date and time, in the form a datetime-local field takes (2026-12-22T09:30). */
@@ -50,6 +52,7 @@ export function createTripClock(zoneAt: (point: Point) => string, start: Point, 
 
   return {
     time,
+    timeIn: (value, inZone) => clockFormat(false, inZone).format(Date.parse(value)),
     range(startTime, endTime, zones = []) {
       const [startZone, endZone] = zones;
       const startAt = Date.parse(startTime);

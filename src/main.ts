@@ -1,4 +1,5 @@
 import './style.css';
+import { setupScrollArrows } from './scroll-arrows';
 
 import region from '../config/region.json';
 import { findOverview } from './place-description';
@@ -13,6 +14,7 @@ import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { stationDepartures } from './departure-board';
 import { setupIndoorMap } from './indoor';
 import { setupLiveTransit } from './live-transit';
+import { setupVehicleTrips } from './vehicle-trips';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
@@ -106,43 +108,6 @@ declare global {
 
 initializeIcons();
 
-function setupChipScroll(bar: HTMLElement, list: HTMLElement, previous: HTMLButtonElement, next: HTMLButtonElement) {
-
-  function updateEnds() {
-    previous.setAttribute('aria-disabled', String(list.scrollLeft <= 1));
-    next.setAttribute('aria-disabled', String(list.scrollLeft + list.clientWidth >= list.scrollWidth - 1));
-  }
-
-  function resize() {
-    const overflowing = list.clientWidth > 0 && list.scrollWidth > list.clientWidth + 1;
-    previous.hidden = next.hidden = !overflowing;
-    updateEnds();
-  }
-
-  function move(forward: boolean) {
-    const control = forward ? next : previous;
-    if (control.getAttribute('aria-disabled') === 'true') return;
-    const { left, right } = list.getBoundingClientRect();
-    const gutter = control.offsetWidth;
-    const chips = [...list.children].filter((chip) => chip.getClientRects().length).map((chip) => chip.getBoundingClientRect());
-    const target = forward ? chips.find((chip) => chip.right > right - gutter)
-      : chips.reverse().find((chip) => chip.left < left + gutter);
-    const distance = target ? (forward ? target.left - left - gutter : target.right - right + gutter) : 0;
-    const step = Math.max(gutter, list.clientWidth / 2);
-    const offset = forward ? Math.max(step, distance) : Math.min(-step, distance);
-    list.scrollBy({ left: offset, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }
-
-  previous.addEventListener('click', () => move(false));
-  next.addEventListener('click', () => move(true));
-  list.addEventListener('scroll', updateEnds, { passive: true });
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(resize);
-    observer.observe(bar);
-  } else window.addEventListener('resize', resize);
-  new MutationObserver(resize).observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
-  resize();
-}
 function readLocal<T>(key: string, fallback: T): T {
   try {
     const value = localStorage.getItem('wayline:' + key) ?? localStorage.getItem('bowmap:' + key);
@@ -154,9 +119,9 @@ function storeLocal(key: string, value: unknown) {
   try { localStorage.setItem('wayline:' + key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
-type View = 'explore' | 'route' | 'saved' | 'recents';
+type View = 'explore' | 'route' | 'saved' | 'recents' | 'trip';
 type RecentSearch = { query: string } | { place: Place };
-const views: View[] = ['explore', 'route', 'saved', 'recents'];
+const views: View[] = ['explore', 'route', 'saved', 'recents', 'trip'];
 const searchInput = byId<HTMLInputElement>('search-input');
 const searchLoading = byId('search-loading');
 const cancelNearbySearch = byId<HTMLButtonElement>('cancel-nearby-search');
@@ -496,7 +461,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : routeAlongPins;
+  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : view === 'trip' ? [] : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -505,6 +470,7 @@ function switchView(next: View, openPanel = true) {
   droppedPin.dismiss();
   const changed = next !== view;
   if (changed) {
+    if (view === 'trip') vehicleTrips.stop();
     cancelInitialLocationCentering();
     cancelPlaceSelection();
     clearAreaTrail();
@@ -1560,7 +1526,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   heading.append(kind);
   // Closed for now is said under the kind of place too, where it's seen before the details.
   if (isTemporarilyClosed(place)) heading.append(element('p', 'hours-closed detail-closed', 'Temporarily closed'));
-  if (locality) renderLocalityWeather(heading, place, time);
+  if (locality) renderLocalityWeather(heading, place, (value, zone) => tripClock.timeIn(value, zone));
   const overviewPanel = element('div');
   const reviewsPanel = element('div');
   const aboutPanel = element('div');
@@ -2425,6 +2391,13 @@ function drawJourneyOnMap() {
   mapView?.setRoute(activeJourney, directions.alternatives, (journey) => directions.choose(journey));
 }
 
+const vehicleTrips = setupVehicleTrips(() => mapView, {
+  panel: byId('view-trip'),
+  show: () => { clearAreaTrail(); switchView('trip'); },
+  routeTime,
+  close: () => switchView('explore'),
+});
+
 const routeAlong = byId('route-along');
 const routeAlongPanel = createRouteSearchPanel(routeAlong, {
   route() {
@@ -2792,6 +2765,8 @@ accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterS
 accountDialog.addEventListener('close', scheduleAddressSync);
 // Apart from the map's own part of the address, so the settings open even while the map is still loading.
 window.addEventListener('popstate', followAccountAddress);
+// Back leaves a picked vehicle's page, and its route with it.
+window.addEventListener('popstate', () => { if (view === 'trip') switchView('explore'); });
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
 });
@@ -3159,6 +3134,11 @@ clockSwitch.addEventListener('change', () => {
   storeLocal('clock-24h', clock24h);
   tripClock.refresh();
   for (const node of document.querySelectorAll<HTMLTimeElement>('time[data-route-time], time[data-locality-time]')) {
+    const townZone = node.dataset.localityTime;
+    if (townZone) {
+      node.textContent = tripClock.timeIn(node.dateTime, townZone);
+      continue;
+    }
     const end = node.dataset.routeTime;
     const zones = routeTimeZones.get(node) ?? [];
     node.textContent = end ? tripClock.range(node.dateTime, end, zones) : time(node.dateTime, zones[0]);
@@ -3206,6 +3186,11 @@ window.addEventListener('keydown', (event) => {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {
       event.preventDefault();
+      return;
+    }
+    if (view === 'trip') {
+      event.preventDefault();
+      switchView('explore');
       return;
     }
     if (!searchDropdown.hidden) {
@@ -3385,7 +3370,12 @@ async function startMap() {
   const scale = container.querySelector('.map-scale-bar');
   if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
-  setupLiveTransit(mapView);
+  setupLiveTransit(mapView, (vehicle) => {
+    // A click while measuring adds a point, whatever it lands on.
+    if (measure.active) return false;
+    void vehicleTrips.open(vehicle);
+    return true;
+  });
   setupIndoorMap(mapView);
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
@@ -3475,8 +3465,8 @@ setupOfflineMenu(byId<HTMLDialogElement>('offline-maps'), byId<HTMLButtonElement
   center: biasPoint,
 });
 syncRouteTiming();
-setupChipScroll(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
-setupChipScroll(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
+setupScrollArrows(byId('category-bar'), byId('category-list'), byId('category-previous'), byId('category-next'));
+setupScrollArrows(byId('browse-filter-bar'), byId('browse-filters'), byId('filter-previous'), byId('filter-next'));
 // A server's own site keeps to what that server says it covers.
 function serverTransitProvenance(credit?: string) {
   return 'MOTIS uses OpenStreetMap for street routing and published timetables for transit. Transit results use published schedules.'
