@@ -633,3 +633,21 @@ async fn a_name_cut_short_is_suggested_from_the_map() {
     let (_, _, answer) = get_json(&app, "/search?q=harbour%20cour&lat=50&lon=10").await;
     assert!(!ids(&answer).contains(&"osm:node:90"));
 }
+
+#[tokio::test]
+async fn a_name_only_sharing_a_word_still_asks_the_geocoder() {
+    let (geocoder, asked) = fake_geocoder().await;
+    let app = app(Some(build_index("shared-word")), Some(geocoder)).await;
+
+    // "Mill Cafe" has the word, and isn't called that.
+    let (status, _, answer) = get_json(&app, "/search?q=mill").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(taken(&asked).len(), 1);
+    let found = names(&answer);
+    assert!(found.contains(&"Mill Cafe") && found.len() > 1, "{found:?}");
+
+    // Called exactly that: this server's answer is enough.
+    let (_, _, answer) = get_json(&app, "/search?q=mill%20cafe").await;
+    assert_eq!(names(&answer), ["Mill Cafe"]);
+    assert!(taken(&asked).is_empty());
+}

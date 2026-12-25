@@ -261,13 +261,18 @@ pub(crate) async fn search(
     }
     let mut attribution = vec![openstreetmap()];
     let mut max_age = INDEX_MAX_AGE;
-    let in_index = !results.is_empty();
     if let Some(near) = near {
         results = map::beside(results, mapped.clone(), near, limit);
     }
     let mut area = None;
+    // What is here may only share a word with what was typed, such as a shop with a country's name
+    // in its own, so the geocoder is still asked unless something here is called exactly that.
+    let wanted = normalise(&text);
+    let named = results
+        .iter()
+        .any(|result| normalise(&result.name) == wanted);
     // The worldwide geocoder only finds names, so a search by kind stays with the index.
-    if !in_index
+    if !named
         && !by_kind
         && let Some(photon) = &search.photon
     {
@@ -278,8 +283,8 @@ pub(crate) async fn search(
             near,
             limit,
         };
-        // Something on the map called all of it is what was meant: the text isn't split then.
-        let found = if mapped.is_empty() {
+        // With something here already, the text isn't split into what and where.
+        let found = if results.is_empty() {
             beyond.search(&text).await?
         } else {
             beyond.whole(&text).await?

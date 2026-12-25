@@ -29,6 +29,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
+- A search for a name also asks the worldwide geocoder when what the server has only shares a word with it, so a country or station far away is listed beside a local shop named after it.
 - On a first visit, with no saved view or location, the web app that `wayline` serves opens on the area the server states it covers instead of its wide default view.
 - On the web app that `wayline` serves, departure boards no longer have a “Calgary time” label, and **About** no longer lists the built-in city's towns as what's covered. Its transit data credits are unchanged.
 - The web app that `wayline` serves takes its area from the server, not from the region built into it: where directions and transit are offered and whose search results come first follow `server.identity.coverage` (filled in from `[data] areas`) and each module’s own `coverage`. A server that states none has no limit in the app. To limit it, set `server.identity.coverage`.
