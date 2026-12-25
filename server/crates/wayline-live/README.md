@@ -22,7 +22,7 @@ Many feeds send little more than a trip ID and a position. On a server whose `wa
 | `mode` | The route's type: `bus`, `light-rail`, `rail` and the other transit modes |
 | `headsign` | The trip's destination |
 | `timetable_trip_id` | The ID `GET /transit/trips/{id}` takes: the service day and first departure in front of the feed's name and trip ID, from the feed's `start_date` and `start_time` when it sends them |
-| `bearing` | The feed's own, else the direction of the trip's shape where the vehicle is (within 200 m), else of its last move of 20 m or more |
+| `bearing` | The feed's own, else the direction of the trip's shape where the vehicle is (within 200 m; where the shape runs back along itself, the piece that agrees with the vehicle's movement), else of its last move of 20 m or more |
 
 A trip the timetable doesn't know has only what the feed sends, and so does every vehicle on a server that doesn't build the planner's data. A timetable is read when a feed is first watched and again only after a sync replaces it.
 

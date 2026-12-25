@@ -371,7 +371,8 @@ impl Feed {
             return Ok(false);
         };
         let table = self.current_timetable().await;
-        let mut report = self.vehicle_report(message, table.as_deref())?;
+        let before = lock(&self.vehicles).clone();
+        let mut report = self.vehicle_report(message, table.as_deref(), before.as_deref())?;
         let mut newest = lock(&self.vehicles);
         // A mirror behind the same address may answer with an older report now and then.
         if newest
@@ -411,6 +412,7 @@ impl Feed {
         trip: &TripDescriptor,
         route_id: Option<&str>,
         table: &Timetable,
+        last: Option<&Vehicle>,
     ) {
         let known = trip.trip_id.as_deref().and_then(|id| table.trip(id));
         let route = route_id
@@ -444,16 +446,21 @@ impl Feed {
                 vehicle.observed,
             )
             .map(|(date, time)| format!("{date}_{time}_{}", self.global(id)));
+        // Which way it has been going: its last real move, or what was settled on before it
+        // stopped.
+        let moving = last.and_then(|last| move_since(last, vehicle.location).or(last.bearing));
         vehicle.bearing = vehicle
             .bearing
-            .or_else(|| table.heading_at(known, vehicle.location));
+            .or_else(|| table.heading_at(known, vehicle.location, moving));
     }
 
     fn vehicle_report(
         &self,
         message: FeedMessage,
         table: Option<&Timetable>,
+        before: Option<&VehicleReport>,
     ) -> Result<VehicleReport, FeedError> {
+        let before = before.map(by_id).unwrap_or_default();
         let seconds = |value: Option<u64>| value.and_then(|value| i64::try_from(value).ok());
         let stated = seconds(message.header.and_then(|header| header.timestamp))
             .filter(|&timestamp| timestamp > 0);
@@ -515,7 +522,8 @@ impl Feed {
                     moved_from: location,
                 };
                 if let Some(table) = table {
-                    self.describe(&mut found, &trip, route.as_deref(), table);
+                    let last = before.get(found.id.as_str()).copied();
+                    self.describe(&mut found, &trip, route.as_deref(), table, last);
                 }
                 Some(found)
             })
@@ -607,25 +615,32 @@ impl Feed {
     }
 }
 
-/// Gives a vehicle that still has no direction the one of its last real move.
-fn keep_direction(before: &VehicleReport, report: &mut VehicleReport) {
-    let before: HashMap<&str, &Vehicle> = before
+fn by_id(report: &VehicleReport) -> HashMap<&str, &Vehicle> {
+    report
         .vehicles
         .iter()
         .map(|vehicle| (vehicle.id.as_str(), vehicle))
-        .collect();
+        .collect()
+}
+
+/// The direction of a vehicle's move to `location`, when it has really moved.
+fn move_since(last: &Vehicle, location: [f64; 2]) -> Option<f32> {
+    let [east, north] = timetable::metres(last.moved_from, location);
+    (east.hypot(north) >= REAL_MOVE).then(|| timetable::degrees(east, north))
+}
+
+/// Gives a vehicle that still has no direction the one of its last real move.
+fn keep_direction(before: &VehicleReport, report: &mut VehicleReport) {
+    let before = by_id(before);
     for vehicle in &mut report.vehicles {
         let Some(last) = before.get(vehicle.id.as_str()) else {
             continue;
         };
-        let [east, north] = timetable::metres(last.moved_from, vehicle.location);
-        if east.hypot(north) < REAL_MOVE {
+        if let Some(moved) = move_since(last, vehicle.location) {
+            vehicle.bearing = vehicle.bearing.or(Some(moved));
+        } else {
             vehicle.moved_from = last.moved_from;
             vehicle.bearing = vehicle.bearing.or(last.bearing);
-        } else {
-            vehicle.bearing = vehicle
-                .bearing
-                .or_else(|| Some(timetable::degrees(east, north)));
         }
     }
 }
