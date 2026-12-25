@@ -2,6 +2,7 @@
 // Panoramax street-level pictures, and the "Add photo" flow to Wikimedia Commons, or the way
 // to its own upload page where the site has no Wikimedia app.
 import './place-media.css';
+import { withScrollArrows } from './scroll-arrows';
 import { createElement, ImagePlus, LogOut, X, type IconNode } from 'lucide';
 import {
   acceptedImageTypes, cleanFileName, commonsUploadPage, exifDate, fileDescriptionPage, fileExtension, isIsoDate, parseCategories,
@@ -121,7 +122,7 @@ export function renderPlaceMedia(container: HTMLElement, place: Place, photos: P
     }, ImagePlus));
   }
   const addButton = head.querySelector<HTMLButtonElement>('.place-media-add') ?? undefined;
-  section.append(head, strip, empty, street);
+  section.append(head, withScrollArrows(strip, 'photos'), empty, street);
   showPhotos(photos);
   container.append(section);
 
@@ -168,7 +169,7 @@ function renderStreetPictures(street: HTMLElement, pictures: StreetPicture[]) {
   }
   const source = element('p', 'place-media-source muted');
   source.append('Street-level pictures from ', externalLink('Panoramax', 'https://panoramax.fr/'), ', shared by their photographers.');
-  street.replaceChildren(heading, list, source);
+  street.replaceChildren(heading, withScrollArrows(list, 'street-level pictures'), source);
   street.hidden = false;
 }
 
