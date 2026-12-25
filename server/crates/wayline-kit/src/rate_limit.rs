@@ -12,6 +12,9 @@ const WINDOW: Duration = Duration::from_secs(60);
 const ROTATE: Duration = Duration::from_secs(24 * 60 * 60);
 /// When clearing a map larger than this after a window reset, release the excess allocation.
 const SHRINK_THRESHOLD: usize = 4_096;
+/// The most visitors counted in one window, so a flood from many addresses can't grow the
+/// table without end.
+const MAX_VISITORS: usize = 100_000;
 
 fn visitor_key(address: IpAddr) -> IpAddr {
     match address {
@@ -30,7 +33,8 @@ fn visitor_key(address: IpAddr) -> IpAddr {
 ///
 /// Visitors are counted by a keyed hash of their address or IPv6 /64 network, never the address
 /// itself. The key lives only in memory and is replaced daily, and counts are dropped as each
-/// window ends.
+/// window ends. Once 100,000 visitors have been counted in a window, further new ones are let
+/// through uncounted until the next, and those already counted stay limited.
 #[derive(Debug)]
 pub struct RateLimiter {
     per_minute: u32,
@@ -112,6 +116,13 @@ impl RateLimiter {
             .as_secs()
             .max(1);
         let key = state.hasher.hash_one(visitor_key(visitor));
+        if state.counts.len() >= MAX_VISITORS && !state.counts.contains_key(&key) {
+            return Decision::Allowed {
+                limit: self.per_minute,
+                remaining: self.per_minute.saturating_sub(1),
+                reset_secs,
+            };
+        }
         let count = state.counts.entry(key).or_insert(0);
         if *count >= self.per_minute {
             return Decision::Limited {
@@ -206,6 +217,38 @@ mod tests {
             limiter.check_at(ONE, start),
             Decision::Limited { .. }
         ));
+    }
+
+    #[test]
+    fn stops_counting_new_visitors_when_the_table_is_full() {
+        use std::sync::PoisonError;
+
+        let limiter = RateLimiter::new(1);
+        let start = Instant::now();
+        assert!(matches!(
+            limiter.check_at(ONE, start),
+            Decision::Allowed { .. }
+        ));
+        {
+            let mut state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut filler = 0_u64;
+            while state.counts.len() < super::MAX_VISITORS {
+                state.counts.insert(filler, 1);
+                filler += 1;
+            }
+        }
+        for _ in 0..2 {
+            assert!(matches!(
+                limiter.check_at(TWO, start),
+                Decision::Allowed { .. }
+            ));
+        }
+        assert!(matches!(
+            limiter.check_at(ONE, start),
+            Decision::Limited { .. }
+        ));
+        let state = limiter.state.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(state.counts.len(), super::MAX_VISITORS);
     }
 
     #[test]
