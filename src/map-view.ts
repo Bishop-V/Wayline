@@ -15,7 +15,7 @@ import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyl
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { sparseProtocol } from './sparse-basemap';
-import { loadRailLines } from './rail-lines';
+import { railLinesOnce } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
@@ -293,7 +293,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         },
         // Under the map's names, which stay readable where a line runs beneath them.
       }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');
-      void loadRailLines().then((lines) => {
+      void railLinesOnce().then((lines) => {
         (map.getSource('rail-lines') as GeoJSONSource | undefined)?.setData(lines);
       }).catch(() => undefined);
     }
