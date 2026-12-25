@@ -1,3 +1,4 @@
+import type { LinkedStop } from './address';
 import type { Polygon } from 'geojson';
 import type { PracticalDetails } from './good-to-know';
 import { baseOsmReference, normalize, oneEdit, osmFeature, osmReference, placeCell } from './place-index-fields';
@@ -182,6 +183,18 @@ export async function serverOpenState(place: { id: string; osm?: string; point?:
 
 export function placeReference(place: Place) {
   return osmFeature(place) ?? (localPlaceId.test(place.id) ? place.id : undefined);
+}
+
+/** What a link to a trip planner's stop carries, for a stop with no reference of its own. */
+export function linkedStopOf(place: Place): LinkedStop | undefined {
+  const id = place.stopIds?.[0];
+  if (!id || placeReference(place)) return;
+  return { id, name: place.name, ...(place.kind === 'station' ? { rail: true as const } : {}) };
+}
+
+/** The stop a link names, at the position the link holds. */
+export function placeFromLinkedStop({ id, name, rail }: LinkedStop, point: Point): Place {
+  return { id: 'motis:' + id, name, point, kind: rail ? 'station' : 'stop', stopIds: [id], source: 'motis' };
 }
 
 /** A place's details from this site's server, or nothing when the server doesn't have it or can't be reached. */
