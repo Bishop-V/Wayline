@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mapPalette } from '../../src/map-palette';
 import { poiSymbol } from '../../src/poi-symbols';
+import { encodePolyline } from '../../src/navigation-core';
 import { cafe, openCafe, openTown, openTownWithoutMap, signUp } from './town';
 
 // Checks of things people have seen break, against the made-up town in fixtures/demo.osm.pbf, at desktop and phone
@@ -632,6 +633,19 @@ test('a link to a stop only the trip planner knows opens the stop', async ({ pag
 });
 
 test('a transit trip to another time zone shows each end on its own clock', async ({ page }, testInfo) => {
+  // The last walk goes through a numbered station entrance.
+  await page.route('**/api/wayline/v1/trips', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as { trips: { legs: { shape: string }[] }[] };
+    for (const trip of body.trips) {
+      trip.legs.at(-1)!.shape = encodePolyline([[0.02, 0.02], [0.021, 0.02]]);
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.route('**/map-details/*.json', (route) => route.fulfill({ json: route.request().url().endsWith('cells.json')
+    ? { size: 0.25, cells: ['0_0'] }
+    : { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { detail: 'station_exit', ref: 'B4' },
+      geometry: { type: 'Point', coordinates: [0.0205, 0.02] } }] } }));
   await openTown(page);
   const stops = ['0.000600,0.001000||Harbour Light Cafe', '0.021000,0.021000||Old Town'];
   await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'transit']]).toString());
@@ -641,6 +655,7 @@ test('a transit trip to another time zone shows each end on its own clock', asyn
   await trip.getByRole('button', { name: 'Details' }).click();
   const legs = page.locator('#route-details .route-legs');
   await expect(legs.getByText('Harbour Quay')).toBeVisible();
+  await expect(legs.getByText('Leave the station by exit B4')).toBeVisible();
   await expect(legs.locator('.route-timeline-end time')).toHaveText(/^1:02\sp\.m\.\s(CET|GMT\+1)$/);
   await page.screenshot({ path: testInfo.outputPath('transit-trip.png') });
 });

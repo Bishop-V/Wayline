@@ -16,7 +16,7 @@
 
 ## Traffic lights and parking
 
-`wayline data sync` builds map-detail grid cells for traffic lights, public restrooms, parking lots and parking aisles from the OpenStreetMap extract. The basemap leaves them out, so the map draws them at street zooms. `npm run data:prepare -- --details` still builds the regional `map-details.geojson` file used by Android and offline packs. To cover more than the region, see [Adding traffic lights and parking](migrations-old.md#adding-traffic-lights-and-parking).
+`wayline data sync` builds map-detail grid cells for traffic lights, public restrooms, parking lots, parking aisles and station exits from the OpenStreetMap extract. The basemap leaves them out, so the map draws them at street zooms; station exits are only named in [transit trips](transit.md#station-exits). `npm run data:prepare -- --details` still builds the regional `map-details.geojson` file used by Android and offline packs. To cover more than the region, see [Adding traffic lights and parking](migrations-old.md#adding-traffic-lights-and-parking).
 
 ## Indoor floors and toilets
 

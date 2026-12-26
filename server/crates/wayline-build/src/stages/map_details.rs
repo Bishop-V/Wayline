@@ -1,5 +1,5 @@
 //! The `map-details` stage: the small details the basemap leaves out (traffic lights, parking
-//! lots, parking aisles and public restrooms) in grid cells the web map loads around the view.
+//! lots, parking aisles, public restrooms and numbered or named station entrances) in grid cells the web map loads around the view.
 //!
 //! It follows `scripts/prepare-map-details.mjs`, which it replaces for the cells, and keeps the
 //! same rules: signals that don't control an ordinary junction are left out, and the signal nodes
@@ -157,6 +157,8 @@ struct Cell {
     signals: Vec<[f64; 2]>,
     /// Each with who it is for and what it has.
     toilets: Vec<([f64; 2], u8)>,
+    /// Each with its number, or else its name.
+    exits: Vec<([f64; 2], &'static str, String)>,
     toilet_keys: HashSet<(u8, i64)>,
 }
 
@@ -217,6 +219,13 @@ impl Cell {
             let at = point_json(*point);
             features.push(toilet_feature("toilets", "Point", &at, *flags));
         }
+        for (point, key, value) in &self.exits {
+            let at = point_json(*point);
+            let value = serde_json::Value::from(value.as_str());
+            features.push(format!(
+                r#"{{"type":"Feature","properties":{{"detail":"station_exit","{key}":{value}}},"geometry":{{"type":"Point","coordinates":{at}}}}}"#
+            ));
+        }
         (!features.is_empty()).then(|| {
             format!(
                 r#"{{"type":"FeatureCollection","features":[{}]}}"#,
@@ -236,7 +245,7 @@ impl Stage for MapDetails {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -344,12 +353,24 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
 
     // Then the ways, and the signal and restroom nodes, which come first in an extract.
     let mut point_nodes: Vec<(i64, Kind, Fixed)> = Vec::new();
+    let mut exit_nodes: Vec<(Fixed, &'static str, String)> = Vec::new();
     let mut node = |id: i64, at: Fixed, tags: &mut dyn Iterator<Item = (&str, &str)>| {
         let tags: BTreeMap<&str, &str> = tags.collect();
         if tag(&tags, "amenity") == "toilets" {
             if !SKIPPED_TOILET_ACCESS.contains(&tag(&tags, "access")) {
                 let flags = toilet_flags(|key| tags.get(key).copied());
                 point_nodes.push((id, Kind::Toilets(flags), at));
+            }
+        } else if matches!(
+            tag(&tags, "railway"),
+            "subway_entrance" | "train_station_entrance"
+        ) {
+            // An exit nobody has numbered or named can't be told to anyone.
+            let label = ["ref", "name"]
+                .into_iter()
+                .find(|key| !tag(&tags, key).trim().is_empty());
+            if let Some(key) = label {
+                exit_nodes.push((at, key, tag(&tags, key).trim().to_owned()));
             }
         } else if tag(&tags, "highway") == "traffic_signals"
             && !SKIPPED_SIGNALS.contains(&tag(&tags, "traffic_signals"))
@@ -415,6 +436,11 @@ fn read_details(extract: &Path) -> anyhow::Result<BTreeMap<String, Cell>> {
             }
             _ => target.signals.push(point),
         }
+    }
+    for (at, key, value) in exit_nodes {
+        let point = degrees(at);
+        let target = cells.entry(cell_of(point)).or_default();
+        target.exits.push((round_point(point), key, value));
     }
     for (id, kind, refs) in &wanted.ways {
         let Some(line) = line_of(refs, &positions) else {
@@ -539,7 +565,7 @@ fn write_cells(cells: &BTreeMap<String, Cell>, output: &Path) -> anyhow::Result<
     replace_folder(output, |folder| {
         fs::create_dir_all(folder)?;
         let mut names = Vec::new();
-        let (mut parking, mut aisles, mut signals, mut toilets) = (0, 0, 0, 0);
+        let (mut parking, mut aisles, mut signals, mut toilets, mut exits) = (0, 0, 0, 0, 0);
         for (name, cell) in cells {
             let Some(text) = cell.to_json() else {
                 continue;
@@ -550,6 +576,7 @@ fn write_cells(cells: &BTreeMap<String, Cell>, output: &Path) -> anyhow::Result<
             aisles += cell.aisles.len();
             signals += signal_junctions(&cell.signals).len();
             toilets += cell.toilets.len();
+            exits += cell.exits.len();
         }
         write_atomically(&folder.join("cells.json"), |part| {
             let list = serde_json::to_string(&names)?;
@@ -565,6 +592,7 @@ fn write_cells(cells: &BTreeMap<String, Cell>, output: &Path) -> anyhow::Result<
             aisles,
             signals,
             toilets,
+            exits,
             "wrote map detail cells"
         );
         Ok(())

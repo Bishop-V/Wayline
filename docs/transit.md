@@ -61,6 +61,12 @@ In `hybrid` and `transitous` modes, a board for a stop the server's own MOTIS do
 - With no timetable from either source the board says "Wayline has no timetable for this stop." If Transitous fails or a limit is reached, it says departures are unavailable.
 - Live updates over `/live` cover only the server's own stops.
 
+## Station exits
+
+When a trip ends with a walk from a train, tram or metro, its details say which exit to take, such as "Leave the station by exit B4". The transit engine's walking legs carry no exit, so the web app matches the walking path against the station entrances in the map detail files (`railway=subway_entrance` and `train_station_entrance` with a `ref` or `name`). It works in any city where they're mapped.
+
+Nothing is said unless the path goes through exactly one of them, within 400 m of where the walk starts. That leaves out stations whose entrances aren't joined to the footways the engine walks on. Matching happens in the browser, on files from this site, so nothing about the trip is sent anywhere new. The rules are in [`station-exit.ts`](../src/station-exit.ts); the phone apps don't have this yet.
+
 ## Live vehicles and service alerts
 
 The server's `live` module ([its README](../server/crates/wayline-live/README.md)) reads GTFS-Realtime feeds from any number of agencies. Most agencies that publish a GTFS timetable list the live feeds beside it. Add one section per agency to `wayline.toml`:

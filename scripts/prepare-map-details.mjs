@@ -1,5 +1,5 @@
-// Small map details that the Protomaps basemap leaves out: traffic lights, parking lots, parking aisles and public
-// restrooms.
+// Small map details that the Protomaps basemap leaves out: traffic lights, parking lots, parking aisles, public
+// restrooms and numbered or named station entrances.
 // They come from an OpenStreetMap extract of any size: the web map loads them in grid cells around the view
 // (map-details/), so a province or a continent works the same as one city. The regional file
 // map-details.geojson stays for the Android app and offline packs.
@@ -96,6 +96,7 @@ export function mapDetailFeatures(features, bounds = world) {
   const parking = [];
   const aisles = new Map();
   const toilets = new Map();
+  const exits = [];
   for (const { geometry, properties: tags } of features) {
     if (tags.amenity === 'toilets') {
       const point = middle(geometry);
@@ -103,6 +104,15 @@ export function mapDetailFeatures(features, bounds = world) {
       // Osmium writes a closed way as both a line and an area; keep one point for each restroom.
       const at = [round(point[0]), round(point[1])];
       toilets.set(tags['@id'] === undefined ? at.join() : tags['@type'] + '/' + tags['@id'], at);
+      continue;
+    }
+    if ((tags.railway === 'subway_entrance' || tags.railway === 'train_station_entrance') && geometry.type === 'Point') {
+      // An exit nobody has numbered or named can't be told to anyone.
+      const key = ['ref', 'name'].find((key) => tags[key]?.trim());
+      if (key && inside(geometry.coordinates, bounds)) {
+        exits.push({ type: 'Feature', properties: { detail: 'station_exit', [key]: tags[key].trim() },
+          geometry: { type: 'Point', coordinates: geometry.coordinates.map(round) } });
+      }
       continue;
     }
     if (tags.highway === 'traffic_signals' && geometry.type === 'Point') {
@@ -141,6 +151,7 @@ export function mapDetailFeatures(features, bounds = world) {
       ...[...toilets.values()].map((coordinates) => ({
         type: 'Feature', properties: { detail: 'toilets' }, geometry: { type: 'Point', coordinates },
       })),
+      ...exits,
     ],
   };
 }
@@ -155,7 +166,8 @@ export async function prepareMapDetails({ osmium, extract, dataDir, output, boun
   const geometry = join(temp, 'details.geojsonseq');
   const buckets = join(temp, 'cells');
   try {
-    run(osmium, ['tags-filter', extract, 'n/highway=traffic_signals', 'wr/amenity=parking', 'w/service=parking_aisle', 'nwr/amenity=toilets', '-o', filtered]);
+    run(osmium, ['tags-filter', extract, 'n/highway=traffic_signals', 'wr/amenity=parking', 'w/service=parking_aisle', 'nwr/amenity=toilets',
+      'n/railway=subway_entrance,train_station_entrance', '-o', filtered]);
     run(osmium, ['export', filtered, '--geometry-types=point,linestring,polygon', '-a', 'type,id',
       '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-o', geometry]);
     // Sort the raw features into cells on disk first, so a continent's worth never sits in memory at once.
