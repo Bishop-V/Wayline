@@ -5,6 +5,7 @@ import { coverPhotos } from './commons-live';
 import { kindLabel, placeDetails } from './places';
 import type { Place } from './places';
 import { createPreviewGallery } from './preview-gallery';
+import { resolveTimeZoneAt } from './region-time';
 import { element, iconAction } from './ui';
 
 type PlacePreviewOptions = {
@@ -133,6 +134,10 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
       const detailsReady = placeDetails(place).catch(() => place).then(async (record) => {
         if (!isCurrent()) return;
         showMetadata(record);
+        if (record.openingHours && record.openingHours.trim() !== '24/7') {
+          await resolveTimeZoneAt(record.point);
+          if (!isCurrent()) return;
+        }
         const label = record.openingHours?.trim() === '24/7'
           ? element('span', 'hours-open', 'Open 24 hours')
           : record.openingHours && openingHoursLabel(record.openingHours, record.point);

@@ -73,7 +73,7 @@ import { coverageProblem } from './trip-coverage';
 import { saveView, savedLocation, savedView, startView } from './start-view';
 import type { StartView } from './start-view';
 import { createDeviceLocation, deviceLocationLabel, isDeviceEndpoint } from './device-location';
-import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
+import { deviceTimeZone, resolveTimeZoneAt, timeZoneAt, zonedDateFormat } from './region-time';
 import { placeRatings } from './reviews';
 import { thisSiteMeta } from './server-api';
 import { formatDistance, renderCyclingElevation } from './route-presentation';
@@ -1113,7 +1113,16 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   if (transit) heading.append(transit.stopCodes);
   heading.append(kind);
   // Closed for now is said under the kind of place too, where it's seen before the details.
-  if (isTemporarilyClosed(place)) heading.append(element('p', 'hours-closed detail-closed', 'Temporarily closed'));
+  const closedBanner = element('p', 'hours-closed detail-closed', 'Temporarily closed');
+  const syncClosedBanner = () => {
+    const closed = isTemporarilyClosed(place);
+    if (closed && !closedBanner.isConnected) kind.after(closedBanner);
+    else if (!closed && closedBanner.isConnected) closedBanner.remove();
+  };
+  syncClosedBanner();
+  if (place.openingHours && !timeZoneAt(place.point)) {
+    void resolveTimeZoneAt(place.point).then(() => { if (heading.isConnected) syncClosedBanner(); });
+  }
   if (locality) renderLocalityWeather(heading, place, (value, zone) => tripClock.timeIn(value, zone));
   const overviewPanel = element('div');
   const reviewsPanel = element('div');
@@ -1898,7 +1907,10 @@ const directions = createDirectionsPanel(byId('view-route'), {
   syncResultPins: () => syncResultPins(),
   time,
   routeTime,
-  useZoneAt: (point) => tripClock.useZoneAt(point),
+  useZoneAt: async (point) => {
+    await resolveTimeZoneAt(point);
+    tripClock.useZoneAt(point);
+  },
   instant: (value) => tripClock.instant(value),
   biasPoint: () => biasPoint(),
   setEndpoint: (side, place) => setEndpoint(side, place),

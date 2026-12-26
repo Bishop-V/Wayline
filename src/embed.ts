@@ -9,7 +9,7 @@ import { findPlaceByReference, parseCoordinates, pin, placeFromLinkedStop } from
 import type { Place, Point } from './places';
 import { onMap, showMapStatus } from './region';
 import { showNoMap } from './no-map';
-import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
+import { deviceTimeZone, resolveTimeZoneAt, zonedDateFormat } from './region-time';
 import type { RouteOptions, RouteTiming } from './motis';
 import { parseRouteLink } from './route-link';
 import type { LinkStop, RouteLink } from './route-link';
@@ -30,11 +30,11 @@ let requestCounter = 0;
 let routeController: AbortController | undefined;
 let trackingViewLink = false;
 
-function resolveRouteTiming(timing: RouteLink['timing'], origin: Point): RouteTiming {
+async function resolveRouteTiming(timing: RouteLink['timing'], origin: Point): Promise<RouteTiming> {
   if (!timing) return { kind: 'now' };
   const desired = Date.parse(timing.at + ':00Z');
   if (!Number.isFinite(desired)) return { kind: 'now' };
-  const zone = timeZoneAt(origin) ?? deviceTimeZone();
+  const zone = (await resolveTimeZoneAt(origin)) ?? deviceTimeZone();
   const format = zonedDateFormat('en-CA', {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   }, zone);
@@ -124,10 +124,12 @@ async function applyHash() {
     const controller = new AbortController();
     routeController = controller;
     try {
+      const timing = await resolveRouteTiming(routeLink.timing, from.point);
+      if (request !== requestCounter || controller.signal.aborted) return;
       const journeys = await planRoute(
         places,
         routeLink.mode,
-        resolveRouteTiming(routeLink.timing, from.point),
+        timing,
         controller.signal,
         {
           transitServices: [],

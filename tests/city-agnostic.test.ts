@@ -143,8 +143,9 @@ test('outside the prepared catalog, a place page reads its details from OpenStre
   assert.ok(!requests.some(({ url }) => url.includes('/api/0.6/')));
 });
 
-test('opening hours use the place\'s own clock, in any city', () => {
+test('opening hours use the place\'s own clock, in any city', async () => {
   assert.equal(time.timeZoneAt(calgary), 'America/Edmonton');
+  await time.loadTimeZones();
   assert.equal(time.timeZoneAt(vancouver), 'America/Vancouver');
   assert.equal(time.timeZoneAt(seattle), 'America/Los_Angeles');
   assert.equal(time.timeZoneAt(london), 'Europe/London');

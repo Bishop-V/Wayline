@@ -51,7 +51,7 @@ export type DirectionsPanelHost = {
   /** Renders a live-updating trip time element. */
   routeTime: RenderTime;
   /** Sets the trip clock's time zone for a point. */
-  useZoneAt: (point: [number, number]) => void;
+  useZoneAt: (point: [number, number]) => void | Promise<void>;
   /** Converts a datetime-local form value to a UTC instant using the trip clock. */
   instant: (value: string) => string;
   /** The map centre used to bias geocoding and default the trip time zone. */
@@ -303,14 +303,18 @@ export function createDirectionsPanel(panel: HTMLElement, host: DirectionsPanelH
     const options = routeOptionsFor(currentMode, preference);
     let trip: { key: string; places: Place[]; schedule: RouteTiming } | undefined;
     try {
-      host.useZoneAt(host.biasPoint());
       const timing = timingSelect.value;
+      if (timing === 'depart' || timing === 'arrive') {
+        await host.useZoneAt(host.biasPoint());
+        if (controller.signal.aborted) return;
+      }
       const schedule = timing === 'depart' || timing === 'arrive'
         ? { kind: timing, time: host.instant(dateInput.value) } as const : { kind: 'now' } as const;
       const sides = host.sides();
       const places = await Promise.all(sides.map((side) => resolveEndpoint(side, controller.signal)));
       if (controller.signal.aborted) return;
-      host.useZoneAt(places[0].point);
+      await host.useZoneAt(places[0].point);
+      if (controller.signal.aborted) return;
       places.forEach((place, index) => {
         host.setEndpoint(sides[index], place);
         host.rememberPlace(place);

@@ -46,6 +46,7 @@ test('a browse row shows the server status when its hours are too complex', asyn
   const label = await browseHoursLabel('Mo-Su 09:00-17:00; PH off', place, 0, now);
 
   assert.equal(label?.textContent, 'Open · Closes 5 p.m.');
+  assert.equal(label?.dataset.hoursZone, 'America/Vancouver');
   assert.ok(label?.dataset.serverOpeningStatus);
   assert.equal(seen.length, 1);
 });
@@ -57,6 +58,7 @@ test('readable hours do not ask the server', async () => {
   const label = await browseHoursLabel('Mo-Su 09:00-17:00', place, 0, now);
 
   assert.ok(label);
+  assert.equal(label.dataset.hoursZone, 'America/Vancouver');
   assert.equal(seen.length, 0);
 });
 

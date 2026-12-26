@@ -2,7 +2,7 @@ import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import { serverOpenState } from './places';
 import type { Place } from './places';
-import { timeZoneAt } from './region-time';
+import { resolveTimeZoneAt } from './region-time';
 
 type HoursStatus = NonNullable<ReturnType<typeof placeHours>>;
 
@@ -34,7 +34,7 @@ export async function browseHoursLabel(
     return label;
   }
 
-  const zone = timeZoneAt(place.point);
+  const zone = await resolveTimeZoneAt(place.point);
   const local = placeHours(hours, now, clock24h, zone ?? null);
   if (local) {
     label.dataset.openingStatus = hours;

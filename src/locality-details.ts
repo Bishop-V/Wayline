@@ -1,5 +1,5 @@
 import { isNeighbourhood, loadAreas } from './areas';
-import { deviceTimeZone, timeZoneAt } from './region-time';
+import { deviceTimeZone, resolveTimeZoneAt } from './region-time';
 import { withScrollArrows } from './scroll-arrows';
 import { setPlacePhoto } from './place-photos';
 import { browseCandidates, kindLabel, nearbyAreaAt, nearbyPlaces, placeDetails, rankBrowsePlaces } from './places';
@@ -16,14 +16,17 @@ export function renderLocalityWeather(heading: HTMLElement, place: Place, timeIn
   const weather = element('div', 'locality-weather');
   weather.hidden = true;
   heading.append(weather);
-  void areaForecast(weatherCell(place.point)).then(({ icon: glyph, label, temperature }) => {
+  void Promise.all([
+    areaForecast(weatherCell(place.point)),
+    resolveTimeZoneAt(place.point),
+  ]).then(([{ icon: glyph, label, temperature }, resolvedZone]) => {
     if (!weather.isConnected) return;
     const credit = element('p');
     credit.append('Forecast from ', externalLink('MET Norway', 'https://www.met.no/en'), ' · ', externalLink('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'));
     const stamp = element('time');
     stamp.dateTime = new Date().toISOString();
     // The town's own clock, not the one directions use. The zone is kept for when the 12-hour setting changes.
-    const zone = timeZoneAt(place.point) ?? deviceTimeZone();
+    const zone = resolvedZone ?? deviceTimeZone();
     stamp.dataset.localityTime = zone;
     stamp.textContent = timeIn(stamp.dateTime, zone);
     const conditions = element('span');

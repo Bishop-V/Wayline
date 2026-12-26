@@ -4,7 +4,7 @@ import { renderHoursStatus } from './browse-hours';
 import { placeHours, serverHoursStatus } from './place-hours';
 import type { ServerOpenState } from './place-hours';
 import type { Place, Point } from './places';
-import { timeZoneAt } from './region-time';
+import { resolveTimeZoneAt, timeZoneAt } from './region-time';
 import { action, element, externalLink, icon } from './ui';
 
 export type PlaceRowsHost = {
@@ -71,11 +71,22 @@ export function createPlaceRows(host: PlaceRowsHost) {
   function openingHoursLabel(value: string, point: Point, now = new Date()) {
     const zone = hoursZone(point);
     const status = placeHours(value, now, host.use24h(), zoneFromData(zone));
-    if (!status) return;
+    if (!status && !(zone === '-' && placeHours(value, now, host.use24h()))) return;
     const label = element('span');
     label.dataset.openingStatus = value;
     label.dataset.hoursZone = zone;
-    renderHoursStatus(label, status);
+    if (status) renderHoursStatus(label, status);
+    else label.hidden = true;
+    if (zone === '-') {
+      void resolveTimeZoneAt(point).then((resolved) => {
+        if (!resolved) return;
+        label.dataset.hoursZone = resolved;
+        const next = placeHours(value, now, host.use24h(), resolved);
+        if (!next) return;
+        label.hidden = false;
+        renderHoursStatus(label, next);
+      });
+    }
     return label;
   }
 
@@ -172,15 +183,32 @@ export function createPlaceRows(host: PlaceRowsHost) {
     const suggest = host.suggestHours(place);
     if (suggest) hoursSuggestions.set(hours, suggest);
     renderHoursSchedule(hours, value);
-    if (!placeHours(value, new Date(), host.use24h(), zoneFromData(hours.dataset.hoursZone))) {
+    const needsServer = hours.dataset.hoursZone === '-'
+      ? !placeHours(value, new Date(), host.use24h())
+      : !placeHours(value, new Date(), host.use24h(), zoneFromData(hours.dataset.hoursZone));
+    if (needsServer) {
       void host.serverOpenState(place).then((state) => {
         if (!state || !hours.isConnected) return;
         serverHours.set(hours, state);
         renderHoursSchedule(hours, value);
       });
     }
-    const closed = isTemporarilyClosed(place);
-    addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours).classList.toggle('detail-closed-row', closed);
+    let closed = isTemporarilyClosed(place);
+    const row = addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours);
+    row.classList.toggle('detail-closed-row', closed);
+    if (hours.dataset.hoursZone === '-') {
+      void resolveTimeZoneAt(place.point).then((resolved) => {
+        if (!resolved || !hours.isConnected) return;
+        hours.dataset.hoursZone = resolved;
+        renderHoursSchedule(hours, value);
+        const closedNow = isTemporarilyClosed(place);
+        row.classList.toggle('detail-closed-row', closedNow);
+        if (closedNow !== closed) {
+          closed = closedNow;
+          row.firstElementChild?.replaceWith(icon(closedNow ? 'triangle-alert' : 'clock'));
+        }
+      });
+    }
   }
 
   /** Writes every opening hours row and status under root again, after the 12- or 24-hour setting changes. */
