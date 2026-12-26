@@ -12,19 +12,24 @@ function replayLogoOnHover(menu: HTMLDialogElement) {
   const title = byId('map-menu-title');
   const motion = matchMedia('(prefers-reduced-motion: no-preference)');
   let timer: number | undefined;
+  const moves = (pointer: string) => pointer !== 'touch' && motion.matches;
+  const unfold = () => {
+    if (menu.open && title.matches(':hover') && motion.matches) title.setAttribute('data-unfolding', '');
+  };
   title.addEventListener('pointerenter', (event) => {
-    if (event.pointerType === 'touch' || !motion.matches || title.hasAttribute('data-unfolding')) return;
-    timer = window.setTimeout(() => {
-      if (menu.open && title.matches(':hover') && motion.matches) title.setAttribute('data-unfolding', '');
-    }, 180);
+    if (moves(event.pointerType) && !title.hasAttribute('data-unfolding')) timer = window.setTimeout(unfold, 180);
   });
   title.addEventListener('pointerleave', () => window.clearTimeout(timer));
+  menu.addEventListener('close', () => window.clearTimeout(timer));
+  foldWhenDone(title);
+}
+
+function foldWhenDone(title: HTMLElement) {
   for (const event of ['animationend', 'animationcancel'] as const) {
     title.addEventListener(event, (event) => {
       if (event.animationName === 'unfold-wayline-mark') title.removeAttribute('data-unfolding');
     });
   }
-  menu.addEventListener('close', () => window.clearTimeout(timer));
 }
 
 function outside(menu: HTMLDialogElement, event: MouseEvent) {
