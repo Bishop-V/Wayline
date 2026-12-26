@@ -247,6 +247,58 @@ pub(crate) fn without_apostrophes(text: &str) -> Option<String> {
         .then(|| text.replace(APOSTROPHES, ""))
 }
 
+/// The other ways to split typed text into words: with its apostrophes closed up, and with a
+/// postcode's halves apart or together, so that "t2p1j9" also looks for "T2P 1J9".
+pub(crate) fn other_readings(text: &str) -> Vec<Vec<String>> {
+    let mut readings: Vec<Vec<String>> = without_apostrophes(text)
+        .map(|joined| normalise(&joined))
+        .into_iter()
+        .collect();
+    let typed = normalise(text);
+    readings.extend(split_postcode(&typed));
+    readings.extend(joined_postcode(&typed));
+    readings
+}
+
+/// The words with a postcode that was typed as one word cut in two, or `None` without one.
+fn split_postcode(words: &[String]) -> Option<Vec<String>> {
+    let at = words.iter().position(|word| second_half(word).is_some())?;
+    let (first, second) = words[at].split_at(second_half(&words[at])?);
+    let mut split = words.to_vec();
+    split.splice(at..=at, [first.to_owned(), second.to_owned()]);
+    Some(split)
+}
+
+/// The words with a postcode that was typed as two words made one, or `None` without one.
+fn joined_postcode(words: &[String]) -> Option<Vec<String>> {
+    let (at, whole) = words.windows(2).enumerate().find_map(|(at, pair)| {
+        let whole = pair.concat();
+        (second_half(&whole) == Some(pair[0].len())).then_some((at, whole))
+    })?;
+    let mut joined = words.to_vec();
+    joined.splice(at..at + 2, [whole]);
+    Some(joined)
+}
+
+/// Where the second half of a postcode starts, in a word shaped like one that is written with a
+/// space: "t2p1j9" in Canada, "sw1a1aa" in the United Kingdom or "1012ab" in the Netherlands.
+fn second_half(word: &str) -> Option<usize> {
+    let shape: String = word
+        .chars()
+        .map(|c| match c {
+            '0'..='9' => '9',
+            'a'..='z' => 'a',
+            _ => '-',
+        })
+        .collect();
+    match shape.as_str() {
+        "a9a9a9" | "a9a9aa" => Some(3),
+        "9999aa" => Some(4),
+        "a99aa" | "a999aa" | "aa99aa" | "aa999aa" | "aa9a9aa" => Some(shape.len() - 3),
+        _ => None,
+    }
+}
+
 /// The words the index would find `text` by: split, lower-cased and folded to plain letters.
 pub fn normalise(text: &str) -> Vec<String> {
     thread_local! {
@@ -466,19 +518,18 @@ impl SearchIndex {
                 as Box<dyn TantivyQuery>
         });
         // "joe's" is looked for as the two words the name splits into, and as "joes".
-        let joined = without_apostrophes(&query.text).map(|text| normalise(&text));
+        let others = other_readings(&query.text);
         let words_query = || -> Box<dyn TantivyQuery> {
-            let split = Box::new(self.text_query(&typed, query.prefix));
-            match &joined {
-                Some(joined) => Box::new(BooleanQuery::new(vec![
-                    (Occur::Should, split as Box<dyn TantivyQuery>),
-                    (
-                        Occur::Should,
-                        Box::new(self.text_query(joined, query.prefix)),
-                    ),
-                ])),
-                None => split,
+            let split = Box::new(self.text_query(&typed, query.prefix)) as Box<dyn TantivyQuery>;
+            if others.is_empty() {
+                return split;
             }
+            let mut any = vec![(Occur::Should, split)];
+            any.extend(others.iter().map(|words| {
+                let query = self.text_query(words, query.prefix);
+                (Occur::Should, Box::new(query) as Box<dyn TantivyQuery>)
+            }));
+            Box::new(BooleanQuery::new(any))
         };
         let text_query: Box<dyn TantivyQuery> = match (typed.is_empty(), kinds) {
             (true, Some(kinds)) => kinds,
@@ -771,9 +822,11 @@ fn whole_name(typed: &[String], prefix: bool, name: &[String]) -> Option<usize> 
 }
 
 /// Whether a word is long enough for one wrong letter to leave it recognisable. A number with a
-/// wrong digit is another number.
+/// wrong digit is another number, and a postcode with a wrong letter is somewhere else.
 fn can_be_misspelt(word: &str) -> bool {
-    word.chars().count() >= FUZZY_FROM && !word.chars().all(|c| c.is_ascii_digit())
+    word.chars().count() >= FUZZY_FROM
+        && !word.chars().all(|c| c.is_ascii_digit())
+        && second_half(word).is_none()
 }
 
 /// Whether one letter was missed, added or changed, or two neighbours swapped.
