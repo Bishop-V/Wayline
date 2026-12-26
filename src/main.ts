@@ -17,6 +17,7 @@ import { renderLocalityRecommendations, renderLocalityWeather } from './locality
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
 import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-context-menu';
+import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
 import { dialogOpen, matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
 import { setupRecents } from './recents';
@@ -166,7 +167,6 @@ const themeSelect = byId<HTMLSelectElement>('theme-preference');
 const distanceUnitsSelect = byId<HTMLSelectElement>('distance-units-preference');
 const clockSwitch = byId<HTMLInputElement>('clock-preference');
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
-const menuButtons = document.querySelectorAll<HTMLButtonElement>('button[aria-controls="map-menu"]');
 const about = byId<HTMLDialogElement>('about');
 const gallery = createPhotoViewer({
   theme: () => theme,
@@ -1910,21 +1910,13 @@ const directions = createDirectionsPanel(byId('view-route'), {
   share: (button) => void shareDirections(button),
 });
 
-function closeMapMenu(afterClose?: () => void) {
-  if (mapMenu.hasAttribute('data-closing')) return;
-  const finish = () => {
-    mapMenu.close();
-    mapMenu.removeAttribute('data-closing');
-    afterClose?.();
-  };
-  if (!afterClose) showSearchExtras();
-  mapMenu.getBoundingClientRect();
-  mapMenu.setAttribute('data-closing', '');
-  const slide = mapMenu.getAnimations().find((animation) =>
-    'transitionProperty' in animation && animation.transitionProperty === 'translate');
-  if (slide) void slide.finished.then(finish, finish);
-  else finish();
-}
+const { close: closeMapMenu, show: showMapMenu } = setupMapMenu(mapMenu, {
+  opening: (button) => {
+    if (photoViewer.contains(button)) photoViewer.close();
+    closeNearbyChooser();
+  },
+  dismissed: () => showSearchExtras(),
+});
 
 function openView(next: View) {
   if (mapMenu.open) {
@@ -2133,54 +2125,6 @@ panelEdgeToggle.addEventListener('click', () => {
     return;
   }
   slidePanelFrame(resultsPanel.hidden, true, (expanded) => setPanelOpen(expanded, !expanded));
-});
-const menuTitle = byId('map-menu-title');
-const logoMotion = matchMedia('(prefers-reduced-motion: no-preference)');
-let logoHoverTimer: number | undefined;
-menuTitle.addEventListener('pointerenter', (event) => {
-  if (event.pointerType === 'touch' || !logoMotion.matches || menuTitle.hasAttribute('data-unfolding')) return;
-  logoHoverTimer = window.setTimeout(() => {
-    if (mapMenu.open && menuTitle.matches(':hover') && logoMotion.matches) menuTitle.setAttribute('data-unfolding', '');
-  }, 180);
-});
-menuTitle.addEventListener('pointerleave', () => window.clearTimeout(logoHoverTimer));
-for (const event of ['animationend', 'animationcancel'] as const) {
-  menuTitle.addEventListener(event, (event) => {
-    if (event.animationName === 'unfold-wayline-mark') menuTitle.removeAttribute('data-unfolding');
-  });
-}
-for (const button of menuButtons) {
-  button.addEventListener('click', () => {
-    if (photoViewer.contains(button)) photoViewer.close();
-    closeNearbyChooser();
-    mapMenu.showModal();
-    button.setAttribute('aria-expanded', 'true');
-  });
-}
-mapMenu.addEventListener('submit', (event) => {
-  event.preventDefault();
-  closeMapMenu();
-});
-mapMenu.addEventListener('cancel', (event) => {
-  event.preventDefault();
-  closeMapMenu();
-});
-function outsideMapMenu(event: MouseEvent) {
-  const { left, right, top, bottom } = mapMenu.getBoundingClientRect();
-  return event.target === mapMenu
-    && (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom);
-}
-let menuPointerStartedOutside = false;
-mapMenu.addEventListener('pointerdown', (event) => {
-  menuPointerStartedOutside = outsideMapMenu(event);
-});
-mapMenu.addEventListener('click', (event) => {
-  if (menuPointerStartedOutside && outsideMapMenu(event)) closeMapMenu();
-  menuPointerStartedOutside = false;
-});
-mapMenu.addEventListener('close', () => {
-  window.clearTimeout(logoHoverTimer);
-  for (const button of menuButtons) button.setAttribute('aria-expanded', String(mapMenu.open));
 });
 const accountDialog = byId<HTMLDialogElement>('account');
 const shortcutsDialog = byId<HTMLDialogElement>('shortcuts-dialog');
@@ -2640,8 +2584,7 @@ window.addEventListener('keydown', (event) => {
       break;
     case 'toggle-menu':
       closeNearbyChooser();
-      mapMenu.showModal();
-      for (const button of menuButtons) button.setAttribute('aria-expanded', 'true');
+      showMapMenu();
       break;
     case 'toggle-panel':
       if (!panelEdgeToggle.hidden) panelEdgeToggle.click();
