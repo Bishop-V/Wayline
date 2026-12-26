@@ -45,29 +45,22 @@ struct HomeBottomBar: View {
     }
 }
 
-struct DraggableHomeSheet: View {
-    let tab: HomeTab
+struct DraggableSheetContainer<Header: View, Content: View>: View {
     let detent: SheetDetent
-    let activeCategoryId: String?
-    let nearbyPlaces: [Place]
-    let nearbyLoading: Bool
-    let nearbyError: String?
     let availableHeight: CGFloat
+    var minHeight: CGFloat = 96
+    var ignoresBottomSafeArea: Bool = false
     let onDetentChange: (SheetDetent) -> Void
-    let onSelectCategory: (QuickCategory) -> Void
-    let onSelectPlace: (Place) -> Void
-    let onRetryNearby: () -> Void
-    /// The You tab's lists and recent places.
-    var youContent: AnyView? = nil
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let content: () -> Content
 
     @GestureState private var dragTranslation: CGFloat = 0
 
     private var targetHeight: CGFloat {
-        max(96, availableHeight * CGFloat(detent.fraction))
+        max(minHeight, availableHeight * CGFloat(detent.fraction))
     }
 
     private var currentHeight: CGFloat {
-        let minHeight: CGFloat = 96
         let maxHeight = max(minHeight, availableHeight * CGFloat(SheetDetent.full.fraction))
         return min(max(targetHeight - dragTranslation, minHeight), maxHeight)
     }
@@ -82,22 +75,25 @@ struct DraggableHomeSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    onDetentChange(detent.nextAccessibilityStop())
+            VStack(spacing: 0) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        onDetentChange(detent.nextAccessibilityStop())
+                    }
+                } label: {
+                    Capsule()
+                        .fill(WaylineColors.onSurfaceVariant.opacity(0.35))
+                        .frame(width: 36, height: 4)
+                        .padding(.top, 10)
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Capsule()
-                    .fill(WaylineColors.onSurfaceVariant.opacity(0.35))
-                    .frame(width: 36, height: 4)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(handleLabel)
+                header()
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(handleLabel)
-            // Before the button's own tap. Measured on the screen, since the handle moves along with the finger.
+            // Before the handle button's own tap. Measured on the screen, since the handle moves along with the finger.
             .highPriorityGesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .global)
                     .updating($dragTranslation) { value, state, _ in
@@ -113,28 +109,61 @@ struct DraggableHomeSheet: View {
                         }
                     }
             )
-
-            switch tab {
-            case .explore:
-                exploreContent
-            case .you:
-                if let youContent {
-                    youContent
-                } else {
-                    emptyContent(title: "You", body: "Saved lists and recent places will appear here.")
-                }
-            case .contribute:
-                emptyContent(title: "Contribute", body: "Suggest place edits and add missing places to OpenStreetMap here.")
-            }
+            content()
         }
         .frame(maxWidth: .infinity)
         .frame(height: currentHeight, alignment: .top)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-                .fill(WaylineColors.surface)
-                .shadow(color: .black.opacity(0.18), radius: 8)
-        )
+        .background {
+            if ignoresBottomSafeArea {
+                UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                    .fill(WaylineColors.surface)
+                    .shadow(color: .black.opacity(0.18), radius: 8)
+                    .ignoresSafeArea(edges: .bottom)
+            } else {
+                UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                    .fill(WaylineColors.surface)
+                    .shadow(color: .black.opacity(0.18), radius: 8)
+            }
+        }
         .clipped()
+    }
+}
+
+struct DraggableHomeSheet: View {
+    let tab: HomeTab
+    let detent: SheetDetent
+    let nearbyPlaces: [Place]
+    let nearbyLoading: Bool
+    let nearbyError: String?
+    let availableHeight: CGFloat
+    let onDetentChange: (SheetDetent) -> Void
+    let onSelectPlace: (Place) -> Void
+    let onRetryNearby: () -> Void
+    /// The You tab's lists and recent places.
+    var youContent: AnyView? = nil
+
+    var body: some View {
+        DraggableSheetContainer(
+            detent: detent,
+            availableHeight: availableHeight,
+            minHeight: 96,
+            onDetentChange: onDetentChange,
+            header: { EmptyView() },
+            content: {
+                switch tab {
+                case .explore:
+                    exploreContent
+                case .you:
+                    if let youContent {
+                        youContent
+                    } else {
+                        emptyContent(title: "You", body: "Saved lists and recent places will appear here.")
+                    }
+                case .contribute:
+                    emptyContent(title: "Contribute", body: "Suggest place edits and add missing places to OpenStreetMap here.")
+                }
+            }
+        )
     }
 
     private var exploreContent: some View {
@@ -146,13 +175,11 @@ struct DraggableHomeSheet: View {
                 .padding(.vertical, 4)
 
             if detent != .small {
-                CategoryChips(activeCategoryId: activeCategoryId, onSelect: onSelectCategory)
-                    .padding(.top, 6)
                 Text("Places nearby")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(WaylineColors.onSurfaceVariant)
                     .padding(.horizontal, 20)
-                    .padding(.top, 10)
+                    .padding(.top, 8)
                     .padding(.bottom, 4)
 
                 if nearbyLoading {

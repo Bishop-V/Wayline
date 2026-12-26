@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,36 +96,29 @@ fun HomeBottomBar(
 }
 
 @Composable
-fun DraggableHomeSheet(
-    tab: HomeTab,
+fun DraggableSheetContainer(
     detent: SheetDetent,
-    activeCategoryId: String?,
-    nearbyPlaces: List<Place>,
-    nearbyLoading: Boolean,
-    nearbyError: String?,
-    onDetentChange: (SheetDetent) -> Unit,
-    onSelectCategory: (QuickCategory) -> Unit,
-    onSelectPlace: (Place) -> Unit,
-    onRetryNearby: () -> Unit,
     availableHeight: Dp,
+    minHeight: Dp = 96.dp,
+    onDetentChange: (SheetDetent) -> Unit,
     modifier: Modifier = Modifier,
-    /** The You tab's lists and recent places. */
-    youContent: @Composable () -> Unit = {},
+    header: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
     val availablePx = with(density) { availableHeight.toPx().coerceAtLeast(1f) }
     var dragging by remember { mutableStateOf(false) }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
 
-    val targetHeight = (availableHeight * detent.fraction.toFloat()).coerceAtLeast(96.dp)
-    val minHeightPx = with(density) { 96.dp.toPx() }
+    val targetHeight = (availableHeight * detent.fraction.toFloat()).coerceAtLeast(minHeight)
+    val minHeightPx = with(density) { minHeight.toPx() }
     val maxHeightPx = (availablePx * SheetDetent.FULL.fraction.toFloat()).coerceAtLeast(minHeightPx)
     val draggedHeight = with(density) { (targetHeight.toPx() - dragOffsetPx).coerceIn(minHeightPx, maxHeightPx).toDp() }
     // Follows the finger too, so that letting go animates on from there and not from where the drag began.
     val animatedHeight by animateDpAsState(
         targetValue = if (dragging) draggedHeight else targetHeight,
         animationSpec = if (dragging) snap() else tween(durationMillis = 220),
-        label = "homeSheetHeight",
+        label = "draggableSheetHeight",
     )
     val currentHeight = if (dragging) draggedHeight else animatedHeight
 
@@ -134,6 +128,36 @@ fun DraggableHomeSheet(
         SheetDetent.FULL -> "Collapse sheet"
     }
 
+    val dragModifier = Modifier.pointerInput(detent, availablePx) {
+        val velocityTracker = VelocityTracker()
+        detectVerticalDragGestures(
+            onDragStart = {
+                dragging = true
+                dragOffsetPx = 0f
+                velocityTracker.resetTracking()
+            },
+            onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                dragOffsetPx += dragAmount
+                // The handle moves with the finger, so the position on it stays the same however fast that goes.
+                velocityTracker.addPosition(change.uptimeMillis, Offset(0f, dragOffsetPx))
+            },
+            onDragEnd = {
+                val velocityPxPerSec = velocityTracker.calculateVelocity().y
+                val upwardFractionPerSec = (-velocityPxPerSec / availablePx).toDouble()
+                val finalFraction = ((detent.fraction * availablePx - dragOffsetPx) / availablePx).toDouble()
+                val snapped = SheetDetent.snap(detent, finalFraction, upwardFractionPerSec)
+                dragging = false
+                dragOffsetPx = 0f
+                onDetentChange(snapped)
+            },
+            onDragCancel = {
+                dragging = false
+                dragOffsetPx = 0f
+            },
+        )
+    }
+
     Surface(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         shadowElevation = 8.dp,
@@ -141,75 +165,70 @@ fun DraggableHomeSheet(
         modifier = modifier.fillMaxWidth().height(currentHeight),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { onDetentChange(detent.nextAccessibilityStop()) }
-                    .semantics { contentDescription = handleLabel }
-                    .pointerInput(detent, availablePx) {
-                        val velocityTracker = VelocityTracker()
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                dragging = true
-                                dragOffsetPx = 0f
-                                velocityTracker.resetTracking()
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffsetPx += dragAmount
-                                // The handle moves with the finger, so the position on it stays the same however fast that goes.
-                                velocityTracker.addPosition(change.uptimeMillis, Offset(0f, dragOffsetPx))
-                            },
-                            onDragEnd = {
-                                val velocityPxPerSec = velocityTracker.calculateVelocity().y
-                                val upwardFractionPerSec = (-velocityPxPerSec / availablePx).toDouble()
-                                val finalFraction = ((detent.fraction * availablePx - dragOffsetPx) / availablePx).toDouble()
-                                val snapped = SheetDetent.snap(detent, finalFraction, upwardFractionPerSec)
-                                dragging = false
-                                dragOffsetPx = 0f
-                                onDetentChange(snapped)
-                            },
-                            onDragCancel = {
-                                dragging = false
-                                dragOffsetPx = 0f
-                            },
-                        )
-                    }
-                    .padding(top = 10.dp, bottom = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                SheetHandle()
+            Column(modifier = Modifier.fillMaxWidth().then(dragModifier)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onDetentChange(detent.nextAccessibilityStop()) }
+                        .semantics { contentDescription = handleLabel }
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SheetHandle()
+                }
+                header()
             }
+            content()
+        }
+    }
+}
 
-            when (tab) {
-                HomeTab.EXPLORE -> ExploreSheetContent(
-                    activeCategoryId = activeCategoryId,
-                    nearbyPlaces = nearbyPlaces,
-                    nearbyLoading = nearbyLoading,
-                    nearbyError = nearbyError,
-                    expanded = detent != SheetDetent.SMALL,
-                    onSelectCategory = onSelectCategory,
-                    onSelectPlace = onSelectPlace,
-                    onRetryNearby = onRetryNearby,
-                )
-                HomeTab.YOU -> youContent()
-                HomeTab.CONTRIBUTE -> EmptyTabContent(
-                    title = "Contribute",
-                    body = "Suggest place edits and add missing places to OpenStreetMap here.",
-                )
-            }
+@Composable
+fun DraggableHomeSheet(
+    tab: HomeTab,
+    detent: SheetDetent,
+    nearbyPlaces: List<Place>,
+    nearbyLoading: Boolean,
+    nearbyError: String?,
+    onDetentChange: (SheetDetent) -> Unit,
+    onSelectPlace: (Place) -> Unit,
+    onRetryNearby: () -> Unit,
+    availableHeight: Dp,
+    modifier: Modifier = Modifier,
+    /** The You tab's lists and recent places. */
+    youContent: @Composable () -> Unit = {},
+) {
+    DraggableSheetContainer(
+        detent = detent,
+        availableHeight = availableHeight,
+        minHeight = 96.dp,
+        onDetentChange = onDetentChange,
+        modifier = modifier,
+    ) {
+        when (tab) {
+            HomeTab.EXPLORE -> ExploreSheetContent(
+                nearbyPlaces = nearbyPlaces,
+                nearbyLoading = nearbyLoading,
+                nearbyError = nearbyError,
+                expanded = detent != SheetDetent.SMALL,
+                onSelectPlace = onSelectPlace,
+                onRetryNearby = onRetryNearby,
+            )
+            HomeTab.YOU -> youContent()
+            HomeTab.CONTRIBUTE -> EmptyTabContent(
+                title = "Contribute",
+                body = "Suggest place edits and add missing places to OpenStreetMap here.",
+            )
         }
     }
 }
 
 @Composable
 private fun ExploreSheetContent(
-    activeCategoryId: String?,
     nearbyPlaces: List<Place>,
     nearbyLoading: Boolean,
     nearbyError: String?,
     expanded: Boolean,
-    onSelectCategory: (QuickCategory) -> Unit,
     onSelectPlace: (Place) -> Unit,
     onRetryNearby: () -> Unit,
 ) {
@@ -221,8 +240,6 @@ private fun ExploreSheetContent(
         )
         if (expanded) {
             Spacer(Modifier.height(6.dp))
-            CategoryChips(activeCategoryId = activeCategoryId, onSelect = onSelectCategory)
-            Spacer(Modifier.height(10.dp))
             Text(
                 "Places nearby",
                 style = MaterialTheme.typography.titleSmall,

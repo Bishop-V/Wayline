@@ -106,4 +106,93 @@ class HomeSheetTest {
         val r7 = r6.state.back()
         assertEquals(HomeBackAction.EXIT_APP, r7.action)
     }
+
+    @Test
+    fun chromeVisibilityFollowsActiveSheetDetent() {
+        val home = HomeNavigationState()
+        assertEquals(SheetDetent.SMALL, home.activeSheetDetent)
+        assertTrue(home.showsMapFabs)
+        assertTrue(home.showsTopSearchChrome)
+        assertTrue(home.showsCategoryChips)
+        assertFalse(home.searchBarShowsBack)
+
+        val homeFull = home.copy(detent = SheetDetent.FULL)
+        assertFalse(homeFull.showsMapFabs)
+        assertFalse(homeFull.showsTopSearchChrome)
+        assertFalse(homeFull.showsCategoryChips)
+
+        val resultsHalf = home.copy(hasSearchResults = true, resultsDetent = SheetDetent.HALF)
+        assertEquals(SheetDetent.HALF, resultsHalf.activeSheetDetent)
+        assertTrue(resultsHalf.showsMapFabs)
+        assertTrue(resultsHalf.showsTopSearchChrome)
+        assertFalse(resultsHalf.showsCategoryChips)
+        assertTrue(resultsHalf.searchBarShowsBack)
+
+        val resultsFull = resultsHalf.copy(resultsDetent = SheetDetent.FULL)
+        assertFalse(resultsFull.showsMapFabs)
+        assertFalse(resultsFull.showsTopSearchChrome)
+
+        val placeHalf = home.copy(hasPlace = true, placeDetent = SheetDetent.HALF)
+        assertEquals(SheetDetent.HALF, placeHalf.activeSheetDetent)
+        assertTrue(placeHalf.showsMapFabs)
+        assertTrue(placeHalf.showsTopSearchChrome)
+        assertFalse(placeHalf.showsCategoryChips)
+        assertFalse(placeHalf.searchBarShowsBack)
+
+        val placeFull = placeHalf.copy(placeDetent = SheetDetent.FULL)
+        assertFalse(placeFull.showsMapFabs)
+        assertFalse(placeFull.showsTopSearchChrome)
+
+        val directionsFull = home.copy(hasDirections = true, directionsDetent = SheetDetent.FULL)
+        assertEquals(SheetDetent.FULL, directionsFull.activeSheetDetent)
+        assertFalse(directionsFull.showsMapFabs)
+        assertFalse(directionsFull.showsTopSearchChrome)
+        assertFalse(directionsFull.showsCategoryChips)
+    }
+
+    @Test
+    fun backCollapsesFullOverlaySheetsBeforeDismissing() {
+        val fullPlace = HomeNavigationState(hasPlace = true, placeDetent = SheetDetent.FULL)
+        val p1 = fullPlace.back()
+        assertEquals(HomeBackAction.COLLAPSE_OVERLAY_SHEET, p1.action)
+        assertEquals(SheetDetent.HALF, p1.state.placeDetent)
+        assertTrue(p1.state.hasPlace)
+        val p2 = p1.state.back()
+        assertEquals(HomeBackAction.DISMISS_PLACE, p2.action)
+        assertFalse(p2.state.hasPlace)
+
+        val fullResults = HomeNavigationState(hasSearchResults = true, resultsDetent = SheetDetent.FULL)
+        val s1 = fullResults.back()
+        assertEquals(HomeBackAction.COLLAPSE_OVERLAY_SHEET, s1.action)
+        assertEquals(SheetDetent.HALF, s1.state.resultsDetent)
+        val s2 = s1.state.back()
+        assertEquals(HomeBackAction.CLEAR_SEARCH_RESULTS, s2.action)
+
+        val fullDirections = HomeNavigationState(hasDirections = true, directionsDetent = SheetDetent.FULL)
+        val d1 = fullDirections.back()
+        assertEquals(HomeBackAction.COLLAPSE_OVERLAY_SHEET, d1.action)
+        assertEquals(SheetDetent.HALF, d1.state.directionsDetent)
+        val d2 = d1.state.back()
+        assertEquals(HomeBackAction.CLOSE_DIRECTIONS, d2.action)
+    }
+
+    @Test
+    fun pinFrameBoundsScalesWithLatitudeAndClamps() {
+        val equator = PlaceFrame.pinFrameBounds(LonLat(0.0, 0.0), halfSpanDegrees = 0.01)
+        assertEquals(-0.01, equator.south, 1e-6)
+        assertEquals(0.01, equator.north, 1e-6)
+        assertEquals(-0.01, equator.west, 1e-6)
+        assertEquals(0.01, equator.east, 1e-6)
+
+        val highLat = PlaceFrame.pinFrameBounds(LonLat(10.0, 60.0), halfSpanDegrees = 0.01)
+        assertEquals(59.99, highLat.south, 1e-6)
+        assertEquals(60.01, highLat.north, 1e-6)
+        // cos(60°) = 0.5, so lonDelta doubles to keep the frame visually balanced.
+        assertEquals(9.98, highLat.west, 1e-4)
+        assertEquals(10.02, highLat.east, 1e-4)
+
+        val edge = PlaceFrame.pinFrameBounds(LonLat(179.999, 84.999), halfSpanDegrees = 0.01)
+        assertEquals(180.0, edge.east, 1e-6)
+        assertEquals(85.0, edge.north, 1e-6)
+    }
 }
