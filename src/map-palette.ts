@@ -47,6 +47,9 @@ const day = {
   minor_a: '#d8e0e7',
   minor_b: '#d8e0e7',
   minor_casing: '#d0dae3',
+  // At city level a side street is paler than the main streets, which are one flat band without an edge.
+  minor_far: '#e3e8ed',
+  arterial: '#d8e0e7',
   link: '#a9bbd3',
   link_casing: '#8ba1c1',
   major: '#fefefe',
@@ -127,6 +130,8 @@ const night = {
   minor_a: '#2f3741',
   minor_b: '#2f3741',
   minor_casing: '#39414b',
+  minor_far: '#2a313a',
+  arterial: '#47505d',
   link: '#4a5870',
   link_casing: '#1b2029',
   major: '#47505d',
