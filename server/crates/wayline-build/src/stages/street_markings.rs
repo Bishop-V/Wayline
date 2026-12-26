@@ -86,9 +86,9 @@ impl Road {
     /// Road fill width at map zoom 18 in CSS pixels, as `roadWidth` in `src/map-detail.ts`.
     fn pixels_18(self) -> f64 {
         match self {
-            Self::Local => 21.0,
-            Self::Major => 29.0,
-            Self::Highway => 32.0,
+            Self::Local => 48.0,
+            Self::Major => 70.0,
+            Self::Highway => 72.0,
         }
     }
 
@@ -838,7 +838,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

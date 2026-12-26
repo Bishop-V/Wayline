@@ -346,6 +346,19 @@ test('lane lines, turn arrows and crosswalks draw on the road surface, under bri
   assert.ok(Math.abs(offset(3)(19, 'highway') - widthAt(roadWidth.highway, 19) / 4) < 0.01);
 });
 
+test('very close in, streets are one flat colour with no outline, and crossings without cells are zebra bars', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const palette = mapPalette(theme);
+    const layers = mapStyle(theme).layers as { id: string; paint?: Record<string, unknown> }[];
+    const paint = (id: string) => layers.find((layer) => layer.id === id)!.paint!;
+    for (const id of ['roads_minor', 'roads_major', 'roads_minor_casing', 'roads_major_casing_late', 'roads_minor_service']) {
+      assert.equal((paint(id)['line-color'] as unknown[]).at(-1), palette.streetClose, id);
+    }
+    assert.ok(paint('roads_crossings')['line-dasharray'], 'zebra bars');
+    assert.ok(contrast(palette.streetCloseLabel, palette.streetCloseLabelHalo) >= 4.5);
+  }
+});
+
 test('a map in another language is valid, draws its names and shortens only English street words', () => {
   const style = mapStyle('light', { language: 'fr' });
   assert.deepEqual(validateStyleMin(style).map(({ message }) => message), []);

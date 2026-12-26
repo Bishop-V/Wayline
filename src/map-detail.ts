@@ -33,20 +33,20 @@ export type WidthStops = readonly (readonly [zoom: number, width: number])[];
  * Road fill widths in CSS pixels at MapLibre zooms. Casings add about a pixel on each side; local streets have none
  * until close in (`localEdgeFade`).
  * Local streets are wide enough to read as lines from the overview, as on Google Maps; main roads and motorways
- * stay a step wider at every zoom so the hierarchy holds. From zoom 17 widths double with each zoom, as the ground
- * does, so a road keeps its true size up close and a divided road's two sides meet in one shape at junctions, as on
- * Google Maps.
+ * stay a step wider at every zoom so the hierarchy holds. From zoom 17 widths are close to the real roadbed (about
+ * 9 m for a local street and 14 m for a main one at mid latitudes) and double with each zoom, as the ground does, so
+ * streets fill the space between their sidewalks and a divided road's two sides meet in one shape at junctions.
  */
 export const roadWidth = {
-  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 6], [17, 11], [18, 21], [20, 84]],
-  major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 15], [18, 29], [20, 116]],
+  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 6], [17, 22], [18, 48], [20, 192]],
+  major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 32], [18, 70], [20, 280]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
-  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 15], [18, 29], [20, 116]],
+  primary: [[6, 0], [7, 0.6], [9, 1], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 32], [18, 70], [20, 280]],
   // Motorways and trunk roads keep a clear width when zoomed out, so a highway reads as one unbroken line.
-  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 9.5], [17, 17], [18, 32], [20, 128]],
+  highway: [[3, 0.4], [5, 0.9], [7, 1.4], [9, 1.7], [12, 2], [14, 4], [15, 6], [16, 9.5], [17, 34], [18, 72], [20, 288]],
   // Service roads, driveways and parking aisles share one width, as on Google Maps, where they all draw alike.
-  service: [[15.5, 2.5], [16, 3.5], [17, 6.5], [18, 13], [20, 52]],
+  service: [[15.5, 2.5], [16, 3.5], [17, 11], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */

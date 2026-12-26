@@ -442,6 +442,10 @@ The `map-details` stage now adds the station entrances OpenStreetMap numbers or 
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new version of the stage runs by itself. If the settings have a `data.stages` list, it needs `"map-details"`.
 2. **Check:** plan a transit trip that ends at a station with numbered exits and open its details. Where the walking path doesn't go through one of them, nothing is added.
 
+## Wider streets close in
+
+The web app draws streets at close to their real width, and the `street-markings` stage places crosswalks, arrows and tagged sidewalks to match. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself.
+
 ## Crosswalks and sidewalks in the street markings
 
 The `street-markings` stage now writes every crosswalk, with what is painted on it, and the sidewalks noted only on their road. After upgrading:

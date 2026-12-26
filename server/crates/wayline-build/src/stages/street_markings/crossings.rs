@@ -94,7 +94,7 @@ pub fn road_width(highway: &str, lat: f64) -> Option<f64> {
     let pixels = match highway {
         "motorway_link" | "trunk_link" => Road::Highway.pixels_18(),
         "primary_link" | "secondary_link" | "tertiary_link" => Road::Major.pixels_18(),
-        "service" | "busway" => 13.0,
+        "service" | "busway" => 24.0,
         _ => Road::of(highway)?.pixels_18(),
     };
     Some(pixels * EARTH_CIRCUMFERENCE * lat.to_radians().cos() / (512.0 * f64::from(1_u32 << 18)))
