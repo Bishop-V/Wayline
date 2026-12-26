@@ -27,8 +27,7 @@
     "libphonenumber-js": "1.13.18",
     "lucide": "0.577.0",
     "maplibre-gl": "6.20.0",
-    "pmtiles": "4.5.0",
-    "protomaps-leaflet": "5.1.0"
+    "pmtiles": "4.5.0"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "2.0.4",

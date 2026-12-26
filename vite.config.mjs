@@ -13,7 +13,6 @@ const api = {
   // `ws` for the live connection, /api/wayline/v1/live.
   '/api/wayline/': { target: wayline, changeOrigin: true, ws: true },
   '/api/account/': { target: wayline, changeOrigin: true },
-  '/api/geocode': { target: wayline, changeOrigin: true },
   '/.well-known/wayline-server': { target: wayline, changeOrigin: true },
   '^/api/valhalla/(route|status|isochrone)$': {
     target: valhalla, changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/valhalla/, ''),

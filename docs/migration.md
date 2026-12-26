@@ -149,7 +149,7 @@ Before you start:
    		reverse_proxy 127.0.0.1:8002
    	}
 
-   	@journeys path /wayline/api/v1/geocode /wayline/api/v1/reverse-geocode /wayline/api/v6/plan /wayline/api/v6/stoptimes
+   	@journeys path /wayline/api/v1/geocode /wayline/api/v1/reverse-geocode /wayline/api/v6/plan
    	handle @journeys {
    		uri strip_prefix /wayline
    		reverse_proxy 127.0.0.1:8097
@@ -411,6 +411,13 @@ For a site with photo uploads behind Caddy. The `/api/wikimedia/oauth2/access_to
 1. Set `wikimedia_client_id` under `[modules.context]` to your Wikimedia app's client ID, if it isn't set ([photo uploads](commons-photos.md)), and restart `wayline`.
 2. Remove the `@wikimediaToken` block from your Caddy settings, including any copy in a public-facing Caddy, and reload or restart Caddy.
 3. Open a place and choose **Add photo** to check the sign-in finishes.
+
+## Removing two unused paths from Caddy
+
+Nothing asks for `/api/geocode` or `/api/v6/stoptimes` through Caddy any more: the web app searches through `/api/wayline/v1/search`, and departure boards come from the Wayline server. The server no longer answers `/api/geocode`.
+
+1. Reload Caddy if it reads `config/Caddyfile` from the checkout. In settings of your own, including any copy in a public-facing Caddy, remove `/api/geocode` and `/api/v6/stoptimes` from their path lists, and reload Caddy.
+2. Search for a city outside your region and check it's listed.
 
 ## Correcting MOTIS time zones
 

@@ -1,5 +1,5 @@
 //! Worldwide name search through a Photon-compatible geocoder, for places outside Wayline's own
-//! index. A port of the web app's `scripts/geocoder.mjs`, rule for rule.
+//! index. A port of the web app's old `scripts/geocoder.mjs`.
 //!
 //! Photon's public server is shared by everyone and asks for a reasonable number of requests,
 //! so calls to it are spaced at least a second apart, answers are kept for six hours, the
@@ -34,22 +34,13 @@ pub const PUBLIC_PHOTON: &str = "https://photon.komoot.io/api/";
 /// The longest query passed on, in characters.
 const LONGEST_QUERY: usize = 200;
 
-/// Why an answer couldn't be given, as the old endpoint said it: by status alone.
+/// Why an answer couldn't be given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
     /// Too many searches already waiting for their turn, or the geocoder said so itself.
     Busy,
     /// The geocoder couldn't be reached or gave something that isn't JSON.
     Unavailable,
-}
-
-impl Refusal {
-    pub(crate) fn status(self) -> StatusCode {
-        match self {
-            Self::Busy => StatusCode::TOO_MANY_REQUESTS,
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        }
-    }
 }
 
 type Answer = Result<Bytes, Refusal>;
@@ -80,10 +71,6 @@ pub(crate) fn upstream_query(
     if let (Some(lat), Some(lon)) = (number("lat", 90.0), number("lon", 180.0)) {
         query.push(("lat", format!("{lat:.1}")));
         query.push(("lon", format!("{lon:.1}")));
-        if let Some(zoom) = number("zoom", 22.0) {
-            // Adding 0.0 turns -0 into 0.
-            query.push(("zoom", (zoom.round().clamp(0.0, 18.0) + 0.0).to_string()));
-        }
     }
     let limit = number("limit", 50.0).map_or(8.0, |limit| limit.round().clamp(1.0, 10.0));
     query.push(("limit", limit.to_string()));
@@ -608,19 +595,12 @@ mod tests {
             Some("q=Riverton Park&lang=en&lat=10.0&lon=20.0&limit=8")
         );
         assert_eq!(
-            query(&[
-                ("q", "x"),
-                ("lat", "1"),
-                ("lon", "2"),
-                ("zoom", "21.6"),
-                ("limit", "40")
-            ])
-            .as_deref(),
-            Some("q=x&lang=en&lat=1.0&lon=2.0&zoom=18&limit=10")
+            query(&[("q", "x"), ("lat", "1"), ("lon", "2"), ("limit", "40")]).as_deref(),
+            Some("q=x&lang=en&lat=1.0&lon=2.0&limit=10")
         );
-        // A position needs both halves, and the zoom only counts with a position.
+        // A position needs both halves.
         assert_eq!(
-            query(&[("q", "x"), ("lat", "1"), ("zoom", "5"), ("limit", "0")]).as_deref(),
+            query(&[("q", "x"), ("lat", "1"), ("limit", "0")]).as_deref(),
             Some("q=x&lang=en&limit=1")
         );
         // Out of range or not numbers: left out.
@@ -636,14 +616,6 @@ mod tests {
         assert_eq!(query(&[("q", "   ")]), None);
         assert_eq!(query(&[("q", &"a".repeat(201))]), None);
         assert!(query(&[("q", &"a".repeat(200))]).is_some());
-    }
-
-    #[test]
-    fn a_zoom_just_below_zero_is_zero() {
-        assert_eq!(
-            query(&[("q", "x"), ("lat", "1"), ("lon", "2"), ("zoom", "-0.4")]).as_deref(),
-            Some("q=x&lang=en&lat=1.0&lon=2.0&zoom=0&limit=8")
-        );
     }
 
     #[test]

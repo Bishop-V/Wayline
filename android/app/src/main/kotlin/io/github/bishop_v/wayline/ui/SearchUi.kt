@@ -95,6 +95,7 @@ fun SearchBar(
     onClear: () -> Unit,
     onSubmit: () -> Unit,
     onAccountClick: (() -> Unit)? = null,
+    showBack: Boolean = open,
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
@@ -106,7 +107,7 @@ fun SearchBar(
         color = MaterialTheme.colorScheme.surface,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (open) {
+            if (showBack) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
             } else {
                 Icon(
@@ -319,6 +320,9 @@ fun SearchResultsSheet(
     filter: SearchFilter,
     loading: Boolean,
     error: String?,
+    detent: io.github.bishop_v.wayline.core.SheetDetent = io.github.bishop_v.wayline.core.SheetDetent.HALF,
+    availableHeight: androidx.compose.ui.unit.Dp = 640.dp,
+    onDetentChange: (io.github.bishop_v.wayline.core.SheetDetent) -> Unit = {},
     onToggleOpenNow: () -> Unit,
     onCycleRating: () -> Unit,
     onCyclePrice: () -> Unit,
@@ -332,99 +336,113 @@ fun SearchResultsSheet(
     val showRating = remember(allResults) { SearchFilter.hasRatings(allResults) }
     val categories = remember(allResults) { SearchFilter.availableCategories(allResults) }
 
-    Column(modifier.fillMaxWidth()) {
-        SheetHandle()
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (filteredResults.size == 1) "1 result" else "${filteredResults.size} results",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onClose) {
-                Icon(Icons.Filled.Close, contentDescription = "Close results")
-            }
-        }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                FilterChip(
-                    selected = filter.openNow,
-                    onClick = onToggleOpenNow,
-                    label = { Text("Open now") },
-                    leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                )
-            }
-            if (showRating) {
-                item {
-                    val label = filter.minRating?.let { "${String.format(java.util.Locale.ROOT, "%.1f", it).removeSuffix(".0")}+" } ?: "Rating"
-                    FilterChip(
-                        selected = filter.minRating != null,
-                        onClick = onCycleRating,
-                        label = { Text(label) },
-                        leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    )
-                }
-            }
-            if (availablePrices.isNotEmpty()) {
-                item {
-                    val label = filter.maxPrice?.let { "$".repeat(it) } ?: "Price"
-                    FilterChip(
-                        selected = filter.maxPrice != null,
-                        onClick = onCyclePrice,
-                        label = { Text(label) },
-                    )
-                }
-            }
-            items(categories, key = { "cat:$it" }) { kind ->
-                val pretty = if (kind == "cafe") "Café" else kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
-                FilterChip(
-                    selected = filter.category.equals(kind, ignoreCase = true),
-                    onClick = { onToggleCategory(kind) },
-                    label = { Text(pretty) },
-                )
-            }
-        }
-        LazyColumn(Modifier.heightIn(max = 320.dp)) {
-            items(filteredResults, key = { it.id }) { place ->
-                val icon = if (place.kind == "station" || place.kind == "stop") Icons.Filled.Train else Icons.Filled.Place
-                val subtitle = buildString {
-                    append(place.subtitle)
-                    place.rating?.let {
-                        if (isNotEmpty()) append(" · ")
-                        append(String.format(java.util.Locale.ROOT, "%.1f", it))
-                    }
-                    place.priceLevel?.let {
-                        if (isNotEmpty()) append(" · ")
-                        append("$".repeat(it))
-                    }
-                    if (place.foundWorldwide) {
-                        if (isNotEmpty()) append(" · ")
-                        append("Worldwide")
-                    }
-                }.ifBlank { null }
-                ResultRow(icon, place.name, subtitle) { onChoose(place) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-            if (!loading && filteredResults.isEmpty()) {
-                item {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+    DraggableSheetContainer(
+        detent = detent,
+        availableHeight = availableHeight,
+        minHeight = 148.dp,
+        onDetentChange = onDetentChange,
+        modifier = modifier,
+        header = {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            error ?: "No matching places found.",
+                            if (filteredResults.size == 1) "1 result" else "${filteredResults.size} results",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (!filter.isEmpty) {
-                            TextButton(onClick = onClearFilters) {
-                                Text("Clear filters")
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close results")
+                    }
+                }
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = filter.openNow,
+                            onClick = onToggleOpenNow,
+                            label = { Text("Open now") },
+                            leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        )
+                    }
+                    if (showRating) {
+                        item {
+                            val label = filter.minRating?.let { "${String.format(java.util.Locale.ROOT, "%.1f", it).removeSuffix(".0")}+" } ?: "Rating"
+                            FilterChip(
+                                selected = filter.minRating != null,
+                                onClick = onCycleRating,
+                                label = { Text(label) },
+                                leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            )
+                        }
+                    }
+                    if (availablePrices.isNotEmpty()) {
+                        item {
+                            val label = filter.maxPrice?.let { "$".repeat(it) } ?: "Price"
+                            FilterChip(
+                                selected = filter.maxPrice != null,
+                                onClick = onCyclePrice,
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    items(categories, key = { "cat:$it" }) { kind ->
+                        val pretty = if (kind == "cafe") "Café" else kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                        FilterChip(
+                            selected = filter.category.equals(kind, ignoreCase = true),
+                            onClick = { onToggleCategory(kind) },
+                            label = { Text(pretty) },
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        if (detent != io.github.bishop_v.wayline.core.SheetDetent.SMALL) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                items(filteredResults, key = { it.id }) { place ->
+                    val icon = if (place.kind == "station" || place.kind == "stop") Icons.Filled.Train else Icons.Filled.Place
+                    val subtitle = buildString {
+                        append(place.subtitle)
+                        place.rating?.let {
+                            if (isNotEmpty()) append(" · ")
+                            append(String.format(java.util.Locale.ROOT, "%.1f", it))
+                        }
+                        place.priceLevel?.let {
+                            if (isNotEmpty()) append(" · ")
+                            append("$".repeat(it))
+                        }
+                        if (place.foundWorldwide) {
+                            if (isNotEmpty()) append(" · ")
+                            append("Worldwide")
+                        }
+                    }.ifBlank { null }
+                    ResultRow(icon, place.name, subtitle) { onChoose(place) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (!loading && filteredResults.isEmpty()) {
+                    item {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                            Text(
+                                error ?: "No matching places found.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (!filter.isEmpty) {
+                                TextButton(onClick = onClearFilters) {
+                                    Text("Clear filters")
+                                }
                             }
                         }
                     }

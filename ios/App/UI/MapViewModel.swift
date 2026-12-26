@@ -681,6 +681,18 @@ final class MapViewModel {
         homeState.detent = detent
     }
 
+    func setPlaceDetent(_ detent: SheetDetent) {
+        homeState.placeDetent = detent
+    }
+
+    func setResultsDetent(_ detent: SheetDetent) {
+        homeState.resultsDetent = detent
+    }
+
+    func setDirectionsDetent(_ detent: SheetDetent) {
+        homeState.directionsDetent = detent
+    }
+
     func openAccount() {
         homeState.accountOpen = true
     }
@@ -701,6 +713,8 @@ final class MapViewModel {
             stopGuidance()
         case .closeSearch:
             closeSearch()
+        case .collapseOverlaySheet:
+            homeState = result.state
         case .closeDirections:
             closeDirections()
         case .dismissPlace:
@@ -833,6 +847,7 @@ final class MapViewModel {
         selected = nil
         directions = nil
         query = category.title
+        homeState.resultsDetent = .half
         runFullSearch(category.title, category: category.id, near: cameraCenter())
     }
 
@@ -850,6 +865,7 @@ final class MapViewModel {
         selected = nil
         directions = nil
         recordRecentQuery(text)
+        homeState.resultsDetent = .half
         runFullSearch(text, category: nil, near: cameraCenter())
     }
 
@@ -1079,6 +1095,7 @@ final class MapViewModel {
             query = place.name
             results = []
             selected = place
+            homeState.placeDetent = .half
             recordRecentPlace(place)
             loadPlaceExtras(place)
             if var trip = directions {
@@ -1094,6 +1111,7 @@ final class MapViewModel {
         query = place.name
         selected = place
         directions = nil
+        homeState.placeDetent = .half
         recordRecentPlace(place)
         syncHomeOverlays()
         loadPlaceExtras(place)
@@ -1117,6 +1135,7 @@ final class MapViewModel {
         selected = place
         query = place.name
         directions = nil
+        homeState.placeDetent = .half
         syncHomeOverlays()
         loadPlaceExtras(place)
     }
@@ -1281,6 +1300,7 @@ final class MapViewModel {
     func startDirections(_ place: Place) {
         let mode: TravelMode = region.coverageAt(place.point, .transit) != nil ? .transit : .car
         let start = Directions(origin: .myLocation, destination: place, mode: mode)
+        homeState.directionsDetent = .half
         if !offlineManager.isOnline() {
             var offline = start
             offline.error = "Directions need an internet connection."

@@ -131,10 +131,13 @@ private struct EndpointField: View {
     }
 }
 
-/// The bottom sheet while planning a trip: the routes found, or why there are none.
+/// The bottom sheet while planning a trip: draggable between small, half and full height.
 struct RouteList: View {
     let directions: Directions
     let region: Region
+    var detent: SheetDetent = .half
+    var availableHeight: CGFloat = 560
+    var onDetentChange: (SheetDetent) -> Void = { _ in }
     let onSelect: (Int) -> Void
     let onPreviewStep: (LonLat?) -> Void
     let onStartGuidance: () -> Void
@@ -142,64 +145,86 @@ struct RouteList: View {
     let onUseMyLocation: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SheetHandle()
-            if directions.loading {
-                ProgressView().progressViewStyle(.linear).padding(.horizontal, 20).padding(.vertical, 12)
-            }
-            if let error = directions.error {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(error).foregroundStyle(WaylineColors.onSurfaceVariant)
-                    HStack(spacing: 16) {
-                        if let onUseMyLocation { Button("Use my location", action: onUseMyLocation) }
-                        Button("Try again", action: onRetry)
+        DraggableSheetContainer(
+            detent: detent,
+            availableHeight: availableHeight,
+            minHeight: 156,
+            ignoresBottomSafeArea: true,
+            onDetentChange: onDetentChange,
+            header: {
+                VStack(alignment: .leading, spacing: 0) {
+                    if directions.loading {
+                        ProgressView().progressViewStyle(.linear).padding(.horizontal, 20).padding(.vertical, 12)
+                    }
+                    if let error = directions.error {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(error).foregroundStyle(WaylineColors.onSurfaceVariant)
+                            HStack(spacing: 16) {
+                                if let onUseMyLocation { Button("Use my location", action: onUseMyLocation) }
+                                Button("Try again", action: onRetry)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                    } else if detent == .small, directions.journeys.indices.contains(directions.selected) {
+                        JourneyRow(
+                            journey: directions.journeys[directions.selected],
+                            mode: directions.mode,
+                            region: region,
+                            selected: true
+                        ) {
+                            onDetentChange(.half)
+                        }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-            }
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(directions.journeys.enumerated()), id: \.offset) { index, journey in
-                        if index > 0 { Divider().overlay(WaylineColors.outlineVariant) }
-                        JourneyRow(journey: journey, mode: directions.mode, region: region, selected: index == directions.selected) {
-                            onSelect(index)
-                        }
-                        if index == directions.selected {
-                            JourneyDetails(journey: journey, region: region, onPreviewStep: onPreviewStep)
+            },
+            content: {
+                if detent != .small {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(directions.journeys.enumerated()), id: \.offset) { index, journey in
+                                if index > 0 { Divider().overlay(WaylineColors.outlineVariant) }
+                                JourneyRow(journey: journey, mode: directions.mode, region: region, selected: index == directions.selected) {
+                                    onSelect(index)
+                                }
+                                if index == directions.selected {
+                                    JourneyDetails(journey: journey, region: region, onPreviewStep: onPreviewStep)
+                                }
+                            }
                         }
                     }
+                    .frame(maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 0)
                 }
-            }
-            .frame(maxHeight: 360)
-            .fixedSize(horizontal: false, vertical: true)
-            // Transitous asks apps to link to its data sources wherever its trips appear.
-            if directions.journeys.contains(where: \.fromTransitous), let sources = URL(string: "https://transitous.org/sources/") {
-                Link("Trips planned with Transitous using open transit data", destination: sources)
-                    .font(.footnote)
-                    .foregroundStyle(WaylineColors.primary)
+                // Transitous asks apps to link to its data sources wherever its trips appear.
+                if directions.journeys.contains(where: \.fromTransitous), let sources = URL(string: "https://transitous.org/sources/") {
+                    Link("Trips planned with Transitous using open transit data", destination: sources)
+                        .font(.footnote)
+                        .foregroundStyle(WaylineColors.primary)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                }
+                if directions.mode != .transit && !directions.journeys.isEmpty && !directions.loading {
+                    HStack {
+                        Spacer()
+                        Button(action: onStartGuidance) {
+                            Label("Start", systemImage: "location.north.fill")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 10)
+                                .background(WaylineColors.primary, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
-            }
-            if directions.mode != .transit && !directions.journeys.isEmpty && !directions.loading {
-                HStack {
-                    Spacer()
-                    Button(action: onStartGuidance) {
-                        Label("Start", systemImage: "location.north.fill")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 10)
-                            .background(WaylineColors.primary, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+                } else {
+                    Spacer().frame(height: 8)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
-            } else {
-                Spacer().frame(height: 8)
             }
-        }
+        )
     }
 }
 
