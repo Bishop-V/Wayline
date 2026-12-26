@@ -6,7 +6,7 @@ import type { LiveVehicles } from './live-connection';
 import type { MapView } from './map-renderer';
 import type { Journey } from './motis';
 import type { Point } from './places';
-import { serverTrip, thisSite } from './server-api';
+import { ServerProblem, serverTrip, thisSite } from './server-api';
 import type { LiveVehiclesInView } from './server-api';
 import { lookupTimeLimit, timeLimit } from './time-limit';
 import { transitousCredit } from './route-presentation';
@@ -116,8 +116,10 @@ export function setupVehicleTrips(map: () => MapView | undefined, { panel, show,
       const along = journey.legs.flatMap((leg) => [leg.from, ...leg.intermediateStops ?? [], leg.to])
         .map(({ lon, lat }) => [lon, lat] as Point);
       if (!vehicle && along.length) follow(picked, note, along);
-    } catch {
-      if (request === current) unknown();
+    } catch (error) {
+      if (request !== current) return;
+      if (error instanceof ServerProblem && error.slug === 'not-found') unknown();
+      else body.replaceChildren(element('p', 'muted', 'The route couldn’t be loaded. Check your connection and try again.'));
     }
   }
 

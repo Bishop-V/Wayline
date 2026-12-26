@@ -76,6 +76,24 @@ test('a picked vehicle shows its stops and route, and closing removes both', asy
   assert.equal(rings.at(-1), undefined);
 });
 
+test('a route that fails to load is not called unknown', async (t) => {
+  const panel = document.createElement('section');
+  const picker = trips.setupVehicleTrips(() => undefined, {
+    panel, show: () => {}, close: () => {}, routeTime: () => document.createElement('time'),
+  });
+  const answer = { status: 503 };
+  const problem = (slug: string) => async () => Response.json(
+    { type: 'https://wayline.example/problems/' + slug, title: slug, status: answer.status }, { status: answer.status });
+  const fetching = t.mock.method(globalThis, 'fetch', problem('unavailable'));
+  await picker.open({ route: '1', trip: 'x' });
+  assert.match(panel.textContent!, /couldn’t be loaded/);
+  answer.status = 404;
+  fetching.mock.mockImplementation(problem('not-found'));
+  await picker.open({ route: '1', trip: 'x' });
+  assert.match(panel.textContent!, /trip isn’t known/);
+  picker.stop();
+});
+
 test('a departure shows its trip, and its vehicle once that reports', async () => {
   const panel = document.createElement('section');
   const shown: unknown[] = [];
