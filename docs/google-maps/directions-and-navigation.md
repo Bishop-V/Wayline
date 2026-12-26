@@ -68,6 +68,15 @@ Rolled out in the US from 12 March 2026, then to more devices and cars ([9to5Goo
 
 Wayline already draws traffic lights and parking lots at street zoom ([map-details.ts](../../src/map-details.ts)), which is a start on the same kind of detail.
 
+## Station exits in transit directions
+
+Google Maps shows station entrances and exits for transit trips in some cities, and in-station guidance at some large stations ([Google blog][blog-stations], [Android Authority][aa-stations], seen 2026-12-26). **Not confirmed:** whether its directions name exits by number.
+
+**Partly.** Wayline's web app names the exit to leave by, by number or name, when the last walk goes through one that OpenStreetMap has ([transit.md](../transit.md#station-exits)). It doesn't show entrances on the map for this, guide inside stations, or name the entrance to board by.
+
+[blog-stations]: https://blog.google/intl/en-au/products/explore-get-answers/new-accessible-maps-tools/
+[aa-stations]: https://www.androidauthority.com/google-maps-transit-updates-3385800
+
 ## Sources
 
 All checked 2026-12-12; desktop web checked live 2026-12-14.

@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-26:** Run `wayline data sync` once after upgrading, so that transit trips can name the station exit to take; the `map-details` stage runs again for it ([Moving a server](../docs/migration.md#station-exits-in-transit-trips)).
 - **2026-12-25:** Run `wayline data sync` once after upgrading, so that a search for a courier such as FedEx finds the places that take in its parcels ([Moving a server](../docs/migration.md#finding-places-by-the-couriers-they-handle)).
 - **2026-12-25:** Run `wayline data sync` once after upgrading to add the marks inside buildings and the toilet details; the `indoor` and `map-details` stages run again for them ([Moving a server](../docs/migration.md#marks-inside-buildings-and-toilet-details)).
 - **2026-12-25:** Run `wayline data sync` once after upgrading to draw the new crosswalks and sidewalks; only the `street-markings` stage runs again for them ([Moving a server](../docs/migration.md#crosswalks-and-sidewalks-in-the-street-markings)).
@@ -20,6 +21,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- A transit trip that ends with a walk from a station says which exit to take, when the walking path goes through an entrance OpenStreetMap numbers or names. The map detail files carry those entrances.
 - Searching for a courier or post also finds the places that handle its parcels or letters, such as a shop with `post_office:parcel_from=FedEx;DHL`, on the server and in offline areas. Search results name them in `couriers`, and the web app says what the place does for the one searched for, such as "FedEx drop-off".
 - The indoor data marks stairs, lifts, escalators, information, telephones, toilets and baby changing with their floors, and says which rooms are toilets or stairs. Public toilets, inside and out, say who they are for, and whether they have wheelchair access or a changing table.
 - The street markings carry every crosswalk, from crossing points and from footways mapped across the road, with the pattern OpenStreetMap says is painted, and the sidewalks noted only on their road. Unmarked crossings and sidewalks have `marking` values of their own, which an older web app doesn't draw.

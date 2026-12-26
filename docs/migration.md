@@ -435,6 +435,13 @@ The `indoor` stage now adds a point for each thing marked inside a building, and
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new versions of the two stages run by themselves. If the settings have a `data.stages` list, it needs `"indoor"` and `"map-details"`.
 2. **Check:** `indoor.geojson` under `/maps/` has a `facilities` list.
 
+## Station exits in transit trips
+
+The `map-details` stage now adds the station entrances OpenStreetMap numbers or names, so a transit trip that ends with a walk can say which exit to take. After upgrading:
+
+1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new version of the stage runs by itself. If the settings have a `data.stages` list, it needs `"map-details"`.
+2. **Check:** plan a transit trip that ends at a station with numbered exits and open its details. Where the walking path doesn't go through one of them, nothing is added.
+
 ## Crosswalks and sidewalks in the street markings
 
 The `street-markings` stage now writes every crosswalk, with what is painted on it, and the sidewalks noted only on their road. After upgrading:
