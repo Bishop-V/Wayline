@@ -202,10 +202,9 @@ export function createListSync(host: ListSyncHost) {
     if (saved?.keyCheck && saved.keyCheck !== keyCheck) saved = null;
     const known = new Map(Object.entries(saved?.known ?? {}));
     let since = typeof saved?.seq === 'number' ? saved.seq : 0;
-    const local = listRecords(host.current());
     // Item ids for every item this device knows, to place the server's removals.
     const names = new Map<string, string>();
-    for (const key of new Set([...known.keys(), ...local.keys()])) names.set(await keys.itemId(key), key);
+    for (const key of new Set([...known.keys(), ...listRecords(host.current()).keys()])) names.set(await keys.itemId(key), key);
     const remote = new Map<string, ListRecord | null>();
     for (;;) {
       const page = await call<Changes>(`sync/changes?since=${since}`);
@@ -222,6 +221,9 @@ export function createListSync(host: ListSyncHost) {
       since = page.latest;
       if (!page.more) break;
     }
+    // Read only now, with nothing waited for before the lists are replaced, so a place saved while the changes
+    // were on their way isn't undone.
+    const local = listRecords(host.current());
     // The first sync for this account on this device: where the server already has an item, its copy wins, so a
     // new device's untouched starter lists don't undo changes made elsewhere. Items only here are sent.
     if (!saved) for (const key of remote.keys()) if (local.has(key)) known.set(key, JSON.stringify(local.get(key)));
