@@ -20,8 +20,8 @@ export const maxMarkedLanes = 8;
 export function streetMarkingColors(theme: Theme) {
   // A shade off each road's own fill, so the markings read without competing with names and routes.
   return theme === 'dark'
-    ? { zebra: '#77818f', surface: '#525b67', lane: '#5f6977', localLane: '#4a525e', highwayLane: '#7488a6', arrow: '#69737f', highwayArrow: '#7c8fac' }
-    : { zebra: '#cbd3dd', surface: '#e9edf1', lane: '#dde2e8', localLane: '#e6ebf1', highwayLane: '#c4d0e0', arrow: '#cfd5dd', highwayArrow: '#c4d0e0' };
+    ? { zebra: '#8792a2', surface: '#525d6e', lane: '#667183', localLane: '#5b6677', highwayLane: '#7488a6', arrow: '#8792a2', highwayArrow: '#7c8fac' }
+    : { zebra: '#dfe6ee', surface: '#bfccd9', lane: '#cfd9e4', localLane: '#c6d1dd', highwayLane: '#c4d0e0', arrow: '#6f8096', highwayArrow: '#c4d0e0' };
 }
 
 /** Markings around a view. Each one is in every grid cell it touches, so the loader needs no margin. */
@@ -106,7 +106,7 @@ export function arrowClearLayers(): LayerSpecification[] {
 }
 
 /** How far a crosswalk reaches along the road, about 3 m, doubling in pixels with each zoom as the ground does. */
-const crossingDepth: [number, number][] = [[17, 8], [18, 15], [20, 60]];
+export const crossingDepth: [number, number][] = [[17, 8], [18, 15], [20, 60]];
 
 /**
  * Crosswalks as they are painted. Each feature is a line from curb to curb, so dashes along it are bars that run the

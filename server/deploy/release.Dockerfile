@@ -6,7 +6,11 @@
 #
 #   amd64/wayline   arm64/wayline   LICENSE
 #
-# There is no RUN step, so building the ARM image on an x86-64 machine needs no emulator.
+# The only RUN step runs on the building machine, so building the ARM image on an x86-64 machine
+# needs no emulator.
+
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS folders
+RUN mkdir /empty
 
 FROM alpine:3.25
 ARG TARGETARCH
@@ -18,6 +22,8 @@ LABEL org.opencontainers.image.title="Wayline server" \
       org.opencontainers.image.version="${VERSION}"
 COPY --chmod=0755 ${TARGETARCH}/wayline /usr/local/bin/wayline
 COPY LICENSE /usr/share/licenses/wayline/LICENSE
+# Where `wayline data sync` writes by default. A new volume mounted here takes this owner.
+COPY --from=folders --chown=10001:10001 /empty /var/lib/wayline
 # A fixed id with no account, the same as the image built from ../Dockerfile.
 USER 10001:10001
 # `wayline` reads ./wayline.toml when it exists, so mount a folder holding it here.
