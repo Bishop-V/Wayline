@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Straight
@@ -56,9 +61,9 @@ import io.github.bishop_v.wayline.core.NavigationCore
 import java.time.ZoneId
 import java.util.Locale
 
-private fun maneuverIcon(instruction: NavInstruction): ImageVector {
-    if (instruction.type == "arrive") return Icons.Filled.Flag
-    return when (instruction.modifier) {
+private fun maneuverIcon(type: String, modifier: String?): ImageVector {
+    if (type == "arrive") return Icons.Filled.Flag
+    return when (modifier) {
         "left" -> Icons.Filled.TurnLeft
         "right" -> Icons.Filled.TurnRight
         "slight left" -> Icons.Filled.TurnSlightLeft
@@ -70,15 +75,21 @@ private fun maneuverIcon(instruction: NavInstruction): ImageVector {
     }
 }
 
+private fun maneuverIcon(instruction: NavInstruction): ImageVector =
+    maneuverIcon(instruction.type, instruction.modifier)
+
 /** Top banner shown during active turn-by-turn guidance with maneuver icon, distance, and instruction. */
 @Composable
 fun GuidanceTopBanner(
     guidance: GuidanceState,
+    onOpenSteps: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val instruction = guidance.progress.instruction
     val distanceText = if (guidance.arrived) "Arrived" else NavigationCore.formatSpokenDistance(guidance.progress.distanceToManeuver)
     Surface(
+        onClick = { if (!guidance.arrived) onOpenSteps() },
+        enabled = !guidance.arrived,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -129,6 +140,13 @@ fun GuidanceTopBanner(
                         )
                     }
                 }
+                if (!guidance.arrived) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Filled.ExpandMore,
+                        contentDescription = "Show upcoming steps",
+                        tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f),
+                    )
+                }
             }
             guidance.drive?.lanes?.takeIf { it.isNotEmpty() }?.let { LaneStrip(it) }
             if (guidance.rerouting) {
@@ -142,19 +160,24 @@ fun GuidanceTopBanner(
     }
 }
 
-/** Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, sound, overview, and End. */
+/** Bottom bar shown during active turn-by-turn guidance with ETA, remaining stats, sound, overview, power saving, and End. */
 @Composable
 fun GuidanceBottomBar(
     guidance: GuidanceState,
     zone: ZoneId,
     onNextSound: () -> Unit,
     onToggleOverview: () -> Unit,
+    onTogglePowerSaving: () -> Unit = {},
+    onWalkFromHere: () -> Unit = {},
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val eta = guidance.etaText(System.currentTimeMillis(), zone)
     val duration = Format.duration(guidance.progress.remainingDuration)
     val distance = Format.distance(guidance.progress.remainingDistance)
+    val arrival = guidance.arrival
+    val showWalkFromHere = guidance.mode == io.github.bishop_v.wayline.core.TravelMode.CAR &&
+        (guidance.arrived || arrival?.hasData == true)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -174,6 +197,48 @@ fun GuidanceBottomBar(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
+            }
+            if (showWalkFromHere) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val summaryParts = buildList {
+                        if (arrival?.entrances?.any { it.kind == io.github.bishop_v.wayline.core.ArrivalEntranceKind.MAIN } == true) {
+                            add("Main entrance")
+                        } else if (arrival?.entrances?.isNotEmpty() == true) {
+                            add("Entrance mapped")
+                        }
+                        val lotCount = arrival?.parking?.size ?: 0
+                        if (lotCount > 0) {
+                            add(if (lotCount == 1) "1 parking lot nearby" else "$lotCount parking lots nearby")
+                        }
+                    }
+                    if (summaryParts.isNotEmpty()) {
+                        Text(
+                            text = summaryParts.joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onWalkFromHere,
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.DirectionsWalk,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Walk from here")
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -205,6 +270,15 @@ fun GuidanceBottomBar(
                         tint = if (guidance.sound == GuidanceSound.MUTED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     )
                 }
+                if (!guidance.arrived) {
+                    IconButton(onClick = onTogglePowerSaving) {
+                        Icon(
+                            imageVector = Icons.Filled.BatterySaver,
+                            contentDescription = "Power Saving mode",
+                            tint = if (guidance.powerSaving) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 IconButton(onClick = onToggleOverview) {
                     Icon(
                         imageVector = if (guidance.overview) Icons.Filled.MyLocation else Icons.Filled.AltRoute,
@@ -223,6 +297,211 @@ fun GuidanceBottomBar(
                     Text("End")
                 }
             }
+        }
+    }
+}
+
+/** Modal sheet listing upcoming turns during active navigation so the user can preview any step on the map. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun GuidanceStepsSheet(
+    guidance: GuidanceState,
+    onPreviewStep: (io.github.bishop_v.wayline.core.LonLat) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val steps = NavigationCore.upcomingSteps(guidance.trip, guidance.progress.stepIndex)
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Steps",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (steps.size == 1) "1 step remaining" else "${steps.size} steps remaining",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close steps")
+                }
+            }
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(steps.size) { idx ->
+                    val item = steps[idx]
+                    Surface(
+                        onClick = { onPreviewStep(item.point) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (item.isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = maneuverIcon(item.type, item.modifier),
+                                contentDescription = null,
+                                tint = if (item.isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = item.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (item.isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = Format.distance(item.distance),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Minimal OLED monochrome overlay to save battery during turn-by-turn guidance. Tap anywhere to restore full UI. */
+@Composable
+fun PowerSavingGuidanceOverlay(
+    guidance: GuidanceState,
+    zone: ZoneId,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val instruction = guidance.progress.instruction
+    val distanceText = if (guidance.arrived) "Arrived" else NavigationCore.formatSpokenDistance(guidance.progress.distanceToManeuver)
+    val eta = guidance.etaText(System.currentTimeMillis(), zone)
+    val remainingDuration = Format.duration(guidance.progress.remainingDuration)
+    val remainingDistance = Format.distance(guidance.progress.remainingDistance)
+    val totalLength = guidance.trip.length.coerceAtLeast(1.0)
+    val progress = (guidance.progress.along / totalLength).toFloat().coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .background(androidx.compose.ui.graphics.Color.Black)
+            .clickable(onClick = onExit)
+            .padding(horizontal = 28.dp, vertical = 48.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.size(32.dp))
+            Icon(
+                imageVector = maneuverIcon(instruction),
+                contentDescription = null,
+                tint = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.size(72.dp),
+            )
+            Spacer(Modifier.size(20.dp))
+            Text(
+                text = distanceText,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = androidx.compose.ui.graphics.Color.White,
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = instruction.text,
+                style = MaterialTheme.typography.titleMedium,
+                color = androidx.compose.ui.graphics.Color(0xFFE0E0E0),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!instruction.then.isNullOrBlank() && !guidance.arrived) {
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    text = "Then ${instruction.then}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = androidx.compose.ui.graphics.Color(0xFFBDBDBD),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .size(width = 0.dp, height = 24.dp)
+                .align(Alignment.Center),
+        ) {
+            val y = size.height / 2f
+            val progressX = size.width * progress
+            drawLine(
+                color = androidx.compose.ui.graphics.Color(0xFF424242),
+                start = androidx.compose.ui.geometry.Offset(0f, y),
+                end = androidx.compose.ui.geometry.Offset(size.width, y),
+                strokeWidth = 6f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            drawLine(
+                color = androidx.compose.ui.graphics.Color.White,
+                start = androidx.compose.ui.geometry.Offset(progressX, y),
+                end = androidx.compose.ui.geometry.Offset(size.width, y),
+                strokeWidth = 6f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            drawCircle(
+                color = androidx.compose.ui.graphics.Color.White,
+                radius = 10f,
+                center = androidx.compose.ui.geometry.Offset(progressX, y),
+            )
+            drawCircle(
+                color = androidx.compose.ui.graphics.Color.White,
+                radius = 7f,
+                center = androidx.compose.ui.geometry.Offset(size.width, y),
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = remainingDuration,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = androidx.compose.ui.graphics.Color.White,
+            )
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = "$remainingDistance · $eta arrival",
+                style = MaterialTheme.typography.bodyLarge,
+                color = androidx.compose.ui.graphics.Color(0xFFD0D0D0),
+            )
+            Spacer(Modifier.size(20.dp))
+            Text(
+                text = "Tap anywhere to exit Power Saving",
+                style = MaterialTheme.typography.labelMedium,
+                color = androidx.compose.ui.graphics.Color(0xFF9E9E9E),
+            )
         }
     }
 }

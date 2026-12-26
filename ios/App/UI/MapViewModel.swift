@@ -64,6 +64,10 @@ final class MapViewModel {
     private(set) var directions: Directions?
     private(set) var guidance: GuidanceState?
     private(set) var guidanceLoading = false
+    private(set) var guidanceStepsOpen = false
+    private(set) var guidanceFocus: LonLat?
+    @ObservationIgnored private var arrivalKey: String?
+    @ObservationIgnored private var arrivalTask: Task<Void, Never>?
     @ObservationIgnored private let guidanceSession = GuidanceSession()
     /// Says a direction aloud. Called directly, since the screen's own updates stop while the phone is locked.
     @ObservationIgnored var onSpeak: ((String) -> Void)?
@@ -730,6 +734,14 @@ final class MapViewModel {
     func handleBack() -> Bool {
         if pickingNewPlacePin {
             cancelAddMissingPlace()
+            return true
+        }
+        if guidanceStepsOpen {
+            closeGuidanceSteps()
+            return true
+        }
+        if guidance?.powerSaving == true {
+            setGuidancePowerSaving(false)
             return true
         }
         let result = homeState.back()
@@ -1475,7 +1487,13 @@ final class MapViewModel {
                 if Task.isCancelled { return }
                 guidanceStops = current.stops.map(\.point)
                 guidanceOptions = current.options
-                guidance = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
+                guidanceFocus = nil
+                guidanceStepsOpen = false
+                arrivalKey = nil
+                arrivalTask?.cancel()
+                let started = guidanceSession.start(route: route, destination: current.destination, mode: current.mode)
+                guidance = started
+                maybeUpdateArrival(started)
                 syncHomeOverlays()
             } catch let error as WaylineError {
                 if !Task.isCancelled { message = error.message }
@@ -1485,6 +1503,10 @@ final class MapViewModel {
 
     func stopGuidance() {
         guidanceTask?.cancel()
+        arrivalTask?.cancel()
+        arrivalKey = nil
+        guidanceStepsOpen = false
+        guidanceFocus = nil
         guidanceLoading = false
         guidanceSession.stop()
         guidance = nil
@@ -1499,7 +1521,102 @@ final class MapViewModel {
     }
 
     func toggleGuidanceOverview() {
+        guidanceFocus = nil
         guidance = guidanceSession.toggleOverview()
+    }
+
+    func toggleGuidancePowerSaving() {
+        guidance = guidanceSession.togglePowerSaving()
+    }
+
+    func setGuidancePowerSaving(_ enabled: Bool) {
+        guidance = guidanceSession.setPowerSaving(enabled)
+    }
+
+    func openGuidanceSteps() {
+        if guidance != nil { guidanceStepsOpen = true }
+    }
+
+    func closeGuidanceSteps() {
+        guidanceStepsOpen = false
+    }
+
+    func previewGuidanceStep(_ point: LonLat) {
+        guidanceStepsOpen = false
+        guidanceFocus = point
+        guidance = guidanceSession.onUserPanMap()
+    }
+
+    func onGuidanceMapPan() {
+        guard guidance != nil else { return }
+        guidanceFocus = nil
+        guidance = guidanceSession.onUserPanMap()
+    }
+
+    func recenterGuidance() {
+        guidanceFocus = nil
+        guidance = guidanceSession.recenter()
+    }
+
+    func walkFromHere() {
+        guard let current = guidance else { return }
+        guard offlineManager.isOnline() else {
+            message = "Directions need an internet connection."
+            return
+        }
+        let origin = myLocation ?? current.progress.snapped
+        let target = ArrivalGuidanceRules.bestWalkTarget(guidance: current.arrival, fallback: current.destination.point)
+        var destination = current.destination
+        destination.point = target
+        let sound = current.sound
+        guidanceTask?.cancel()
+        arrivalTask?.cancel()
+        arrivalKey = nil
+        guidanceStepsOpen = false
+        guidanceFocus = nil
+        guidanceLoading = true
+        guidanceTask = Task {
+            defer { guidanceLoading = false }
+            do {
+                let routes = try await api.navigationRoutes(stops: [origin, target], mode: .walk)
+                if Task.isCancelled { return }
+                guidanceStops = []
+                guidanceOptions = TripOptions()
+                let next = guidanceSession.start(route: routes[0], destination: destination, mode: .walk, sound: sound)
+                guidance = next
+                maybeUpdateArrival(next)
+                syncHomeOverlays()
+            } catch let error as WaylineError {
+                if !Task.isCancelled { message = error.message }
+            } catch {}
+        }
+    }
+
+    private func maybeUpdateArrival(_ state: GuidanceState) {
+        let near = ArrivalGuidanceRules.nearArrival(
+            remainingMetres: state.progress.remainingDistance,
+            showing: state.arrival != nil
+        )
+        if !near {
+            if state.arrival != nil || arrivalKey != nil {
+                arrivalTask?.cancel()
+                arrivalKey = nil
+                guidance = guidanceSession.setArrival(nil)
+            }
+            return
+        }
+        let key = "\(state.mode):\(state.destination.point.lat),\(state.destination.point.lon)"
+        if arrivalKey == key { return }
+        arrivalKey = key
+        arrivalTask?.cancel()
+        let destination = state.destination.point
+        let includeParking = state.mode == .car
+        arrivalTask = Task { @MainActor in
+            let loaded = await osmApi.fetchArrivalGuidance(destination: destination, includeParking: includeParking)
+            if !Task.isCancelled, arrivalKey == key, let loaded {
+                guidance = guidanceSession.setArrival(loaded)
+            }
+        }
     }
 
     func onGuidanceLocation(_ fix: LocationFix) {
@@ -1507,6 +1624,8 @@ final class MapViewModel {
         let wasRerouting = current.rerouting
         guard let result = guidanceSession.onLocation(fix) else { return }
         guidance = result.state
+        if result.state.arrived { guidanceStepsOpen = false }
+        maybeUpdateArrival(result.state)
         if let announcement = result.spokenAnnouncement {
             speak(announcement)
         }
@@ -1534,7 +1653,10 @@ final class MapViewModel {
                 )
                 if Task.isCancelled { return }
                 guidanceStops = stopsAhead
-                guidance = guidanceSession.onRerouted(routes[0])
+                arrivalKey = nil
+                let next = guidanceSession.onRerouted(routes[0])
+                guidance = next
+                if let next { maybeUpdateArrival(next) }
             } catch let error as WaylineError {
                 if !Task.isCancelled {
                     guidance = guidanceSession.onRerouteFailed()

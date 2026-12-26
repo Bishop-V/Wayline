@@ -143,6 +143,19 @@ public final class OsmApi: @unchecked Sendable {
         return placeDetailsFromTags(element.tags, osmId: element.osmId ?? "\(parsed.type)/\(parsed.id)")
     }
 
+    public func fetchArrivalGuidance(destination: LonLat, includeParking: Bool) async -> ArrivalGuidance? {
+        guard destination.lat.isFinite, destination.lon.isFinite else { return nil }
+        let box = ArrivalGuidanceRules.boundingBox(destination: destination, includeParking: includeParking)
+        let bbox = String(
+            format: "%.6f,%.6f,%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"),
+            box.west, box.south, box.east, box.north
+        )
+        guard let response: OsmMapResponse = await getJson(resolve(base, "api/0.6/map.json", [("bbox", bbox)])) else {
+            return nil
+        }
+        return ArrivalGuidanceRules.extract(elements: response.elements, destination: destination, includeParking: includeParking)
+    }
+
     private func fetchFromBbox(_ place: Place) async -> PlaceDetails? {
         let point = place.point
         guard point.lat.isFinite, point.lon.isFinite else { return nil }
