@@ -54,6 +54,18 @@ Valhalla has two sources for speeds. Wayline uses `legs[].annotation.maxspeed`, 
 
 The logic is in [`drive-guidance.ts`](../src/drive-guidance.ts), [`DriveGuidance.kt`](../android/core/src/main/kotlin/io/github/bishop_v/wayline/core/DriveGuidance.kt) and [`DriveGuidance.swift`](../ios/Core/Sources/WaylineCore/DriveGuidance.swift), which share their test cases and one [set of recorded routes](../server/crates/wayline-routing/tests/fixtures/navigation-lanes.json).
 
+### Landmarks at turns
+
+In the web app, a turn to the left or right can be named by something visible there: "turn left at the lights", or "turn right at" a fuel station, shop, café or bank on the corner. The banner shows it under the instruction and the voice says it. It works wherever OpenStreetMap has the data.
+
+A wrong cue is worse than none, so the usual wording stays when the landmark isn't clear:
+
+- **Lights** are named only when a signalled junction is within 30 m of the turn and the route passes no other one in the 500 m before it.
+- **A place** is named only when a single signed name is within 40 m of the turn and the same name isn't beside the road before it.
+- Slight turns, forks, ramps and roundabouts get no landmark, and the voice adds one only to English "turn left" and "turn right" wording.
+
+Lights come from the map detail files the map already loads, and places from the map tiles already on screen, so no route or position is sent anywhere new. Where lights haven't been mapped, a turn can be called "the lights" although an unmapped set comes first. The rules are in [`landmarks.ts`](../src/landmarks.ts); the Android and iOS apps don't have them yet.
+
 ## Setting up Valhalla on a server
 
 These steps run Valhalla next to MOTIS and Caddy. The settings live in [config/valhalla/compose.yml](../config/valhalla/compose.yml).
