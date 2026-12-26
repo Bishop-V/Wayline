@@ -116,6 +116,7 @@ fn extract(path: &Path, cafe: &str) {
                     ("addr:housenumber", "12"),
                     ("addr:street", "Main Road"),
                     ("opening_hours", "Mo-Fr 08:00-18:00"),
+                    ("post_office:parcel_from", "DHL;yes"),
                 ],
             ),
             // The city's own label, the same thing as its area.
@@ -326,6 +327,8 @@ fn packs_hold_their_own_area_and_keep_files_that_did_not_change() {
         ] {
             let mut database = places_of(&context.work, &first, id).await;
             assert_eq!(find(&mut database, "cafe OR java").await, [cafe]);
+            assert_eq!(find(&mut database, "dhl").await, [cafe], "by a courier");
+            assert!(find(&mut database, "yes").await.is_empty());
             assert_eq!(
                 find(&mut database, "main road").await,
                 [cafe, "12 Main Road"]
