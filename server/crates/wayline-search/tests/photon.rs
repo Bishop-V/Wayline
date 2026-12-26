@@ -214,6 +214,7 @@ async fn calls_are_spaced_and_a_long_queue_is_turned_away() {
     })
     .await;
 
+    let started = Instant::now();
     assert_eq!(call(&router, "/api/geocode?q=one").await.0, StatusCode::OK);
     // The second search waits its turn; a third while it waits is one too many.
     let waiting = {
@@ -229,8 +230,10 @@ async fn calls_are_spaced_and_a_long_queue_is_turned_away() {
 
     let seen = seen(&photon);
     assert_eq!(seen.queries.len(), 2);
-    let gap = seen.times[1].duration_since(seen.times[0]);
-    assert!(gap >= Duration::from_millis(280), "{gap:?}");
+    // Timed from before the first search: the first arrival can be late (it opens the
+    // connection), which would make the gap between arrivals look short.
+    let waited = seen.times[1].duration_since(started);
+    assert!(waited >= Duration::from_millis(300), "{waited:?}");
 }
 
 #[tokio::test]
