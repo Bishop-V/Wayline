@@ -1,0 +1,231 @@
+import { along, length, nearest, segmentGrid, segmentsOf, sub } from './ground-geometry';
+import type { Position, Segment, Street } from './ground-geometry';
+import type { Corner } from './street-corners';
+
+/**
+ * Clips crosswalk lines strictly between the drawn curbs of the street they cross, snaps slightly
+ * skewed crossings perpendicular, pulls ends clear of rounded corners, and deduplicates overlapping
+ * basemap/tile/street-marking features.
+ */
+
+export type RawCrossing = { line: Position[]; style?: string; unmarked?: boolean; fromMarkings?: boolean };
+export type ClippedCrossing = { line: Position[]; style: string; center: Position };
+
+/** Crisp gutter margin inside both curbs so zebra bars never touch the sidewalk. */
+export const curbInset = 0.55;
+/** Crossings within 15° of perpendicular snap cleanly square across the road. */
+const snapPerpendicularCos = Math.cos(15 * Math.PI / 180);
+/** Maximum allowed skew from perpendicular (35°). */
+const maxSkewCos = Math.cos(35 * Math.PI / 180);
+/** Minimum angle between crossing and street (~20°) so parallel paths aren't treated as crossings. */
+const minCrossSin = 0.34;
+const minCrossingLength = 1.5;
+const dedupeDistance = 3.5;
+
+const dot = (a: Position, b: Position) => a[0] * b[0] + a[1] * b[1];
+const cross = (a: Position, b: Position) => a[0] * b[1] - a[1] * b[0];
+const unit = (v: Position): Position | undefined => {
+  const size = length(v);
+  return size > 1e-9 ? [v[0] / size, v[1] / size] : undefined;
+};
+
+function intersection(a: Position, b: Position, c: Position, d: Position): Position | undefined {
+  const r = sub(b, a);
+  const s = sub(d, c);
+  const denom = cross(r, s);
+  if (Math.abs(denom) < 1e-9) return;
+  const qp = sub(c, a);
+  const t = cross(qp, s) / denom;
+  const u = cross(qp, r) / denom;
+  if (t >= -0.05 && t <= 1.05 && u >= -0.05 && u <= 1.05) return along(a, r, Math.max(0, Math.min(1, t)));
+  return undefined;
+}
+
+function inCornerWedge(point: Position, { centre, radius, from, sweep }: Corner): boolean {
+  const out = sub(point, centre);
+  const dist = length(out);
+  if (dist < 0.01 || dist >= radius + curbInset) return false;
+  const full = Math.PI * 2;
+  const turn = ((Math.atan2(out[1], out[0]) - from) * Math.sign(sweep) % full + full) % full;
+  return turn <= Math.abs(sweep);
+}
+
+/** Pulls a crossing endpoint inward along `dir` toward `center` if it lands inside a rounded corner fillet. */
+function clearCorners(end: Position, towardCenter: Position, corners: Corner[]): Position {
+  let result = end;
+  const span = length(sub(towardCenter, end));
+  if (span < 0.1) return result;
+  const stepDir = unit(sub(towardCenter, end))!;
+  for (const corner of corners) {
+    if (!inCornerWedge(result, corner)) continue;
+    // Step inward up to half the crossing span (never inverting past the center).
+    for (let walked = 0.25; walked <= span * 0.8; walked += 0.25) {
+      const candidate = along(result, stepDir, walked);
+      if (!inCornerWedge(candidate, corner)) {
+        result = candidate;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+function stylePriority(raw: RawCrossing): number {
+  if (raw.unmarked) return 100;
+  const style = raw.style;
+  if (raw.fromMarkings) {
+    if (style && ['zebra', 'ladder', 'lines', 'dashes', 'dots', 'surface'].includes(style)) return 50;
+    if (style === 'marked') return 30;
+    if (style && style !== 'unknown') return 20;
+    return 10;
+  }
+  return 15; // Basemap fallback zebra.
+}
+
+type Candidate = {
+  line: [Position, Position];
+  center: Position;
+  dir: Position;
+  style: string;
+  unmarked: boolean;
+  priority: number;
+};
+
+/** Clips and deduplicates crosswalks against all streets and their rounded corners. */
+export function curbCrossings(streets: Street[], corners: Corner[], rawCrossings: RawCrossing[]): ClippedCrossing[] {
+  if (!rawCrossings.length || !streets.length) return [];
+  const segments = segmentsOf(streets);
+  const maxHalf = Math.max(0, ...streets.map((s) => s.width / 2));
+  const near = segmentGrid(segments, maxHalf + 2);
+  const candidates: Candidate[] = [];
+
+  for (const raw of rawCrossings) {
+    if (raw.line.length < 2) continue;
+    const rawDir = unit(sub(raw.line[raw.line.length - 1], raw.line[0]));
+    if (!rawDir) continue;
+
+    // Collect street intersections along every segment of the raw crossing.
+    const hits: { point: Position; seg: Segment; dir: Position }[] = [];
+    for (let i = 1; i < raw.line.length; i++) {
+      const a = raw.line[i - 1];
+      const b = raw.line[i];
+      const segDir = unit(sub(b, a));
+      if (!segDir) continue;
+      const mid = along(a, sub(b, a), 0.5);
+      const checked = new Set<Segment>();
+      for (const s of [...near(a), ...near(mid), ...near(b)]) {
+        if (checked.has(s)) continue;
+        checked.add(s);
+        const streetDir = unit(sub(s.b, s.a));
+        if (!streetDir || Math.abs(cross(segDir, streetDir)) < minCrossSin) continue;
+        const p = intersection(a, b, s.a, s.b);
+        if (p) hits.push({ point: p, seg: s, dir: segDir });
+      }
+    }
+
+    // Fallback for short / point-derived crossings that didn't quite cross a street centreline.
+    if (!hits.length) {
+      const mid = along(raw.line[0], sub(raw.line[raw.line.length - 1], raw.line[0]), 0.5);
+      let best: { seg: Segment; point: Position; dist: number } | undefined;
+      for (const s of near(mid)) {
+        const street = streets[s.street];
+        const streetDir = unit(sub(s.b, s.a));
+        if (!streetDir || Math.abs(cross(rawDir, streetDir)) < minCrossSin) continue;
+        const { t, distance } = nearest(mid, s);
+        if (distance <= street.width / 2 + 1 && (!best || distance < best.dist)) {
+          best = { seg: s, point: along(s.a, sub(s.b, s.a), t), dist: distance };
+        }
+      }
+      if (best) hits.push({ point: best.point, seg: best.seg, dir: rawDir });
+    }
+
+    // Build clipped curb-to-curb spans for each hit.
+    const rawSpans: { a: Position; b: Position; dir: Position; streetWidth: number }[] = [];
+    for (const { point, seg, dir: hitDir } of hits) {
+      const street = streets[seg.street];
+      const u = unit(sub(seg.b, seg.a));
+      if (!u) continue;
+      const n: Position = [-u[1], u[0]];
+      let d: Position = dot(hitDir, n) >= 0 ? hitDir : [-hitDir[0], -hitDir[1]];
+      const cos = dot(d, n);
+      if (cos >= snapPerpendicularCos) {
+        d = n;
+      } else if (cos < maxSkewCos) {
+        // Clamp angle toward the road normal.
+        const sign = dot(d, u) >= 0 ? 1 : -1;
+        const sin = Math.sqrt(Math.max(0, 1 - maxSkewCos * maxSkewCos));
+        d = [n[0] * maxSkewCos + u[0] * sin * sign, n[1] * maxSkewCos + u[1] * sin * sign];
+      }
+      const effectiveCos = Math.max(maxSkewCos, dot(d, n));
+      const usableHalf = Math.max(0, street.width / 2 - curbInset);
+      if (usableHalf < 0.75) continue;
+      const halfSpan = usableHalf / effectiveCos;
+      const a = clearCorners(along(point, d, -halfSpan), point, corners);
+      const b = clearCorners(along(point, d, halfSpan), point, corners);
+      if (length(sub(b, a)) < minCrossingLength) continue;
+      rawSpans.push({ a, b, dir: d, streetWidth: street.width });
+    }
+
+    // Merge closely adjacent parallel carriageways (divided roads) into one span.
+    const merged: typeof rawSpans = [];
+    for (const span of rawSpans) {
+      const partner = merged.find((other) => {
+        if (Math.abs(dot(other.dir, span.dir)) < 0.92) return false;
+        const midA = along(other.a, sub(other.b, other.a), 0.5);
+        const midB = along(span.a, sub(span.b, span.a), 0.5);
+        const alongGap = Math.abs(dot(sub(midB, midA), other.dir));
+        const sideGap = Math.abs(cross(sub(midB, midA), other.dir));
+        return sideGap < 2.5 && alongGap <= (length(sub(other.b, other.a)) + length(sub(span.b, span.a))) / 2 + 1.5;
+      });
+      if (!partner) {
+        merged.push({ ...span });
+      } else {
+        const origin = partner.a;
+        const pts = [partner.a, partner.b, span.a, span.b];
+        const ts = pts.map((p) => dot(sub(p, origin), partner.dir));
+        const minT = Math.min(...ts);
+        const maxT = Math.max(...ts);
+        partner.a = along(origin, partner.dir, minT);
+        partner.b = along(origin, partner.dir, maxT);
+      }
+    }
+
+    const priority = stylePriority(raw);
+    const style = raw.style ?? 'zebra';
+    const unmarked = Boolean(raw.unmarked);
+    for (const span of merged) {
+      candidates.push({
+        line: [span.a, span.b],
+        center: along(span.a, sub(span.b, span.a), 0.5),
+        dir: span.dir,
+        style,
+        unmarked,
+        priority,
+      });
+    }
+  }
+
+  // Deduplicate overlapping crossings by proximity + heading alignment.
+  const used = new Array<boolean>(candidates.length).fill(false);
+  const out: ClippedCrossing[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    if (used[i]) continue;
+    const cluster: Candidate[] = [candidates[i]];
+    used[i] = true;
+    for (let j = i + 1; j < candidates.length; j++) {
+      if (used[j]) continue;
+      if (
+        length(sub(candidates[j].center, candidates[i].center)) <= dedupeDistance
+        && Math.abs(dot(candidates[j].dir, candidates[i].dir)) > 0.8
+      ) {
+        cluster.push(candidates[j]);
+        used[j] = true;
+      }
+    }
+    if (cluster.some((c) => c.unmarked)) continue;
+    cluster.sort((a, b) => b.priority - a.priority);
+    const best = cluster[0];
+    out.push({ line: [best.line[0], best.line[1]], style: best.style, center: best.center });
+  }
+  return out;
+}

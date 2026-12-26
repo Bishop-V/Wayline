@@ -39,3 +39,29 @@ test('the same street cut by two tiles counts once, and short stubs are left squ
   assert.equal(corners.streetCorners(crossing).length, 4);
   assert.equal(corners.streetCorners([street(10, [-50, 0], [50, 0]), street(8, [0, 0], [0, 6])]).length, 0);
 });
+
+test('service alleys get smaller curb returns where they meet streets, none with each other, and expose smooth arc metadata', () => {
+  const main = { line: [[-50, 0], [50, 0]] as [number, number][], width: 10 };
+  const alley = { line: [[0, 0], [0, 40]] as [number, number][], width: 5, service: true };
+  const alleyCorners = corners.streetCorners([main, alley]);
+  assert.equal(alleyCorners.length, 2);
+  for (const c of alleyCorners) {
+    assert.equal(c.service, true);
+    assert.equal(c.radius, 2.2);
+    assert.equal(c.ring.length, 15); // corner, start, 11 arc points, end, corner
+    assert.ok(c.start && c.end && c.armA && c.armB);
+  }
+  const alley2 = { line: [[-40, 0], [40, 0]] as [number, number][], width: 5, service: true };
+  assert.equal(corners.streetCorners([alley2, alley]).length, 0);
+});
+
+test('streetJunctions finds 4-way and T-junction points once each', () => {
+  const junctions = corners.streetJunctions([
+    street(10, [-50, 0], [50, 0]),
+    street(10, [0, -50], [0, 50]),
+    street(8, [25, 0], [25, 40]),
+  ]);
+  assert.equal(junctions.length, 2);
+  assert.ok(junctions.some(([x, y]) => Math.hypot(x, y) < 0.1));
+  assert.ok(junctions.some(([x, y]) => Math.hypot(x - 25, y) < 0.1));
+});

@@ -6,11 +6,24 @@ import { along, length, nearest, push, segmentGrid, segmentsOf, sub, touch } fro
 import type { Position, Segment, Street } from './ground-geometry';
 
 /** A rounded corner: the shape that fills it, and the curb's arc, `sweep` radians on from the angle `from`. */
-export type Corner = { ring: Position[]; centre: Position; radius: number; from: number; sweep: number };
-type Arm = { angle: number; direction: Position; half: number; length: number };
+export type Corner = {
+  ring: Position[];
+  centre: Position;
+  radius: number;
+  from: number;
+  sweep: number;
+  start: Position;
+  end: Position;
+  armA: Position;
+  armB: Position;
+  service?: boolean;
+};
+type Arm = { angle: number; direction: Position; half: number; length: number; service?: boolean };
 
 /** The curb's radius on the ground. */
 const radius = 5;
+/** Smaller curb return where a service alley or driveway meets a street. */
+const serviceRadius = 2.2;
 /** An arm's direction is taken this far from the junction, so a kink right at it doesn't turn the corner. */
 const sample = 6;
 /** Corners sharper or flatter than these angles are left as they are. */
@@ -40,7 +53,7 @@ function armAlong(from: Position, street: Street, next: number, step: 1 | -1): A
   const size = length(vector);
   if (!size) return;
   const direction: Position = [vector[0] / size, vector[1] / size];
-  return { angle: Math.atan2(direction[1], direction[0]), direction, half: street.width / 2, length: walked };
+  return { angle: Math.atan2(direction[1], direction[0]), direction, half: street.width / 2, length: walked, service: street.service };
 }
 
 const dot = (a: Position, b: Position) => a[0] * b[0] + a[1] * b[1];
@@ -50,7 +63,9 @@ const sameWay = Math.cos(12 * Math.PI / 180);
 function addArm(arms: Arm[], arm: Arm) {
   const same = arms.findIndex((other) => dot(other.direction, arm.direction) > sameWay);
   if (same < 0) arms.push(arm);
-  else if (arm.length > arms[same].length) arms[same] = { ...arm, half: Math.max(arm.half, arms[same].half) };
+  else if (arm.length > arms[same].length) {
+    arms[same] = { ...arm, half: Math.max(arm.half, arms[same].half), service: arm.service && arms[same].service };
+  }
 }
 
 /** The ways a segment leads away from a point on it, toward each of its ends. */
@@ -72,8 +87,11 @@ function armsAt(point: Position, segments: Segment[], streets: Street[]) {
 
 /** The rounded corner between an arm and the next one counterclockwise. */
 function fillet(point: Position, first: Arm, second: Arm): Corner | undefined {
+  if (first.service && second.service) return;
   const turn = (second.angle - first.angle + Math.PI * 2) % (Math.PI * 2);
   if (turn < sharpest || turn > flattest) return;
+  const service = Boolean(first.service || second.service);
+  const cornerRadius = service ? serviceRadius : radius;
   const a = first.direction, b = second.direction;
   // Each curb facing the corner: left of the first arm, right of the second.
   const fromA = along(point, [-a[1], a[0]], first.half), fromB = along(point, [b[1], -b[0]], second.half);
@@ -81,24 +99,35 @@ function fillet(point: Position, first: Arm, second: Arm): Corner | undefined {
   const gap = sub(fromB, fromA);
   const onA = (gap[0] * b[1] - gap[1] * b[0]) / cross;
   const corner = along(fromA, a, onA);
-  const reach = radius / Math.tan(turn / 2);
+  const reach = cornerRadius / Math.tan(turn / 2);
   const onB = (corner[0] - fromB[0]) * b[0] + (corner[1] - fromB[1]) * b[1];
   if (onA + reach > first.length || onB + reach > second.length) return;
   const middle: Position = [a[0] + b[0], a[1] + b[1]];
   const bisector: Position = [middle[0] / length(middle), middle[1] / length(middle)];
-  const centre = along(corner, bisector, radius / Math.sin(turn / 2));
+  const centre = along(corner, bisector, cornerRadius / Math.sin(turn / 2));
   const start = along(corner, a, reach), end = along(corner, b, reach);
   const from = Math.atan2(start[1] - centre[1], start[0] - centre[0]);
   let sweep = Math.atan2(end[1] - centre[1], end[0] - centre[0]) - from;
   if (sweep > Math.PI) sweep -= Math.PI * 2;
   if (sweep < -Math.PI) sweep += Math.PI * 2;
-  const arc = Array.from({ length: 7 }, (_, i): Position => {
-    const angle = from + sweep * i / 6;
-    return [centre[0] + radius * Math.cos(angle), centre[1] + radius * Math.sin(angle)];
+  const arc = Array.from({ length: 11 }, (_, i): Position => {
+    const angle = from + sweep * i / 10;
+    return [centre[0] + cornerRadius * Math.cos(angle), centre[1] + cornerRadius * Math.sin(angle)];
   });
   // Tucked a little into both streets, so no hairline of what lies under shows along the joins.
   const tuck = (p: Position) => along(p, bisector, -0.6);
-  return { ring: [tuck(corner), tuck(start), ...arc, tuck(end), tuck(corner)], centre, radius, from, sweep };
+  return {
+    ring: [tuck(corner), tuck(start), ...arc, tuck(end), tuck(corner)],
+    centre,
+    radius: cornerRadius,
+    from,
+    sweep,
+    start,
+    end,
+    armA: a,
+    armB: b,
+    ...(service ? { service: true } : {}),
+  };
 }
 
 /** Points that may be junctions: street ends, vertices and places where two lines cross. */
@@ -150,4 +179,20 @@ export function streetCorners(streets: Street[]): Corner[] {
     if (corners.length) done.add(point);
     return corners;
   });
+}
+
+/** Every junction where three or more street arms meet, deduplicated, in metres. */
+export function streetJunctions(streets: Street[]): Position[] {
+  const segments = segmentsOf(streets);
+  const near = segmentGrid(segments);
+  const done = pointSet();
+  const out: Position[] = [];
+  for (const point of candidates(streets, segments)) {
+    if (done.has(point)) continue;
+    if (armsAt(point, near(point), streets).length >= 3) {
+      done.add(point);
+      out.push(point);
+    }
+  }
+  return out;
 }

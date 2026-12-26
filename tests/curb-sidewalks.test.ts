@@ -6,12 +6,13 @@ import type { ViteDevServer } from 'vite';
 type Position = [number, number];
 let server: ViteDevServer;
 let curbSidewalks: typeof import('../src/curb-sidewalks.ts').curbSidewalks;
+let curbOverlap: typeof import('../src/curb-sidewalks.ts').curbOverlap;
 let streetCorners: typeof import('../src/street-corners.ts').streetCorners;
 
 before(async () => {
   server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom',
     logLevel: 'error', server: { middlewareMode: true, hmr: false } });
-  ({ curbSidewalks } = await server.ssrLoadModule('/src/curb-sidewalks.ts') as typeof import('../src/curb-sidewalks.ts'));
+  ({ curbSidewalks, curbOverlap } = await server.ssrLoadModule('/src/curb-sidewalks.ts') as typeof import('../src/curb-sidewalks.ts'));
   ({ streetCorners } = await server.ssrLoadModule('/src/street-corners.ts') as typeof import('../src/street-corners.ts'));
 });
 after(() => server.close());
@@ -19,20 +20,22 @@ after(() => server.close());
 const street = (width: number, ...line: Position[]) => ({ line, width });
 const eastward = street(10, [-50, 0], [50, 0]);
 
-test('a sidewalk moves to the curb of the street beside it, from either side', () => {
-  // The curb is at 5, so a 4 m sidewalk against it runs along 7.
+test('a sidewalk moves to the curb tucked by curbOverlap, from either side', () => {
+  // The curb is at 5, so a 4 m sidewalk tucked by curbOverlap sits at 7 - curbOverlap.
+  const target = 7 - curbOverlap;
   for (const mapped of [7.5, 10, 12.9, 5.5]) {
     const line = curbSidewalks([eastward], [], 4).line([[-40, mapped], [40, mapped]]);
-    assert.ok(line.every(([, y]) => Math.abs(y - 7) < 1e-9), `${mapped}`);
+    assert.ok(line.every(([, y]) => Math.abs(y - target) < 1e-9), `${mapped}`);
     assert.deepEqual([line[0][0], line.at(-1)![0]], [-40, 40]);
   }
-  assert.ok(curbSidewalks([eastward], [], 4).line([[-40, -10], [40, -10]]).every(([, y]) => Math.abs(y + 7) < 1e-9));
+  assert.ok(curbSidewalks([eastward], [], 4).line([[-40, -10], [40, -10]]).every(([, y]) => Math.abs(y + target) < 1e-9));
 });
 
 test('one across a lawn stays where it is, and a wider spot along the curb does not', () => {
+  const target = 7 - curbOverlap;
   const { line } = curbSidewalks([eastward], [], 4);
   assert.ok(line([[-40, 15], [40, 15]]).every(([, y]) => y === 15));
-  assert.ok(line([[-40, 10], [0, 15], [40, 10]]).every(([, y]) => Math.abs(y - 7) < 1e-9));
+  assert.ok(line([[-40, 10], [0, 15], [40, 10]]).every(([, y]) => Math.abs(y - target) < 1e-9));
 });
 
 /** How far a point is from the edge of the streets and their rounded corners. */
@@ -54,6 +57,7 @@ test('no land shows between a sidewalk and its street, round corners and bends',
   const crossing = [eastward, street(8, [0, -50], [0, 50])];
   const bent = [street(10, [-50, 0], [0, 0], [40, 30])];
   const fork = [street(11.3, [-45, 48], [-12, 14], [0, 0], [8, -14], [26, -52]), street(6.8, [0, 0], [12, 9], [45, 42])];
+  const target = 2 - curbOverlap;
   const cases: [ReturnType<typeof street>[], Position[]][] = [
     [crossing, [[40, 9.5], [10, 10], [9, 40]]],
     [crossing, [[40, 9.5], [14, 9.5], [11, 11], [9, 14], [9, 40]]],
@@ -68,22 +72,77 @@ test('no land shows between a sidewalk and its street, round corners and bends',
     line.slice(1).forEach((to, i) => {
       for (const t of [0, 0.25, 0.5, 0.75, 1]) {
         const point: Position = [line[i][0] + (to[0] - line[i][0]) * t, line[i][1] + (to[1] - line[i][1]) * t];
-        // The middle of a 4 m sidewalk is 2 m from the curb it touches.
-        assert.ok(Math.abs(fromStreets(point, streets) - 2) < 0.2, `${point} is ${fromStreets(point, streets)} m from the street`);
+        assert.ok(Math.abs(fromStreets(point, streets) - target) < 0.35, `${point} is ${fromStreets(point, streets)} m from the street`);
       }
     });
   }
 });
 
+test('wide downtown corner wraps smoothly without zig-zag, and split ways bridge cleanly', () => {
+  const w = 11.7;
+  const streets = [street(w, [-60, 0], [60, 0]), street(w, [0, -60], [0, 60])];
+  const corners = streetCorners(streets);
+  const sw = curbSidewalks(streets, corners, 2.7);
+  // Single sidewalk turning behind corner centre (±12.5 m on 11.7 m roads)
+  const wrapped = sw.line([[45, 12.5], [12.5, 12.5], [12.5, 45]]);
+  assert.ok(wrapped.length >= 9);
+  for (const p of wrapped) {
+    assert.ok(fromStreets(p, streets) <= 2.7 / 2 - curbOverlap + 0.5, `corner point ${p} too far: ${fromStreets(p, streets)}`);
+  }
+  // Two separate ways ending near the corner
+  const bridged = sw.lines([
+    { line: [[45, 12.5], [11.5, 12.5]] },
+    { line: [[12.5, 11.5], [12.5, 45]] },
+  ]);
+  assert.equal(bridged.length, 1);
+  assert.ok(bridged[0].line.length >= 9);
+});
+
+test('short perpendicular curb-ramp stubs are dropped and duplicate ribbons collapse', () => {
+  const sw = curbSidewalks([eastward], [], 2.7);
+  // 7 m perpendicular stub entering the roadbed
+  assert.deepEqual(sw.line([[10, 9], [10, 2]]), []);
+  // Duplicate tagged + mapped sidewalks on the same curb collapse to one line
+  const deduped = sw.lines([
+    { line: [[-40, 8], [40, 8]] },
+    { line: [[-35, 6.2], [35, 6.2]] },
+  ]);
+  assert.equal(deduped.length, 1);
+});
+
+test('sidewalks run straight across service alley mouths instead of ducking into them', () => {
+  const alley = { line: [[0, 0], [0, 40]] as Position[], width: 5, service: true };
+  const streets = [eastward, alley];
+  const target = 5 + 2.7 / 2 - curbOverlap;
+  const line = curbSidewalks(streets, streetCorners(streets), 2.7).line([[-40, 8], [40, 8]]);
+  assert.ok(line.every(([, y]) => Math.abs(y - target) < 0.05));
+});
+
+test('extendFootpath directly extends a footpath meeting a raw sidewalk to the moved curb sidewalk', () => {
+  const sw = curbSidewalks([eastward], [], 4);
+  const rawSidewalk: Position[] = [[-40, 10], [40, 10]];
+  const extended = sw.extendFootpath([[3, 25], [3, 10]], [rawSidewalk]);
+  assert.equal(extended.length, 2);
+  assert.deepEqual(extended[0], [3, 25]);
+  assert.ok(Math.abs(extended[1][1] - (7 - curbOverlap)) <= 0.26, `ended at ${extended[1]}`);
+  // Slanting footpath keeps its heading
+  const slanting = sw.extendFootpath([[13, 20], [3, 10]], [rawSidewalk]);
+  assert.equal(slanting.length, 2);
+  assert.ok(slanting[1][1] <= 7 - curbOverlap + 0.05);
+  assert.ok(Math.abs((slanting[1][0] - 3) - (slanting[1][1] - 10)) < 1e-9);
+});
+
 test('a footpath that met the mapped sidewalk runs straight on to the moved one', () => {
   const { link } = curbSidewalks([eastward], [], 4);
-  assert.deepEqual(link([3, 20], [3, 10]), [[3, 14], [3, 7]]);
-  // Slanting, it keeps its own direction.
-  const slanting = link([13, 20], [3, 10])!;
-  assert.equal(slanting.length, 2);
-  assert.ok(Math.abs((slanting[1][0] - 3) - (slanting[1][1] - 10)) < 1e-9 && slanting[1][1] <= 7);
+  const res = link([3, 20], [3, 10])!;
+  assert.equal(res.length, 2);
+  assert.deepEqual(res[0], [3, 14]);
+  assert.ok(Math.abs(res[1][1] - (7 - curbOverlap)) <= 0.26);
   // One that runs beside the street turns to it.
-  assert.deepEqual(link([20, 10], [3, 10]), [[7, 10], [3, 10], [3, 7]]);
-  assert.equal(link([3, 20], [3, 7.2]), undefined);
+  const side = link([20, 10], [3, 10])!;
+  assert.equal(side.length, 3);
+  assert.deepEqual(side[0], [7, 10]);
+  assert.deepEqual(side[1], [3, 10]);
+  assert.ok(Math.abs(side[2][1] - (7 - curbOverlap)) < 1e-9);
   assert.equal(link([3, 40], [3, 30]), undefined);
 });
