@@ -435,6 +435,15 @@ The search index and the offline areas now hold the couriers and posts each plac
 
 Until that sync, searches work as before.
 
+## Names with apostrophes
+
+The search index now also holds each name that has an apostrophe written without it.
+
+1. `sudo wayline data sync` (on NixOS, or start the sync service or timer you already use). The search index is rebuilt.
+2. Search for a place near you that has an apostrophe in its name, typed without it, and check it is listed.
+
+Until that sync, searches work as before.
+
 ## Marks inside buildings and toilet details
 
 The `indoor` stage now adds a point for each thing marked inside a building, and the `map-details` stage adds details to public toilets. After upgrading:
