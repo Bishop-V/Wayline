@@ -427,3 +427,21 @@ test('the world view names countries in ordinary letters and no cities', () => {
     assert.deepEqual(color.slice(3), [4, mapPalette(theme).world_water, 6, mapPalette(theme).water]);
   }
 });
+
+test('close in, a link road is as wide as a side street and school grounds are plain land', () => {
+  const layers = mapStyle('light').layers;
+  const at = (id: string, property: string, zoom: number, properties: Record<string, unknown>) => {
+    const layer = layers.find((l) => l.id === id) as { paint: Record<string, unknown> };
+    const parsed = createExpression(layer.paint[property], { type: 'number', 'property-type': 'data-driven',
+      expression: { interpolated: true, parameters: ['zoom', 'feature'] } } as never);
+    assert.equal(parsed.result, 'success');
+    return Number((parsed.value as { evaluate: (...args: unknown[]) => unknown }).evaluate({ zoom }, { type: 2, properties }));
+  };
+  const side = at('roads_minor', 'line-width', 18, { kind: 'minor_road' });
+  for (const id of ['roads_major', 'roads_highway', 'roads_link']) {
+    assert.equal(at(id, 'line-width', 18, { kind: 'major_road', kind_detail: 'primary', is_link: true }), side, id);
+  }
+  assert.ok(at('roads_major', 'line-width', 18, { kind: 'major_road', kind_detail: 'primary' }) > side);
+  assert.equal(at('landuse_school', 'fill-opacity', 15, { kind: 'school' }), 1);
+  assert.equal(at('landuse_school', 'fill-opacity', 18, { kind: 'school' }), 0);
+});

@@ -201,11 +201,19 @@ const isNumberedRoute: ExpressionSpecification = ['any', isTrunk, ['all', isPrim
  */
 const majorStops = [...new Set([...roadWidth.major, ...roadWidth.primary, ...roadWidth.highway]
   .map(([zoom]) => zoom).filter((zoom) => zoom >= roadWidth.major[0][0]))].sort((a, b) => a - b);
+/** Close in, a slip road or ramp is as wide as a side street, so no wide end sits on the narrower street it joins. */
+const linkStops = 17;
+function asLink(zoom: number, width: number | ExpressionSpecification): number | ExpressionSpecification {
+  if (zoom < linkStops) return width;
+  // One flat `case`, so the width for any other road stays its last value.
+  const rest = Array.isArray(width) ? width.slice(1) : [width];
+  return ['case', ['has', 'is_link'], widthAt(roadWidth.local, zoom), ...rest] as unknown as ExpressionSpecification;
+}
 const majorWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorStops.flatMap((zoom) => {
   const width = widthAt(roadWidth.major, zoom);
   const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
-  return [zoom, ['case', isTrunk, highway,
-    isPrimary, zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom)), width]];
+  return [zoom, asLink(zoom, ['case', isTrunk, highway,
+    isPrimary, zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom)), width])];
 })] as ExpressionSpecification;
 /**
  * A main street drawn as a flat band has no edges, so it is this much wider there, keeping the room they took.
@@ -216,7 +224,8 @@ const bandFillWidth = ['interpolate', ['exponential', 1.6], ['zoom'], ...majorSt
   const highway = Math.max(width, widthAt(roadWidth.highway, zoom));
   const primary = zoom <= overviewHighwayZoom ? highway : Math.max(width, widthAt(roadWidth.primary, zoom));
   const extra = widthAt(bandExtra, zoom);
-  return [zoom, ['case', isTrunk, highway, ['all', isPrimary, ['has', 'ref']], primary, isPrimary, primary + extra, width + extra]];
+  return [zoom, asLink(zoom, ['case', isTrunk, highway, ['all', isPrimary, ['has', 'ref']], primary, isPrimary,
+    primary + extra, width + extra])];
 })] as ExpressionSpecification;
 const mainFill = /^roads_(?:bridges_)?major$/;
 /**
@@ -229,13 +238,16 @@ const overviewCasing = {
   major: ['interpolate', ['linear'], ['zoom'], 4, 0, 5, ['case', isTrunk, 0.75, 0],
     7, ['case', isTrunkOrPrimary, 1, 0], 9, ['case', isTrunkOrPrimary, 1, 0], 9.5, 1] as ExpressionSpecification,
 };
+const highwayWidth = ['interpolate', ['exponential', 1.6], ['zoom'],
+  ...roadWidth.highway.flatMap(([zoom, width]) => [zoom, asLink(zoom, width)])] as ExpressionSpecification;
 const roadWidths: [RegExp, ExpressionSpecification][] = [
   [/^roads_(?:(?:tunnels|bridges)_)?minor(?:_casing)?$/, widthCurve(roadWidth.local)],
   [/^roads_(?:(?:tunnels|bridges)_)?major(?:_casing(?:_early|_late)?)?$/, majorWidth],
-  [/^roads_(?:(?:tunnels|bridges)_)?highway(?:_casing(?:_early|_late)?)?$/, widthCurve(roadWidth.highway)],
+  [/^roads_(?:(?:tunnels|bridges)_)?highway(?:_casing(?:_early|_late)?)?$/, highwayWidth],
+  [/^roads_(?:(?:tunnels|bridges)_)?link(?:_casing)?$/, widthCurve(roadWidth.local)],
 ];
 /** Road layers that turn one flat blue-grey close in, casings included, so they have no outline there. */
-const closeStreets = /^roads_(?:bridges_)?(?:minor|minor_service|major|other)(?:_casing(?:_early|_late)?)?$/;
+const closeStreets = /^roads_(?:bridges_)?(?:minor|minor_service|major|link|other)(?:_casing(?:_early|_late)?)?$/;
 const closeColorZooms = [16.5, 17.5];
 function toCloseColor(color: unknown, palette: ReturnType<typeof mapPalette>): ExpressionSpecification {
   const [from, to] = closeColorZooms;
@@ -379,6 +391,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       layer.paint = {
         'fill-color': ['match', ['get', 'kind'], campusKinds, palette.campus, palette.school],
         'fill-outline-color': ['match', ['get', 'kind'], campusKinds, palette.campusEdge, palette.school],
+        // Close in, school and campus grounds are plain land, as on Google Maps.
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'], closeColorZooms[0], 1, closeColorZooms[1], 0],
       };
     }
     if (layer.id === 'buildings' && layer.type === 'fill') {
