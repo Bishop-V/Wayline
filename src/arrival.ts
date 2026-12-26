@@ -52,6 +52,9 @@ const excludedParkingAccess = new Set([
 ]);
 
 const ignoredEntranceKinds = new Set(['no', 'emergency', 'service']);
+const restrictedDoorAccess = new Set(['private', 'employees', 'delivery', 'permit']);
+/** A side door that visitors can't be expected to open. A private main entrance is still where a home is entered. */
+const restrictedDoor = (entrance: ArrivalEntrance) => entrance.kind !== 'main' && restrictedDoorAccess.has(entrance.access ?? '');
 
 export function isPublicParking(tags: Record<string, string>): boolean {
   if (tags.amenity !== 'parking') return false;
@@ -204,13 +207,15 @@ export function extractArrivalGuidance(
   for (const [id, tags] of nodeTags) {
     const rawEntrance = tags.entrance?.trim().toLowerCase();
     if (!rawEntrance || ignoredEntranceKinds.has(rawEntrance)) continue;
+    const access = tags.access?.trim().toLowerCase();
+    if (access === 'no') continue;
     const point = nodes.get(id);
     if (!point) continue;
     const entry: ArrivalEntrance = {
       point,
       kind: rawEntrance === 'main' ? 'main' : 'secondary',
       label: tags.name || tags.ref,
-      access: tags.access,
+      access,
     };
     if (buildingNodeIds?.has(id)) {
       onBuildingEntrances.push(entry);
@@ -222,6 +227,7 @@ export function extractArrivalGuidance(
   const entrances = (onBuildingEntrances.length ? onBuildingEntrances : nearEntrances)
     .sort((a, b) => {
       if (a.kind !== b.kind) return a.kind === 'main' ? -1 : 1;
+      if (restrictedDoor(a) !== restrictedDoor(b)) return restrictedDoor(a) ? 1 : -1;
       return distance(destination, a.point) - distance(destination, b.point);
     });
 
@@ -245,9 +251,10 @@ export function hasArrivalData(guidance: ArrivalGuidance | undefined): guidance 
   return Boolean(guidance && (guidance.entrances.length > 0 || guidance.parking.length > 0));
 }
 
+/** The door to walk to: the main one, or else the nearest that visitors can use. */
 export function bestWalkTarget(guidance: ArrivalGuidance | undefined, fallback: LonLat): LonLat {
   const main = guidance?.entrances.find((entry) => entry.kind === 'main');
-  return main?.point ?? guidance?.entrances[0]?.point ?? fallback;
+  return main?.point ?? guidance?.entrances.find((entry) => !restrictedDoor(entry))?.point ?? fallback;
 }
 
 export function arrivalGeoJson(guidance?: ArrivalGuidance): {
