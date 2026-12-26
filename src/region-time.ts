@@ -1,4 +1,3 @@
-import tzLookup from '@photostructure/tz-lookup';
 import region from '../config/region.json';
 
 type Point = readonly [number, number];
@@ -11,15 +10,30 @@ const areas = region.coverage as unknown as readonly Area[];
 const within = ([west, south, east, north]: Bounds, [lon, lat]: Point) =>
   lon >= west && lon <= east && lat >= south && lat <= north;
 
+let lookup: ((lat: number, lon: number) => string) | undefined;
+let loading: Promise<void> | undefined;
+
+/** Loads the worldwide time zone table on demand so it stays out of initial startup. */
+export function loadTimeZones(): Promise<void> {
+  if (lookup) return Promise.resolve();
+  return loading ??= import('@photostructure/tz-lookup')
+    .then((module) => { lookup = module.default; })
+    .catch(() => { loading = undefined; });
+}
+
 /**
  * The time zone at a point, anywhere in the world, as Google Maps shows a place's hours in its own local time.
  * Inside the configured region's coverage areas it's the region's zone, which can carry a fixed offset
- * (see zonedDateFormat). Undefined only for a point that isn't on the globe.
+ * (see zonedDateFormat). Undefined only for a point that isn't on the globe, or until the worldwide table loads.
  */
 export function timeZoneAt(point: Point): string | undefined {
   const area = areas.find((candidate) => within(candidate.bounds, point));
   if (area) return area.timeZone ?? region.timeZone;
-  try { return tzLookup(point[1], point[0]); } catch { return undefined; }
+  if (!lookup) {
+    void loadTimeZones();
+    return undefined;
+  }
+  try { return lookup(point[1], point[0]); } catch { return undefined; }
 }
 
 /** The device's own time zone, for trips and times outside the configured region. */

@@ -22,6 +22,8 @@ before(async () => {
     server: { middlewareMode: true },
   });
   rows = await server.ssrLoadModule('/src/place-rows.ts') as typeof rows;
+  const time = await server.ssrLoadModule('/src/region-time.ts') as typeof import('../src/region-time.ts');
+  await time.loadTimeZones();
 });
 
 after(async () => {
