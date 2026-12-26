@@ -79,7 +79,7 @@ Example: OpenAddresses house numbers.
 
 Example: lists of saved places shared between people.
 
-Only `accounts` writes tables so far. Its schema is a list of numbered steps in `server/crates/wayline-accounts/src/store.rs`, tracked with SQLite's `PRAGMA user_version`.
+Only `accounts` writes tables so far. Its schema is a list of numbered steps in `server/crates/wayline-accounts/src/store/migrations.rs`, tracked with SQLite's `PRAGMA user_version`.
 
 1. Add the next step to that list. Only the owning module touches its tables.
 2. Steps only add within a release: new tables, new nullable columns or columns with defaults, new indexes. Removing something takes two releases.
