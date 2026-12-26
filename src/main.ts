@@ -20,6 +20,7 @@ import { createContextMenu, mapMenuItems, watchMapMenuGestures } from './map-con
 import { setupMapMenu } from './map-menu';
 import { setupMapLayers } from './map-layers-ui';
 import { dialogOpen, matchKeyboardShortcut, shortcutGroups } from './keyboard-shortcuts';
+import { createRecentSearches } from './recent-searches';
 import { setupRecents } from './recents';
 import { mapHash, parseMapHash } from './embed-code';
 import { createPlaceReviews } from './place-reviews';
@@ -108,7 +109,6 @@ function storeLocal(key: string, value: unknown) {
   catch { return false; }
 }
 type View = 'explore' | 'route' | 'saved' | 'recents' | 'trip';
-type RecentSearch = { query: string } | { place: Place };
 const views: View[] = ['explore', 'route', 'saved', 'recents', 'trip'];
 const searchInput = byId<HTMLInputElement>('search-input');
 const searchLoading = byId('search-loading');
@@ -206,7 +206,7 @@ const routeSuggestions = createRouteSuggestions({
   routeStops: () => routeStops,
   recent: readLocal<Place[]>('route-recent', []),
   storeRecent: (places) => storeLocal('route-recent', places),
-  recentSearches: () => recentSearches,
+  recentSearches: () => recentSearches.all(),
   savedPlaces: () => savedLists.allPlaces(),
   biasPoint: () => biasPoint(),
   geocodeEverywhere: (query, center, signal) => geocodeEverywhere(query, center, signal),
@@ -220,9 +220,34 @@ const routeSuggestions = createRouteSuggestions({
   planSelectedEndpoints: () => directions.planSelectedEndpoints(),
   mark: (place) => mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place),
 });
-const savedHistory = readLocal<RecentSearch[]>('recent-searches', []);
-let recentSearches = Array.isArray(savedHistory) ? savedHistory : [];
-let renderedRecentSearches: RecentSearch[] | undefined;
+const recentSearches = createRecentSearches({
+  panel: recentSearchPanel,
+  read: () => readLocal<unknown>('recent-searches', []),
+  store: (searches) => storeLocal('recent-searches', searches),
+  pick(entry) {
+    leaveRecentSearches();
+    if ('place' in entry) {
+      selectSearchResult(entry.place);
+      return;
+    }
+    searchInput.value = entry.query;
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    byId<HTMLFormElement>('search-form').requestSubmit();
+    searchInput.focus({ preventScroll: true });
+  },
+  removed() {
+    syncSearchExtras();
+    searchInput.focus({ preventScroll: true });
+  },
+  more() {
+    leaveRecentSearches();
+    openView('recents');
+  },
+});
+function leaveRecentSearches() {
+  if (searchClosePending) closeSearchPanel();
+  dismissSearchExtras();
+}
 let searchExtrasDismissed = false;
 let searchDropdownRequested = false;
 let draftingSearch = false;
@@ -498,27 +523,15 @@ function switchView(next: View, openPanel = true) {
   syncSearchTag();
 }
 
-function rememberSearch(entry: RecentSearch) {
-  const key = (item: RecentSearch) => 'query' in item ? 'query:' + normalize(item.query) : osmFeature(item.place) ?? item.place.id;
-  const entryKey = key(entry);
-  const matchingQuery = 'place' in entry ? 'query:' + normalize(entry.place.name) : undefined;
-  recentSearches = [entry, ...recentSearches.filter((item) => {
-    const itemKey = key(item);
-    return itemKey !== entryKey && itemKey !== matchingQuery;
-  })].slice(0, 20);
-  storeLocal('recent-searches', recentSearches);
-}
-
 function selectSearchResult(place: Place) {
   const { id, name, point, kind, osm, area, address, houseNumber, street, source } = place;
-  rememberSearch({ place: { id, name, point, kind, osm, area, address, houseNumber, street, source } });
+  recentSearches.remember({ place: { id, name, point, kind, osm, area, address, houseNumber, street, source } });
   selectPlace(place);
 }
 
 /** A search that names one place opens that place instead of a list, as on Google Maps. */
 function openDirectMatch(place: Place, query: string) {
-  const typed = 'query:' + normalize(query);
-  recentSearches = recentSearches.filter((item) => !('query' in item) || 'query:' + normalize(item.query) !== typed);
+  recentSearches.forgetQuery(query);
   submittedSearch = undefined;
   syncResultsMode();
   searchPanel.displayPlaces('', []);
@@ -544,9 +557,9 @@ function syncSearchExtras() {
   const showDropdown = visible && searchDropdownRequested;
   const draft = searchInput.value.trim();
   if (!draft && liveSearchMatches.childElementCount) liveSearchMatches.replaceChildren();
-  if (showDropdown && !draft) renderRecentSearches();
+  if (showDropdown && !draft) recentSearches.render();
   liveSearch.hidden = !showDropdown || !draft || !liveSearchMatches.childElementCount;
-  recentSearchPanel.hidden = !showDropdown || Boolean(draft) || !recentSearches.length;
+  recentSearchPanel.hidden = !showDropdown || Boolean(draft) || !recentSearches.all().length;
   searchDropdown.hidden = liveSearch.hidden && recentSearchPanel.hidden;
   showAreaWeather();
   if (recentsWereHidden) focusRecentSearchInput();
@@ -562,55 +575,6 @@ function dismissSearchExtras() {
   searchExtrasDismissed = true;
   searchDropdownRequested = false;
   syncSearchExtras();
-}
-
-function renderRecentSearches() {
-  if (renderedRecentSearches === recentSearches) return;
-  renderedRecentSearches = recentSearches;
-  const entries = recentSearches.slice(0, 5);
-  const rows: HTMLElement[] = entries.map((entry) => {
-    const title = 'query' in entry ? entry.query : entry.place.name;
-    const place = 'place' in entry ? entry.place : undefined;
-    const subtitle = place && (place.address || (place.houseNumber && place.street && `${place.houseNumber} ${place.street}`) || place.area);
-    const row = resultRow(icon('clock'), title, subtitle, () => {
-      if (searchClosePending) closeSearchPanel();
-      dismissSearchExtras();
-      if ('place' in entry) {
-        selectSearchResult(entry.place);
-        return;
-      }
-      searchInput.value = entry.query;
-      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-      byId<HTMLFormElement>('search-form').requestSubmit();
-      searchInput.focus({ preventScroll: true });
-    });
-    const item = element('div', 'recent-search-item');
-    const remove = element('button', 'icon-button recent-search-remove');
-    remove.type = 'button';
-    remove.title = 'Remove';
-    remove.setAttribute('aria-label', `Remove ${title} from recent searches`);
-    remove.append(icon('x'));
-    remove.addEventListener('click', (event) => {
-      event.stopPropagation();
-      recentSearches = recentSearches.filter((candidate) => candidate !== entry);
-      storeLocal('recent-searches', recentSearches);
-      renderRecentSearches();
-      syncSearchExtras();
-      searchInput.focus({ preventScroll: true });
-    });
-    item.append(row, remove);
-    return item;
-  });
-  // As on Google Maps, the list ends with a way into the full Recents panel.
-  const more = element('button', 'text-button more-recent-searches', 'More from recent history');
-  more.type = 'button';
-  more.addEventListener('click', () => {
-    if (searchClosePending) closeSearchPanel();
-    dismissSearchExtras();
-    openView('recents');
-  });
-  rows.push(more);
-  recentSearchPanel.replaceChildren(...rows);
 }
 
 /** Shows the weather with the search extras, once the map is close enough for one forecast to fit all of it. */
@@ -2304,7 +2268,7 @@ byId('search-form').addEventListener('submit', (event) => {
   searchPanel.syncSelection();
   syncSearchPanelToggle();
   const query = searchInput.value.trim();
-  if (query) rememberSearch({ query });
+  if (query) recentSearches.remember({ query });
   void searchPanel.run(true, hasFullResults(), false, true);
 });
 routeForm.addEventListener('submit', (event) => { event.preventDefault(); void directions.run(); });
