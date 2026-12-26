@@ -17,6 +17,8 @@ The demo is available here: [Wayline](https://phobos-station.uk/wayline/)
 
 ## Run it locally
 
+New to the code? [Finding your way around](docs/code-tour.md) runs Wayline on a made-up town with no map downloads, and says where things are.
+
 You need Node.js 22.18 or newer (the build alone works on 20.19+ or 22.12+).
 
 ```sh
