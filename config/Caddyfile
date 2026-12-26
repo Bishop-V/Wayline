@@ -12,9 +12,8 @@ http://127.0.0.1:8088 {
 	header Referrer-Policy no-referrer
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 
-	# The Wayline server (wayline serve): the API (with the Wikimedia sign-in for photo uploads), accounts and
-	# the older worldwide search path.
-	@wayline path /api/wayline/* /api/account/* /api/geocode /.well-known/wayline-server
+	# The Wayline server (wayline serve): the API (with the Wikimedia sign-in for photo uploads), and accounts.
+	@wayline path /api/wayline/* /api/account/* /.well-known/wayline-server
 	handle @wayline {
 		reverse_proxy 127.0.0.1:8100
 	}
@@ -33,7 +32,7 @@ http://127.0.0.1:8088 {
 	# timetables, reverse lookup where the server has no search data, the phone apps' street routes, and street routes
 	# without Valhalla. Transit trips and boards
 	# go through the Wayline server above (docs/transit.md).
-	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/plan /api/v6/stoptimes
+	@journeys path /api/v1/geocode /api/v1/reverse-geocode /api/v6/plan
 	handle @journeys {
 		header Cache-Control "no-store"
 		reverse_proxy 127.0.0.1:8097 {

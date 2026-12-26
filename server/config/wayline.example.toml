@@ -223,8 +223,7 @@ fallback = []
 #
 # The search module: /search, /search/suggest and /reverse read the search index the data
 # build writes (the `search` folder in its work folder). With no index, or when the index finds
-# nothing, /search asks a Photon-compatible geocoder, which also answers the web app's old
-# /api/geocode path. Calls to Photon's public server are spaced a second apart, answers are
+# nothing, /search asks a Photon-compatible geocoder. Calls to Photon's public server are spaced a second apart, answers are
 # kept for six hours, positions are rounded to a tenth of a degree, and nothing of the
 # visitor's is passed on. Point photon_url at a self-hosted Photon's /api/ address to search it
 # instead, or set it to "" to turn the fallback off. These are its defaults.
