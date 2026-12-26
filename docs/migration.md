@@ -412,6 +412,13 @@ For a site with photo uploads behind Caddy. The `/api/wikimedia/oauth2/access_to
 2. Remove the `@wikimediaToken` block from your Caddy settings, including any copy in a public-facing Caddy, and reload or restart Caddy.
 3. Open a place and choose **Add photo** to check the sign-in finishes.
 
+## Removing two unused paths from Caddy
+
+Nothing asks for `/api/geocode` or `/api/v6/stoptimes` through Caddy any more: the web app searches through `/api/wayline/v1/search`, and departure boards come from the Wayline server. The server no longer answers `/api/geocode`.
+
+1. Reload Caddy if it reads `config/Caddyfile` from the checkout. In settings of your own, including any copy in a public-facing Caddy, remove `/api/geocode` and `/api/v6/stoptimes` from their path lists, and reload Caddy.
+2. Search for a city outside your region and check it's listed.
+
 ## Correcting MOTIS time zones
 
 For a server that builds its own transit data (`data.transit.enabled`). MOTIS carries its own copy of the time zone rules, so trips can be an hour out after a government changes its clocks. `wayline data sync` now corrects the timetables it gives MOTIS, which needs one sync after upgrading:
@@ -441,6 +448,10 @@ The `map-details` stage now adds the station entrances OpenStreetMap numbers or 
 
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new version of the stage runs by itself. If the settings have a `data.stages` list, it needs `"map-details"`.
 2. **Check:** plan a transit trip that ends at a station with numbered exits and open its details. Where the walking path doesn't go through one of them, nothing is added.
+
+## Wider streets close in
+
+The web app draws streets at close to their real width, and the `street-markings` stage places crosswalks, arrows and tagged sidewalks to match. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself.
 
 ## Crosswalks and sidewalks in the street markings
 

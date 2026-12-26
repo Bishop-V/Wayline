@@ -1,4 +1,4 @@
-//! `/api/geocode` against a fake Photon on this machine, so no test reaches the network.
+//! How `/search` asks its worldwide geocoder, against a fake Photon on this machine, so no test reaches the network.
 
 use std::{
     net::SocketAddr,
@@ -72,7 +72,7 @@ async fn fake_photon() -> (SocketAddr, Shared_) {
 
 async fn module(config: Config) -> Router {
     let search = Arc::new(Search::build(config, &Shared::new()).await.expect("build"));
-    search.legacy_routes()
+    search.routes()
 }
 
 fn config(address: SocketAddr, spacing_ms: u64) -> Config {
@@ -112,20 +112,14 @@ async fn passes_on_a_tidied_search_and_keeps_the_answer() {
     let (address, photon) = fake_photon().await;
     let router = module(config(address, 0)).await;
 
-    let uri = "/api/geocode?q=%20Riverton%20%20Park&lat=10.04&lon=20.04&zoom=12.6&limit=3";
-    let (status, headers, body) = call(&router, uri).await;
+    let uri = "/search?q=%20Riverton%20%20Park&lat=10.04&lon=20.04&limit=3";
+    let (status, _, first) = call(&router, uri).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, ANSWER, "Photon's answer goes back as it came");
-    assert_eq!(
-        headers[header::CONTENT_TYPE],
-        "application/json; charset=utf-8"
-    );
-    assert_eq!(headers[header::CACHE_CONTROL], "public, max-age=3600");
     {
         let seen = seen(&photon);
         assert_eq!(
             seen.queries,
-            ["q=Riverton+Park&lang=en&lat=10.0&lon=20.0&zoom=13&limit=3"]
+            ["q=Riverton+Park&lang=en&lat=10.0&lon=20.0&limit=3"]
         );
         let sent = &seen.headers[0];
         assert_eq!(sent[header::USER_AGENT], USER_AGENT);
@@ -141,49 +135,23 @@ async fn passes_on_a_tidied_search_and_keeps_the_answer() {
     }
 
     // The same search again, even typed a little differently, comes from the cache.
-    let (status, _, body) = call(
-        &router,
-        "/api/geocode?q=Riverton+Park&lat=10&lon=20&zoom=13&limit=3",
-    )
-    .await;
+    let (status, _, again) = call(&router, "/search?q=Riverton+Park&lat=10&lon=20&limit=3").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, ANSWER);
+    assert_eq!(again, first);
     assert_eq!(seen(&photon).queries.len(), 1);
 }
 
 #[tokio::test]
-async fn refuses_what_isnt_a_search() {
-    let (address, photon) = fake_photon().await;
-    let router = module(config(address, 0)).await;
-    for uri in [
-        "/api/geocode",
-        "/api/geocode?q=%20%20",
-        &format!("/api/geocode?q={}", "a".repeat(201)),
-    ] {
-        let (status, _, body) = call(&router, uri).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
-        assert!(body.is_empty());
-    }
-    assert!(seen(&photon).queries.is_empty());
-}
-
-#[tokio::test]
-async fn failures_are_passed_on_by_status_and_never_kept() {
+async fn failures_are_reported_and_never_kept() {
     let (address, photon) = fake_photon().await;
     let router = module(config(address, 0)).await;
 
-    for (query, expected) in [
-        ("broken", StatusCode::SERVICE_UNAVAILABLE),
-        ("crowded", StatusCode::TOO_MANY_REQUESTS),
-        ("html", StatusCode::SERVICE_UNAVAILABLE),
-    ] {
-        let uri = format!("/api/geocode?q={query}");
-        let (status, headers, body) = call(&router, &uri).await;
-        assert_eq!(status, expected, "{query}");
-        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
-        assert!(body.is_empty());
+    for query in ["broken", "crowded", "html"] {
+        let (status, headers, _) = call(&router, &format!("/search?q={query}")).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{query}");
+        assert_eq!(headers[header::RETRY_AFTER], "2");
     }
-    let (status, _, _) = call(&router, "/api/geocode?q=broken").await;
+    let (status, _, _) = call(&router, "/search?q=broken").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         seen(&photon).queries.len(),
@@ -197,8 +165,8 @@ async fn the_same_search_at_once_goes_to_photon_once() {
     let (address, photon) = fake_photon().await;
     let router = module(config(address, 0)).await;
     let (first, second) = tokio::join!(
-        call(&router, "/api/geocode?q=slow"),
-        call(&router, "/api/geocode?q=slow")
+        call(&router, "/search?q=slow"),
+        call(&router, "/search?q=slow")
     );
     assert_eq!(first.0, StatusCode::OK);
     assert_eq!(second.0, StatusCode::OK);
@@ -215,16 +183,16 @@ async fn calls_are_spaced_and_a_long_queue_is_turned_away() {
     .await;
 
     let started = Instant::now();
-    assert_eq!(call(&router, "/api/geocode?q=one").await.0, StatusCode::OK);
+    assert_eq!(call(&router, "/search?q=one").await.0, StatusCode::OK);
     // The second search waits its turn; a third while it waits is one too many.
     let waiting = {
         let router = router.clone();
-        tokio::spawn(async move { call(&router, "/api/geocode?q=two").await })
+        tokio::spawn(async move { call(&router, "/search?q=two").await })
     };
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
-        call(&router, "/api/geocode?q=three").await.0,
-        StatusCode::TOO_MANY_REQUESTS
+        call(&router, "/search?q=three").await.0,
+        StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(waiting.await.expect("the second search").0, StatusCode::OK);
 
@@ -236,16 +204,7 @@ async fn calls_are_spaced_and_a_long_queue_is_turned_away() {
     assert!(waited >= Duration::from_millis(300), "{waited:?}");
 }
 
-#[tokio::test]
-async fn the_public_server_is_spaced_and_an_empty_address_turns_the_fallback_off() {
+#[test]
+fn the_public_server_is_the_default() {
     assert_eq!(Config::default().photon_url, wayline_search::PUBLIC_PHOTON);
-    let router = module(Config {
-        photon_url: String::new(),
-        ..Config::default()
-    })
-    .await;
-    assert_eq!(
-        call(&router, "/api/geocode?q=anything").await.0,
-        StatusCode::NOT_FOUND
-    );
 }

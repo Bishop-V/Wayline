@@ -69,8 +69,9 @@ import { creditButton } from './credit-button';
 import { asset, coverageAt, coverageNames, coveredBounds, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
-import { saveLocation, saveView, savedLocation, savedView, startView } from './start-view';
+import { saveView, savedLocation, savedView, startView } from './start-view';
 import type { StartView } from './start-view';
+import { createDeviceLocation, deviceLocationLabel, isDeviceEndpoint } from './device-location';
 import { deviceTimeZone, timeZoneAt, zonedDateFormat } from './region-time';
 import { placeRatings } from './reviews';
 import { thisSiteMeta } from './server-api';
@@ -198,7 +199,6 @@ const routeInputs: Record<Endpoint, HTMLInputElement> = { from: byId('route-from
 const routeDate = byId<HTMLInputElement>('route-date');
 const routeTiming = byId<HTMLSelectElement>('route-timing');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
-const deviceLocationLabel = 'Your location';
 const routeSuggestions = createRouteSuggestions({
   inputs: routeInputs,
   endpoints,
@@ -210,9 +210,9 @@ const routeSuggestions = createRouteSuggestions({
   biasPoint: () => biasPoint(),
   geocodeEverywhere: (query, center, signal) => geocodeEverywhere(query, center, signal),
   renderSuggestions: (list, places, choose, origin) => searchPanel.renderSuggestions(list, places, choose, origin),
-  deviceLocation: () => deviceLocation(),
+  deviceLocation: () => whereabouts.locate(),
   deviceLocationLabel,
-  isDeviceEndpoint: (place) => isDeviceEndpoint(place),
+  isDeviceEndpoint,
   setEndpoint: (side, place) => setEndpoint(side, place),
   setStatus: (text) => { routeStatus.textContent = text; },
   resetRoute: () => directions.reset(),
@@ -250,6 +250,7 @@ let nearbySearchArea: NearbySearchArea | undefined;
 let nearbyChooser: { place: Place; trigger: HTMLButtonElement; previousQuery: string } | undefined;
 let routeAlongPins: Place[] = [];
 let mapView: MapView | undefined;
+const whereabouts = createDeviceLocation({ map: () => mapView });
 /** How the lists are kept in step with the signed-in account's home server. */
 let listsSynced: SyncMode = 'off';
 const savedLists = savedListsView({
@@ -309,10 +310,6 @@ function pushSavedPins() {
   mapView?.setSavedPins(shownSavedPlaces(savedLists.state));
 }
 let hoverPreview: MapPlaceHover | undefined;
-let devicePoint: Point | undefined;
-let mapReadyForLocation = false;
-let initialLocationPending = true;
-const locationPermission = navigator.permissions?.query({ name: 'geolocation' }).catch(() => undefined);
 let activeJourney: Journey | undefined;
 let detailReturnFocus: HTMLElement | undefined;
 let resultsScrollBeforeDetail = 0;
@@ -468,7 +465,7 @@ function switchView(next: View, openPanel = true) {
   const changed = next !== view;
   if (changed) {
     if (view === 'trip') vehicleTrips.stop();
-    cancelInitialLocationCentering();
+    whereabouts.cancelCentering();
     cancelPlaceSelection();
     clearAreaTrail();
     pendingRouteOrigin = undefined;
@@ -837,7 +834,7 @@ const mapLayers = setupMapLayers({
   map: () => mapView,
   origin: () => droppedPin.active && droppedPin.point ? { point: droppedPin.point, label: 'the dropped pin' }
     : selected && !byId('place-detail').hidden ? { point: selected.point, label: 'the selected place' }
-    : devicePoint && { point: devicePoint, label: 'your location' },
+    : whereabouts.point() && { point: whereabouts.point()!, label: 'your location' },
   startMeasuring: () => measure.start(),
   stopMeasuring: () => measure.stop(),
 });
@@ -1236,7 +1233,7 @@ function clearAreaTrail() {
 async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail = true) {
   // Recents only lists places; a place opened from it gets its page in the explore panel, as on Google Maps.
   if (view === 'recents') switchView('explore', !isPanelCollapsed());
-  cancelInitialLocationCentering();
+  whereabouts.cancelCentering();
   stopPanelFrameMotion();
   if (draftingSearch) {
     updateBrowse();
@@ -1350,7 +1347,7 @@ async function openSharedPlace(fly = true) {
   const stop = reference ? undefined : readLinkedStop(params);
   const fallback = stop && linked ? placeFromLinkedStop(stop, linked.point) : linked;
   if (!reference && !fallback) return;
-  cancelInitialLocationCentering();
+  whereabouts.cancelCentering();
   const finish = beginSearchLoading();
   finishPlaceLoading = finish;
   try {
@@ -1482,7 +1479,7 @@ async function openSharedRoute() {
   const link = parseRouteLink(location.hash);
   if (!link) return false;
   cancelPlaceSelection();
-  cancelInitialLocationCentering();
+  whereabouts.cancelCentering();
   const request = ++shareRequest;
   const finish = beginSearchLoading();
   finishPlaceLoading = finish;
@@ -1517,7 +1514,7 @@ async function openSharedRoute() {
     // A trip that ends at "here" ends at the reader's own location, once the browser may tell it.
     if (link.stops.length > 1 && link.stops.at(-1)!.here) {
       const destination = routeStops.sides().at(-1)!;
-      const point = devicePoint ?? ((await locationPermission)?.state === 'granted' ? await deviceLocation() : undefined);
+      const point = whereabouts.point() ?? (await whereabouts.allowed() ? await whereabouts.locate() : undefined);
       if (planRequest !== shareRequest || view !== 'route') return true;
       if (point) setEndpoint(destination, pin(point, deviceLocationLabel));
       else if (!link.stops[0].here) {
@@ -1579,7 +1576,7 @@ function biasPoint(): Point {
   return mapView?.center() ?? savedLocation() ?? savedView()?.center ?? [region.center[0], region.center[1]];
 }
 /** Places anywhere with this name, nearest the map's view first, for what the region's own search can't reach. */
-const placesWorldwide = (query: string, center: Point) => worldSearch(query, center, mapView?.browseViewport().zoom);
+const placesWorldwide = (query: string, center: Point) => worldSearch(query, center);
 /**
  * Asks the region's transit geocoder and the worldwide one together. Either can fail without losing the other.
  * `local` settles with the region's answers alone, so they can show before the slower worldwide ones in `all`.
@@ -1595,7 +1592,7 @@ const hasFullResults = () => Boolean(activeBrowse || submittedSearch);
  * Where result distances are measured from: the place a search is near, or the person's own location.
  * With neither, results show no distance, as in Google Maps, rather than one from the middle of the map.
  */
-const distanceOrigin = (): Point | undefined => browseLocation?.point ?? devicePoint;
+const distanceOrigin = (): Point | undefined => browseLocation?.point ?? whereabouts.point();
 
 function syncNearbySearchControl() {
   cancelNearbySearch.hidden = !nearbyChooser && (draftingSearch || view !== 'explore' || resultsPanel.hidden
@@ -1749,63 +1746,6 @@ function browseCuisineLabel(cuisine: string) {
   return formatCuisineLabel(cuisine);
 }
 
-function cancelInitialLocationCentering() {
-  initialLocationPending = false;
-}
-
-function centerOnInitialLocation() {
-  if (!initialLocationPending || !mapReadyForLocation || !mapView || !devicePoint) return;
-  cancelInitialLocationCentering();
-  mapView.centerOn(devicePoint);
-}
-
-function updateDeviceLocation(coords?: GeolocationCoordinates) {
-  const point: Point | undefined = coords && [coords.longitude, coords.latitude];
-  devicePoint = point && onMap(point) ? point : undefined;
-  saveLocation(devicePoint);
-  mapView?.setLocation(devicePoint);
-  centerOnInitialLocation();
-}
-
-async function watchSharedLocation() {
-  const permission = await locationPermission;
-  if (!permission || !navigator.geolocation) return;
-  let watch: number | undefined;
-  const sync = () => {
-    if (permission.state === 'granted') {
-      watch ??= navigator.geolocation.watchPosition(({ coords }) => updateDeviceLocation(coords), (error) => {
-        if (error.code === error.PERMISSION_DENIED) updateDeviceLocation();
-      }, { maximumAge: 60_000 });
-    } else {
-      if (watch !== undefined) navigator.geolocation.clearWatch(watch);
-      watch = undefined;
-      updateDeviceLocation();
-    }
-  };
-  permission.addEventListener('change', sync);
-  sync();
-}
-
-function readDeviceLocation(timeout: number): Promise<GeolocationCoordinates> {
-  return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
-    ({ coords }) => resolve(coords), reject, { timeout, maximumAge: 60_000 },
-  ));
-}
-
-async function deviceLocation(): Promise<Point | undefined> {
-  if (!navigator.geolocation) return;
-  try {
-    updateDeviceLocation(await readDeviceLocation(5000));
-    return devicePoint;
-  } catch {
-    return undefined;
-  }
-}
-
-function isDeviceEndpoint(place?: Place) {
-  return place?.kind === 'Coordinates' && place.name === deviceLocationLabel;
-}
-
 const searchPanel = createSearchPanel(byId('view-explore'), {
   resultsPanel,
   searchInput,
@@ -1837,8 +1777,8 @@ const searchPanel = createSearchPanel(byId('view-explore'), {
   distanceOrigin,
   onMap,
   coverageAt: (point, feature) => Boolean(coverageAt(point, feature)),
-  deviceLocation,
-  cancelInitialLocationCentering,
+  deviceLocation: whereabouts.locate,
+  cancelInitialLocationCentering: whereabouts.cancelCentering,
   beginSearchLoading,
   selectedPlace: () => selected,
   syncResultPins,
@@ -2031,11 +1971,11 @@ async function openDirections(destination?: Place) {
 
   const request = Symbol();
   pendingRouteOrigin = request;
-  let point = devicePoint;
+  let point = whereabouts.point();
   if (!point) {
     origin.focus();
-    if ((await locationPermission)?.state === 'granted' && pendingRouteOrigin === request) {
-      point = devicePoint ?? await deviceLocation();
+    if (await whereabouts.allowed() && pendingRouteOrigin === request) {
+      point = whereabouts.point() ?? await whereabouts.locate();
     }
   }
   if (pendingRouteOrigin !== request) return;
@@ -2598,13 +2538,14 @@ clockSwitch.addEventListener('change', () => {
 byId('locate').addEventListener('click', async () => {
   if (!navigator.geolocation) { showMapStatus('Location is unavailable in this browser.', { dismissible: true, autoHideMs: 6000 }); return; }
   try {
-    if (mapView) cancelInitialLocationCentering();
-    updateDeviceLocation(await readDeviceLocation(7000));
-    if (!devicePoint) { showMapStatus('Your location is outside the map.', { dismissible: true, autoHideMs: 6000 }); return; }
+    if (mapView) whereabouts.cancelCentering();
+    whereabouts.update(await whereabouts.read(7000));
+    const here = whereabouts.point();
+    if (!here) { showMapStatus('Your location is outside the map.', { dismissible: true, autoHideMs: 6000 }); return; }
     showMapStatus('');
-    mapView?.centerOn(devicePoint);
+    mapView?.centerOn(here);
     if (view === 'route') {
-      routeSuggestions.choose(routeSuggestions.side() ?? 'from', pin(devicePoint, deviceLocationLabel));
+      routeSuggestions.choose(routeSuggestions.side() ?? 'from', pin(here, deviceLocationLabel));
     }
   } catch {
     showMapStatus('Could not read your location. Check browser permissions.', { dismissible: true, autoHideMs: 6000 });
@@ -2741,7 +2682,7 @@ window.addEventListener('keydown', (event) => {
 async function chooseStartView(): Promise<StartView | undefined> {
   const sharedView = parseMapHash(location.hash);
   if (sharedView && onMap(sharedView.center)) return sharedView;
-  const allowed = (await locationPermission)?.state === 'granted';
+  const allowed = await whereabouts.allowed();
   const remembered = startView(allowed);
   if (remembered || !allowed || !navigator.geolocation) return remembered;
   const coords = await new Promise<GeolocationCoordinates | undefined>((resolve) => {
@@ -2752,7 +2693,7 @@ async function chooseStartView(): Promise<StartView | undefined> {
       { timeout: 1500, maximumAge: Infinity },
     );
   });
-  if (coords) updateDeviceLocation(coords);
+  if (coords) whereabouts.update(coords);
   return startView(true);
 }
 
@@ -2766,13 +2707,13 @@ async function startMap() {
   mapCode.catch(() => undefined);
   const start = await chooseStartView();
   const container = byId('map');
-  container.addEventListener('pointerdown', cancelInitialLocationCentering, { capture: true, once: true });
-  container.addEventListener('wheel', cancelInitialLocationCentering, { capture: true, passive: true, once: true });
+  container.addEventListener('pointerdown', whereabouts.cancelCentering, { capture: true, once: true });
+  container.addEventListener('wheel', whereabouts.cancelCentering, { capture: true, passive: true, once: true });
   container.addEventListener('keydown', (event) => {
-    if (event.key.startsWith('Arrow') || ['+', '=', '-'].includes(event.key)) cancelInitialLocationCentering();
+    if (event.key.startsWith('Arrow') || ['+', '=', '-'].includes(event.key)) whereabouts.cancelCentering();
   }, { capture: true });
   for (const id of ['zoom-in', 'zoom-out', 'reset-map']) {
-    byId(id).addEventListener('click', cancelInitialLocationCentering, { once: true });
+    byId(id).addEventListener('click', whereabouts.cancelCentering, { once: true });
   }
   const hover = createPlaceHover({
     shell: container.parentElement!,
@@ -2839,7 +2780,7 @@ async function startMap() {
   mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
   syncSearchArea();
-  mapView.setLocation(devicePoint);
+  mapView.setLocation(whereabouts.point());
   if (view === 'route' && activeJourney) drawJourneyOnMap();
   else {
     if (selectedArea) mapView.showArea(selectedArea);
@@ -2853,8 +2794,7 @@ async function startMap() {
     openFromAddress();
     mapView?.onMoveEnd(scheduleAddressSync);
     if (!start) openOnServerArea();
-    mapReadyForLocation = true;
-    centerOnInitialLocation();
+    whereabouts.mapReady();
     if (draftingSearch || view !== 'explore' || !byId('place-detail').hidden || searchPanel.hasViewport) return;
     if (activeBrowse) void searchPanel.run(false, true);
     if (submittedSearch && searchPanel.pins.length) searchPanel.frameResults(searchPanel.pins);
@@ -2874,7 +2814,7 @@ function openOnServerArea() {
   void serverCoverage?.then(() => {
     const area = coveredBounds();
     const opened = parseAddress(location.hash);
-    if (!area || linked || !initialLocationPending || camera() !== untouched || opened.panel.kind !== 'none'
+    if (!area || linked || !whereabouts.centeringPending() || camera() !== untouched || opened.panel.kind !== 'none'
       || parseRouteLink(location.hash) || editorInAddress() || accountInAddress() || view !== 'explore' || draftingSearch || submittedSearch || activeBrowse || selected) return;
     mapView?.showBounds?.(area);
   });
@@ -2884,7 +2824,7 @@ function openOnServerArea() {
 function openFromAddress() {
   window.addEventListener('popstate', () => { void restoreAddress(); });
   const opened = parseAddress(location.hash);
-  if (opened.camera && onMap(opened.camera.center)) cancelInitialLocationCentering();
+  if (opened.camera && onMap(opened.camera.center)) whereabouts.cancelCentering();
   if (parseRouteLink(location.hash)) void openSharedRoute();
   else if (opened.panel.kind !== 'none' && !selected && !finishPlaceLoading && view === 'explore') {
     void showAddressPanel(opened.panel, !opened.camera);
@@ -2935,4 +2875,4 @@ const serverCoverage = serverData
     byId('transit-provenance').textContent = serverTransitProvenance(transitCredit);
   }).catch(() => {}) : undefined;
 void startMap();
-void watchSharedLocation();
+void whereabouts.watch();

@@ -471,7 +471,7 @@ mod tests {
         assert_eq!(site_path("/mapsx/a.js", "/maps/"), None);
         assert_eq!(site_path("/a.js", "/maps/"), None);
         assert!(is_server_path("/api/wayline/v1/meta"));
-        assert!(is_server_path("/api/geocode"));
+        assert!(is_server_path("/api/account/me"));
         assert!(!is_server_path("/apiary.html"));
     }
 
@@ -479,8 +479,11 @@ mod tests {
     fn the_api_answers_under_the_base_path_too() {
         let api = |path: &str| Route::Api(Some(path.to_owned()));
         let site = |path: &str| Route::Site(path.to_owned());
-        assert_eq!(route("/api/geocode", "/maps/"), Route::Api(None));
-        assert_eq!(route("/maps/api/geocode", "/maps/"), api("/api/geocode"));
+        assert_eq!(route("/api/account/me", "/maps/"), Route::Api(None));
+        assert_eq!(
+            route("/maps/api/account/me", "/maps/"),
+            api("/api/account/me")
+        );
         assert_eq!(
             route("/maps/.well-known/wayline-server", "/maps/"),
             api("/.well-known/wayline-server")
@@ -489,7 +492,7 @@ mod tests {
         assert_eq!(route("/maps/a.js", "/maps/"), site("/a.js"));
         assert_eq!(route("/maps/apiary.html", "/maps/"), site("/apiary.html"));
         assert_eq!(route("/elsewhere", "/maps/"), Route::Api(None));
-        assert_eq!(route("/api/geocode", "/"), Route::Api(None));
+        assert_eq!(route("/api/account/me", "/"), Route::Api(None));
         assert_eq!(route("/a.js", "/"), site("/a.js"));
     }
 }

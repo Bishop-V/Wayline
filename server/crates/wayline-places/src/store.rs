@@ -178,7 +178,7 @@ impl PlaceStore {
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         if !path.is_file() {
             anyhow::bail!(
-                "there's no place store at {}; the data build writes it as places.sqlite in its work folder",
+                "there's no place store at {}; `wayline data sync` builds it as places.sqlite in a release",
                 path.display()
             );
         }
