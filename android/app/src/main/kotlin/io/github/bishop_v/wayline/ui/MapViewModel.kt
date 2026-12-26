@@ -401,11 +401,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Makes a new list, and saves the selected place on it when the Save picker is open. */
-    fun newList(name: String) {
-        val (next, list) = SavedListRules.createList(savedLists, name) ?: return
+    fun newList(name: String, description: String = "", icon: String = "bookmark", color: String? = null) {
+        val (next, list) = SavedListRules.createList(savedLists, name, icon = icon, color = color, description = description) ?: return
         val place = selected
         changeLists(if (savePickerOpen && place != null) SavedListRules.togglePlace(next, list.id, place) else next)
     }
+
+    fun editSavedList(id: String, name: String, description: String, icon: String, color: String) =
+        changeLists(SavedListRules.editList(savedLists, id, name = name, description = description, icon = icon, color = color))
 
     fun openSavedList(id: String?) { openListId = id }
     fun setListShown(id: String, shown: Boolean) = changeLists(SavedListRules.setShown(savedLists, id, shown))

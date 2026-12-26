@@ -2,6 +2,7 @@ package io.github.bishop_v.wayline.ui
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -25,7 +31,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
@@ -39,12 +47,14 @@ import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,11 +73,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.bishop_v.wayline.core.Format
+import io.github.bishop_v.wayline.core.LonLat
+import io.github.bishop_v.wayline.core.NearbySavedPlace
 import io.github.bishop_v.wayline.core.Place
+import io.github.bishop_v.wayline.core.RecentPlacesFilter
 import io.github.bishop_v.wayline.core.RecentSearch
+import io.github.bishop_v.wayline.core.RecentlySavedPlace
 import io.github.bishop_v.wayline.core.SavedList
 import io.github.bishop_v.wayline.core.SavedListRules
 import io.github.bishop_v.wayline.core.SavedLists
@@ -95,31 +111,37 @@ private val drawnIcons: Map<String, ImageVector> = mapOf(
 
 fun listColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color(0xFF2F5FB3))
 
-/** A list's icon on its colour, as the web app draws it: a drawn icon, or the list's emoji. */
 @Composable
-fun ListBadge(list: SavedList, size: Int = 34) {
-    Surface(shape = CircleShape, color = listColor(list.color), modifier = Modifier.size(size.dp)) {
+fun IconBadge(iconName: String, colorHex: String, size: Int = 34) {
+    Surface(shape = CircleShape, color = listColor(colorHex), modifier = Modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            val icon = drawnIcons[list.icon]
+            val icon = drawnIcons[iconName]
             if (icon != null) Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size((size / 2).dp))
-            else Text(list.icon, fontSize = (size / 2).sp)
+            else Text(iconName, fontSize = (size / 2).sp)
         }
     }
 }
 
+/** A list's icon on its colour, as the web app draws it: a drawn icon, or the list's emoji. */
+@Composable
+fun ListBadge(list: SavedList, size: Int = 34) = IconBadge(list.icon, list.color, size)
+
 /**
- * The You tab: the person's lists and their recent places. Opening a list shows its places, which the map shows too.
+ * The You tab: the person's lists, saved places nearby, recently saved places, and searchable/filterable recent places.
+ * Opening a list shows its places, which the map shows too.
  */
 @Composable
 fun YouTabContent(
     lists: SavedLists,
     openList: SavedList?,
     recentPlaces: List<RecentSearch>,
+    referencePoint: LonLat? = null,
     /** How the lists sync with an account, for the list page's note. */
     syncMode: ListSyncMode = ListSyncMode.OFF,
     expanded: Boolean,
     onOpenList: (String?) -> Unit,
-    onNewList: (String) -> Unit,
+    onNewList: (name: String, description: String, icon: String, color: String?) -> Unit,
+    onEditList: (id: String, name: String, description: String, icon: String, color: String) -> Unit = { _, _, _, _, _ -> },
     onSetShown: (String, Boolean) -> Unit,
     onDeleteList: (String) -> Unit,
     onRemovePlace: (String, Place) -> Unit,
@@ -129,17 +151,36 @@ fun YouTabContent(
 ) {
     if (openList != null) {
         BackHandler { onOpenList(null) }
-        ListContent(openList, syncMode, onBack = { onOpenList(null) }, onSetShown = onSetShown, onDelete = onDeleteList,
-            onRemovePlace = onRemovePlace, onSelectPlace = onSelectPlace)
+        ListContent(
+            list = openList,
+            syncMode = syncMode,
+            onBack = { onOpenList(null) },
+            onEditList = onEditList,
+            onSetShown = onSetShown,
+            onDelete = onDeleteList,
+            onRemovePlace = onRemovePlace,
+            onSelectPlace = onSelectPlace,
+        )
         return
     }
-    var naming by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+    var recentFilter by remember { mutableStateOf(RecentPlacesFilter()) }
+    val nearbySaved = remember(lists, referencePoint) {
+        referencePoint?.let { SavedListRules.savedPlacesNearby(lists, it) }.orEmpty()
+    }
+    val recentlySaved = remember(lists) { SavedListRules.recentlySaved(lists) }
+    val categories = remember(recentPlaces) { SavedListRules.recentPlaceCategories(recentPlaces) }
+    val areas = remember(recentPlaces) { SavedListRules.recentPlaceAreas(recentPlaces) }
+    val filteredRecents = remember(recentPlaces, lists, recentFilter) {
+        SavedListRules.filterRecentPlaces(recentPlaces, lists, recentFilter)
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Your lists", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { naming = true }) {
+                TextButton(onClick = { creating = true }) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("New list")
@@ -157,7 +198,28 @@ fun YouTabContent(
                 Column(Modifier.weight(1f)) {
                     Text(list.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(SavedListRules.summary(list), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (list.description.isNotBlank()) {
+                        Text(
+                            list.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+            }
+        }
+        if (nearbySaved.isNotEmpty()) {
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                NearbySavedSection(nearbySaved, onSelectPlace = onSelectPlace)
+            }
+        }
+        if (recentlySaved.isNotEmpty()) {
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                RecentlySavedSection(recentlySaved, onSelectPlace = onSelectPlace)
             }
         }
         item {
@@ -173,9 +235,30 @@ fun YouTabContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
+            } else {
+                RecentPlacesFilterBar(
+                    filter = recentFilter,
+                    categories = categories,
+                    areas = areas,
+                    onFilterChange = { recentFilter = it },
+                )
             }
         }
-        items(recentPlaces, key = { "recent:" + it.id }) { recent ->
+        if (recentPlaces.isNotEmpty() && filteredRecents.isEmpty() && recentFilter.isActive) {
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text(
+                        "No recent places match those filters.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { recentFilter = RecentPlacesFilter() }) {
+                        Text("Clear filters")
+                    }
+                }
+            }
+        }
+        items(filteredRecents, key = { "recent:" + it.id }) { recent ->
             Row(
                 Modifier.fillMaxWidth().clickable { onChooseRecent(recent) }.padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -191,7 +274,22 @@ fun YouTabContent(
             }
         }
     }
-    if (naming) NewListDialog(onDismiss = { naming = false }, onCreate = { name -> naming = false; onNewList(name) })
+    if (creating) {
+        val defaultColor = SavedListRules.listColors[lists.lists.count { it.starter == null } % SavedListRules.listColors.size]
+        ListEditorDialog(
+            title = "New list",
+            confirmLabel = "Create",
+            initialName = "",
+            initialDescription = "",
+            initialIcon = "bookmark",
+            initialColor = defaultColor,
+            onDismiss = { creating = false },
+            onSave = { name, description, icon, color ->
+                creating = false
+                onNewList(name, description, icon, color)
+            },
+        )
+    }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -204,16 +302,170 @@ fun YouTabContent(
 }
 
 @Composable
+private fun NearbySavedSection(items: List<NearbySavedPlace>, onSelectPlace: (Place) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Saved places nearby", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Within 25 km", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(items, key = { "nearby:" + SavedListRules.placeKey(it.place) }) { item ->
+                Surface(
+                    onClick = { onSelectPlace(item.place) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.width(172.dp),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconBadge(item.listIcon, item.listColor, size = 26)
+                            Text(
+                                Format.distance(item.distanceMetres),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            item.place.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            item.listName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentlySavedSection(items: List<RecentlySavedPlace>, onSelectPlace: (Place) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Recently saved",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(items, key = { "recent-saved:" + SavedListRules.placeKey(it.place) }) { item ->
+                Surface(
+                    onClick = { onSelectPlace(item.place) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.width(172.dp),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconBadge(item.listIcon, item.listColor, size = 26)
+                        Text(
+                            item.place.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            item.listName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentPlacesFilterBar(
+    filter: RecentPlacesFilter,
+    categories: List<String>,
+    areas: List<String>,
+    onFilterChange: (RecentPlacesFilter) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+        OutlinedTextField(
+            value = filter.query,
+            onValueChange = { onFilterChange(filter.copy(query = it)) },
+            placeholder = { Text("Search recent places") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                if (filter.query.isNotEmpty()) {
+                    IconButton(onClick = { onFilterChange(filter.copy(query = "")) }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                FilterChip(
+                    selected = filter.savedOnly,
+                    onClick = { onFilterChange(filter.copy(savedOnly = !filter.savedOnly)) },
+                    label = { Text("Saved") },
+                )
+            }
+            items(categories, key = { "cat:$it" }) { cat ->
+                val active = filter.category.equals(cat, ignoreCase = true)
+                FilterChip(
+                    selected = active,
+                    onClick = { onFilterChange(filter.copy(category = if (active) null else cat)) },
+                    label = { Text(cat) },
+                )
+            }
+            items(areas, key = { "area:$it" }) { area ->
+                val active = filter.area.equals(area, ignoreCase = true)
+                FilterChip(
+                    selected = active,
+                    onClick = { onFilterChange(filter.copy(area = if (active) null else area)) },
+                    label = { Text(area) },
+                )
+            }
+            if (filter.isActive) {
+                item {
+                    TextButton(onClick = { onFilterChange(RecentPlacesFilter()) }) {
+                        Text("Clear")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ListContent(
     list: SavedList,
     syncMode: ListSyncMode,
     onBack: () -> Unit,
+    onEditList: (id: String, name: String, description: String, icon: String, color: String) -> Unit,
     onSetShown: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onRemovePlace: (String, Place) -> Unit,
     onSelectPlace: (Place) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     val places = remember(list) { SavedListRules.places(list) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
         item {
@@ -222,6 +474,9 @@ private fun ListContent(
                 ListBadge(list, size = 28)
                 Spacer(Modifier.size(10.dp))
                 Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                IconButton(onClick = { editing = true }) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Edit list")
+                }
             }
             Text(
                 SavedListRules.summary(list) + when (syncMode) {
@@ -285,6 +540,21 @@ private fun ListContent(
             }
         }
     }
+    if (editing) {
+        ListEditorDialog(
+            title = "Edit list",
+            confirmLabel = "Save",
+            initialName = list.name,
+            initialDescription = list.description,
+            initialIcon = list.icon,
+            initialColor = list.color,
+            onDismiss = { editing = false },
+            onSave = { name, description, icon, color ->
+                editing = false
+                onEditList(list.id, name, description, icon, color)
+            },
+        )
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -297,20 +567,120 @@ private fun ListContent(
 }
 
 @Composable
-private fun NewListDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
+private fun ListEditorDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    initialDescription: String,
+    initialIcon: String,
+    initialColor: String,
+    onDismiss: () -> Unit,
+    onSave: (name: String, description: String, icon: String, color: String) -> Unit,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var description by remember { mutableStateOf(initialDescription) }
+    var icon by remember { mutableStateOf(initialIcon) }
+    var emojiInput by remember { mutableStateOf(if (initialIcon in SavedListRules.iconNames) "" else initialIcon) }
+    var color by remember { mutableStateOf(initialColor) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New list") },
+        title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(SavedListRules.MAX_NAME) },
-                label = { Text("List name") },
-                singleLine = true,
-            )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    IconBadge(icon, color, size = 48)
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(SavedListRules.MAX_NAME) },
+                    label = { Text("List name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(SavedListRules.MAX_DESCRIPTION) },
+                    label = { Text("Description (optional)") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SavedListRules.iconOrder, key = { it }) { nameOption ->
+                        val selected = icon == nameOption
+                        Surface(
+                            onClick = {
+                                icon = nameOption
+                                emojiInput = ""
+                            },
+                            shape = CircleShape,
+                            color = if (selected) listColor(color) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                val vec = drawnIcons[nameOption]
+                                if (vec != null) {
+                                    Icon(
+                                        vec,
+                                        contentDescription = nameOption,
+                                        tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = emojiInput,
+                    onValueChange = { raw ->
+                        val trimmed = raw.trim()
+                        emojiInput = trimmed
+                        if (SavedListRules.validIcon(trimmed)) {
+                            icon = trimmed
+                        }
+                    },
+                    label = { Text("Or enter an emoji") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Colour", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SavedListRules.pickerColors, key = { it }) { hex ->
+                        val selected = color.equals(hex, ignoreCase = true)
+                        Surface(
+                            onClick = { color = hex },
+                            shape = CircleShape,
+                            color = listColor(hex),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .then(
+                                    if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    else Modifier,
+                                ),
+                        ) {
+                            if (selected) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) { Text("Create") } },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(name, description, icon, color) },
+                enabled = name.isNotBlank(),
+            ) {
+                Text(confirmLabel)
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

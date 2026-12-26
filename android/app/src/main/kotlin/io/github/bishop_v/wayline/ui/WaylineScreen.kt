@@ -516,6 +516,7 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                     lists = vm.savedLists,
                                     openList = vm.openList,
                                     recentPlaces = recentPlaces(vm.recentSearches),
+                                    referencePoint = vm.myLocation ?: vm.cameraCenter(),
                                     syncMode = if (vm.deviceSignIn == null) ListSyncMode.OFF else vm.listSyncMode,
                                     expanded = home.detent != SheetDetent.SMALL,
                                     onOpenList = { id ->
@@ -523,7 +524,8 @@ fun WaylineScreen(vm: MapViewModel = viewModel()) {
                                         val places = id?.let { SavedListRules.listById(vm.savedLists, it) }?.let { SavedListRules.places(it) }.orEmpty()
                                         placesBounds(places)?.let { bounds -> controller?.jumpTo(bounds) }
                                     },
-                                    onNewList = vm::newList,
+                                    onNewList = { name, description, icon, color -> vm.newList(name, description, icon, color) },
+                                    onEditList = vm::editSavedList,
                                     onSetShown = vm::setListShown,
                                     onDeleteList = vm::deleteSavedList,
                                     onRemovePlace = vm::removeSavedPlace,

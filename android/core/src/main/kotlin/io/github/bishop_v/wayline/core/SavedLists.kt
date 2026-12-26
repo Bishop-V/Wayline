@@ -43,20 +43,58 @@ data class SavedLists(val version: Int = 1, val lists: List<SavedList> = emptyLi
 /** A place on a list shown on the map, with that list's look. */
 data class SavedPin(val place: Place, val icon: String, val color: String, val listName: String)
 
+/** A saved place within range of the user's location or map view. */
+data class NearbySavedPlace(
+    val place: Place,
+    val listName: String,
+    val listIcon: String,
+    val listColor: String,
+    val distanceMetres: Double,
+)
+
+/** A saved place sorted by when it was most recently added to any list. */
+data class RecentlySavedPlace(
+    val place: Place,
+    val listName: String,
+    val listIcon: String,
+    val listColor: String,
+    val savedAt: Long,
+    val note: String? = null,
+)
+
+/** Search and chip filters for the You tab's Recent places list. */
+data class RecentPlacesFilter(
+    val query: String = "",
+    val savedOnly: Boolean = false,
+    val category: String? = null,
+    val area: String? = null,
+) {
+    val isActive: Boolean
+        get() = query.isNotBlank() || savedOnly || !category.isNullOrBlank() || !area.isNullOrBlank()
+}
+
 object SavedListRules {
     /** Saved places show as pins from this zoom, where other place pins start, as on the web. */
     const val PIN_MIN_ZOOM = 10.5
     const val MAX_NAME = 60
     const val MAX_DESCRIPTION = 300
+    const val NEARBY_RADIUS_METRES = 25_000.0
+    const val RECENTLY_SAVED_DAYS = 180
 
-    /** The drawn icons a list can have; any single emoji works too. */
-    val iconNames = setOf(
+    /** Drawn icons in stable order for the list icon picker. */
+    val iconOrder = listOf(
         "heart", "flag", "luggage", "bookmark", "star", "utensils", "coffee", "house", "briefcase", "camera", "music",
         "tree-pine", "mountain", "shopping-bag", "dumbbell", "plane", "gift", "book-open", "graduation-cap", "sparkles",
     )
 
+    /** The drawn icons a list can have; any single emoji works too. */
+    val iconNames = iconOrder.toSet()
+
     /** Colours for lists people make, taken in turn. Each is dark enough for a white icon on it. */
     val listColors = listOf("#b45309", "#0e7490", "#7c3aed", "#be123c", "#15803d", "#4338ca", "#a21caf", "#475569")
+
+    /** All colours offered in the list editor picker (starter colours + custom palette). */
+    val pickerColors = listOf("#c2185b", "#00796b", "#6a1b9a", "#2f5fb3") + listColors
 
     private data class Starter(val id: String, val name: String, val icon: String, val color: String)
 
@@ -213,18 +251,43 @@ object SavedListRules {
         list.copy(entries = list.entries.filterNot { entryKey(it) == placeKey(place) })
     }
 
-    /** Makes a new list with the next colour. Returns null when the name is blank. */
-    fun createList(state: SavedLists, name: String, icon: String = "bookmark", now: Long = System.currentTimeMillis()): Pair<SavedLists, SavedList>? {
+    /** Makes a new list with the chosen icon/colour/description (or the next colour). Returns null when the name is blank. */
+    fun createList(
+        state: SavedLists,
+        name: String,
+        icon: String = "bookmark",
+        color: String? = null,
+        description: String = "",
+        now: Long = System.currentTimeMillis(),
+    ): Pair<SavedLists, SavedList>? {
         val clean = cleanText(name, MAX_NAME)
         if (clean.isEmpty()) return null
         val custom = state.lists.count { it.starter == null }
+        val chosenColor = if (color != null && colorPattern.matches(color)) color else listColors[custom % listColors.size]
         val list = SavedList(
             id = newId(now, state.lists.size),
             name = clean,
+            description = cleanText(description, MAX_DESCRIPTION),
             icon = if (validIcon(icon)) icon else "bookmark",
-            color = listColors[custom % listColors.size],
+            color = chosenColor,
         )
         return state.copy(lists = state.lists + list) to list
+    }
+
+    /** Updates a list's name, description, icon, and colour. Works on both starter and custom lists. */
+    fun editList(
+        state: SavedLists,
+        id: String,
+        name: String,
+        description: String,
+        icon: String,
+        color: String,
+    ): SavedLists = update(state, id) { list ->
+        val cleanName = cleanText(name, MAX_NAME).ifEmpty { list.name }
+        val cleanDescription = cleanText(description, MAX_DESCRIPTION)
+        val validIco = if (validIcon(icon)) icon else list.icon
+        val validColor = if (colorPattern.matches(color)) color else list.color
+        list.copy(name = cleanName, description = cleanDescription, icon = validIco, color = validColor)
     }
 
     fun renameList(state: SavedLists, id: String, name: String): SavedLists {
@@ -239,6 +302,112 @@ object SavedListRules {
 
     /** A list's places, newest first, as they were saved. */
     fun places(list: SavedList) = list.entries.mapNotNull { place(it) }
+
+    /** Saved places within [radiusMetres] of [from], deduplicated across lists, nearest first. */
+    fun savedPlacesNearby(
+        state: SavedLists,
+        from: LonLat,
+        radiusMetres: Double = NEARBY_RADIUS_METRES,
+        limit: Int = 12,
+    ): List<NearbySavedPlace> {
+        val seen = mutableSetOf<String>()
+        val results = mutableListOf<NearbySavedPlace>()
+        for (list in state.lists) {
+            for (entry in list.entries) {
+                val place = place(entry) ?: continue
+                if (!seen.add(placeKey(place))) continue
+                val dist = NavigationCore.distance(from, place.point)
+                if (dist <= radiusMetres) {
+                    results += NearbySavedPlace(place, list.name, list.icon, list.color, dist)
+                }
+            }
+        }
+        return results.sortedBy { it.distanceMetres }.take(limit)
+    }
+
+    /** Most recently saved places across all lists within [maxAgeDays], deduplicated keeping newest savedAt. */
+    fun recentlySaved(
+        state: SavedLists,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeDays: Int = RECENTLY_SAVED_DAYS,
+        limit: Int = 12,
+    ): List<RecentlySavedPlace> {
+        val cutoff = if (maxAgeDays > 0) nowMs - maxAgeDays.toLong() * 86_400_000L else Long.MIN_VALUE
+        val best = LinkedHashMap<String, RecentlySavedPlace>()
+        for (list in state.lists) {
+            for (entry in list.entries) {
+                if (entry.savedAt < cutoff) continue
+                val place = place(entry) ?: continue
+                val key = placeKey(place)
+                val existing = best[key]
+                if (existing == null || entry.savedAt > existing.savedAt) {
+                    best[key] = RecentlySavedPlace(place, list.name, list.icon, list.color, entry.savedAt, entry.note)
+                }
+            }
+        }
+        return best.values.sortedByDescending { it.savedAt }.take(limit)
+    }
+
+    /** Filters recent places by query (name, subtitle, kind, or saved note), Saved-only, category, and area. */
+    fun filterRecentPlaces(
+        recents: List<RecentSearch>,
+        saved: SavedLists,
+        filter: RecentPlacesFilter,
+    ): List<RecentSearch> {
+        val base = recentPlaces(recents)
+        if (!filter.isActive) return base
+        val savedKeys = mutableSetOf<String>()
+        val notesByKey = mutableMapOf<String, MutableList<String>>()
+        for (list in saved.lists) {
+            for (entry in list.entries) {
+                val key = entryKey(entry)
+                savedKeys += key
+                entry.note?.takeIf { it.isNotBlank() }?.let { note ->
+                    notesByKey.getOrPut(key) { mutableListOf() }.add(note.lowercase())
+                }
+            }
+        }
+        val query = filter.query.trim().lowercase()
+        val category = filter.category?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val area = filter.area?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        return base.filter { item ->
+            val key = item.placeId?.let { placeKey(it, null) }
+            if (filter.savedOnly && (key == null || key !in savedKeys)) return@filter false
+            if (category != null && item.kind?.trim()?.lowercase() != category) return@filter false
+            if (area != null && item.subtitle?.lowercase()?.contains(area) != true) return@filter false
+            if (query.isNotEmpty()) {
+                val matchesText = item.query.lowercase().contains(query) ||
+                    (item.subtitle?.lowercase()?.contains(query) == true) ||
+                    (item.kind?.lowercase()?.contains(query) == true)
+                val matchesNote = key != null && notesByKey[key]?.any { it.contains(query) } == true
+                if (!matchesText && !matchesNote) return@filter false
+            }
+            true
+        }
+    }
+
+    /** Distinct categories from recent places for filter chips. */
+    fun recentPlaceCategories(recents: List<RecentSearch>, limit: Int = 8): List<String> {
+        val seen = LinkedHashMap<String, String>()
+        for (item in recentPlaces(recents)) {
+            val kind = item.kind?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val lower = kind.lowercase()
+            if (lower == "coordinates" || lower == "place") continue
+            seen.putIfAbsent(lower, kind)
+        }
+        return seen.values.sortedBy { it.lowercase() }.take(limit)
+    }
+
+    /** Distinct area tokens from recent place subtitles for filter chips. */
+    fun recentPlaceAreas(recents: List<RecentSearch>, limit: Int = 6): List<String> {
+        val seen = LinkedHashMap<String, String>()
+        for (item in recentPlaces(recents)) {
+            val subtitle = item.subtitle?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val token = subtitle.split('·', ',').lastOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            seen.putIfAbsent(token.lowercase(), token)
+        }
+        return seen.values.sortedBy { it.lowercase() }.take(limit)
+    }
 
     /**
      * Places on lists shown on the map, each with the icon and colour of the first shown list it is on, in the order

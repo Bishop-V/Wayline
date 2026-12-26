@@ -611,6 +611,7 @@ struct WaylineScreen: View {
                                 lists: vm.savedLists,
                                 openList: vm.openList,
                                 recentPlaces: recentPlaces(vm.recentSearches),
+                                referencePoint: vm.myLocation ?? vm.cameraCenter(),
                                 syncMode: vm.deviceSignIn == nil ? .off : vm.listSyncMode,
                                 expanded: home.detent != .small,
                                 onOpenList: { id in
@@ -618,7 +619,12 @@ struct WaylineScreen: View {
                                     let places = id.flatMap { SavedListRules.listById(vm.savedLists, $0) }.map(SavedListRules.places) ?? []
                                     if let bounds = placesBounds(places) { controller?.jumpTo(bounds) }
                                 },
-                                onNewList: { vm.newList(name: $0) },
+                                onNewList: { name, description, icon, color in
+                                    vm.newList(name: name, description: description, icon: icon, color: color)
+                                },
+                                onEditList: { id, name, description, icon, color in
+                                    vm.editSavedList(id: id, name: name, description: description, icon: icon, color: color)
+                                },
                                 onSetShown: { vm.setListShown($0, shown: $1) },
                                 onDeleteList: { vm.deleteSavedList($0) },
                                 onRemovePlace: { vm.removeSavedPlace(listId: $0, place: $1) },

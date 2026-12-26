@@ -101,4 +101,73 @@ class SavedListsTest {
         )
         assertEquals(listOf("b"), recentPlaces(recents).map { it.id })
     }
+
+    @Test
+    fun createsAndEditsListsWithIconColorAndDescription() {
+        val start = SavedListRules.read(null, 1000)
+        val (createdState, list) = SavedListRules.createList(
+            start, name = "Weekend", icon = "☕", color = "#0e7490", description = "Best spots", now = 2000,
+        )!!
+        assertEquals("Weekend", list.name)
+        assertEquals("☕", list.icon)
+        assertEquals("#0e7490", list.color)
+        assertEquals("Best spots", list.description)
+
+        val edited = SavedListRules.editList(
+            createdState, list.id, name = "Morning spots", description = "Quiet cafes", icon = "coffee", color = "#7c3aed",
+        )
+        val updated = SavedListRules.listById(edited, list.id)!!
+        assertEquals("Morning spots", updated.name)
+        assertEquals("Quiet cafes", updated.description)
+        assertEquals("coffee", updated.icon)
+        assertEquals("#7c3aed", updated.color)
+
+        val starterEdited = SavedListRules.editList(
+            edited, "favourites", name = "Top picks", description = "Always good", icon = "star", color = "#c2185b",
+        )
+        val fav = SavedListRules.listById(starterEdited, "favourites")!!
+        assertEquals("favourites", fav.starter)
+        assertEquals("Top picks", fav.name)
+        assertEquals("star", fav.icon)
+    }
+
+    @Test
+    fun findsNearbyAndRecentlySavedPlacesAndFiltersRecents() {
+        val origin = LonLat(0.0, 0.0)
+        val near = Place(id = "osm:node:1", name = "Near Cafe", point = LonLat(0.01, 0.0), kind = "cafe", area = "Downtown")
+        val far = Place(id = "osm:node:2", name = "Far Peak", point = LonLat(1.0, 0.0), kind = "park", area = "Mountains")
+        val dayMs = 86_400_000L
+        val now = 200L * dayMs
+
+        var state = SavedListRules.read(null, 1000)
+        state = SavedListRules.togglePlace(state, "favourites", near, now - 2 * dayMs)
+        state = SavedListRules.togglePlace(state, "want-to-go", near, now - 1 * dayMs)
+        state = SavedListRules.togglePlace(state, "trips", far, now - 190 * dayMs)
+
+        val nearby = SavedListRules.savedPlacesNearby(state, origin)
+        assertEquals(listOf("Near Cafe"), nearby.map { it.place.name })
+
+        val recentSaved = SavedListRules.recentlySaved(state, nowMs = now)
+        assertEquals(listOf("Near Cafe"), recentSaved.map { it.place.name })
+        assertEquals("Want to go", recentSaved.first().listName)
+
+        // Attach a note on the saved entry and verify query matches notes too.
+        val withNote = state.copy(
+            lists = state.lists.map { list ->
+                if (list.id == "favourites") {
+                    list.copy(entries = list.entries.map { it.copy(note = "Great cortado") })
+                } else list
+            },
+        )
+        val recents = listOf(
+            RecentSearch(id = "r1", query = "Near Cafe", subtitle = "Cafe · Downtown", placeId = "osm:node:1", lat = 0.0, lon = 0.01, kind = "Cafe"),
+            RecentSearch(id = "r2", query = "Central Park", subtitle = "Park · Midtown", placeId = "osm:node:9", lat = 0.0, lon = 0.02, kind = "Park"),
+        )
+        assertEquals(listOf("Cafe", "Park"), SavedListRules.recentPlaceCategories(recents))
+        assertEquals(listOf("Downtown", "Midtown"), SavedListRules.recentPlaceAreas(recents))
+        assertEquals(listOf("r1"), SavedListRules.filterRecentPlaces(recents, withNote, RecentPlacesFilter(savedOnly = true)).map { it.id })
+        assertEquals(listOf("r1"), SavedListRules.filterRecentPlaces(recents, withNote, RecentPlacesFilter(query = "cortado")).map { it.id })
+        assertEquals(listOf("r2"), SavedListRules.filterRecentPlaces(recents, withNote, RecentPlacesFilter(category = "Park")).map { it.id })
+        assertEquals(listOf("r2"), SavedListRules.filterRecentPlaces(recents, withNote, RecentPlacesFilter(area = "Midtown")).map { it.id })
+    }
 }
