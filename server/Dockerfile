@@ -34,6 +34,8 @@ COPY --from=build /wayline /wayline
 
 FROM alpine:3.25
 RUN adduser -D -H -u 10001 wayline
+# Where `wayline data sync` writes by default. A new volume mounted here takes this owner.
+RUN install -d -o 10001 -g 10001 /var/lib/wayline
 COPY --from=build /wayline /usr/local/bin/wayline
 USER wayline
 # `wayline` reads ./wayline.toml when it exists, so mount a folder holding it here.
