@@ -34,7 +34,7 @@ Add `-- --routing` to the `data:prepare` step to build the MOTIS graph that addr
 
 On other platforms, install the [PMTiles](https://github.com/protomaps/go-pmtiles/releases) and [MOTIS](https://github.com/motis-project/motis/releases/tag/v2.11.4) releases yourself. Some data steps also need [Osmium](https://osmcode.org/osmium-tool/). To use another city, change [`config/region.json`](config/region.json); nothing else in the code names a city.
 
-For a production build, run `npm run build` and then `npm start`. Before a pull request, run `npm run check`, `npm test` and `npm run build`.
+To serve a built app, let `wayline serve` host it ([Serving the web app too](server/RUNNING.md#serving-the-web-app-too)). Before a pull request, run `npm run check`, `npm test` and `npm run build`.
 
 To run a public Wayline server with the one `wayline` program, follow [Running a Wayline server](server/RUNNING.md). The `stable` branch is the newest release and `unstable` is the continuous one ([releases](docs/backend/releases.md#branches)).
 

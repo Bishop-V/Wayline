@@ -1,6 +1,6 @@
 # Preparing map and place data
 
-`wayline data sync` builds the map data from the server's data settings, rebuilding only outputs that have changed. The `npm run data:prepare` command remains for place data that sync doesn't build yet, including the regional files used by Android and offline packs. [Architecture](architecture.md) explains how the map uses this data, and [moving a server](migration.md) lists what a live server needs after each change.
+`wayline data sync` builds the map data from the server's data settings, rebuilding only outputs that have changed. A server needs nothing else. The `npm run data:prepare` command remains for a web app built without `WAYLINE_DATA=server`, which reads its place files itself, and for the regional files used by the Android app. [Architecture](architecture.md) explains how the map uses this data, and [moving a server](migration.md) lists what a live server needs after each change.
 
 ## Map fonts
 
