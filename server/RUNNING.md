@@ -148,6 +148,8 @@ Nix installs the program, the web app and `/etc/wayline/wayline.toml`, so a new 
 
 To build only the program: `nix build github:Bishop-V/Wayline#wayline`.
 
+A host can [download these builds instead of compiling them](../docs/backend/releases.md#downloading-builds-instead-of-compiling-them).
+
 ### Updating a server by itself, from the machine that deploys it
 
 A machine that holds the server's NixOS configuration and switches it over SSH can keep it up to date. It is off unless you turn it on, and it doesn't run Wayline itself. Name a branch in the flake's input, `inputs.wayline.url = "github:Bishop-V/Wayline/unstable";` (or `/stable`), commit, and on the deploying machine import `wayline.nixosModules.default` and add:
