@@ -226,7 +226,7 @@ release_url = "https://releases.example.org/wayline-data/latest"
 
 ## Change the area
 
-A new server can name them in `wayline init`, or with `--areas "alberta,british columbia"`. `[data] areas` names what the server covers, in Canada for now: any province or territory, and the larger cities. [`areas.toml`](crates/wayline-kit/areas.toml) lists them.
+A new server can name them in `wayline init`, or with `--areas "alberta,british columbia"`. `[data] areas` names what the server covers, anywhere in North America: any Canadian province or territory or US state, Mexico, Greenland and the countries of Central America and the Caribbean that have downloads, and the larger Canadian cities. [`areas.toml`](crates/wayline-kit/areas.toml) lists them.
 
 1. Install `osmium` (the `osmium-tool` package). On NixOS the module brings it.
 2. Choose the areas:

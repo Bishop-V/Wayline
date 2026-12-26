@@ -21,6 +21,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `[data] areas` also takes any US state, the District of Columbia, Puerto Rico, the US Virgin Islands, Mexico, Greenland and the countries of Central America and the Caribbean with downloads. `wayline data areas list` shows them all.
 - `wayline data sync` builds the basemap's side streets for city zoom (the `side-streets` stage), and the web app draws them as thin lines. It takes some disk beside the basemap; `data.side_streets = false` leaves it out.
 - `GET /api/wayline/v1/transit/stops?q=` finds stops and stations of the server's own timetables by name, with their stop IDs, positions, kinds of service and areas. It needs the `transit` module and no new setting.
 - A transit trip that ends with a walk from a station says which exit to take, when the walking path goes through an entrance OpenStreetMap numbers or names. The map detail files carry those entrances.

@@ -122,7 +122,7 @@ fn plan(data: &DataSettings, force: bool) -> Result<Plan, String> {
         (true, false) => Extract::Url(data.extract_url.clone()),
         (true, true) => {
             return Err(
-                "set data.areas to the provinces or cities to build, data.extract to a .osm.pbf file, or data.extract_url to download one"
+                "set data.areas to the areas to build, data.extract to a .osm.pbf file, or data.extract_url to download one"
                     .into(),
             );
         }
