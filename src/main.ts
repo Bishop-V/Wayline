@@ -1565,7 +1565,7 @@ function biasPoint(): Point {
   return mapView?.center() ?? savedLocation() ?? savedView()?.center ?? [region.center[0], region.center[1]];
 }
 /** Places anywhere with this name, nearest the map's view first, for what the region's own search can't reach. */
-const placesWorldwide = (query: string, center: Point) => worldSearch(query, center, mapView?.browseViewport().zoom);
+const placesWorldwide = (query: string, center: Point) => worldSearch(query, center);
 /**
  * Asks the region's transit geocoder and the worldwide one together. Either can fail without losing the other.
  * `local` settles with the region's answers alone, so they can show before the slower worldwide ones in `all`.
