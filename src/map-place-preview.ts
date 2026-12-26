@@ -19,6 +19,17 @@ type PlacePreviewOptions = {
   prefetch?: (place: Place) => void;
 };
 
+async function previewHoursLabel(
+  record: Place,
+  openingHoursLabel: PlacePreviewOptions['openingHoursLabel'],
+) {
+  const hours = record.openingHours?.trim();
+  if (!hours) return;
+  if (hours === '24/7') return element('span', 'hours-open', 'Open 24 hours');
+  await resolveTimeZoneAt(record.point);
+  return openingHoursLabel(hours, record.point);
+}
+
 export function createPlaceHover({ shell, searchDock, showDetails, directionsTo, saveButton, openingHoursLabel, prefetch }: PlacePreviewOptions): MapPlaceHover {
   const preview = element('div', 'map-place-preview');
   preview.hidden = true;
@@ -134,13 +145,8 @@ export function createPlaceHover({ shell, searchDock, showDetails, directionsTo,
       const detailsReady = placeDetails(place).catch(() => place).then(async (record) => {
         if (!isCurrent()) return;
         showMetadata(record);
-        if (record.openingHours && record.openingHours.trim() !== '24/7') {
-          await resolveTimeZoneAt(record.point);
-          if (!isCurrent()) return;
-        }
-        const label = record.openingHours?.trim() === '24/7'
-          ? element('span', 'hours-open', 'Open 24 hours')
-          : record.openingHours && openingHoursLabel(record.openingHours, record.point);
+        const label = await previewHoursLabel(record, openingHoursLabel);
+        if (!isCurrent()) return;
         if (label) {
           hours.append(label);
           hours.hidden = false;
