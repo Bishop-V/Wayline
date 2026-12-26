@@ -20,12 +20,12 @@ export const maxMarkedLanes = 8;
 export function streetMarkingColors(theme: Theme) {
   // A shade off each road's own fill, so the markings read without competing with names and routes.
   return theme === 'dark'
-    ? { lane: '#5f6977', localLane: '#4a525e', highwayLane: '#7488a6', arrow: '#69737f', highwayArrow: '#7c8fac' }
-    : { lane: '#dde2e8', localLane: '#e6ebf1', highwayLane: '#c4d0e0', arrow: '#cfd5dd', highwayArrow: '#c4d0e0' };
+    ? { zebra: '#77818f', surface: '#525b67', lane: '#5f6977', localLane: '#4a525e', highwayLane: '#7488a6', arrow: '#69737f', highwayArrow: '#7c8fac' }
+    : { zebra: '#cbd3dd', surface: '#e9edf1', lane: '#dde2e8', localLane: '#e6ebf1', highwayLane: '#c4d0e0', arrow: '#cfd5dd', highwayArrow: '#c4d0e0' };
 }
 
 /** Markings around a view. Each one is in every grid cell it touches, so the loader needs no margin. */
-export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string }>({
+export const streetMarkingsAround = cellLoader<{ marking: string; lanes?: number; road?: string; style?: string }>({
   directory: 'street-markings', regionalFile: streetMarkingsFile, maxCells: 16, firstPointCells: false,
 });
 
@@ -81,10 +81,43 @@ export function streetMarkingLayers(theme: Theme, crossing: { color: string; wid
         'fill-opacity': fade(streetMarkingZoom.arrows),
       },
     },
-    {
-      id: 'street_crossings', type: 'line', source: streetMarkingsSource, minzoom: streetMarkingZoom.crossing, filter: marking('crossing'),
-      layout: { 'line-cap': 'butt' },
-      paint: { 'line-color': crossing.color, 'line-width': crossing.width, 'line-opacity': fade(streetMarkingZoom.crossing) },
-    },
+    ...crossingLayers(theme, crossing),
+  ];
+}
+
+/** How far a crosswalk reaches along the road, about 3 m, doubling in pixels with each zoom as the ground does. */
+const crossingDepth: [number, number][] = [[17, 8], [18, 15], [20, 60]];
+
+/**
+ * Crosswalks as they are painted. Each feature is a line from curb to curb, so dashes along it are bars that run the
+ * way the traffic does. Nothing is painted on an unmarked crossing, which has no layer here.
+ */
+function crossingLayers(theme: Theme, plain: { color: string; width: ExpressionSpecification }): LayerSpecification[] {
+  const colors = streetMarkingColors(theme);
+  const depth = (size: (width: number) => number): ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'],
+    ...crossingDepth.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
+  const styles = (...names: string[]): ExpressionSpecification =>
+    ['all', marking('crossing'), ['in', ['get', 'style'], ['literal', names]]];
+  const layer = (id: string, filter: ExpressionSpecification, paint: Record<string, unknown>, cap: 'butt' | 'round' = 'butt') => ({
+    id, type: 'line', source: streetMarkingsSource, minzoom: streetMarkingZoom.crossing, filter, layout: { 'line-cap': cap },
+    paint: { 'line-color': colors.zebra, 'line-opacity': fade(streetMarkingZoom.crossing), ...paint },
+  }) as LayerSpecification;
+  // The two lines along the edges of a crosswalk, solid or broken.
+  const edges = (name: string, names: string[], dasharray?: number[], cap?: 'round') => [-0.5, 0.5].map((side, i) =>
+    layer(`street_crossings_${name}_${i + 1}`, styles(...names), {
+      'line-width': depth((width) => width / 8), 'line-offset': depth((width) => side * width),
+      ...(dasharray ? { 'line-dasharray': dasharray } : {}),
+    }, cap));
+  return [
+    layer('street_crossings_surface', styles('surface'), { 'line-color': colors.surface, 'line-width': depth((width) => width) }),
+    layer('street_crossings', styles('zebra', 'ladder', 'marked'),
+      { 'line-width': depth((width) => width), 'line-dasharray': [0.22, 0.22] }),
+    ...edges('lines', ['lines', 'ladder']),
+    ...edges('dashes', ['dashes'], [3, 3]),
+    ...edges('dots', ['dots'], [0, 2.2], 'round'),
+    // A crossing with nothing said about its paint, as in cells built before styles, keeps a plain line.
+    layer('street_crossings_plain', ['all', marking('crossing'), ['match', ['get', 'style'],
+      ['zebra', 'ladder', 'marked', 'lines', 'dashes', 'dots', 'surface', 'none'], false, true]],
+      { 'line-color': plain.color, 'line-width': plain.width }),
   ];
 }
