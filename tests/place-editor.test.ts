@@ -394,6 +394,13 @@ test('Suggest an edit asks questions that fit the kind of place and shows the ch
   assert.match(review, /PhoneAdded: \+1-855-326-1314/);
   assert.match(review, /Outdoor SeatingAdded: Yes/);
   assert.match(review, /CuisinesCoffee Shop → Coffee Shop, Sandwich/);
+  // Back from the review keeps everything that was filled in.
+  buttonNamed('Back')!.click();
+  assert.equal(document.querySelector('.contribute-dialog form'), form);
+  assert.deepEqual([phone.value, seating.value, sandwich.checked, comment.value],
+    ['+1-855-326-1314', 'yes', true, 'Add seating, sandwiches and the phone number from the sign']);
+  form.requestSubmit();
+  assert.equal(document.querySelector('.contribute-changes')!.textContent, review);
   buttonNamed('Save to OpenStreetMap')!.click();
   await until(() => requests.some(({ url }) => url.endsWith('/changeset/557/close')), 'the upload');
   const upload = requests.find(({ url }) => url.endsWith('/changeset/557/upload'))!;
