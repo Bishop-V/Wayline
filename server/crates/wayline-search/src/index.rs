@@ -634,7 +634,7 @@ impl SearchIndex {
                     )),
                 ));
                 for long in also_written(word) {
-                    let term = Term::from_field_text(field, long);
+                    let term = Term::from_field_text(field, &long);
                     any.push((
                         Occur::Should,
                         Box::new(BoostQuery::new(
