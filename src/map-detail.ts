@@ -30,14 +30,15 @@ export const roadLabelSpacing = {
 export type WidthStops = readonly (readonly [zoom: number, width: number])[];
 
 /**
- * Road fill widths in CSS pixels at MapLibre zooms. Casings add about a pixel on each side.
+ * Road fill widths in CSS pixels at MapLibre zooms. Casings add about a pixel on each side; local streets have none
+ * until close in (`localEdgeFade`).
  * Local streets are wide enough to read as lines from the overview, as on Google Maps; main roads and motorways
  * stay a step wider at every zoom so the hierarchy holds. From zoom 17 widths double with each zoom, as the ground
  * does, so a road keeps its true size up close and a divided road's two sides meet in one shape at junctions, as on
  * Google Maps.
  */
 export const roadWidth = {
-  local: [[12, 0.4], [13, 0.8], [14, 1.4], [15, 2.8], [16, 6], [17, 11], [18, 21], [20, 84]],
+  local: [[12, 0.4], [13, 0.8], [14, 1.7], [15, 3.5], [16, 6], [17, 11], [18, 21], [20, 84]],
   major: [[6, 0], [12, 1.8], [14, 3.6], [15, 5.4], [16, 8.5], [17, 15], [18, 29], [20, 116]],
   // Primary roads link towns across a province, so they show as thin lines from the overview, where the basemap first
   // carries them (zoom 7), instead of fading in with secondary roads.
@@ -60,6 +61,9 @@ export function widthAt(stops: WidthStops, zoom: number) {
   }
   return stops[stops.length - 1][1];
 }
+
+/** Local streets are flat until here, and their edge fades in over the next zoom, as on Google Maps. */
+export const localEdgeFade = [15.5, 16.5] as const;
 
 export const sidewalkKinds = ['sidewalk', 'crossing'];
 export const trailKinds = ['cycleway', 'bridleway', 'path'];

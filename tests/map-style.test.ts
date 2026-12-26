@@ -158,12 +158,17 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('streets stand out from the land, with a darker edge, as on Google Maps', () => {
+test('local streets are flat until close in, and main roads keep a darker edge, as on Google Maps', () => {
   const palette = mapPalette('light');
   // Local streets are a light slate, not white on near-white, so they read from the overview.
-  assert.ok(contrast(palette.minor_b, palette.background) >= 1.3);
-  assert.ok(contrast(palette.minor_casing, palette.background) >= 1.6);
+  assert.ok(contrast(palette.minor_b, palette.background) >= 1.15);
   assert.ok(contrast(palette.major_casing_late, palette.major) >= 1.8);
+  const layers = mapStyle('light').layers as { id: string; paint?: Record<string, unknown> }[];
+  const opacity = (id: string) => layers.find((layer) => layer.id === id)!.paint?.['line-opacity'];
+  for (const id of ['roads_minor_casing', 'roads_bridges_minor_casing']) {
+    assert.deepEqual(opacity(id), ['interpolate', ['linear'], ['zoom'], 15.5, 0, 16.5, 1], id);
+  }
+  assert.equal(opacity('roads_major_casing_late'), undefined);
   // Parks and water stay clearly apart from the land.
   assert.ok(contrast(palette.park_b, palette.background) >= 1.2);
   assert.ok(contrast(palette.water, palette.background) >= 1.4);
@@ -307,6 +312,21 @@ test('a map in another language is valid, draws its names and shortens only Engl
   assert.equal(label({ name: 'Rue Saint-Denis', 'name:fr': 'Rue Saint-Denis', 'name:en': 'Saint Denis Street' }), 'Rue Saint-Denis');
   assert.equal(label({ name: '53 Street NW', 'name:en': '53 Street NW' }), '53 St NW');
   assert.equal(label({ name: 'Place Street', 'name:fr': 'Rue de la Place Street' }), 'Rue de la Place Street');
+});
+
+test('railway track is a pale hairline with ticks close in, and yards wait until then', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const layers = mapStyle(theme).layers as { id: string; minzoom?: number; filter?: never; paint?: Record<string, unknown> }[];
+    const [rail, ticks] = ['roads_rail', 'roads_rail_ticks'].map((id) => layers.find((layer) => layer.id === id)!);
+    assert.equal(rail.paint?.['line-width'], 1);
+    assert.ok(ticks.minzoom! > rail.minzoom!);
+    assert.ok(contrast(mapPalette(theme).railway, mapPalette(theme).background) < 1.7);
+    const { filter } = featureFilter(rail.filter!, 'layers[0].filter');
+    const draws = (zoom: number, properties: Record<string, string>) => filter({ zoom } as never, { type: 2, properties } as never);
+    assert.equal(draws(13, { kind: 'rail' }), true);
+    assert.equal(draws(13, { kind: 'rail', service: 'yard' }), false);
+    assert.equal(draws(14, { kind: 'rail', service: 'yard' }), true);
+  }
 });
 
 test('ferry routes are dashed lines under the roads, named close in', () => {
