@@ -52,6 +52,12 @@ export function parseCategories(value: string) {
   return [...new Set(value.split(/[\n,;]+/).map(cleanCategory).filter((name) => name !== undefined))];
 }
 
+/** The calendar day on this device, such as `2026-12-26`. In the evening the day in UTC can already be the next one. */
+export function localIsoDate(time: number) {
+  const date = new Date(time);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
 export function isIsoDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + 'T00:00:00Z');

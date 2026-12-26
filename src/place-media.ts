@@ -5,7 +5,7 @@ import './place-media.css';
 import { withScrollArrows } from './scroll-arrows';
 import { createElement, ImagePlus, LogOut, X, type IconNode } from 'lucide';
 import {
-  acceptedImageTypes, cleanFileName, commonsUploadPage, exifDate, fileDescriptionPage, fileExtension, isIsoDate, parseCategories,
+  acceptedImageTypes, cleanFileName, commonsUploadPage, exifDate, fileDescriptionPage, fileExtension, isIsoDate, localIsoDate, parseCategories,
   suggestedFileName, uploadSummary, validWikidata, type CommonsPlace,
 } from './commons-file';
 import { liveCommonsPhotos, livePhotosEnabled, wikidataCategory } from './commons-live';
@@ -264,7 +264,7 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
     description.value = [place.name, place.address].filter(Boolean).join(', ');
     const date = element('input');
     date.type = 'date';
-    date.max = new Date().toISOString().slice(0, 10);
+    date.max = localIsoDate(Date.now());
     const categories = element('textarea');
     categories.rows = 2;
     categories.placeholder = 'One per line, for example: Cafés in Paris';
@@ -295,6 +295,9 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
     setStatus('');
     let selected: File | undefined;
     let previewUrl: string | undefined;
+    /** The date and name filled in for the chosen photo. Another photo replaces them unless the person changed them. */
+    let filledDate = '';
+    let filledName = '';
     dialog.addEventListener('close', () => { if (previewUrl) URL.revokeObjectURL(previewUrl); });
 
     void wikidataCategory(place.wikidata).then((category) => {
@@ -322,11 +325,17 @@ function openUploadDialog(place: Place, reference: string, trigger: HTMLButtonEl
       previewUrl = URL.createObjectURL(selected);
       preview.src = previewUrl;
       preview.hidden = false;
+      const chosen = selected;
       const taken = selected.type === 'image/jpeg'
         ? exifDate(await selected.slice(0, 256 * 1024).arrayBuffer().catch(() => new ArrayBuffer(0))) : undefined;
-      if (!date.value) date.value = taken ?? new Date(selected.lastModified || Date.now()).toISOString().slice(0, 10);
-      const current = cleanFileName(name.value, extension);
-      name.value = current || suggestedFileName(commonsPlace(place), date.value, extension);
+      if (chosen !== selected) return;
+      if (!date.value || date.value === filledDate) {
+        filledDate = taken ?? localIsoDate(selected.lastModified || Date.now());
+        date.value = filledDate;
+      }
+      const current = name.value === filledName ? '' : cleanFileName(name.value, extension);
+      if (!current) filledName = suggestedFileName(commonsPlace(place), date.value, extension);
+      name.value = current || filledName;
       if (!name.value.endsWith('.' + extension)) name.value = cleanFileName(name.value, extension);
     });
 
