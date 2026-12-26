@@ -36,6 +36,7 @@
 .nav-distance { font-size: 1.75rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .nav-distance:empty { display: none; }
 .nav-instruction { font-size: 1.2rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.nav-landmark { font-size: 1rem; overflow-wrap: anywhere; }
 .nav-lanes {
   flex: 1 0 100%;
   display: flex;

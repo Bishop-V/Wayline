@@ -4,6 +4,9 @@ import {
 import type { ArrivalGuidance } from './arrival';
 import { driveStatus, laneAdvice, laneDrawing, LaneVoice } from './drive-guidance';
 import type { DriveStatus, Lane } from './drive-guidance';
+import { landmarkTurn, landmarkWords, turnLandmark, withLandmark } from './landmarks';
+import type { Landmark } from './landmarks';
+import { mapDetailsAround } from './map-details';
 import type { MapView } from './map-renderer';
 import type { Journey } from './motis';
 import {
@@ -141,7 +144,9 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
   const bannerText = element('div', 'nav-banner-text');
   const bannerDistance = element('strong', 'nav-distance');
   const bannerInstruction = element('span', 'nav-instruction');
-  bannerText.append(bannerDistance, bannerInstruction);
+  const bannerLandmark = element('span', 'nav-landmark');
+  bannerLandmark.hidden = true;
+  bannerText.append(bannerDistance, bannerInstruction, bannerLandmark);
   const laneStrip = element('div', 'nav-lanes');
   laneStrip.setAttribute('role', 'img');
   laneStrip.hidden = true;
@@ -368,7 +373,37 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       });
   });
 
-  function render(instruction: NavInstruction, toManeuver: number, remainingMetres: number, remainingSeconds: number) {
+  // The cue for each step's turn, once one is clear. Lights come from the map's own overlay files and places from the
+  // tiles already drawn, so nothing about the route is sent anywhere it wasn't before.
+  let signalsNear: { stepIndex: number; points?: LonLat[] } | undefined;
+  const cues = new Map<number, Landmark>();
+  function landmarkFor(stepIndex: number, toManeuver: number) {
+    const found = cues.get(stepIndex);
+    const turn = landmarkTurn(trip, stepIndex);
+    if (found || !turn || toManeuver > 600) return found;
+    if (signalsNear?.stepIndex !== stepIndex) {
+      const wanted: NonNullable<typeof signalsNear> = signalsNear = { stepIndex };
+      const [lon, lat] = turn.location;
+      void mapDetailsAround([lon - 0.01, lat - 0.006, lon + 0.01, lat + 0.006]).then(({ features }) => {
+        wanted.points = features.flatMap(({ geometry, properties }) =>
+          geometry.type === 'Point' && properties.detail === 'traffic_signals' ? [geometry.coordinates as LonLat] : []);
+      });
+    }
+    // Wait for the lights, so a place isn't named where "at the lights" would have been.
+    if (!signalsNear.points) return undefined;
+    const cue = turnLandmark(trip, stepIndex, signalsNear.points, host.map()?.namedPlacesNearby?.() ?? []);
+    if (cue) cues.set(stepIndex, cue);
+    return cue;
+  }
+  function forgetLandmarks() {
+    cues.clear();
+    signalsNear = undefined;
+  }
+
+  function render(instruction: NavInstruction, toManeuver: number, remainingMetres: number, remainingSeconds: number,
+    cue?: Landmark) {
+    bannerLandmark.textContent = cue ? landmarkWords(cue).replace(/^./, (first) => first.toUpperCase()) : '';
+    bannerLandmark.hidden = !cue;
     bannerIcon.replaceChildren(icon(maneuverIcon(instruction)));
     bannerDistance.textContent = instruction.type === 'arrive' && toManeuver < 20 ? '' : distanceText(toManeuver);
     bannerInstruction.textContent = instruction.text;
@@ -416,6 +451,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     bannerIcon.replaceChildren(icon('flag'));
     bannerDistance.textContent = '';
     bannerInstruction.textContent = 'You have arrived';
+    bannerLandmark.hidden = true;
     then.hidden = true;
     remaining.textContent = '';
     arrival.textContent = 'Arrived';
@@ -439,6 +475,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       trip = createTrip(route);
       voice = new VoiceQueue();
       laneVoice = new LaneVoice();
+      forgetLandmarks();
       along = 0;
       legOffset = 0;
       strikes = 0;
@@ -479,6 +516,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       trip = createTrip(route);
       voice = new VoiceQueue();
       laneVoice = new LaneVoice();
+      forgetLandmarks();
       along = 0;
       legOffset = 0;
       strikes = 0;
@@ -521,10 +559,14 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
       destinations = destinations.slice(leg - legOffset);
       legOffset = leg;
     }
-    render(progress.instruction, progress.distanceToManeuver, progress.remainingDistance, progress.remainingDuration);
+    const cue = landmarkFor(progress.stepIndex, progress.distanceToManeuver);
+    render(progress.instruction, progress.distanceToManeuver, progress.remainingDistance, progress.remainingDuration, cue);
     const announcement = voice.due(trip, progress.stepIndex, progress.distanceToManeuver);
     if (mode === 'CAR') renderDrive(driveStatus(trip, progress, fix.speed));
-    if (announcement) speak(mode === 'CAR' ? laneVoice.words(trip, progress.stepIndex, announcement) : announcement.announcement);
+    if (announcement) {
+      const words = mode === 'CAR' ? laneVoice.words(trip, progress.stepIndex, announcement) : announcement.announcement;
+      speak(withLandmark(words, landmarkTurn(trip, progress.stepIndex)?.modifier, cue));
+    }
     if (progress.arrived) arrive();
   }
 

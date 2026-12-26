@@ -659,6 +659,11 @@ test('driving guidance shows the lanes before a turn, the speed limit and your s
   });
   const drive = (at: number[], speed: number) => page.evaluate(([to, pace]) =>
     (window as unknown as { drive: (at: number[], speed: number) => void }).drive(to as number[], pace as number), [at, speed] as const);
+  // One set of lights where the route turns.
+  await page.route('**/map-details/*.json', (route) => route.fulfill({ json: route.request().url().endsWith('cells.json')
+    ? { size: 0.25, cells: ['0_0'] }
+    : { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { detail: 'traffic_signals' },
+      geometry: { type: 'Point', coordinates: [0.028983, 0.02] } }] } }));
   await openTown(page);
   const stops = ['0.020000,0.020898||Main Street', '0.014610,0.037966||Harbour Road'];
   await page.goto('./#' + new URLSearchParams([...stops.map((stop) => ['stop', stop]), ['mode', 'car']]).toString());
@@ -677,6 +682,14 @@ test('driving guidance shows the lanes before a turn, the speed limit and your s
   await expect(guidance.locator('.nav-speed-now')).toHaveText('56km/hover the limit');
   await onScreen(page, guidance.locator('.nav-speed'));
   await page.screenshot({ path: testInfo.outputPath('driving-lanes.png') });
+  // The lights load on the first fix near the turn, and name it from the next one on.
+  const cue = guidance.locator('.nav-landmark');
+  await expect.poll(async () => {
+    await drive([0.027, 0.02], 15.5);
+    return cue.textContent();
+  }).toBe('At the lights');
+  await onScreen(page, cue);
+  await page.screenshot({ path: testInfo.outputPath('driving-landmark.png') });
   await guidance.getByRole('button', { name: 'Sound: All directions' }).click();
   await expect(guidance.getByRole('button', { name: 'Sound: Alerts only' })).toBeVisible();
 });

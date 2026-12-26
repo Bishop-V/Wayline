@@ -68,6 +68,10 @@ Rolled out in the US from 12 March 2026, then to more devices and cars ([9to5Goo
 
 Wayline already draws traffic lights and parking lots at street zoom ([map-details.ts](../../src/map-details.ts)), which is a start on the same kind of detail.
 
+**Landmark directions: Partly.** Google's own example is "turn right after the Thai Siam Restaurant", and it also names gas stations, other places people can spot, traffic lights and stop signs, rolling out in the US first ([Google blog][blog-landmarks], 2025-11-05, seen 2026-12-26). Wayline's web app says "at the lights" or "at" a place on the corner, only when one is unambiguous ([navigation.md](../navigation.md#landmarks-at-turns)). It doesn't name stop signs or places before the turn, and the phone apps don't have landmarks yet.
+
+[blog-landmarks]: https://blog.google/products-and-platforms/products/maps/gemini-navigation-features-landmark-lens/
+
 ## Sources
 
 All checked 2026-12-12; desktop web checked live 2026-12-14.
