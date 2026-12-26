@@ -278,6 +278,46 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
   assert.ok(majorWidth(14, 'primary') < majorWidth(14, 'trunk') + 2);
 });
 
+test('sidewalks are bands under the buildings and roads, and footpaths thin lines', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const style = mapStyle(theme);
+    const at = (id: string) => style.layers.findIndex((layer) => layer.id === id);
+    for (const id of ['sidewalk_edge', 'roads_other_sidewalk', 'sidewalk_dots_1', 'sidewalk_dots_3']) {
+      assert.ok(at(id) >= 0 && at(id) < at('buildings') && at(id) < at('roads_minor_casing'), id);
+      const layer = style.layers[at(id)];
+      assert.ok(layer.type === 'line');
+      // Only sidewalks: crossings are drawn on the road itself.
+      const matches = (kind_detail: string) => featureFilter(layer.filter as never, 'layers.' + id + '.filter').filter({ zoom: 18 },
+        { type: 2, properties: { kind: 'path', kind_detail } });
+      assert.equal(matches('sidewalk'), true);
+      assert.equal(matches('crossing'), false);
+      assert.equal(matches('footway'), false);
+    }
+    assert.ok(at('sidewalk_edge') < at('roads_other_sidewalk') && at('roads_other_sidewalk') < at('sidewalk_dots_1'));
+    assert.notEqual(mapPalette(theme).footpath, mapPalette(theme).sidewalk);
+  }
+});
+
+test('crosswalks are painted as their style says, and unmarked ones not at all', () => {
+  const layers = mapStyle('light').layers;
+  const drawn = (style?: string, kind = 'crossing') => layers.filter((layer) => {
+    if (!layer.id.startsWith('street_crossings') || layer.type !== 'line') return false;
+    return featureFilter(layer.filter as never, 'layers.crossing.filter').filter({ zoom: 18 },
+      { type: 2, properties: { marking: kind, ...(style ? { style } : {}) } });
+  }).map((layer) => layer.id.replace('street_crossings', ''));
+  assert.deepEqual(drawn('zebra'), ['']);
+  assert.deepEqual(drawn('marked'), ['']);
+  assert.deepEqual(drawn('lines'), ['_lines_1', '_lines_2']);
+  assert.deepEqual(drawn('ladder'), ['', '_lines_1', '_lines_2']);
+  assert.deepEqual(drawn('dashes'), ['_dashes_1', '_dashes_2']);
+  assert.deepEqual(drawn('dots'), ['_dots_1', '_dots_2']);
+  assert.deepEqual(drawn('surface'), ['_surface']);
+  assert.deepEqual(drawn('unknown'), ['_plain']);
+  // Cells built before styles existed still show their crossings.
+  assert.deepEqual(drawn(), ['_plain']);
+  assert.deepEqual(drawn('none', 'crossing_unmarked'), []);
+});
+
 test('lane lines, turn arrows and crosswalks draw on the road surface, under bridges and names', async () => {
   const { roadPixels18 } = await import('../scripts/prepare-street-markings.mjs');
   const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');

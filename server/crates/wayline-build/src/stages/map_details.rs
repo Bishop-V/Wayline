@@ -43,7 +43,6 @@ const SKIPPED_SIGNALS: [&str; 5] = [
 ];
 /// Lots underground or in a parking garage are drawn by the building, if at all.
 const SKIPPED_PARKING: [&str; 3] = ["underground", "multi-storey", "rooftop"];
-/// Restrooms that only staff or residents can use stay off the map.
 /// Signal nodes closer than this belong to one junction, as on each approach of a divided road.
 const JUNCTION_METRES: f64 = 35.0;
 const METRES_PER_DEGREE: f64 = 111_195.0;

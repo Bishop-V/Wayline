@@ -2531,6 +2531,467 @@
    }
   },
   {
+   "id": "sidewalk_edge",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#dadfe5",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     5,
+     17,
+     8.5,
+     18,
+     14.5,
+     20,
+     51.5
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 16
+  },
+  {
+   "id": "roads_other_sidewalk",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     3.5,
+     17,
+     7,
+     18,
+     13,
+     20,
+     50
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 16
+  },
+  {
+   "id": "sidewalk_dots_1",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e3e6ea",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.4375,
+     17,
+     0.875,
+     18,
+     1.625,
+     20,
+     6.25
+    ],
+    "line-dasharray": [
+     0,
+     2.6
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     -1.129032258064516,
+     17,
+     -2.258064516129032,
+     18,
+     -4.193548387096774,
+     20,
+     -16.129032258064516
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
+   "id": "sidewalk_dots_2",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e3e6ea",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.4375,
+     17,
+     0.875,
+     18,
+     1.625,
+     20,
+     6.25
+    ],
+    "line-dasharray": [
+     0,
+     2.6
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0,
+     17,
+     0,
+     18,
+     0,
+     20,
+     0
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
+   "id": "sidewalk_dots_3",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e3e6ea",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.4375,
+     17,
+     0.875,
+     18,
+     1.625,
+     20,
+     6.25
+    ],
+    "line-dasharray": [
+     0,
+     2.6
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     1.129032258064516,
+     17,
+     2.258064516129032,
+     18,
+     4.193548387096774,
+     20,
+     16.129032258064516
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
    "id": "buildings",
    "type": "fill",
    "source": "basemap",
@@ -3404,7 +3865,7 @@
       "kind"
      ],
      "path",
-     "#82a08f",
+     "#7fcdb0",
      "#dbe0e8"
     ],
     "line-width": [
@@ -3424,7 +3885,7 @@
        "kind"
       ],
       "path",
-      0.5,
+      0.8,
       2.5
      ],
      15.5,
@@ -3435,7 +3896,7 @@
        "kind"
       ],
       "path",
-      0.7810978834404387,
+      1.196844070739443,
       2.5
      ],
      16,
@@ -3446,7 +3907,7 @@
        "kind"
       ],
       "path",
-      0.928294573643411,
+      1.4046511627906977,
       3.5
      ],
      17,
@@ -3457,7 +3918,7 @@
        "kind"
       ],
       "path",
-      1.35,
+      2,
       6.5
      ],
      18,
@@ -3468,7 +3929,7 @@
        "kind"
       ],
       "path",
-      1.669767441860465,
+      2.2906976744186047,
       13
      ],
      20,
@@ -3479,7 +3940,7 @@
        "kind"
       ],
       "path",
-      3,
+      3.5,
       52
      ]
     ]
@@ -3574,7 +4035,7 @@
       "kind"
      ],
      "path",
-     "#82a08f",
+     "#7fcdb0",
      "#dbe0e8"
     ],
     "line-width": [
@@ -3594,7 +4055,7 @@
        "kind"
       ],
       "path",
-      0.5,
+      0.8,
       2.5
      ],
      15.5,
@@ -3605,7 +4066,7 @@
        "kind"
       ],
       "path",
-      0.7810978834404387,
+      1.196844070739443,
       2.5
      ],
      16,
@@ -3616,7 +4077,7 @@
        "kind"
       ],
       "path",
-      0.928294573643411,
+      1.4046511627906977,
       3.5
      ],
      17,
@@ -3627,7 +4088,7 @@
        "kind"
       ],
       "path",
-      1.35,
+      2,
       6.5
      ],
      18,
@@ -3638,7 +4099,7 @@
        "kind"
       ],
       "path",
-      1.669767441860465,
+      2.2906976744186047,
       13
      ],
      20,
@@ -3649,7 +4110,7 @@
        "kind"
       ],
       "path",
-      3,
+      3.5,
       52
      ]
     ]
@@ -3747,7 +4208,7 @@
       "kind"
      ],
      "path",
-     "#82a08f",
+     "#7fcdb0",
      "#dbe0e8"
     ],
     "line-width": [
@@ -3767,7 +4228,7 @@
        "kind"
       ],
       "path",
-      0.5,
+      0.8,
       2.5
      ],
      15.5,
@@ -3778,7 +4239,7 @@
        "kind"
       ],
       "path",
-      0.7810978834404387,
+      1.196844070739443,
       2.5
      ],
      16,
@@ -3789,7 +4250,7 @@
        "kind"
       ],
       "path",
-      0.928294573643411,
+      1.4046511627906977,
       3.5
      ],
      17,
@@ -3800,7 +4261,7 @@
        "kind"
       ],
       "path",
-      1.35,
+      2,
       6.5
      ],
      18,
@@ -3811,7 +4272,7 @@
        "kind"
       ],
       "path",
-      1.669767441860465,
+      2.2906976744186047,
       13
      ],
      20,
@@ -3822,7 +4283,7 @@
        "kind"
       ],
       "path",
-      3,
+      3.5,
       52
      ]
     ]
@@ -3832,144 +4293,6 @@
     "line-cap": "round"
    },
    "minzoom": 15
-  },
-  {
-   "id": "roads_other_sidewalk",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "filter": [
-    "all",
-    [
-     "all",
-     [
-      "!has",
-      "is_tunnel"
-     ],
-     [
-      "!has",
-      "is_bridge"
-     ],
-     [
-      "in",
-      "kind",
-      "other",
-      "path"
-     ],
-     [
-      "!=",
-      "kind_detail",
-      "pier"
-     ]
-    ],
-    [
-     "all",
-     [
-      "==",
-      "kind",
-      "path"
-     ],
-     [
-      "in",
-      "kind_detail",
-      "sidewalk",
-      "crossing"
-     ]
-    ]
-   ],
-   "paint": {
-    "line-color": [
-     "match",
-     [
-      "get",
-      "kind"
-     ],
-     "path",
-     "#82a08f",
-     "#dbe0e8"
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      0.5,
-      2.5
-     ],
-     15.5,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      0.7810978834404387,
-      2.5
-     ],
-     16,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      0.928294573643411,
-      3.5
-     ],
-     17,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      1.35,
-      6.5
-     ],
-     18,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      1.669767441860465,
-      13
-     ],
-     20,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      3,
-      52
-     ]
-    ]
-   },
-   "layout": {
-    "line-join": "round",
-    "line-cap": "round"
-   },
-   "minzoom": 16
   },
   {
    "id": "roads_link",
@@ -6685,23 +7008,698 @@
    }
   },
   {
+   "id": "street_crossings_surface",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "surface"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#e9edf1",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     8,
+     18,
+     15,
+     20,
+     60
+    ]
+   }
+  },
+  {
    "id": "street_crossings",
    "type": "line",
    "source": "street-markings",
    "minzoom": 17,
    "filter": [
-    "==",
+    "all",
     [
-     "get",
-     "marking"
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
     ],
-    "crossing"
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "zebra",
+       "ladder",
+       "marked"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     8,
+     18,
+     15,
+     20,
+     60
+    ],
+    "line-dasharray": [
+     0.22,
+     0.22
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_lines_1",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "lines",
+       "ladder"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     1,
+     18,
+     1.875,
+     20,
+     7.5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     -4,
+     18,
+     -7.5,
+     20,
+     -30
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_lines_2",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "lines",
+       "ladder"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     1,
+     18,
+     1.875,
+     20,
+     7.5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     4,
+     18,
+     7.5,
+     20,
+     30
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_dashes_1",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "dashes"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     1,
+     18,
+     1.875,
+     20,
+     7.5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     -4,
+     18,
+     -7.5,
+     20,
+     -30
+    ],
+    "line-dasharray": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_dashes_2",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "dashes"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     1,
+     18,
+     1.875,
+     20,
+     7.5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     4,
+     18,
+     7.5,
+     20,
+     30
+    ],
+    "line-dasharray": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_dots_1",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "dots"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     1,
+     18,
+     1.875,
+     20,
+     7.5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     -4,
+     18,
+     -7.5,
+     20,
+     -30
+    ],
+    "line-dasharray": [
+     0,
+     2.2
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_dots_2",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "in",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "literal",
+      [
+       "dots"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round"
+   },
+   "paint": {
+    "line-color": "#cbd3dd",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     1,
+     18,
+     1.875,
+     20,
+     7.5
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     4,
+     18,
+     7.5,
+     20,
+     30
+    ],
+    "line-dasharray": [
+     0,
+     2.2
+    ]
+   }
+  },
+  {
+   "id": "street_crossings_plain",
+   "type": "line",
+   "source": "street-markings",
+   "minzoom": 17,
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "get",
+      "marking"
+     ],
+     "crossing"
+    ],
+    [
+     "match",
+     [
+      "get",
+      "style"
+     ],
+     [
+      "zebra",
+      "ladder",
+      "marked",
+      "lines",
+      "dashes",
+      "dots",
+      "surface",
+      "none"
+     ],
+     false,
+     true
+    ]
    ],
    "layout": {
     "line-cap": "butt"
    },
    "paint": {
     "line-color": "#82a08f",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     17,
+     0,
+     17.5,
+     1
+    ],
     "line-width": [
      "interpolate",
      [
@@ -6717,19 +7715,6 @@
      1.35,
      20,
      3
-    ],
-    "line-opacity": [
-     "interpolate",
-     [
-      "linear"
-     ],
-     [
-      "zoom"
-     ],
-     17,
-     0,
-     17.5,
-     1
     ]
    }
   },
