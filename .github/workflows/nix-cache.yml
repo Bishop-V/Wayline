@@ -1,0 +1,77 @@
+name: Nix binary cache
+
+# Builds every package of the flake for x86-64 and ARM (`wayline`, `wayline-web` and the web app for
+# each basemap) and pushes them to a Cachix cache, so a NixOS host downloads them instead of
+# compiling them.
+#
+# It runs on each commit of main, beside checks.yml rather than after it, so the build is usually
+# in the cache by the time `unstable` moves to that commit. It can't run on `unstable` itself:
+# a branch moved with the workflow's own token starts no other workflow. `stable` points at a
+# commit of main, so releases are covered too.
+#
+# Pushing needs the CACHIX_AUTH_TOKEN secret. It never runs for a pull request, and without the
+# secret, as in a fork, it does nothing and passes.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No concurrency group: each commit is built as soon as it lands, because `unstable` can move to
+# any of them.
+
+jobs:
+  push:
+    name: Build for ${{ matrix.arch }}
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      # The cache's name on Cachix.
+      CACHE: wayline
+      HAS_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
+    steps:
+      - name: Say why nothing is pushed
+        if: env.HAS_TOKEN != 'true'
+        run: echo "There is no CACHIX_AUTH_TOKEN secret, so nothing is built or pushed."
+      - uses: actions/checkout@v5
+        if: env.HAS_TOKEN == 'true'
+      - uses: cachix/install-nix-action@v32
+        if: env.HAS_TOKEN == 'true'
+      - uses: cachix/cachix-action@v18
+        if: env.HAS_TOKEN == 'true'
+        with:
+          name: ${{ env.CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          # The action would push everything Nix builds, such as the 340 MB archive of compiled
+          # dependencies that no host downloads. The step below pushes only the packages and what
+          # they need to run.
+          skipPush: true
+      - name: Build and push what a host downloads
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          system=$(nix eval --raw --impure --expr builtins.currentSystem)
+          packages=$(nix eval --raw ".#packages.$system" --apply 'p: toString (map (n: ".#" + n) (builtins.attrNames p))')
+          paths=$(nix build $packages -L --no-link --print-out-paths | sort -u)
+          # Paths that cache.nixos.org already serves are skipped.
+          cachix push "$CACHE" $paths
+          echo "paths=$(echo $paths)" >> "$GITHUB_ENV"
+      - name: Check a host can download them without a token
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          for path in $paths; do
+            hash=$(basename "$path" | cut -d- -f1)
+            curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors \
+              "https://$CACHE.cachix.org/$hash.narinfo" >/dev/null
+            echo "$path is in the cache."
+          done
