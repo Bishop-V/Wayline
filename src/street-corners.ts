@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, GeoJSONSource, GeoJSONSourceSpecification, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
+import type { GeoJSONSource, GeoJSONSourceSpecification, LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import { roadWidth, widthAt } from './map-detail';
 
 /**
@@ -64,24 +64,30 @@ function armAlong(from: Position, street: Street, next: number, step: 1 | -1): A
   return { angle: Math.atan2(direction[1], direction[0]), direction, half: street.width / 2, length: walked };
 }
 
+const dot = (a: Position, b: Position) => a[0] * b[0] + a[1] * b[1];
+const sameWay = Math.cos(12 * Math.PI / 180);
+
+/** Adds an arm, keeping one for each direction: two tiles hold the same street where they meet. */
+function addArm(arms: Arm[], arm: Arm) {
+  const same = arms.findIndex((other) => dot(other.direction, arm.direction) > sameWay);
+  if (same < 0) arms.push(arm);
+  else if (arm.length > arms[same].length) arms[same] = { ...arm, half: Math.max(arm.half, arms[same].half) };
+}
+
+/** The ways a segment leads away from a point on it, toward each of its ends. */
+function armsAlong(point: Position, segment: Segment, street: Street) {
+  return ([[segment.a, segment.at, -1], [segment.b, segment.at + 1, 1]] as const)
+    // A segment that ends at the junction leads away from it only through its other end.
+    .filter(([end]) => length(sub(end, point)) > touch)
+    .flatMap(([, next, step]) => armAlong(point, street, next, step) ?? []);
+}
+
 /** Every way out of a junction along the streets whose segments pass through it, one per direction. */
 function armsAt(point: Position, segments: Segment[], streets: Street[]) {
   const arms: Arm[] = [];
-  for (const segment of segments) {
-    if (nearest(point, segment).distance > touch) continue;
-    const street = streets[segment.street];
-    for (const [end, next, step] of [[segment.a, segment.at, -1], [segment.b, segment.at + 1, 1]] as const) {
-      // A segment that ends at the junction leads away from it only through its other end.
-      if (length(sub(end, point)) <= touch) continue;
-      const arm = armAlong(point, street, next, step);
-      if (!arm) continue;
-      // Two tiles hold the same street where they meet: keep one arm for each direction.
-      const same = arms.findIndex((other) =>
-        other.direction[0] * arm.direction[0] + other.direction[1] * arm.direction[1] > Math.cos(12 * Math.PI / 180));
-      if (same < 0) arms.push(arm);
-      else if (arm.length > arms[same].length) arms[same] = { ...arm, half: Math.max(arm.half, arms[same].half) };
-    }
-  }
+  segments.filter((segment) => nearest(point, segment).distance <= touch)
+    .flatMap((segment) => armsAlong(point, segment, streets[segment.street]))
+    .forEach((arm) => addArm(arms, arm));
   return arms.sort((a, b) => a.angle - b.angle);
 }
 
@@ -131,86 +137,120 @@ function candidates(streets: Street[], segments: Segment[]) {
   return points;
 }
 
+/** Segments by the square they pass through, so each point only asks its neighbours. */
+const cell = 50;
+
+function squares(a: number, b: number) {
+  const first = Math.floor((Math.min(a, b) - touch) / cell);
+  return Array.from({ length: Math.floor((Math.max(a, b) + touch) / cell) - first + 1 }, (_, i) => first + i);
+}
+
+const push = <T>(map: Map<string, T[]>, key: string, value: T) => map.get(key)?.push(value) ?? map.set(key, [value]);
+
+function segmentGrid(segments: Segment[]) {
+  const grid = new Map<string, Segment[]>();
+  for (const segment of segments) {
+    const rows = squares(segment.a[1], segment.b[1]);
+    squares(segment.a[0], segment.b[0]).forEach((x) => rows.forEach((y) => push(grid, `${x},${y}`, segment)));
+  }
+  return (point: Position) => grid.get(`${Math.floor(point[0] / cell)},${Math.floor(point[1] / cell)}`) ?? [];
+}
+
+const around = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y]));
+
+/** Junctions already done, so one met from several streets is filled once. */
+function pointSet() {
+  const seen = new Map<string, Position[]>();
+  const square = (point: Position): Position => [Math.floor(point[0] / 4), Math.floor(point[1] / 4)];
+  return {
+    has(point: Position) {
+      const [x, y] = square(point);
+      return around.some(([dx, dy]) => seen.get(`${x + dx},${y + dy}`)?.some((other) => length(sub(other, point)) <= touch * 2));
+    },
+    add: (point: Position) => push(seen, square(point).join(','), point),
+  };
+}
+
+/** The fillets between each arm of a junction and the next. A bend or a straight join has none. */
+function junctionFillets(arms: Arm[], point: Position) {
+  if (arms.length < 3) return [];
+  return arms.flatMap((arm, i) => {
+    const ring = fillet(point, arm, arms[(i + 1) % arms.length]);
+    return ring ? [ring] : [];
+  });
+}
+
 /** The corner fillets of every junction, for streets given in metres. */
 export function cornerFillets(streets: Street[]): Position[][] {
   const segments = streets.flatMap(({ line }, street) =>
     line.slice(1).map((b, at): Segment => ({ a: line[at], b, street, at })));
-  // Segments by the square they pass through, so each point only asks its neighbours.
-  const cell = 50;
-  const grid = new Map<string, Segment[]>();
-  const squares = (low: number, high: number) => {
-    const first = Math.floor((low - touch) / cell);
-    return Array.from({ length: Math.floor((high + touch) / cell) - first + 1 }, (_, i) => first + i);
-  };
-  for (const segment of segments) {
-    for (const x of squares(Math.min(segment.a[0], segment.b[0]), Math.max(segment.a[0], segment.b[0]))) {
-      for (const y of squares(Math.min(segment.a[1], segment.b[1]), Math.max(segment.a[1], segment.b[1]))) {
-        const key = `${x},${y}`;
-        grid.get(key)?.push(segment) ?? grid.set(key, [segment]);
-      }
-    }
-  }
-  const done: Position[] = [];
-  const seen = new Map<string, Position[]>();
-  const rings: Position[][] = [];
-  for (const point of candidates(streets, segments)) {
-    const [x, y] = [Math.floor(point[0] / 4), Math.floor(point[1] / 4)];
-    const near = [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) =>
-      seen.get(`${x + dx},${y + dy}`)?.some((other) => length(sub(other, point)) <= touch * 2)));
-    if (near) continue;
-    const arms = armsAt(point, grid.get(`${Math.floor(point[0] / cell)},${Math.floor(point[1] / cell)}`) ?? [], streets);
-    if (arms.length < 3) continue;
-    done.push(point);
-    const key = `${x},${y}`;
-    seen.get(key)?.push(point) ?? seen.set(key, [point]);
-    arms.forEach((arm, i) => {
-      const ring = fillet(point, arm, arms[(i + 1) % arms.length]);
-      if (ring) rings.push(ring);
-    });
-  }
-  return rings;
+  const near = segmentGrid(segments);
+  const done = pointSet();
+  return candidates(streets, segments).flatMap((point) => {
+    if (done.has(point)) return [];
+    const rings = junctionFillets(armsAt(point, near(point), streets), point);
+    if (rings.length) done.add(point);
+    return rings;
+  });
 }
 
 const metresPerDegree = 111_195;
 const circumference = 40_075_016.686;
 type Basemap = { kind?: string; kind_detail?: string; is_link?: unknown; is_bridge?: unknown; is_tunnel?: unknown };
+const widthClass: Record<string, keyof typeof roadWidth> = { highway: 'highway', major_road: 'major', minor_road: 'local' };
 
-/** The width in CSS pixels at zoom 18 of a basemap street that takes rounded corners. */
-function pixelsAt18({ kind, kind_detail: detail, is_link: link, is_bridge: bridge, is_tunnel: tunnel }: Basemap) {
-  if (bridge || tunnel || (kind !== 'highway' && kind !== 'major_road' && kind !== 'minor_road') || detail === 'service') return;
-  if (link || kind === 'minor_road') return widthAt(roadWidth.local, 18);
-  if (kind === 'highway' || detail === 'trunk') return widthAt(roadWidth.highway, 18);
-  return widthAt(roadWidth.major, 18);
+/** The kind of width a basemap road draws with, for the ones that take rounded corners. */
+function streetClass({ kind = '', kind_detail: detail, is_link: link }: Basemap) {
+  const found = widthClass[kind];
+  if (!found || detail === 'service') return;
+  if (link) return 'local';
+  return detail === 'trunk' ? 'highway' : found;
 }
 
-export function streetCornersSourceSpec(): GeoJSONSourceSpecification {
-  return { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+/** The width in CSS pixels at zoom 18 of a street on the ground. */
+function pixelsAt18(properties: Basemap) {
+  const found = properties.is_bridge || properties.is_tunnel ? undefined : streetClass(properties);
+  return found && widthAt(roadWidth[found], 18);
 }
 
-export function streetCornersLayer(color: string | ExpressionSpecification): LayerSpecification {
-  return { id: 'street_corners', type: 'fill', source: streetCornersSource, minzoom: streetCornersZoom, paint: { 'fill-color': color } };
+/**
+ * The corners' layer and empty source for a style. They are worked out in the browser, so only the web map has them.
+ */
+export function streetCornerStyle(web: boolean, color: string) {
+  const layers: LayerSpecification[] = web
+    ? [{ id: 'street_corners', type: 'fill', source: streetCornersSource, minzoom: streetCornersZoom, paint: { 'fill-color': color } }] : [];
+  const sources: Record<string, GeoJSONSourceSpecification> = web
+    ? { [streetCornersSource]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } } : {};
+  return { layers, sources };
+}
+
+function linesOf(geometry: GeoJSON.Geometry): number[][][] {
+  if (geometry.type === 'LineString') return [geometry.coordinates];
+  return geometry.type === 'MultiLineString' ? geometry.coordinates : [];
+}
+
+/** Loaded tiles reach well past the view; only streets that enter it are worked on. */
+function viewFilter(map: MapLibreMap) {
+  const bounds = map.getBounds();
+  const [west, south, east, north] = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
+  const outside = (values: number[], low: number, high: number) => Math.max(...values) < low || Math.min(...values) > high;
+  return (line: number[][]) => !outside(line.map(([lon]) => lon), west, east) && !outside(line.map(([, lat]) => lat), south, north);
 }
 
 /** The corners of the basemap streets loaded in view, as polygons on the map. */
 export function cornersInView(map: MapLibreMap) {
-  const latitude = map.getCenter().lat;
-  const east = metresPerDegree * Math.cos(latitude * Math.PI / 180);
+  const shrink = Math.cos(map.getCenter().lat * Math.PI / 180);
+  const east = metresPerDegree * shrink;
   // Ground-true from zoom 17, so the pixel widths at 18 stand for these metres at every zoom the corners show.
-  const metresPerPixel = circumference * Math.cos(latitude * Math.PI / 180) / (512 * 2 ** 18);
-  const bounds = map.getBounds();
-  const streets: Street[] = [];
-  for (const { geometry, properties } of map.querySourceFeatures('basemap', { sourceLayer: 'roads' })) {
+  const metresPerPixel = circumference * shrink / (512 * 2 ** 18);
+  const inView = viewFilter(map);
+  const streets = map.querySourceFeatures('basemap', { sourceLayer: 'roads' }).flatMap(({ geometry, properties }) => {
     const pixels = pixelsAt18(properties as Basemap);
-    if (pixels === undefined) continue;
-    const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [];
-    for (const line of lines) {
-      // Loaded tiles reach well past the view; only streets that enter it are worked on.
-      const lons = line.map(([lon]) => lon), lats = line.map(([, lat]) => lat);
-      if (Math.max(...lons) < bounds.getWest() || Math.min(...lons) > bounds.getEast()
-        || Math.max(...lats) < bounds.getSouth() || Math.min(...lats) > bounds.getNorth()) continue;
-      streets.push({ line: line.map(([lon, lat]): Position => [lon * east, lat * metresPerDegree]), width: pixels * metresPerPixel });
-    }
-  }
+    if (pixels === undefined) return [];
+    return linesOf(geometry).filter(inView).map((line): Street => ({
+      line: line.map(([lon, lat]): Position => [lon * east, lat * metresPerDegree]), width: pixels * metresPerPixel,
+    }));
+  });
   return cornerFillets(streets).map((ring) => ({ type: 'Feature' as const, properties: {},
     geometry: { type: 'Polygon' as const, coordinates: [ring.map(([x, y]) => [x / east, y / metresPerDegree])] } }));
 }
