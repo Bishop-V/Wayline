@@ -1,4 +1,4 @@
-import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom } from './vehicle-icons';
+import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
@@ -32,7 +32,7 @@ import { indoorColors } from './indoor';
 import type { IndoorPlan } from './indoor';
 import { mapDetail } from './map-detail';
 import { mapDetailImages, mapDetailsAround, mapDetailsFetchZoom, mapDetailsSource } from './map-details';
-import { streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
+import { streetMarkingZoom, streetMarkingsAround, streetMarkingsFetchZoom, streetMarkingsSource } from './street-markings';
 import { mapPinLayer } from './map-pin-layer';
 import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
@@ -49,6 +49,7 @@ const areaId = 'selected-area-outline';
 const searchAreaId = 'nearby-search-area';
 const indoorRoomsId = 'indoor-rooms';
 const indoorNamesId = 'indoor-names';
+const indoorFacilitiesId = 'indoor-facilities';
 const measureId = 'measure-path';
 const emptyArea = { type: 'FeatureCollection' as const, features: [] };
 const neighbourhoodLayer = 'places_subplace';
@@ -323,9 +324,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     map.addSource('selected-vehicle', { type: 'geojson', data: selectedVehicle });
     map.addLayer({
       id: 'selected-vehicle', type: 'circle', source: 'selected-vehicle',
-      paint: { 'circle-color': '#245a8d', 'circle-opacity': 0.25, 'circle-radius': 16, 'circle-stroke-color': '#245a8d', 'circle-stroke-width': 3 },
+      paint: { 'circle-color': '#245a8d', 'circle-opacity': 0.25, 'circle-stroke-color': '#245a8d', 'circle-stroke-width': 3,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 11, 16, 18, 18, 25] },
     });
     map.addSource('transit-vehicles', { type: 'geojson', data: vehicles });
+    const vehicleSize: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], ...vehicleSizes.flat()] as
+      unknown as ExpressionSpecification;
     for (const shape of ['bus', 'train'] as const) {
       if (!map.hasImage(vehicleImage(shape))) {
         // Drawn at the largest size they're shown at, so they stay sharp.
@@ -344,7 +348,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       filter: ['!=', ['get', 'icon'], ''],
       layout: {
         'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, vehicleLargest], 'icon-allow-overlap': true,
+        'icon-size': vehicleSize, 'icon-allow-overlap': true,
+        // Where two meet, the same one stays on top, so neither flickers as they move.
+        'symbol-z-order': 'source',
       },
     });
     map.addLayer({
@@ -353,7 +359,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         'text-field': ['get', 'route'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
         'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
         // Clear of the drawing, which lengthens toward street level.
-        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 2.2],
+        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 13, 1.1, 16, 1.6, 18, 2.3],
       },
       paint: { 'text-color': '#173e65', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
     });
@@ -361,7 +367,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       id: 'selected-vehicle-icon', type: 'symbol', source: 'selected-vehicle', filter: ['!=', ['get', 'icon'], ''],
       layout: {
         'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, vehicleLargest], 'icon-allow-overlap': true,
+        'icon-size': vehicleSize, 'icon-allow-overlap': true,
       },
     });
     leaveSelectedOut();
@@ -403,6 +409,10 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       if (request !== streetMarkingsRequest || map.style !== style || key === streetMarkingsKey) return;
       streetMarkingsKey = key;
       (map.getSource(streetMarkingsSource) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
+      // Cells that say how a crosswalk is painted draw it themselves, so the basemap's line across the road gives way.
+      const painted = features.some((feature) => feature.properties?.style !== undefined);
+      const layer = map.getLayer('roads_crossings');
+      if (layer) map.setLayerZoomRange(layer.id, layer.minzoom ?? 0, painted ? streetMarkingZoom.crossing : 24);
     });
   }
   map.on('moveend', showStreetMarkings);
@@ -469,7 +479,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     map.addSource(indoorRoomsId, { type: 'geojson', data: indoor?.spaces ?? emptyArea });
     map.addLayer({
       id: indoorRoomsId, source: indoorRoomsId, type: 'fill', minzoom: mapDetail.indoor,
-      paint: { 'fill-color': ['case', ['==', ['get', 'kind'], 'room'], floor.room, floor.hall] },
+      paint: { 'fill-color': ['case', ['==', ['get', 'use'], 'toilets'], floor.toilets, ['==', ['get', 'use'], 'stairs'], floor.shut,
+        ['==', ['get', 'kind'], 'room'], floor.room, floor.hall] },
     }, firstSymbol);
     map.addLayer({
       id: indoorRoomsId + '-walls', source: indoorRoomsId, type: 'line', minzoom: mapDetail.indoor, filter: ['==', ['get', 'kind'], 'room'],
@@ -479,6 +490,17 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     map.addLayer({
       id: indoorNamesId, source: indoorNamesId, type: 'symbol', minzoom: mapDetail.indoorNames,
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-max-width': 10 },
+      paint: { 'text-color': floor.ink, 'text-halo-color': floor.halo, 'text-halo-width': 1 },
+    });
+    map.addSource(indoorFacilitiesId, { type: 'geojson', data: indoor?.facilities ?? emptyArea });
+    map.addLayer({
+      id: indoorFacilitiesId, source: indoorFacilitiesId, type: 'symbol', minzoom: mapDetail.indoor,
+      layout: {
+        'icon-image': ['get', 'icon'], 'icon-padding': 1,
+        // Restrooms are named once the view is closer still. A name with no room to draw leaves its badge.
+        'text-field': ['step', ['zoom'], '', mapDetail.indoorNames + 0.25, ['coalesce', ['get', 'name'], '']],
+        'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-optional': true,
+      },
       paint: { 'text-color': floor.ink, 'text-halo-color': floor.halo, 'text-halo-width': 1 },
     });
     addRouteLayer();
@@ -933,6 +955,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       indoor = plan;
       (map.getSource(indoorRoomsId) as GeoJSONSource | undefined)?.setData(plan?.spaces ?? emptyArea);
       (map.getSource(indoorNamesId) as GeoJSONSource | undefined)?.setData(plan?.labels ?? emptyArea);
+      (map.getSource(indoorFacilitiesId) as GeoJSONSource | undefined)?.setData(plan?.facilities ?? emptyArea);
       poi.setIndoorRooms(plan?.placeIds);
     },
     setLocation(point) {

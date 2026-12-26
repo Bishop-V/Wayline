@@ -64,6 +64,20 @@ test('shop units show as pins, and only unit numbers are written on the floor pl
   assert.equal(indoor.indoorRoomLabel(undefined, 'way/5', pinned), undefined);
 });
 
+test('one floor shows its own stairs, lifts and restrooms, once each', () => {
+  const at = (facility: string, levels: number[], osm: string, extra = {}) => ({
+    type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [0, 0] }, properties: { facility, levels, osm, ...extra },
+  });
+  const badges = indoor.indoorFacilities([
+    at('toilets', [1], 'node/1', { male: true }), at('toilets', [1], 'node/2', { female: true }),
+    at('toilets', [1], 'node/3', { male: true, female: true }), at('toilets', [1], 'node/4', { unisex: true }),
+    at('stairs', [0, 1], 'way/5'), at('elevator', [2], 'node/6'), at('phone', [1], 'node/7'), at('vending', [1], 'node/8'),
+  ], 1, (osm) => osm === 'node/7').features.map(({ properties }) => [properties.icon.replace('wayline-facility-', ''), properties.name]);
+  // Not the lift two floors up, the pinned telephone or a kind with no badge.
+  assert.deepEqual(badges, [['men', "Men's restroom"], ['women', "Women's restroom"], ['restroom', 'Restroom'],
+    ['restroom', 'Restroom'], ['stairs', undefined]]);
+});
+
 test('the selected place gets a red map pin in the same frame as every other pin', () => {
   assert.match(symbols.selectedPinPath, /^M15 34\.5/);
   assert.equal(symbols.selectedPinColors.fill, '#ea4335');

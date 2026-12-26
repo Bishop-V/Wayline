@@ -17,11 +17,31 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
-      packages = forAllSystems (pkgs: rec {
-        wayline = pkgs.callPackage ./nix/package.nix { };
-        wayline-web = pkgs.callPackage ./nix/web.nix { };
-        default = wayline;
-      });
+      packages = forAllSystems (
+        pkgs:
+        let
+          wayline = pkgs.callPackage ./nix/package.nix { };
+          wayline-web = pkgs.callPackage ./nix/web.nix { };
+          # The web app for each basemap in config/basemaps, such as `wayline-web-world`: the
+          # same build as `wayline-web.override { basemap = "world"; }`, named so that the
+          # binary cache workflow builds it.
+          basemaps = map (nixpkgs.lib.removeSuffix ".json") (
+            builtins.filter (nixpkgs.lib.hasSuffix ".json") (
+              builtins.attrNames (builtins.readDir ./config/basemaps)
+            )
+          );
+        in
+        {
+          inherit wayline wayline-web;
+          default = wayline;
+        }
+        // nixpkgs.lib.listToAttrs (
+          map (basemap: {
+            name = "wayline-web-${basemap}";
+            value = wayline-web.override { inherit basemap; };
+          }) basemaps
+        )
+      );
 
       nixosModules = rec {
         wayline = {

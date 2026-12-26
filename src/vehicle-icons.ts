@@ -5,8 +5,14 @@ export type VehicleShape = 'bus' | 'train';
 /** Nearer than this, vehicles are drawn and asked for. Further out they would only crowd the map. */
 export const vehicleMinZoom: Record<VehicleShape, number> = { bus: 13, train: 12.5 };
 
-/** How much larger a drawing is at street level than its own measure. */
+/** How much larger a drawing is close to the street than its own measure. */
 export const vehicleLargest = 1.6;
+
+/**
+ * The size drawings are shown at by zoom, growing with the streets so a bus stays about as wide as the one it is on
+ * and two on a block don't cover each other.
+ */
+export const vehicleSizes: [zoom: number, size: number][] = [[13, 0.7], [15, 0.9], [16, 1.05], [18, vehicleLargest]];
 
 export const vehicleImage = (shape: VehicleShape) => 'wayline-vehicle-' + shape;
 
@@ -28,7 +34,8 @@ export function vehicleDrawing({ mode, bearing }: { mode?: string | null; bearin
 const body = '#245a8d', glass = '#cfe6f8', edge = '#ffffff';
 
 export function drawVehicle(shape: VehicleShape, pixelRatio: number) {
-  const [width, height] = shape === 'bus' ? [14, 28] : [12, 34];
+  // Each is three to four times as long as it is wide, as the real ones are from above.
+  const [width, height] = shape === 'bus' ? [12, 32] : [10, 42];
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(width * pixelRatio);
   canvas.height = Math.ceil(height * pixelRatio);
@@ -41,26 +48,26 @@ export function drawVehicle(shape: VehicleShape, pixelRatio: number) {
     ctx.fill();
   };
   if (shape === 'bus') {
-    // Mirrors, then the body with its windscreen, rear window and two roof hatches.
-    box(0, 5, 3, 2, 1, body);
-    box(width - 3, 5, 3, 2, 1, body);
-    box(1, 0, width - 2, height, 4, edge);
-    box(2.5, 1.5, width - 5, height - 3, 3, body);
-    box(3.5, 3, width - 7, 4, [2, 2, 1, 1], glass);
-    box(4, height - 5, width - 8, 2, 1, glass);
-    box(5, 11, width - 10, 4, 1, glass);
-    box(5, 18, width - 10, 4, 1, glass);
+    // A long box with a flat front: mirrors, the windscreen across it, two roof units and the rear window.
+    box(0, 2.5, 2, 3, 0.5, body);
+    box(width - 2, 2.5, 2, 3, 0.5, body);
+    box(1, 0, width - 2, height, 2, edge);
+    box(2, 1, width - 4, height - 2, 1.5, body);
+    box(3, 2, width - 6, 3.5, 0.5, glass);
+    box(3.5, 9, width - 7, 7, 1, glass);
+    box(3.5, 19, width - 7, 7, 1, glass);
+    box(3, height - 3.5, width - 6, 1.5, 0.5, glass);
   } else {
     // Two coupled cars with a rounded nose and tail.
     const car = height / 2 - 0.5;
-    box(0, 0, width, car, [6, 6, 2, 2], edge);
-    box(0, height - car, width, car, [2, 2, 6, 6], edge);
-    box(width / 2 - 2, car - 1, 4, 3, 0, body);
-    box(1.5, 1.5, width - 3, car - 3, [5, 5, 1, 1], body);
-    box(1.5, height - car + 1.5, width - 3, car - 3, [1, 1, 5, 5], body);
-    box(3, 3, width - 6, 4, [3, 3, 1, 1], glass);
-    box(3, height - 7, width - 6, 4, [1, 1, 3, 3], glass);
-    for (const y of [10, height - 12]) box(width / 2 - 1.5, y, 3, 3, 1, glass);
+    box(0, 0, width, car, [5, 5, 1.5, 1.5], edge);
+    box(0, height - car, width, car, [1.5, 1.5, 5, 5], edge);
+    box(width / 2 - 1.5, car - 1, 3, 3, 0, body);
+    box(1, 1, width - 2, car - 2, [4, 4, 1, 1], body);
+    box(1, height - car + 1, width - 2, car - 2, [1, 1, 4, 4], body);
+    box(2.5, 3, width - 5, 4, [2.5, 2.5, 0.5, 0.5], glass);
+    box(2.5, height - 7, width - 5, 4, [0.5, 0.5, 2.5, 2.5], glass);
+    for (const y of [11, height - 14]) box(width / 2 - 1.5, y, 3, 3, 0.5, glass);
   }
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }

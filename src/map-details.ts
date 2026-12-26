@@ -1,5 +1,6 @@
 // Traffic lights, parking lots, parking aisles and public restrooms, which the Protomaps basemap leaves out.
 // scripts/prepare-map-details.mjs builds them from OpenStreetMap, in grid cells and as one regional file.
+import { drawFacility, facilityBadges, facilityBadgeSize, facilityImage } from './facility-icons';
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
@@ -11,6 +12,8 @@ export const mapDetailsFile = 'map-details.geojson';
 export const trafficSignalImage = 'wayline-traffic-signal';
 export const parkingHatchImage = 'wayline-parking-hatch';
 export const restroomImage = 'wayline-restroom';
+// Close up, an outdoor restroom wears the same badge as one inside a building.
+const restroomBadge = (badge: 'restroom' | 'men' | 'women') => facilityImage(badge);
 
 // MapLibre zoom levels. Google shows these one step later on its 256 px tile scale.
 // Google draws lots and aisles from its zoom 17 (MapLibre 16), and none at 16, so they fade in over the half step
@@ -111,11 +114,15 @@ export function trafficSignalLayer(): LayerSpecification {
 }
 
 /** A small round restroom sign, which labels make room for, as with traffic lights. */
-export function restroomLayer(): LayerSpecification {
+export function restroomLayer(badges = true): LayerSpecification {
   return {
     id: 'restrooms', type: 'symbol', source: mapDetailsSource, minzoom: mapDetailZoom.restroom, filter: kind('toilets'),
     layout: {
-      'icon-image': restroomImage,
+      // Zoomed further out a small sign; close in, who it is for. The native apps only have the small sign.
+      'icon-image': !badges ? restroomImage : ['step', ['zoom'], restroomImage, 18, ['case',
+        ['all', ['==', ['get', 'male'], true], ['!=', ['get', 'female'], true]], restroomBadge('men'),
+        ['all', ['==', ['get', 'female'], true], ['!=', ['get', 'male'], true]], restroomBadge('women'),
+        restroomBadge('restroom')]],
       'icon-size': ['interpolate', ['linear'], ['zoom'], mapDetailZoom.restroom, 0.9, 19, 1.1],
       'icon-padding': 2,
     },
@@ -219,6 +226,9 @@ export function mapDetailImages(theme: Theme, pixelRatio = 2) {
       { id: trafficSignalImage, image: image(trafficSignalSize.width, trafficSignalSize.height, (context) => drawTrafficSignal(context, theme)) },
       { id: parkingHatchImage, image: image(parkingHatchSize, parkingHatchSize, (context) => drawParkingHatch(context, theme)) },
       { id: restroomImage, image: image(restroomSize, restroomSize, (context) => drawRestroom(context, theme)) },
+      ...facilityBadges.map((badge) => ({
+        id: facilityImage(badge), image: image(facilityBadgeSize, facilityBadgeSize, (context) => drawFacility(context, badge, theme)),
+      })),
     ],
   };
 }
