@@ -11,7 +11,7 @@ import { mapLabelLanguage } from './language';
 import { mapDetailsSource, mapDetailsSourceSpec, parkingAisleLayer, parkingLayers, restroomLayer, trafficSignalLayer } from './map-details';
 import { arrowClearLayers, crossingDepth, streetMarkingColors, streetMarkingLayers, streetMarkingsSource, streetMarkingsSourceSpec } from './street-markings';
 import { footpathLayers, sidewalkLayers, surfaceLayers } from './path-style';
-import { curbSidewalksSource, streetShapeStyle, streetShapesZoom } from './street-shapes';
+import { curbCrossingsSource, curbSidewalksSource, streetClearSource, streetShapeStyle, streetShapesZoom } from './street-shapes';
 import { areaLabelHoverColor, labelGlow, mapPalette } from './map-palette';
 import type { Theme } from './map-palette';
 
@@ -353,6 +353,7 @@ function closeColor(layer: LayerSpecification, palette: ReturnType<typeof mapPal
 function surfaceCrossing(theme: Theme, plain: { color: string; width: ExpressionSpecification }, zebra: boolean): LayerSpecification {
   return {
     id: 'roads_crossings', type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: roadBands.sidewalk.zoom,
+    ...(zebra ? { maxzoom: streetShapesZoom } : {}),
     filter: ['all', ['!has', 'is_tunnel'], ['!has', 'is_bridge'], ['==', 'kind', 'path'], ['==', 'kind_detail', 'crossing']],
     layout: { 'line-join': 'round', 'line-cap': zebra ? 'butt' : 'round' },
     paint: zebra ? {
@@ -535,35 +536,55 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const crossing = { color: palette.crossing, width: widthCurve(footpathWidth) };
   // Rounded corners lie under the crosswalks and lines.
   const corners = streetShapeStyle(lazyDetails, palette.streetClose);
-  const surfaceMarkings = [...corners.layers, surfaceCrossing(theme, crossing, lazyDetails), ...streetMarkingLayers(theme, crossing)];
+  const surfaceMarkings = [
+    ...corners.layers,
+    surfaceCrossing(theme, crossing, lazyDetails),
+    ...streetMarkingLayers(theme, crossing, { crossingSource: lazyDetails ? curbCrossingsSource : streetMarkingsSource }),
+  ];
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
   }).concat(trafficSignalLayer(), restroomLayer(webPins), ferryNames);
-  // Sidewalks lie under the buildings as well as the roads, so neither is ever covered by them.
+  // Sidewalks and footpaths lie under the buildings as well as the roads, so neither is ever covered by them.
   const sidewalkIndex = styled.findIndex((layer) => layer.id === 'roads_other_sidewalk');
   const [sidewalkLine] = styled.splice(sidewalkIndex, 1);
   const mapped = sidewalkLine as LineLayerSpecification;
+  // Pull green park trails below pedestrian fills so trails never poke into the middle of a footpath.
+  const trailIndex = styled.findIndex((layer) => layer.id === 'roads_other_path');
+  const parkTrails = trailIndex >= 0 ? styled.splice(trailIndex, 1) : [];
   // Streets whose sidewalks are only a tag have them as lines beside the road in the street markings.
   const tagged: LineLayerSpecification = { id: 'street_sidewalks', type: 'line', source: streetMarkingsSource,
     minzoom: roadBands.sidewalk.zoom, filter: ['==', ['get', 'marking'], 'sidewalk'] };
   const ground = (id: string, source: string, minzoom: number, ...filter: ExpressionSpecification[]): LineLayerSpecification =>
     ({ id, type: 'line', source, minzoom, filter: ['all', ...filter] });
   const isPath = (path: string): ExpressionSpecification => ['==', ['get', 'path'], path];
-  const mappedSidewalks = sidewalkLayers({ ...mapped,
-    filter: ['all', mapped.filter as LegacyFilterSpecification, ['==', 'kind_detail', 'sidewalk']] }, palette);
-  // Close in, the web map draws them again at the curb.
-  if (lazyDetails) for (const layer of mappedSidewalks) layer.maxzoom = streetShapesZoom;
+  const capClose = (layersToCap: LayerSpecification[]) => {
+    if (lazyDetails) for (const layer of layersToCap) layer.maxzoom = streetShapesZoom;
+    return layersToCap;
+  };
+  const basemapFootpaths = capClose(footpathLayers({ ...mapped, filter: mappedFootpaths }, palette, 'footpath'));
+  const mappedSidewalks = capClose(sidewalkLayers({ ...mapped,
+    filter: ['all', mapped.filter as LegacyFilterSpecification, ['==', 'kind_detail', 'sidewalk']] }, palette));
+  const taggedSidewalks = capClose(sidewalkLayers(tagged, palette, tagged.id));
+  const curbFootpaths = lazyDetails
+    ? footpathLayers(ground('curb_footpath', curbSidewalksSource, streetShapesZoom, isPath('footpath')), palette, 'curb_footpath') : [];
+  const curbSidewalkLines = lazyDetails
+    ? sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks') : [];
+  const isEdge = (layer: LayerSpecification) => layer.id.endsWith('_edge');
+  const pedestrianEdges = [...basemapFootpaths, ...curbFootpaths, ...mappedSidewalks, ...taggedSidewalks, ...curbSidewalkLines].filter(isEdge);
+  const footpathFills = [...basemapFootpaths, ...curbFootpaths].filter((layer) => !isEdge(layer));
+  const sidewalkFills = [...mappedSidewalks, ...taggedSidewalks].filter((layer) => !isEdge(layer));
+  const curbSidewalkFills = curbSidewalkLines.filter((layer) => !isEdge(layer));
   styled.splice(styled.findIndex((layer) => layer.id === 'buildings'), 0,
-    ...footpathLayers({ ...mapped, filter: mappedFootpaths }, palette,
-      lazyDetails ? ground('footpath_links', curbSidewalksSource, streetShapesZoom, isPath('footpath')) : undefined),
+    ...parkTrails,
+    ...pedestrianEdges,
+    ...footpathFills,
     ...surfaceLayers(ground('path_surface', streetMarkingsSource, streetShapesZoom,
       ['==', ['get', 'marking'], 'path'], isPath('footpath')), palette),
-    ...mappedSidewalks,
-    ...sidewalkLayers(tagged, palette, tagged.id),
+    ...sidewalkFills,
     ...surfaceLayers({ ...tagged, id: 'street_sidewalks_surface', minzoom: streetShapesZoom }, palette),
+    ...curbSidewalkFills,
     ...(lazyDetails ? [
-      ...sidewalkLayers(ground('curb_sidewalks', curbSidewalksSource, streetShapesZoom, isPath('sidewalk'), ['!', ['has', 'surface']]), palette, 'curb_sidewalks'),
       ...surfaceLayers(ground('curb_sidewalks_surface', curbSidewalksSource, streetShapesZoom, isPath('sidewalk')), palette),
     ] : []));
   // Buildings cover the streets and paths on the ground, so a road or a footpath that runs into or under one stops at
@@ -573,7 +594,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const uncovered = styled.filter((layer) => !isBuilding(layer));
   uncovered.splice(uncovered.findIndex(({ id }) => id.startsWith('roads_bridges_')), 0, ...buildings);
   styled.splice(0, styled.length, ...uncovered);
-  styled.push(...arrowClearLayers());
+  styled.push(...arrowClearLayers(lazyDetails ? streetClearSource : streetMarkingsSource));
   // Routes run over the water and under every bridge, pier, road and name.
   styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {

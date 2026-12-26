@@ -1,7 +1,7 @@
 /** Plane geometry in metres on the ground, for shapes the web map works out from the streets on screen. */
 export type Position = [number, number];
 /** A street's centre line and how wide the map draws it, in metres on the ground. */
-export type Street = { line: Position[]; width: number };
+export type Street = { line: Position[]; width: number; service?: boolean };
 export type Segment = { a: Position; b: Position; street: number; at: number };
 
 /** Lines that pass this close share a junction: tile geometry is rounded to about a third of a metre. */

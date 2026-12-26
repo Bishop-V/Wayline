@@ -54,8 +54,10 @@ export const roadWidth = {
   service: [[15.5, 2.5], [16, 5], [17, 11], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
 
-/** Sidewalk bands, about 4 m wide on the ground from zoom 17. */
-export const sidewalkWidth: WidthStops = [[16, 3.5], [17, 10], [18, 20], [20, 80]];
+/** Sidewalk bands, about 2.7 m wide on the ground from zoom 17 (tucked slightly under the curb). */
+export const sidewalkWidth: WidthStops = [[16, 2.5], [17, 7], [18, 14], [20, 56]];
+/** Footpath bands, slightly slimmer than sidewalks for crisp hierarchy. */
+export const footpathWidthBand: WidthStops = [[16, 2], [17, 5.8], [18, 11.5], [20, 46]];
 
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
 export function widthAt(stops: WidthStops, zoom: number) {

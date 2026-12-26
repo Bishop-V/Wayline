@@ -1,24 +1,35 @@
 import type { ExpressionSpecification, LayerSpecification, LineLayerSpecification } from 'maplibre-gl';
-import { sidewalkWidth } from './map-detail';
+import { footpathWidthBand, sidewalkWidth } from './map-detail';
+import type { WidthStops } from './map-detail';
 import type { mapPalette } from './map-palette';
 
 type Palette = ReturnType<typeof mapPalette>;
 type Surface = keyof Palette['surfaces'];
 
-/** Joints, planks and dots show from here; further out they would blur into grey. */
+/** Joints, planks and dots fade in from here; further out they would blur into grey. */
 const textureZoom = 17.5;
 /** A joint's thickness as a share of the path's width. */
-const joint = 0.04;
+const joint = 0.025;
+/** Smooth fade for hairline textures so they never pop in suddenly. */
+const textureFade: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], textureZoom, 0, textureZoom + 0.75, 1];
 
-const scaled = (size: (width: number) => number) => ['interpolate', ['exponential', 2], ['zoom'],
-  ...sidewalkWidth.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
+const scaledStops = (stops: WidthStops, size: (width: number) => number) => ['interpolate', ['exponential', 2], ['zoom'],
+  ...stops.flatMap(([zoom, width]) => [zoom, size(width)])] as ExpressionSpecification;
+const scaled = (size: (width: number) => number) => scaledStops(sidewalkWidth, size);
+const scaledFootpath = (size: (width: number) => number) => scaledStops(footpathWidthBand, size);
 const round = (line: LineLayerSpecification): LineLayerSpecification => ({ ...line, layout: { 'line-join': 'round', 'line-cap': 'round' } });
 
-/** A pale band with a thin edge, which every sidewalk and footpath has. */
-function band(line: LineLayerSpecification, palette: Palette, name: string): LineLayerSpecification[] {
+/** A pale band with a thin edge. */
+function band(
+  line: LineLayerSpecification,
+  edgeColor: string,
+  fillColor: string,
+  name: string,
+  scale: (size: (width: number) => number) => ExpressionSpecification = scaled,
+): [LineLayerSpecification, LineLayerSpecification] {
   return [
-    { ...round(line), id: name + '_edge', paint: { 'line-color': palette.sidewalkEdge, 'line-width': scaled((width) => width + 1.5) } },
-    { ...round(line), paint: { 'line-color': palette.sidewalk, 'line-width': scaled((width) => width) } },
+    { ...round(line), id: name + '_edge', paint: { 'line-color': edgeColor, 'line-width': scale((width) => width + 1.2) } },
+    { ...round(line), paint: { 'line-color': fillColor, 'line-width': scale((width) => width) } },
   ];
 }
 
@@ -31,35 +42,47 @@ const texture = (line: LineLayerSpecification, id: string): LineLayerSpecificati
  * app can draw them without an image, and they turn with the path.
  */
 function jointsAcross(line: LineLayerSpecification, id: string, color: Color, every: number): LineLayerSpecification {
-  return { ...texture(line, id), layout: { 'line-join': 'round', 'line-cap': 'butt' },
-    paint: { 'line-color': color, 'line-width': scaled((width) => width), 'line-dasharray': [joint, every - joint] } };
+  return {
+    ...texture(line, id),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: {
+      'line-color': color,
+      'line-width': scaled((width) => width),
+      'line-dasharray': [joint, every - joint],
+      'line-opacity': textureFade,
+    },
+  };
 }
 
-/** Rows of dots along a path: dashes of no length with round ends. */
-function dots(line: LineLayerSpecification, name: string, color: Color): LineLayerSpecification[] {
-  return [-1, 0, 1].map((row): LineLayerSpecification => ({ ...texture(round(line), `${name}_dots_${row + 2}`), paint: {
-    'line-color': color, 'line-width': scaled((width) => width / 8), 'line-dasharray': [0, 2.6],
-    'line-offset': scaled((width) => row * width / 3.1),
-  } }));
+/** A single clean centre row of fine subtle dots along a path, so curves never distort or bunch. */
+function centreDots(
+  line: LineLayerSpecification,
+  name: string,
+  color: Color,
+  scale: (size: (width: number) => number) => ExpressionSpecification = scaledFootpath,
+): LineLayerSpecification {
+  return {
+    ...texture(round(line), `${name}_dots_1`),
+    paint: {
+      'line-color': color,
+      'line-width': scale((width) => width / 6.5),
+      'line-dasharray': [0, 2.5],
+      'line-opacity': textureFade,
+    },
+  };
 }
 
-/** A sidewalk is one square slab after another, each as wide as the sidewalk. */
+/** A sidewalk is one calm slab after another, with hairline joints fading in close up. */
 export function sidewalkLayers(line: LineLayerSpecification, palette: Palette, name = 'sidewalk'): LayerSpecification[] {
-  return [...band(line, palette, name), jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1)];
+  return [...band(line, palette.sidewalkEdge, palette.sidewalk, name), jointsAcross(line, name + '_joints', palette.sidewalkJoint, 1.15)];
 }
 
 /**
- * A footpath is a dotted band. The pieces that carry some on to the sidewalk, `links`, join it with no edge between:
- * their edges lie under every band, and each covers the last dots of its path with its own.
+ * A footpath is a slightly slimmer pale band with a single clean centre row of subtle dots.
  */
-export function footpathLayers(line: LineLayerSpecification, palette: Palette, links?: LineLayerSpecification): LayerSpecification[] {
-  const [edge, path] = band({ ...line, id: 'footpath' }, palette, 'footpath');
-  const drawn = [path, ...dots(line, 'footpath', palette.sidewalkDot)];
-  if (!links) return [edge, ...drawn];
-  const [linkEdge, link] = band(links, palette, links.id);
-  // Square at its start, so it covers no dots but the ones it draws again.
-  link.layout = { ...link.layout, 'line-cap': 'butt' };
-  return [edge, linkEdge, ...drawn, link, ...dots(links, links.id, palette.sidewalkDot)];
+export function footpathLayers(line: LineLayerSpecification, palette: Palette, name = 'footpath'): LayerSpecification[] {
+  const [edge, path] = band({ ...line, id: name }, palette.sidewalkEdge, palette.footpathBand, name, scaledFootpath);
+  return [edge, path, centreDots(line, name, palette.sidewalkDot, scaledFootpath)];
 }
 
 /**
@@ -76,12 +99,17 @@ export function surfaceLayers(line: LineLayerSpecification, palette: Palette): L
   const pavers = made('stone', 'brick');
   return [
     { ...round(made(...surfaces)), paint: { 'line-color': color(0), 'line-width': scaled((width) => width) } },
-    jointsAcross(made('concrete'), name + '_slabs', color(1), 1),
-    jointsAcross(made('wood'), name + '_planks', color(1), 0.2),
-    jointsAcross(pavers, name + '_pavers', color(1), 1 / 3),
-    ...[-1, 1].map((side, i): LineLayerSpecification => ({ ...texture(round(pavers), `${name}_pavers_${i + 1}`), paint: {
-      'line-color': color(1), 'line-width': scaled((width) => width * joint), 'line-offset': scaled((width) => side * width / 6),
-    } })),
-    ...dots(made('gravel', 'earth'), name, color(1)),
+    jointsAcross(made('concrete'), name + '_slabs', color(1), 1.15),
+    jointsAcross(made('wood'), name + '_planks', color(1), 0.25),
+    jointsAcross(pavers, name + '_pavers', color(1), 0.5),
+    {
+      ...texture(round(pavers), `${name}_pavers_1`),
+      paint: {
+        'line-color': color(1),
+        'line-width': scaled((width) => width * joint),
+        'line-opacity': textureFade,
+      },
+    },
+    centreDots(made('gravel', 'earth'), name, color(1), scaled),
   ];
 }
