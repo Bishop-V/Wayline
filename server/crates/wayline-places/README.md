@@ -44,7 +44,7 @@ Photo, review and refresh lookups ask Wikimedia, Mangrove and OpenStreetMap abou
 
 ## Depends on
 
-`wayline-basemap`, `wayline-kit` (its shared HTTP client, cache and rate limit for the Wikimedia, Mangrove and OpenStreetMap calls) and `wayline-model`, `sqlx` for the store, `url` for query strings, and `opening-hours`, `chrono` and `chrono-tz` to read opening hours. `wayline-build` depends on this crate for the store's tables and the tag rules.
+`wayline-basemap`, `wayline-kit` (its shared HTTP client, cache and rate limit for the Wikimedia, Mangrove and OpenStreetMap calls) and `wayline-model`, `sqlx` for the store, `url` for query strings, and `opening-hours`, `chrono` and `jiff` to read opening hours. `wayline-build` depends on this crate for the store's tables and the tag rules.
 
 ## Settings
 
