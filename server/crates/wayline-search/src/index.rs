@@ -230,6 +230,14 @@ fn analyzer() -> TextAnalyzer {
         .build()
 }
 
+/// `text` with its apostrophes closed up, so that "Joe's" is also the word "joes". `None` when
+/// it has none.
+pub(crate) fn without_apostrophes(text: &str) -> Option<String> {
+    const APOSTROPHES: [char; 4] = ['\'', '\u{2019}', '\u{2018}', '\u{2bc}'];
+    text.contains(APOSTROPHES)
+        .then(|| text.replace(APOSTROPHES, ""))
+}
+
 /// The words the index would find `text` by: split, lower-cased and folded to plain letters.
 pub fn normalise(text: &str) -> Vec<String> {
     thread_local! {
@@ -284,9 +292,11 @@ impl IndexWriter {
         document.add_text(fields.id, &entry.id);
         document.add_text(fields.record, entry.record.as_str());
         document.add_text(fields.name, &entry.name);
-        document.add_text(fields.names, &entry.name);
-        for name in &entry.other_names {
+        for name in std::iter::once(&entry.name).chain(&entry.other_names) {
             document.add_text(fields.names, name);
+            if let Some(joined) = without_apostrophes(name) {
+                document.add_text(fields.names, joined);
+            }
         }
         if let Some(kind) = &entry.kind {
             document.add_text(fields.kind, kind);
@@ -296,6 +306,9 @@ impl IndexWriter {
         for area in &entry.areas {
             document.add_text(fields.areas, area);
             document.add_text(fields.area_words, area);
+            if let Some(joined) = without_apostrophes(area) {
+                document.add_text(fields.area_words, joined);
+            }
         }
         for word in &entry.other_words {
             document.add_text(fields.area_words, word);
@@ -449,16 +462,28 @@ impl SearchIndex {
             Box::new(ConstScoreQuery::new(Box::new(BooleanQuery::new(any)), 1.0))
                 as Box<dyn TantivyQuery>
         });
+        // "joe's" is looked for as the two words the name splits into, and as "joes".
+        let joined = without_apostrophes(&query.text).map(|text| normalise(&text));
+        let words_query = || -> Box<dyn TantivyQuery> {
+            let split = Box::new(self.text_query(&typed, query.prefix));
+            match &joined {
+                Some(joined) => Box::new(BooleanQuery::new(vec![
+                    (Occur::Should, split as Box<dyn TantivyQuery>),
+                    (
+                        Occur::Should,
+                        Box::new(self.text_query(joined, query.prefix)),
+                    ),
+                ])),
+                None => split,
+            }
+        };
         let text_query: Box<dyn TantivyQuery> = match (typed.is_empty(), kinds) {
             (true, Some(kinds)) => kinds,
             (false, Some(kinds)) => Box::new(BooleanQuery::new(vec![
-                (
-                    Occur::Must,
-                    Box::new(self.text_query(&typed, query.prefix)) as Box<dyn TantivyQuery>,
-                ),
+                (Occur::Must, words_query()),
                 (Occur::Must, kinds),
             ])),
-            (_, None) => Box::new(self.text_query(&typed, query.prefix)),
+            (_, None) => words_query(),
         };
         let near = query.near.map(NearPoint::new);
         let collector =

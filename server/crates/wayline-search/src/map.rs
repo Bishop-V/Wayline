@@ -4,7 +4,7 @@
 use wayline_basemap::Poi;
 use wayline_model::{FoundIn, ResultType, SearchResult};
 
-use crate::{Search, normalise};
+use crate::{Search, index::without_apostrophes, normalise};
 
 /// The most map tiles a search reads around the point: about 15 km each way in a mid-latitude
 /// town.
@@ -83,9 +83,12 @@ pub(crate) async fn within(
 }
 
 fn has_words(poi: &Poi, words: &[String], typing: bool) -> bool {
-    let mut names = normalise(&poi.name);
-    if let Some(english) = &poi.english {
-        names.extend(normalise(english));
+    let mut names = Vec::new();
+    for name in std::iter::once(&poi.name).chain(&poi.english) {
+        names.extend(normalise(name));
+        if let Some(joined) = without_apostrophes(name) {
+            names.extend(normalise(&joined));
+        }
     }
     words.iter().enumerate().all(|(at, word)| {
         // While typing, the last word may be cut short once it has two letters, as in the index.
