@@ -1,3 +1,4 @@
+import { createExpression } from '@maplibre/maplibre-gl-style-spec';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
@@ -67,4 +68,19 @@ test('a region’s lines count as in view only where they run, whatever the serv
   // Another city, though its own line 9 is on screen.
   assert.equal(rail.linesInView(data, ['1'], [[-60.5, 9], [-58, 12]]), false);
   assert.equal(rail.linesInView(data, ['1'], [[130, -35], [131, -34]]), false);
+});
+
+test('each line keeps its mapped colour, and a very dark one is lifted on the dark map', () => {
+  const draw = (dark: boolean, colour?: string) => {
+    const made = createExpression(rail.railLineColor(dark), { type: 'color' } as never);
+    assert.equal(made.result, 'success');
+    if (made.result !== 'success') return [];
+    const out = made.value.evaluate({ zoom: 14 }, { type: 2, properties: colour ? { colour } : {} } as never) as { r: number; g: number; b: number };
+    return [out.r, out.g, out.b].map((part) => Math.round(part * 255));
+  };
+  assert.deepEqual(draw(false, 'blue'), [0, 0, 255]);
+  assert.deepEqual(draw(true, 'blue'), [115, 115, 255]);
+  assert.deepEqual(draw(true, 'red'), [255, 0, 0]);
+  assert.deepEqual(draw(true, '#ffd100'), [255, 209, 0]);
+  assert.deepEqual(draw(false), [120, 76, 120]);
 });

@@ -51,7 +51,7 @@ function fakeMap() {
   };
 }
 
-const lines = ['wayline-layer-transit-casing', 'wayline-layer-transit-metro', 'wayline-layer-biking'];
+const lines = ['wayline-layer-transit-metro', 'wayline-layer-biking'];
 
 test('transit and biking lines draw over the satellite pictures, whichever is turned on first', () => {
   const map = fakeMap();

@@ -70,21 +70,13 @@ function transit(): Overlay {
   const metro: ExpressionSpecification = ['in', ['get', 'kind_detail'], ['literal', ['subway', 'light_rail', 'tram', 'monorail', 'funicular']]];
   const metroColor: ExpressionSpecification = ['match', ['get', 'kind_detail'],
     'subway', '#3c6bd8', 'light_rail', '#d13f52', 'tram', '#1d9a6c', 'monorail', '#8e56c2', '#c06a1d'];
-  const width = (low: number, high: number): ExpressionSpecification => ['interpolate', ['exponential', 1.5], ['zoom'], 8, low, 16, high];
   const running: ExpressionSpecification = ['all', ['==', ['get', 'kind'], 'rail'], metro, ['!', ['has', 'service']]];
-  const rail = { type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: transitLinesMinZoom } as const;
-  return { layers: [
-    { place: 'ground', spec: {
-      id: overlayId('transit-casing'), ...rail,
-      filter: running, layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#ffffff', 'line-width': width(2.2, 7), 'line-opacity': 0.9 },
-    } },
-    { place: 'ground', spec: {
-      id: overlayId('transit-metro'), ...rail,
-      filter: running, layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': metroColor, 'line-width': width(1.6, 5) },
-    } },
-  ] };
+  return { layers: [{ place: 'ground', spec: {
+    id: overlayId('transit-metro'), type: 'line', source: 'basemap', 'source-layer': 'roads', minzoom: transitLinesMinZoom,
+    filter: running, layout: { 'line-join': 'round', 'line-cap': 'round' },
+    // A solid line with no casing, one stroke where the two tracks run together at city level.
+    paint: { 'line-color': metroColor, 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 13, 4, 16, 5.5] },
+  } }] };
 }
 
 function biking(): Overlay {

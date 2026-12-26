@@ -246,8 +246,8 @@ export function setupMapLayers(options: MapLayersOptions) {
   function apply() {
     const map = options.map();
     map?.setMapLayers?.({ ...state, globe: state.globe && !globe.disabled });
-    // Transit also shows the region's own rail line shapes where the server prepared them.
-    map?.showTrains(state.transit && !!transit?.lightRail);
+    // Transit also shows the rail lines in their own colours, where the server's data holds them.
+    map?.showTrains(state.transit);
   }
   function update(next: MapLayerState) {
     state = next;

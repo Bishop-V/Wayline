@@ -15,7 +15,7 @@ import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyl
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { sparseProtocol } from './sparse-basemap';
-import { railLinesOnce } from './rail-lines';
+import { railLineColor, railLinesOnce } from './rail-lines';
 import { boundedPan, enableKeyboardPan } from './keyboard-pan';
 import type { Theme } from './map-style';
 import { arrangeRouteBadges, browseMaxZoom, inViewMargin, isLongMapPan, mapNavigationDurationMs, mapOffset, mapPadding, mapPanDurationMs, navigationPuck, otherRouteLines, poiMarkerHeight, poiOverlayZoom, routeChoiceBadges, routeLines, routeStopMarker, searchAreaFillOpacity, searchAreaStrokeWidth } from './map-renderer';
@@ -290,9 +290,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         id: 'rail-lines', type: 'line', source: 'rail-lines', minzoom: transitLinesMinZoom,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 4],
-          'line-color': ['case', ['to-boolean', ['get', 'colour']], ['to-color', ['get', 'colour'], '#784c78'], '#784c78'],
-          'line-opacity': 0.9,
+          // A touch wider than the map's own metro lines, to cover the ones under it.
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 13, 4.5, 16, 6],
+          'line-color': railLineColor(theme === 'dark'),
         },
         // Under the map's names, which stay readable where a line runs beneath them.
       }, map.getStyle().layers.find((layer) => layer.type === 'symbol' && layer.source === 'basemap')?.id ?? 'active-route-outline');

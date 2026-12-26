@@ -8734,71 +8734,6 @@
    }
   },
   {
-   "id": "wayline-layer-transit-casing",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "minzoom": 10,
-   "filter": [
-    "all",
-    [
-     "==",
-     [
-      "get",
-      "kind"
-     ],
-     "rail"
-    ],
-    [
-     "in",
-     [
-      "get",
-      "kind_detail"
-     ],
-     [
-      "literal",
-      [
-       "subway",
-       "light_rail",
-       "tram",
-       "monorail",
-       "funicular"
-      ]
-     ]
-    ],
-    [
-     "!",
-     [
-      "has",
-      "service"
-     ]
-    ]
-   ],
-   "layout": {
-    "line-join": "round",
-    "line-cap": "round",
-    "visibility": "none"
-   },
-   "paint": {
-    "line-color": "#ffffff",
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.5
-     ],
-     [
-      "zoom"
-     ],
-     8,
-     2.2,
-     16,
-     7
-    ],
-    "line-opacity": 0.9
-   }
-  },
-  {
    "id": "wayline-layer-transit-metro",
    "type": "line",
    "source": "basemap",
@@ -8864,16 +8799,17 @@
     "line-width": [
      "interpolate",
      [
-      "exponential",
-      1.5
+      "linear"
      ],
      [
       "zoom"
      ],
-     8,
-     1.6,
+     9,
+     1.5,
+     13,
+     4,
      16,
-     5
+     5.5
     ]
    }
   },
