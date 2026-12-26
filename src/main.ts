@@ -78,6 +78,7 @@ import { formatDistance, renderCyclingElevation } from './route-presentation';
 import { createDirectionsPanel } from './directions-panel';
 import { createSearchPanel } from './search-panel';
 import { createRouteStops, maxDestinations } from './route-stops';
+import { createRouteSuggestions } from './route-suggestions';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
 import { action, byId, element, icon, iconAction, initializeIcons, setControlLabel, websiteUrl } from './ui';
@@ -196,11 +197,28 @@ const sidebarSwitch = byId<HTMLInputElement>('show-sidebar');
 const routeInputs: Record<Endpoint, HTMLInputElement> = { from: byId('route-from'), to: byId('route-to') };
 const routeDate = byId<HTMLInputElement>('route-date');
 const routeTiming = byId<HTMLSelectElement>('route-timing');
-const routeSuggestions = byId('route-suggestions');
-const routePlaces = byId('route-place-list');
-const routeLocation = byId<HTMLButtonElement>('route-location');
-const routeSuggestionStatus = byId('route-suggestion-status');
 const endpoints: Partial<Record<Endpoint, Place>> = {};
+const deviceLocationLabel = 'Your location';
+const routeSuggestions = createRouteSuggestions({
+  inputs: routeInputs,
+  endpoints,
+  routeStops: () => routeStops,
+  recent: readLocal<Place[]>('route-recent', []),
+  storeRecent: (places) => storeLocal('route-recent', places),
+  recentSearches: () => recentSearches,
+  savedPlaces: () => savedLists.allPlaces(),
+  biasPoint: () => biasPoint(),
+  geocodeEverywhere: (query, center, signal) => geocodeEverywhere(query, center, signal),
+  renderSuggestions: (list, places, choose, origin) => searchPanel.renderSuggestions(list, places, choose, origin),
+  deviceLocation: () => deviceLocation(),
+  deviceLocationLabel,
+  isDeviceEndpoint: (place) => isDeviceEndpoint(place),
+  setEndpoint: (side, place) => setEndpoint(side, place),
+  setStatus: (text) => { routeStatus.textContent = text; },
+  resetRoute: () => directions.reset(),
+  planSelectedEndpoints: () => directions.planSelectedEndpoints(),
+  mark: (place) => mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place),
+});
 const savedHistory = readLocal<RecentSearch[]>('recent-searches', []);
 let recentSearches = Array.isArray(savedHistory) ? savedHistory : [];
 let renderedRecentSearches: RecentSearch[] | undefined;
@@ -208,7 +226,6 @@ let searchExtrasDismissed = false;
 let searchDropdownRequested = false;
 let draftingSearch = false;
 let weatherRequest: { cell: string; until: number } | undefined;
-let recentRoutePlaces = readLocal<Place[]>('route-recent', []);
 let themePreference = readLocal<Theme | 'system'>('theme', 'system');
 if (themePreference !== 'light' && themePreference !== 'dark') themePreference = 'system';
 const preferredTheme = (): Theme => themePreference === 'system' ? systemTheme.matches ? 'dark' : 'light' : themePreference;
@@ -217,9 +234,6 @@ let clock24h = readLocal('clock-24h', false);
 let view: View = 'explore';
 let currentSearch: AbortController | undefined;
 let pendingRouteOrigin: symbol | undefined;
-let currentRouteSuggestions: AbortController | undefined;
-let routeSuggestionSide: Endpoint | undefined;
-let routeSuggestionTimer: number | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let selected: Place | undefined;
 let areaOrigin: Place | undefined;
@@ -298,7 +312,6 @@ let hoverPreview: MapPlaceHover | undefined;
 let devicePoint: Point | undefined;
 let mapReadyForLocation = false;
 let initialLocationPending = true;
-const deviceLocationLabel = 'Your location';
 const locationPermission = navigator.permissions?.query({ name: 'geolocation' }).catch(() => undefined);
 let activeJourney: Journey | undefined;
 let detailReturnFocus: HTMLElement | undefined;
@@ -465,7 +478,7 @@ function switchView(next: View, openPanel = true) {
     }
   }
   view = next;
-  if (next !== 'route') closeRouteSuggestions();
+  if (next !== 'route') routeSuggestions.close();
   for (const item of views) {
     byId('view-' + item).hidden = item !== next;
   }
@@ -1547,7 +1560,8 @@ function directionsTo(place: Place) {
 }
 function clickMap(point: Point, place?: Place, fly = true, keyboard = false) {
   if (view === 'route') {
-    if (routeSuggestionSide) chooseRoutePlace(routeSuggestionSide, place ?? pin(point));
+    const side = routeSuggestions.side();
+    if (side) routeSuggestions.choose(side, place ?? pin(point));
     return;
   }
   if (!place) {
@@ -1792,92 +1806,6 @@ function isDeviceEndpoint(place?: Place) {
   return place?.kind === 'Coordinates' && place.name === deviceLocationLabel;
 }
 
-function closeRouteSuggestions() {
-  window.clearTimeout(routeSuggestionTimer);
-  currentRouteSuggestions?.abort();
-  routeSuggestionSide = undefined;
-  routeSuggestions.hidden = true;
-  document.documentElement.classList.remove('picking');
-}
-
-function rememberRoutePlace(place: Place) {
-  if (place.kind === 'Coordinates') return;
-  recentRoutePlaces = [place, ...recentRoutePlaces.filter((item) => !samePlace(item, place))].slice(0, 8);
-  storeLocal('route-recent', recentRoutePlaces);
-}
-
-function chooseRoutePlace(side: Endpoint, place: Place) {
-  if (!onMap(place.point)) {
-    routeStatus.textContent = 'Choose a point on the map.';
-    return;
-  }
-  directions.reset();
-  closeRouteSuggestions();
-  setEndpoint(side, place);
-  rememberRoutePlace(place);
-  if (!isDeviceEndpoint(place)) mapView?.mark(place.point, false, place.kind === 'Coordinates' ? undefined : place);
-  const next = routeStops.sides().find((endpoint) => !routeInputs[endpoint].value.trim());
-  routeStatus.textContent = '';
-  if (next) routeInputs[next].focus();
-  else if (!directions.planSelectedEndpoints()) byId('route-submit').focus({ preventScroll: true });
-}
-
-function showRouteSuggestions(side: Endpoint) {
-  closeRouteSuggestions();
-  routeSuggestionSide = side;
-  if (routeStops.list.length === 1) byId('route-endpoints').append(routeSuggestions);
-  else routeStops.row(side).after(routeSuggestions);
-  routeSuggestions.hidden = false;
-  document.documentElement.classList.add('picking');
-  const query = endpoints[side] ? '' : routeInputs[side].value.trim();
-  routeLocation.hidden = routeStops.sides().some((endpoint) => endpoint !== side && isDeviceEndpoint(endpoints[endpoint]));
-  routeLocation.disabled = false;
-  routeSuggestionStatus.textContent = '';
-  const controller = new AbortController();
-  currentRouteSuggestions = controller;
-  const { signal } = controller;
-  const sides = routeStops.sides();
-  const index = sides.indexOf(side);
-  const other = endpoints[sides[index - 1]] ?? endpoints[sides[index + 1]];
-  const center = other?.point ?? biasPoint();
-  const recents = [...recentRoutePlaces, ...recentSearches.flatMap((entry) => 'place' in entry ? [entry.place] : [])];
-  const matchingRecents = query ? recents.filter((place) => normalize([place.name, place.address].filter(Boolean).join(' ')).includes(normalize(query))) : recents;
-  const showPlaces = (places: Place[]) => {
-    if (signal.aborted) return;
-    const matches: Place[] = [];
-    for (const place of [...matchingRecents, ...places]) {
-      if (place.kind !== 'Coordinates' && !onMap(place.point)) continue;
-      if (!matches.some((item) => samePlace(item, place))) matches.push(place);
-    }
-    const suggestions = matches.slice(0, 8);
-    searchPanel.renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
-    routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
-  };
-  if (!query) {
-    showPlaces(savedLists.allPlaces());
-    return;
-  }
-  showPlaces([]);
-  const coordinates = parseCoordinates(query);
-  if (coordinates) {
-    showPlaces([coordinates]);
-    return;
-  }
-  routeSuggestionTimer = window.setTimeout(async () => {
-    try {
-      const remote = query.length >= 3 ? geocodeEverywhere(query, center, signal) : undefined;
-      showPlaces(await searchPlaces(query, center, [], 8));
-      for (const answers of remote ? [remote.local, remote.all] : []) {
-        const matches = await answers;
-        if (signal.aborted) return;
-        if (matches.length) showPlaces(await searchPlaces(query, center, matches, 8));
-      }
-    } catch {
-      if (!signal.aborted) routeSuggestionStatus.textContent = 'Place suggestions are unavailable.';
-    }
-  }, 140);
-}
-
 const searchPanel = createSearchPanel(byId('view-explore'), {
   resultsPanel,
   searchInput,
@@ -1938,13 +1866,13 @@ const routeStops = createRouteStops(routeForm, {
   endpoints,
   mode,
   cyclingElevation: () => directions.cyclingElevation,
-  closeSuggestions: () => closeRouteSuggestions(),
+  closeSuggestions: () => routeSuggestions.close(),
   resetRoute: () => directions.reset(),
   clearStatus: () => { routeStatus.textContent = ''; },
   planSelectedEndpoints: () => { directions.planSelectedEndpoints(); },
-  bindInput: (side) => bindRouteInput(side),
+  bindInput: (side) => routeSuggestions.bind(side),
   setEndpoint: (side, place) => setEndpoint(side, place),
-  rememberPlace: (place) => rememberRoutePlace(place),
+  rememberPlace: (place) => routeSuggestions.remember(place),
 });
 
 // Trip times use the clock where the trip starts (see trip-clock.ts).
@@ -2019,7 +1947,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   destination: () => routeStops.list.at(-1)!,
   waypointName: (side) => routeStops.waypointName(side),
   updateStops: () => routeStops.update(),
-  closeSuggestions: () => closeRouteSuggestions(),
+  closeSuggestions: () => routeSuggestions.close(),
   clearPendingOrigin: () => { pendingRouteOrigin = undefined; },
   clearAlong: () => routeAlongPanel.clear(),
   refreshAlong: () => routeAlongPanel.refresh(),
@@ -2034,7 +1962,7 @@ const directions = createDirectionsPanel(byId('view-route'), {
   instant: (value) => tripClock.instant(value),
   biasPoint: () => biasPoint(),
   setEndpoint: (side, place) => setEndpoint(side, place),
-  rememberPlace: (place) => rememberRoutePlace(place),
+  rememberPlace: (place) => routeSuggestions.remember(place),
   searchPlaces,
   coverageProblem,
   planRoute,
@@ -2077,7 +2005,7 @@ function openView(next: View) {
 async function openDirections(destination?: Place) {
   if (destination) {
     directions.reset();
-    closeRouteSuggestions();
+    routeSuggestions.close();
     showRouteOptions(false, false);
     routeStatus.textContent = '';
     if (routeStops.list.length > 1) routeStops.setCount(1);
@@ -2587,55 +2515,15 @@ routeForm.addEventListener('change', (event) => {
 });
 const optionsToggle = byId('route-options-toggle');
 function showRouteOptions(open: boolean, moveFocus = true) {
-  closeRouteSuggestions();
+  routeSuggestions.close();
   optionsToggle.setAttribute('aria-expanded', String(open));
   byId('route-options').hidden = !open;
   if (moveFocus) (open ? byId('route-options-close') : optionsToggle).focus({ preventScroll: true });
 }
 optionsToggle.addEventListener('click', () => showRouteOptions(optionsToggle.getAttribute('aria-expanded') !== 'true'));
 byId('route-options-close').addEventListener('click', () => showRouteOptions(false));
-function bindRouteInput(side: Endpoint) {
-  const input = routeInputs[side];
-  input.addEventListener('focus', () => {
-    showRouteSuggestions(side);
-  });
-  input.addEventListener('click', () => {
-    if (routeSuggestionSide !== side) showRouteSuggestions(side);
-  });
-  routeStops.row(side).querySelector('.route-search')!.addEventListener('click', () => {
-    input.focus();
-    if (routeSuggestionSide !== side) showRouteSuggestions(side);
-  });
-  input.addEventListener('input', () => {
-    delete endpoints[side];
-    directions.reset();
-    routeStatus.textContent = '';
-    showRouteSuggestions(side);
-  });
-  input.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown' || routeSuggestions.hidden) return;
-    const next = routeLocation.hidden ? routePlaces.querySelector('button') : routeLocation;
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-  });
-}
-bindRouteInput('from');
-bindRouteInput('to');
-routeLocation.addEventListener('click', async () => {
-  const side = routeSuggestionSide;
-  const signal = currentRouteSuggestions?.signal;
-  if (!side || !signal) return;
-  routeLocation.disabled = true;
-  try {
-    const point = await deviceLocation();
-    if (signal.aborted) return;
-    if (point) chooseRoutePlace(side, pin(point, deviceLocationLabel));
-    else routeSuggestionStatus.textContent = 'Could not find your location on the map.';
-  } finally {
-    if (!signal.aborted) routeLocation.disabled = false;
-  }
-});
+routeSuggestions.bind('from');
+routeSuggestions.bind('to');
 byId('zoom-in').addEventListener('click', () => mapView?.zoomIn());
 byId('zoom-out').addEventListener('click', () => mapView?.zoomOut());
 const editMapButton = byId<HTMLButtonElement>('edit-map');
@@ -2716,7 +2604,7 @@ byId('locate').addEventListener('click', async () => {
     showMapStatus('');
     mapView?.centerOn(devicePoint);
     if (view === 'route') {
-      chooseRoutePlace(routeSuggestionSide ?? 'from', pin(devicePoint, deviceLocationLabel));
+      routeSuggestions.choose(routeSuggestions.side() ?? 'from', pin(devicePoint, deviceLocationLabel));
     }
   } catch {
     showMapStatus('Could not read your location. Check browser permissions.', { dismissible: true, autoHideMs: 6000 });
@@ -2784,7 +2672,7 @@ window.addEventListener('keydown', (event) => {
     else if (!resultsPanel.hidden) {
       event.preventDefault();
       if (view === 'route') {
-        if (routeSuggestionSide) closeRouteSuggestions();
+        if (routeSuggestions.side()) routeSuggestions.close();
         else if (!byId('route-details').hidden) directions.returnToList();
         else closeDirections();
       } else if (boardBack) {
