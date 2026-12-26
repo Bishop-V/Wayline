@@ -11,7 +11,7 @@ import { onMovePlace, openContribution, renderPlaceContribution, reportProblemAt
 import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
 import { onAccountChange, setListSyncSettings, setupAccount } from './account';
-import { stationDepartures } from './departure-board';
+import { hasDepartures, stationDepartures } from './departure-board';
 import { setupVehicleTrips } from './vehicle-trips';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
@@ -998,7 +998,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   else kind.append(poiIcon(place), kindLabel(place));
   if (place.network) kind.append(' · ' + place.network);
   heading.append(title);
-  const transit = place.stopIds?.length || (categories.transit.kinds as readonly string[]).includes(place.kind) ? stationDepartures(place, routeTime, beginSearchLoading,
+  const transit = hasDepartures(place) ? stationDepartures(place, routeTime, beginSearchLoading,
     (departure) => void vehicleTrips.open(departure)) : undefined;
   if (transit) heading.append(transit.stopCodes);
   heading.append(kind);

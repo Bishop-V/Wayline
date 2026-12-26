@@ -84,7 +84,8 @@ export async function departures(place: Place) {
   // can reach neighbouring stops, so there the place's own kind keeps the board to this stop's service.
   const kind = (lightRailNetwork !== undefined && place.network === lightRailNetwork)
     || place.kind === 'tram_stop' || place.kind === 'light_rail' ? 'light-rail'
-    : place.kind === 'bus_stop' || place.kind === 'bus_station' ? 'bus' : undefined;
+    : place.kind === 'bus_stop' || place.kind === 'bus_station' ? 'bus'
+    : place.kind === 'ferry_terminal' ? 'ferry' : undefined;
   const [lon, lat] = place.point;
   try {
     return await serverDepartures(thisSite(), {

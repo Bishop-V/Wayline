@@ -345,6 +345,54 @@ test('a departure with a trip can be picked for its route', async () => {
   assert.deepEqual(picked, [{ route: '3', headsign: 'Towards 3', trip: 'trip-3' }]);
 });
 
+test('an open board drops what has left and reads the times again, leaving the open tab and the focus alone', async (t) => {
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  let tick: (() => Promise<void>) | undefined;
+  t.mock.method(window, 'setInterval', (run: () => Promise<void>) => { tick = run; return 1; });
+  const minute = 60_000;
+  const at = (kind: string, line: string, minutes: number) => departure(kind, line, 0, {
+    trip_id: 'trip-' + line, departure: new Date(start + minutes * minute).toISOString(), scheduled_departure: null,
+  });
+  let answer = boardOf([at('rail', 'R1', 9), at('bus', '3', 1), at('bus', '7', 4)]);
+  routes.push([boardPath, () => answer()]);
+  const time = (iso: string) => Object.assign(document.createElement('time'), { dateTime: iso });
+  const board = departureBoard.stationDepartures(
+    { id: 'stop', name: 'Main St', point: seattle, kind: 'station', stopIds: ['us_main'] }, time, () => () => {}, () => {});
+  document.body.append(board.summary, board.panel);
+  await board.showBoard();
+  board.panel.querySelector<HTMLButtonElement>('[data-kind="bus"]')!.click();
+  const lines = () => [...board.panel.querySelectorAll('.departure-row .transit-route-badge')].map((badge) => badge.textContent);
+  assert.deepEqual(lines(), ['3', '7']);
+  board.panel.querySelectorAll<HTMLButtonElement>('.departure-choose')[1].focus();
+
+  const asked = requests.length;
+  now = start + 2.5 * minute;
+  answer = boardOf([at('rail', 'R1', 9), at('bus', '7', 4), at('bus', '9', 6)]);
+  await tick!();
+  assert.deepEqual(lines(), ['7', '9']);
+  assert.equal(requests.length, asked + 1);
+  assert.equal(document.activeElement?.closest<HTMLElement>('.departure-row')?.dataset.trip, 'trip-7');
+
+  // A read that fails leaves the times that are still to come.
+  now = start + 5.5 * minute;
+  answer = () => new Response('', { status: 503 });
+  await tick!();
+  assert.deepEqual(lines(), ['9']);
+});
+
+test('bus stations and ferry terminals have a departure board of their own kind', async () => {
+  for (const [kind, wanted] of [['bus_station', 'bus'], ['ferry_terminal', 'ferry']]) {
+    assert.equal(departureBoard.hasDepartures({ kind }), true);
+    routes = [[boardPath, boardOf([])]];
+    requests = [];
+    await transit.departures({ id: kind, name: 'Harbour', point: seattle, kind });
+    assert.match(requests.at(-1)!.url, new RegExp('kind=' + wanted));
+  }
+  assert.equal(departureBoard.hasDepartures({ kind: 'cafe' }), false);
+});
+
 test('a station with one kind of service gets no tabs', async () => {
   routes.push([boardPath, boardOf([departure('bus', '3', 2, { real_time: true })])]);
   const time = (start: string) => Object.assign(document.createElement('time'), { dateTime: start });
