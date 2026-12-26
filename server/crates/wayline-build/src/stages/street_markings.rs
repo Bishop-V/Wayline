@@ -1,5 +1,5 @@
-//! The `street-markings` stage: lane lines, lane arrows, crosswalks and the sidewalks noted only
-//! on their road, for the closest zooms, in small grid cells the web map loads around the view.
+//! The `street-markings` stage: lane lines, lane arrows, crosswalks, the sidewalks noted only on
+//! their road and what paths are made of, for the closest zooms, in small grid cells the web map loads around the view.
 //!
 //! Lanes and arrows follow `scripts/prepare-street-markings.mjs`, which the stage replaces for
 //! the cells: lane counts from `lanes`, arrows from `turn:lanes`, and lines that stop short of
@@ -24,7 +24,10 @@ use osmpbf::{Element, ElementReader};
 pub mod crossings;
 mod read;
 
-use crossings::{Style, crossing_style, crosswalk_line, offset_line, road_width, sidewalk_sides};
+use crossings::{
+    DEFAULT_SIDEWALK, Style, crossing_style, crosswalk_line, offset_line, road_width,
+    sidewalk_sides, sidewalk_surface, surface_look,
+};
 use read::{Roads, read_roads};
 
 use crate::{
@@ -396,7 +399,18 @@ pub enum Marking {
     Sidewalk {
         /// `left` or `right` of the road, in the way's direction.
         side: &'static str,
+        /// What it is made of, where that isn't the usual concrete.
+        surface: Option<&'static str>,
         /// Beside the road.
+        line: Vec<[f64; 2]>,
+    },
+    /// A sidewalk or footpath of its own that says what it is made of.
+    Path {
+        /// `sidewalk` or `footpath`.
+        path: &'static str,
+        /// One of the looks of [`crossings::surface_look`].
+        surface: &'static str,
+        /// The way.
         line: Vec<[f64; 2]>,
     },
     /// Lane lines along a clear stretch of road.
@@ -407,6 +421,11 @@ pub enum Marking {
         road: Road,
         /// The stretch.
         line: Vec<[f64; 2]>,
+    },
+    /// Where three or more road ends meet on a one-way road, so the map keeps its arrows clear.
+    Junction {
+        /// The junction.
+        point: [f64; 2],
     },
     /// The arrow in one turn lane.
     Arrow {
@@ -442,7 +461,9 @@ impl Marking {
             Self::Crossing { style, .. } if style.unmarked() => "crossing_unmarked",
             Self::Crossing { .. } => "crossing",
             Self::Sidewalk { .. } => "sidewalk",
+            Self::Path { .. } => "path",
             Self::Lanes { .. } => "lanes",
+            Self::Junction { .. } => "junction",
             Self::Arrow { .. } => "arrow",
         }
     }
@@ -456,14 +477,32 @@ impl Marking {
                 style.name,
                 points_json(line)
             ),
-            Self::Sidewalk { side, line } => format!(
-                r#"{{"type":"Feature","properties":{{"marking":"sidewalk","side":"{side}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+            Self::Sidewalk {
+                side,
+                surface,
+                line,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"sidewalk","side":"{side}"{}}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
+                surface.map_or_else(String::new, |look| format!(r#","surface":"{look}""#)),
+                points_json(line)
+            ),
+            Self::Path {
+                path,
+                surface,
+                line,
+            } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"path","path":"{path}","surface":"{surface}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
                 points_json(line)
             ),
             Self::Lanes { lanes, road, line } => format!(
                 r#"{{"type":"Feature","properties":{{"marking":"lanes","lanes":{lanes},"road":"{}"}},"geometry":{{"type":"LineString","coordinates":{}}}}}"#,
                 road.name(),
                 points_json(line)
+            ),
+            Self::Junction { point: [x, y] } => format!(
+                r#"{{"type":"Feature","properties":{{"marking":"junction"}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
+                number(*x),
+                number(*y)
             ),
             Self::Arrow { road, rings } => {
                 let polygons: Vec<String> = rings
@@ -483,7 +522,9 @@ impl Marking {
         match self {
             Self::Crossing { line, .. }
             | Self::Sidewalk { line, .. }
+            | Self::Path { line, .. }
             | Self::Lanes { line, .. } => Box::new(line.iter()),
+            Self::Junction { point } => Box::new(std::iter::once(point)),
             Self::Arrow { rings, .. } => Box::new(rings.iter().flatten()),
         }
     }
@@ -635,6 +676,7 @@ pub fn sidewalk_markings(
             if shown {
                 markings.push(Marking::Sidewalk {
                     side,
+                    surface: sidewalk_surface(tags, side),
                     line: offset_line(&line, sign * (width / 2.0 + SIDEWALK_GAP))
                         .into_iter()
                         .map(|point| projection.from(point))
@@ -838,7 +880,7 @@ impl Stage for StreetMarkings {
     }
 
     fn version(&self) -> u32 {
-        3
+        5
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {
@@ -872,6 +914,8 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
         roads,
         mut table,
         crosswalks,
+        junctions,
+        paths,
     } = roads;
     let mut pending: HashMap<String, Vec<String>> = HashMap::new();
     let mut buffered = 0_usize;
@@ -908,7 +952,7 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
             add(marking)?;
         }
     }
-    for marking in crosswalks {
+    for marking in crosswalks.into_iter().chain(junctions).chain(paths) {
         add(marking)?;
     }
     flush(&mut pending)?;
@@ -948,9 +992,11 @@ fn write_cells(roads: Roads, buckets: &Path, output: &Path) -> anyhow::Result<()
     tracing::info!(
         lanes = totals.get("lanes").copied().unwrap_or(0),
         arrows = totals.get("arrow").copied().unwrap_or(0),
+        junctions = totals.get("junction").copied().unwrap_or(0),
         crossings = totals.get("crossing").copied().unwrap_or(0),
         unmarked_crossings = totals.get("crossing_unmarked").copied().unwrap_or(0),
         sidewalks = totals.get("sidewalk").copied().unwrap_or(0),
+        paths = totals.get("path").copied().unwrap_or(0),
         "prepared street markings"
     );
     Ok(())

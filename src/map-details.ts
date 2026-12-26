@@ -4,7 +4,8 @@ import { drawFacility, facilityBadges, facilityBadgeSize, facilityImage } from '
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Theme } from './map-palette';
 import { asset } from './region';
-import { roadWidth } from './map-detail';
+import { closeColorZooms, laneCap, roadWidth } from './map-detail';
+import { mapPalette } from './map-palette';
 import { cellLoader } from './map-cells';
 
 export const mapDetailsSource = 'map-details';
@@ -91,9 +92,11 @@ export function parkingLayers(theme: Theme): LayerSpecification[] {
 export function parkingAisleLayer(theme: Theme): LayerSpecification {
   return {
     id: 'parking_aisles', type: 'line', source: mapDetailsSource, minzoom: mapDetailZoom.parkingAisle, filter: kind('parking_aisle'),
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    layout: { 'line-cap': laneCap, 'line-join': 'round' },
     paint: {
-      'line-color': mapDetailColors(theme).aisle,
+      // Close in they turn the streets' colour, as the service roads they lead off do.
+      'line-color': ['interpolate', ['linear'], ['zoom'],
+        closeColorZooms[0], mapDetailColors(theme).aisle, closeColorZooms[1], mapPalette(theme).streetClose],
       'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], ...roadWidth.service.flat()],
       'line-opacity': ['interpolate', ['linear'], ['zoom'], mapDetailZoom.parkingAisle, 0, mapDetailZoom.parkingAisle + 0.5, 1],
     },

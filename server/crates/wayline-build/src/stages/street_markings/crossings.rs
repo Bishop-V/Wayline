@@ -198,3 +198,38 @@ pub fn offset_line(line: &[[f64; 2]], distance: f64) -> Vec<[f64; 2]> {
         })
         .collect()
 }
+
+/// What a path is made of, as the few looks the map draws, from an OpenStreetMap `surface` value.
+/// Nothing for one that says too little, such as `paved`.
+pub fn surface_look(surface: &str) -> Option<&'static str> {
+    Some(match surface {
+        "concrete" | "concrete:plates" | "concrete:lanes" => "concrete",
+        "asphalt" | "chipseal" => "asphalt",
+        "paving_stones"
+        | "paving_stones:lanes"
+        | "sett"
+        | "cobblestone"
+        | "unhewn_cobblestone"
+        | "stone"
+        | "tiles" => "stone",
+        "brick" | "bricks" => "brick",
+        "wood" | "boards" => "wood",
+        "gravel" | "fine_gravel" | "compacted" | "pebblestone" | "unpaved" => "gravel",
+        "ground" | "dirt" | "earth" | "mud" | "woodchips" => "earth",
+        "sand" => "sand",
+        "grass" | "grass_paver" => "grass",
+        _ => return None,
+    })
+}
+
+/// The look of a road's own sidewalk on one side, `left` or `right`.
+pub fn sidewalk_surface(tags: &BTreeMap<String, String>, side: &str) -> Option<&'static str> {
+    tags.get(&format!("sidewalk:{side}:surface"))
+        .or_else(|| tags.get("sidewalk:both:surface"))
+        .or_else(|| tags.get("sidewalk:surface"))
+        .and_then(|surface| surface_look(surface))
+        .filter(|look| *look != DEFAULT_SIDEWALK)
+}
+
+/// Sidewalks draw as concrete slabs unless told otherwise, so one of concrete has nothing to say.
+pub const DEFAULT_SIDEWALK: &str = "concrete";

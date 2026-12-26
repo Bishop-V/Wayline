@@ -8,7 +8,9 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-26:** Run `wayline data sync` once after upgrading, so that sidewalks and footpaths show what they are made of; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#what-paths-are-made-of)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that a search such as "joes diner" finds "Joe's Diner"; the `search-index` stage runs again for it ([Moving a server](../docs/migration.md#names-with-apostrophes)).
+- **2026-12-26:** Run `wayline data sync` once after upgrading, so that one-way arrows stay out of junctions; the `street-markings` stage runs again for it ([Moving a server](../docs/migration.md#one-way-arrows-out-of-junctions)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that crosswalks, lane arrows and tagged sidewalks match the wider streets; only the `street-markings` stage runs again for them ([Moving a server](../docs/migration.md#wider-streets-close-in)).
 - **2026-12-26:** `config/Caddyfile` no longer passes `/api/geocode` or `/api/v6/stoptimes` on. Reload Caddy if you use that file; settings of your own can drop both paths ([Moving a server](../docs/migration.md#removing-two-unused-paths-from-caddy)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that transit trips can name the station exit to take; the `map-details` stage runs again for it ([Moving a server](../docs/migration.md#station-exits-in-transit-trips)).

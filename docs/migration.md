@@ -451,6 +451,14 @@ The `indoor` stage now adds a point for each thing marked inside a building, and
 1. **Build the data:** `wayline data sync` (on NixOS, `sudo wayline data sync`). The new versions of the two stages run by themselves. If the settings have a `data.stages` list, it needs `"indoor"` and `"map-details"`.
 2. **Check:** `indoor.geojson` under `/maps/` has a `facilities` list.
 
+## What paths are made of
+
+The `street-markings` stage now writes the sidewalks and footpaths whose `surface` tag gives them a look of their own. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself. Until then they draw as plain slabs and dotted bands.
+
+## One-way arrows out of junctions
+
+The `street-markings` stage now marks the junctions on one-way roads, so the web map keeps its arrows out of them. After upgrading, run `wayline data sync` (on NixOS, `sudo wayline data sync`); the new version of the stage runs by itself.
+
 ## Station exits in transit trips
 
 The `map-details` stage now adds the station entrances OpenStreetMap numbers or names, so a transit trip that ends with a walk can say which exit to take. After upgrading:
