@@ -244,6 +244,19 @@ export async function placeDetails(place: Place, includeDetails = true) {
   return match === place && !metadata ? place : { ...place, ...match, ...metadata, id: place.id };
 }
 
+/**
+ * The details of a place kept on this device, such as one in Recents, read again so that nothing the map has since
+ * dropped or corrected stays on its page. Offline, or when nothing answers, the kept copy stands.
+ */
+export async function savedPlaceDetails(saved: Place) {
+  // What says which place it is, and what a lookup may not repeat.
+  const { id, name, point, kind, osm, source, area, address, wikidata, areaM2, campus, isShop, stopIds, estimated } = saved;
+  const known: Place = { id, name, point, kind, osm, source, area, address, wikidata, areaM2, campus, isShop, stopIds, estimated };
+  const found = await placeDetails(known);
+  const answered = Object.entries(found).some(([key, value]) => key !== 'osm' && value !== known[key as keyof Place]);
+  return answered ? found : saved;
+}
+
 export async function placePhotos(place: Place) {
   const osm = osmFeature(place);
   if (!osm) return [];

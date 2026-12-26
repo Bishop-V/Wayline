@@ -62,7 +62,7 @@ import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search'
 import { searchedArea, unanswered, worldSearch } from './world-search';
 import {
   categories, findPlaceByReference, kindLabel, nearbyAreaAt, normalize, osmFeature,
-  linkedStopOf, parseCoordinates, pin, placeDetails, placeFromLinkedStop, placeOverview, placePhotos, placeReference, samePlace, serverOpenState, sharedPlaceByReference,
+  linkedStopOf, parseCoordinates, pin, placeDetails, placeFromLinkedStop, placeOverview, placePhotos, placeReference, samePlace, savedPlaceDetails, serverOpenState, sharedPlaceByReference,
 } from './places';
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
@@ -261,7 +261,7 @@ const savedLists = savedListsView({
   syncMode: () => listsSynced,
   panel: byId('saved-lists'),
   status: savedStatus,
-  open: (place) => selectPlace(place),
+  open: (place) => void selectPlace(place, true, undefined, true, savedPlaceDetails),
   changed() {
     pushSavedPins();
     if (view === 'saved') {
@@ -784,7 +784,7 @@ const recents = setupRecents({
   open: (place) => {
     // The side bar's recent places can be clicked with Directions open, where a place page would stay hidden.
     if (view === 'route') switchView('explore');
-    void selectPlace(place);
+    void selectPlace(place, true, undefined, true, savedPlaceDetails);
   },
   search: (query) => {
     searchInput.value = query;
@@ -1156,7 +1156,7 @@ function clearAreaTrail() {
   mapView?.clearMark();
 }
 
-async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail = true) {
+async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail = true, details = placeDetails) {
   // Recents only lists places; a place opened from it gets its page in the explore panel, as on Google Maps.
   if (view === 'recents') switchView('explore', !isPanelCollapsed());
   whereabouts.cancelCentering();
@@ -1194,7 +1194,7 @@ async function selectPlace(place: Place, fly = true, area?: MapArea, focusDetail
       if (!stillSelected()) return;
       place = area?.properties.place ?? place;
     }
-    const record = await placeDetails(place).catch(() => place);
+    const record = await details(place).catch(() => place);
     if (!stillSelected()) return;
     const [indexed, overview] = await Promise.all([
       placePhotos(record).catch(() => []),
