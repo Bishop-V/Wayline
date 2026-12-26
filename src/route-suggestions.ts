@@ -91,7 +91,7 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
     const center = other?.point ?? host.biasPoint();
     const recents = [...recentRoutePlaces, ...host.recentSearches().flatMap((entry) => 'place' in entry ? [entry.place] : [])];
     const matchingRecents = query ? recents.filter((place) => normalize([place.name, place.address].filter(Boolean).join(' ')).includes(normalize(query))) : recents;
-    const showPlaces = (places: Place[]) => {
+    const showPlaces = (places: Place[], searching = false) => {
       if (signal.aborted) return;
       const matches: Place[] = [];
       for (const place of [...matchingRecents, ...places]) {
@@ -100,13 +100,13 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
       }
       const suggestions = matches.slice(0, 8);
       host.renderSuggestions(routePlaces, suggestions, (place) => chooseRoutePlace(side, place), center);
-      routeSuggestionStatus.textContent = query && !suggestions.length ? 'No matching places.' : '';
+      routeSuggestionStatus.textContent = suggestions.length || !query ? '' : searching ? 'Searching…' : 'No matching places.';
     };
     if (!query) {
       showPlaces(host.savedPlaces());
       return;
     }
-    showPlaces([]);
+    showPlaces([], true);
     const coordinates = parseCoordinates(query);
     if (coordinates) {
       showPlaces([coordinates]);
@@ -115,12 +115,14 @@ export function createRouteSuggestions(host: RouteSuggestionsHost) {
     routeSuggestionTimer = window.setTimeout(async () => {
       try {
         const remote = query.length >= 3 ? host.geocodeEverywhere(query, center, signal) : undefined;
-        showPlaces(await searchPlaces(query, center, [], 8));
+        let found = await searchPlaces(query, center, [], 8);
         for (const answers of remote ? [remote.local, remote.all] : []) {
+          showPlaces(found, true);
           const matches = await answers;
           if (signal.aborted) return;
-          if (matches.length) showPlaces(await searchPlaces(query, center, matches, 8));
+          if (matches.length) found = await searchPlaces(query, center, matches, 8);
         }
+        showPlaces(found);
       } catch {
         if (!signal.aborted) routeSuggestionStatus.textContent = 'Place suggestions are unavailable.';
       }
