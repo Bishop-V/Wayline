@@ -371,7 +371,7 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   const styled = basemapLayers.flatMap((layer): LayerSpecification[] => {
     const styledLayers = styleLayer(layer);
     return layer.id === 'roads_highway' ? [...styledLayers, ...surfaceMarkings] : styledLayers;
-  }).concat(trafficSignalLayer(), restroomLayer(), ferryNames);
+  }).concat(trafficSignalLayer(), restroomLayer(webPins), ferryNames);
   // Routes run over the water and under every bridge, pier, road and name.
   styled.splice(styled.findIndex(({ id }) => id === 'water_river') + 1, 0, ferries);
   function styleLayer(layer: LayerSpecification): LayerSpecification[] {
