@@ -207,6 +207,17 @@ const isTrunkOrPrimary: ExpressionSpecification = ['in', ['get', 'kind_detail'],
  */
 const isNumberedRoute: ExpressionSpecification = ['any', isTrunk, ['all', isPrimary, ['has', 'ref']]];
 /**
+ * Draw higher road classes above lower ones within the shared major-road layers so dark blue-grey trunk and
+ * numbered primary routes stay unbroken where lighter secondary and tertiary streets cross them.
+ */
+const majorRoadSortKey: ExpressionSpecification = ['case',
+  isTrunk, 4,
+  isNumberedRoute, 3,
+  isPrimary, 2,
+  isTertiary, 0,
+  1,
+];
+/**
  * Trunk roads are tagged major_road but draw as wide as motorways, as they read as highways. Primary roads keep a
  * thin line at overview zooms. The other main roads have a width for their class. The curves share their stops.
  */
@@ -371,6 +382,9 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       // Round joins and ends let roads meet as one smooth shape. Bridges and tunnels keep square ends,
       // so their casing doesn't draw an arc across the road where they meet the ground.
       layer.layout = { ...layer.layout, 'line-join': 'round', ...(stackedRoad.test(layer.id) ? {} : { 'line-cap': 'round' }) };
+    }
+    if (layer.type === 'line' && /^roads_(?:(?:tunnels|bridges)_)?major(?:_casing(?:_early|_late)?)?$/.test(layer.id)) {
+      layer.layout = { ...layer.layout, 'line-sort-key': majorRoadSortKey };
     }
     const width = layer.type === 'line' ? roadWidths.find(([pattern]) => pattern.test(layer.id))?.[1] : undefined;
     if (width && layer.type === 'line') {
