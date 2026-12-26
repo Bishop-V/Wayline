@@ -33,6 +33,8 @@ Transitous is a community-run, non-commercial service. Its [usage policy](https:
 - The directions tabs show every mode's time, so planning a walk, bike or drive also asks for one transit plan once that route is shown. The answer is reused if you then open the Transit tab, so it doesn't add a second plan, and nothing is asked again until an end, the time or the options change (or, for "Leave now", after a minute and a half).
 - The server sends route endpoints and times to Transitous, but not the visitor's IP address or browser headers.
 
+**Finding a stop by name.** `GET /api/wayline/v1/transit/stops?q=` answers the stops and stations of your own timetables with the stop IDs departure boards take ([module README](../server/crates/wayline-transit/README.md)). It asks your MOTIS in every mode, never Transitous.
+
 **Time zones.** Each stop carries its own time zone. The web app shows a trip on the clock where it starts, and when a stop or the destination is on another clock it shows that stop's own time with the zone's name ("09:31 GMT – 12:57 CET").
 
 ## Hosting Transitous data yourself
