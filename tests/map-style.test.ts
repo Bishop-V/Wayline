@@ -414,3 +414,12 @@ test('the world view names countries in ordinary letters and no cities', () => {
     assert.deepEqual(color.slice(3), [4, mapPalette(theme).world_water, 6, mapPalette(theme).water]);
   }
 });
+
+test('the basemap’s own pins and names are the size of Wayline’s, so no pin changes size as one takes over', async () => {
+  const { labelSize } = await server.ssrLoadModule('/src/map-pin-layer.ts') as typeof import('../src/map-pin-layer.ts');
+  const { poiMarkerHeight, poiMarkerSize } = await server.ssrLoadModule('/src/map-renderer.ts') as typeof import('../src/map-renderer.ts');
+  const { poiTileSize } = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof import('../src/poi-symbols.ts');
+  const pois = mapStyle('light').layers.find((layer) => layer.id === 'pois') as { layout: Record<string, unknown> };
+  assert.equal(pois.layout['text-size'], labelSize(16));
+  assert.deepEqual(poiTileSize, { width: poiMarkerSize, height: poiMarkerHeight });
+});

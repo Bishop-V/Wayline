@@ -7,7 +7,7 @@ import { createScaleBar } from './map-scale';
 import { onDistanceUnitsChange, resolveDistanceUnits, saveDistanceUnitPreference } from './distance-units';
 import { distanceUnits } from './map-measure';
 import type { AddProtocolAction, ExpressionSpecification, FeatureIdentifier, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from 'maplibre-gl';
-import type { FeatureCollection, Point as GeoJSONPoint, Polygon } from 'geojson';
+import type { FeatureCollection, Point as GeoJSONPoint, MultiPolygon, Polygon } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
@@ -38,6 +38,7 @@ import { tilePoiImages } from './poi-symbols';
 import { locationZoom, tooFarToAnimate } from './start-view';
 import type { StartView } from './start-view';
 import { createMapOverlays } from './map-overlays';
+import { serverPlacesArea } from './server-area';
 
 const center: Point = onlineBasemap?.center ?? [region.center[0], region.center[1]];
 const [west, south, east, north] = mapBounds;
@@ -138,7 +139,8 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let vehicleHandlers: Parameters<NonNullable<MapView['onVehicle']>>[0] | undefined;
   let showTrains = false;
   let stopNames = false;
-  let hasPlaceOverlay = false;
+  // Where Wayline draws its own pins, once it has places: all of the map, or only this area.
+  let pinArea: Polygon | MultiPolygon | 'everywhere' | undefined;
   let poiImages: ReturnType<typeof tilePoiImages> | undefined;
   let basemapLabels: Set<string> = new Set();
   let hoveredAreaLabel: FeatureIdentifier | undefined;
@@ -210,18 +212,22 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     }
   }
   function updateBasemapPois() {
-    if (!hasPlaceOverlay || map.getLayer(uncoveredPoiLayer)) return;
+    if (!pinArea || map.getLayer(uncoveredPoiLayer)) return;
     const original = map.getStyle().layers.find((layer) => layer.id === tilePoiLayer);
-    if (original?.type !== 'symbol') return;
-    const outsideCatalog: ExpressionSpecification = ['!', ['within', catalogArea]];
-    map.addLayer({
-      ...original,
-      id: uncoveredPoiLayer,
-      minzoom: Math.max(original.minzoom ?? 0, poiOverlayZoom),
-      filter: original.filter ? ['all', original.filter as ExpressionSpecification, outsideCatalog] : outsideCatalog,
-    }, tilePoiLayer);
+    // Once done, the basemap's own pins stop at the zoom where Wayline's take over.
+    if (original?.type !== 'symbol' || original.maxzoom === poiOverlayZoom) return;
+    // Past the area Wayline has places for, the basemap's pins carry on.
+    if (pinArea !== 'everywhere') {
+      const outside: ExpressionSpecification = ['!', ['within', pinArea]];
+      map.addLayer({
+        ...original,
+        id: uncoveredPoiLayer,
+        minzoom: Math.max(original.minzoom ?? 0, poiOverlayZoom),
+        filter: original.filter ? ['all', original.filter as ExpressionSpecification, outside] : outside,
+      }, tilePoiLayer);
+      basemapLabels.add(uncoveredPoiLayer);
+    }
     map.setLayerZoomRange(tilePoiLayer, original.minzoom ?? 0, poiOverlayZoom);
-    basemapLabels.add(uncoveredPoiLayer);
   }
   function setArea(next?: MapArea) {
     if (area === next) return;
@@ -267,9 +273,11 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
           id == null ? [] : [`places:${id}`]) : [];
       },
     };
-  }, click, hover, () => {
-    hasPlaceOverlay = true;
-    updateBasemapPois();
+  }, click, hover, (fromServer) => {
+    void (fromServer ? serverPlacesArea() : Promise.resolve(undefined)).then((served) => {
+      pinArea = !fromServer ? catalogArea : served ? { type: 'MultiPolygon', coordinates: served } : 'everywhere';
+      if (map.getLayer(tilePoiLayer)) updateBasemapPois();
+    });
   });
   map.on('movestart', () => {
     poi.hoverAt();
