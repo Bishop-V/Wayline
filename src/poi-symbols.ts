@@ -534,6 +534,10 @@ function poiPinSymbol(place: Pick<Place, 'kind' | 'campus' | 'religion'>, glyph 
   return frame;
 }
 
+// A tile pin is the size of Wayline's own (poiMarkerSize in map-renderer.ts), so no pin changes size when one takes
+// over from the other.
+export const poiTileSize = { width: 26, height: 31 };
+
 /** The markup for a tile pin's image. An image has no page styles, so the pin is coloured here. */
 export function tilePoiSvg(kind: string, pixelRatio = 2) {
   const { glyph, color } = poiSymbol(kind);
@@ -546,15 +550,15 @@ export function tilePoiSvg(kind: string, pixelRatio = 2) {
   outline.setAttribute('stroke-linejoin', 'round');
   // Tile pins use the same silhouette for each category, anchored at the mapped point.
   // The image is rastered at the map's pixel density, so the map draws it pixel for pixel.
-  pin.setAttribute('width', String(Math.round(22 * pixelRatio)));
-  pin.setAttribute('height', String(Math.round(26 * pixelRatio)));
+  pin.setAttribute('width', String(Math.round(poiTileSize.width * pixelRatio)));
+  pin.setAttribute('height', String(Math.round(poiTileSize.height * pixelRatio)));
   return new XMLSerializer().serializeToString(pin);
 }
 
 export async function tilePoiImages(pixelRatio: number) {
   const kinds = new Set([...styles.keys(), ...tileOnlySymbols.keys(), '']);
   return Promise.all([...kinds].filter((kind) => kind !== 'park').map(async (kind) => {
-    const image = new Image(Math.round(22 * pixelRatio), Math.round(26 * pixelRatio));
+    const image = new Image(Math.round(poiTileSize.width * pixelRatio), Math.round(poiTileSize.height * pixelRatio));
     image.src = 'data:image/svg+xml,' + encodeURIComponent(tilePoiSvg(kind, pixelRatio));
     await image.decode();
     return { kind, id: 'wayline-poi-' + (kind || 'default'), image };

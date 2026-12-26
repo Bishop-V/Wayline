@@ -8,6 +8,8 @@ export type OrderedPlace = { place: Place; order: number };
 /** Where the map reads the places it may show a pin for. */
 export type PinIndex = {
   readonly hasPlaces: boolean;
+  /** The places come from the site's server, so they reach as far as it says, not just the region built into the app. */
+  readonly fromServer?: boolean;
   /** The places known so far in one grid cell. */
   cell(key: string): OrderedPlace[];
   /** Loads what the map needs for a view; `kinds` keeps to those kinds, for a view that shows no others. */
@@ -142,6 +144,7 @@ export function serverPins(toPlace: (summary: PlaceSummary) => Place | undefined
   }
 
   return {
+    fromServer: true,
     get hasPlaces() { return found; },
     subscribe(listener) { listeners.add(listener); },
     want([[west, south], [east, north]], zoom, kinds) {

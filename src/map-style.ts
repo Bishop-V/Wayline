@@ -465,6 +465,8 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (layer.id === 'pois' && webPins) {
       delete layer.layout['icon-image'];
       layer.layout['icon-anchor'] = 'bottom';
+      // The size of Wayline's own pin names (labelSize in map-pin-layer.ts), as these pins stand beside them.
+      layer.layout['text-size'] = 13;
       delete layer.layout['text-offset'];
       delete layer.layout['text-variable-anchor'];
       layer.layout['text-variable-anchor-offset'] = ['case', ['==', ['get', 'kind'], 'park'],
