@@ -529,6 +529,10 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
   // Under every road the basemap draws.
   if (sideStreetsArchive) styled.splice(styled.findIndex((layer) => 'source-layer' in layer && layer['source-layer'] === 'roads'), 0,
     sideStreetsLayer(palette.minor_far));
+  // Farther out than this the map shows countries and their land, without a web of highways over it.
+  for (const layer of styled) {
+    if (layer.type === 'line' && layer.id.startsWith('roads_')) layer.minzoom = Math.max(layer.minzoom ?? 0, worldView.roads);
+  }
   return {
     version: 8,
     glyphs: asset('fonts/{fontstack}/{range}.pbf').replaceAll('%7B', '{').replaceAll('%7D', '}'),

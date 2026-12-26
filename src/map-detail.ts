@@ -89,6 +89,6 @@ export const labelPriority = {
 
 /**
  * The world view's look: its colours hold to the first zoom of `fade` and are the town colours by the second, and
- * city names wait for `cityNames`, so the widest views name only countries and seas.
+ * city names wait for `cityNames` and roads for `roads`, so the widest views show countries and seas.
  */
-export const worldView = { fade: [4, 6], cityNames: 3 } as const;
+export const worldView = { fade: [4, 6], cityNames: 3, roads: 4 } as const;

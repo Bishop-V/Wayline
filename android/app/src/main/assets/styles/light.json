@@ -423,7 +423,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_taxiway",
@@ -1187,7 +1188,8 @@
      12.5,
      1
     ]
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_tunnels_major_casing",
@@ -1547,7 +1549,8 @@
      16.5,
      1
     ]
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_tunnels_highway_casing",
@@ -1628,7 +1631,8 @@
      20,
      15
     ]
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_tunnels_other",
@@ -2119,7 +2123,8 @@
    },
    "layout": {
     "line-join": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_tunnels_major",
@@ -2383,7 +2388,8 @@
    },
    "layout": {
     "line-join": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_tunnels_highway",
@@ -2449,7 +2455,8 @@
    },
    "layout": {
     "line-join": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "parking",
@@ -3055,7 +3062,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_minor_casing",
@@ -4295,7 +4303,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_minor_service",
@@ -5031,7 +5040,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_major",
@@ -5584,7 +5594,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_highway_casing_early",
@@ -5665,7 +5676,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_highway",
@@ -5730,7 +5742,8 @@
    "layout": {
     "line-join": "round",
     "line-cap": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "roads_crossings",
@@ -10167,7 +10180,8 @@
    },
    "layout": {
     "line-join": "round"
-   }
+   },
+   "minzoom": 4
   },
   {
    "id": "wayline-layer-satellite",
