@@ -68,7 +68,6 @@ import {
 import type { BrowseQuery, Category, NearbySearchArea, Place, PlaceOverview, PlacePhoto, Point, PriceLevel } from './places';
 import { poiIcon } from './poi-symbols';
 import { liveCoverPhotos } from './commons-live';
-import { creditButton } from './credit-button';
 import { asset, coverageAt, coverageNames, coveredBounds, onlineBasemap, onMap, serverData, showMapStatus, useServerCoverage } from './region';
 import { showNoMap } from './no-map';
 import { coverageProblem } from './trip-coverage';
@@ -85,8 +84,8 @@ import { createRouteStops, maxDestinations } from './route-stops';
 import { createRouteSuggestions } from './route-suggestions';
 import type { Endpoint } from './route-stops';
 import { setupTooltips } from './tooltips';
+import { createAreaWeather } from './area-weather';
 import { action, byId, element, icon, iconAction, initializeIcons, setControlLabel, websiteUrl } from './ui';
-import { areaForecast, weatherCell, weatherCreditLabel } from './weather';
 
 declare global {
   interface Window {
@@ -120,12 +119,7 @@ const searchDropdown = byId('search-dropdown');
 const liveSearch = byId('live-search');
 const liveSearchMatches = byId('live-search-matches');
 const liveSearchCredit = byId('live-search-credit');
-const areaWeatherCredit = creditButton(byId('area-weather-credit'), weatherCreditLabel);
-areaWeatherCredit.hidden = true;
-byId('area-weather-icon').parentElement?.append(areaWeatherCredit);
-const weatherPanel = byId('area-weather');
-/** About 600 km across on a laptop. Further out, the weather at the middle says little about the rest. */
-const weatherMinZoom = 7;
+const areaWeather = createAreaWeather({ viewport: () => mapView?.browseViewport(), wanted: canShowSearchExtras });
 const routeForm = byId<HTMLFormElement>('route-form');
 const exploreStatus = byId('explore-status');
 const routeStatus = byId('route-status');
@@ -251,7 +245,6 @@ function leaveRecentSearches() {
 let searchExtrasDismissed = false;
 let searchDropdownRequested = false;
 let draftingSearch = false;
-let weatherRequest: { cell: string; until: number } | undefined;
 let themePreference = readLocal<Theme | 'system'>('theme', 'system');
 if (themePreference !== 'light' && themePreference !== 'dark') themePreference = 'system';
 const preferredTheme = (): Theme => themePreference === 'system' ? systemTheme.matches ? 'dark' : 'light' : themePreference;
@@ -561,7 +554,7 @@ function syncSearchExtras() {
   liveSearch.hidden = !showDropdown || !draft || !liveSearchMatches.childElementCount;
   recentSearchPanel.hidden = !showDropdown || Boolean(draft) || !recentSearches.all().length;
   searchDropdown.hidden = liveSearch.hidden && recentSearchPanel.hidden;
-  showAreaWeather();
+  areaWeather.show();
   if (recentsWereHidden) focusRecentSearchInput();
 }
 
@@ -577,35 +570,6 @@ function dismissSearchExtras() {
   syncSearchExtras();
 }
 
-/** Shows the weather with the search extras, once the map is close enough for one forecast to fit all of it. */
-function showAreaWeather() {
-  weatherPanel.hidden = !mapView || !canShowSearchExtras() || mapView.browseViewport().zoom < weatherMinZoom;
-  refreshAreaWeather();
-}
-function refreshAreaWeather() {
-  if (weatherPanel.hidden) return;
-  const point = mapView?.browseViewport().center ?? biasPoint();
-  const cell = weatherCell(point);
-  if (weatherRequest?.cell === cell && weatherRequest.until > Date.now()) return;
-  const request = { cell, until: Date.now() + 60_000 };
-  weatherRequest = request;
-  const temperature = byId('area-weather-temperature');
-  const condition = byId('area-weather-condition');
-  temperature.textContent = '';
-  condition.textContent = 'Loading weather…';
-  areaWeatherCredit.hidden = true;
-  byId('area-weather-icon').replaceChildren(icon('cloud'));
-  void areaForecast(cell).then((forecast) => {
-    if (weatherRequest !== request) return;
-    request.until = Date.now() + 15 * 60_000;
-    temperature.textContent = forecast.temperature + '°C';
-    condition.textContent = forecast.label;
-    areaWeatherCredit.hidden = false;
-    byId('area-weather-icon').replaceChildren(icon(forecast.icon));
-  }).catch(() => {
-    if (weatherRequest === request) condition.textContent = 'Weather unavailable';
-  });
-}
 function showTheme() {
   const root = document.documentElement;
   root.dataset.theme = theme;
@@ -2428,7 +2392,7 @@ window.addEventListener('keydown', (event) => {
       searchInput.focus({ preventScroll: true });
       return;
     }
-    if (!weatherPanel.hidden && searchDock.contains(document.activeElement)) {
+    if (areaWeather.shown && searchDock.contains(document.activeElement)) {
       event.preventDefault();
       searchInput.focus({ preventScroll: true });
       dismissSearchExtras();
@@ -2611,8 +2575,8 @@ async function startMap() {
   mapView.onMoveEnd(() => mapLayers.moved());
   mapView.showStopNames(stopNames);
   mapView.onMoveEnd(() => searchPanel.refreshArea());
-  mapView.onMoveEnd(showAreaWeather);
-  showAreaWeather();
+  mapView.onMoveEnd(areaWeather.show);
+  areaWeather.show();
   mapView.onMoveEnd(() => { if (mapView) saveView(mapView.center(), mapView.browseViewport().zoom); });
   syncResultPins();
   syncSearchArea();
