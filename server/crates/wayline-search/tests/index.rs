@@ -452,3 +452,41 @@ fn short_forms_find_the_words_written_out() {
     }
     let _ = fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn an_apostrophe_may_be_left_out_or_added() {
+    let folder = tempfolder("apostrophes");
+    let mut writer = IndexWriter::create(&folder).expect("a new index");
+    let point = [174.776, -41.29];
+    for (id, name) in [
+        ("osm:node:1", "Joe's Diner"),
+        ("osm:node:2", "Al\u{2019}s Bakery"),
+        ("osm:node:3", "Sams Club"),
+        ("osm:node:4", "O'Brien Park"),
+    ] {
+        writer
+            .add(&entry(id, Record::Place, name, "", point))
+            .expect("an entry");
+    }
+    writer.finish().expect("a finished index");
+    let index = SearchIndex::open(&folder).expect("opening the index");
+    for (typed, expected) in [
+        ("joes diner", "osm:node:1"),
+        ("joe's diner", "osm:node:1"),
+        ("joe diner", "osm:node:1"),
+        ("als bakery", "osm:node:2"),
+        ("al's bakery", "osm:node:2"),
+        ("sam's club", "osm:node:3"),
+        ("obrien park", "osm:node:4"),
+        ("brien park", "osm:node:4"),
+    ] {
+        for prefix in [false, true] {
+            assert_eq!(
+                ids(&search(&index, typed, prefix, None)),
+                [expected],
+                "{typed}"
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&folder);
+}

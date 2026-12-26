@@ -38,7 +38,8 @@ impl Stage for SearchIndex {
         // The index's own schema version changes what's written too.
         // 2: every name kept as written, and stops less important than what they serve.
         // 3: places found by the couriers they handle.
-        3_000 + wayline_search::INDEX_SCHEMA_VERSION
+        // 4: names with an apostrophe are also found written without it.
+        4_000 + wayline_search::INDEX_SCHEMA_VERSION
     }
 
     fn inputs(&self, context: &Context) -> Vec<PathBuf> {

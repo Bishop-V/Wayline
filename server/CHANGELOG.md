@@ -8,6 +8,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Upgrade steps
 
+- **2026-12-26:** Run `wayline data sync` once after upgrading, so that a search such as "joes diner" finds "Joe's Diner"; the `search-index` stage runs again for it ([Moving a server](../docs/migration.md#names-with-apostrophes)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that crosswalks, lane arrows and tagged sidewalks match the wider streets; only the `street-markings` stage runs again for them ([Moving a server](../docs/migration.md#wider-streets-close-in)).
 - **2026-12-26:** `config/Caddyfile` no longer passes `/api/geocode` or `/api/v6/stoptimes` on. Reload Caddy if you use that file; settings of your own can drop both paths ([Moving a server](../docs/migration.md#removing-two-unused-paths-from-caddy)).
 - **2026-12-26:** Run `wayline data sync` once after upgrading, so that transit trips can name the station exit to take; the `map-details` stage runs again for it ([Moving a server](../docs/migration.md#station-exits-in-transit-trips)).
@@ -46,7 +47,8 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Changed
 
-- The container image is built on Ubuntu and carries `osmium`, so `wayline data sync` can join several areas or cut out a city in a container. The image is larger, about 150 MB unpacked.
+- The container image is built on Ubuntu and carries `osmium`, so `wayline data sync` can join several areas or cut out a city in a container. The image is larger, about 180 MB unpacked.
+- Search finds a name whether or not its apostrophe is typed: "joes diner" finds "Joe's Diner", and "sam's club" finds "Sams Club".
 - Search finds names written out when a short form is typed, such as "40 main st" for "40 Main Street" or "n birch ave" for "North Birch Avenue". The index is unchanged, so there is nothing to sync.
 - `wayline init` switches the `search` and `places` modules on when it is given areas or a map extract, and says to run `wayline data sync` next. A server that starts before that says which data is missing. An existing settings file is unchanged.
 - `deploy/compose.yaml` keeps map data in a `data` volume, so `wayline data sync` works in a container: [With containers](RUNNING.md#with-containers). A compose file you already have keeps working as it is.
