@@ -50,6 +50,22 @@ test('extractArrivalGuidance outlines building and prioritizes main entrance in 
   assert.equal(driving.parking[0].name, 'East Lot');
 });
 
+test('walking directions end at a door visitors can use, not the nearer staff door', () => {
+  const destination: [number, number] = [-114.07, 51.05];
+  const door = (id: number, metresEast: number, tags: Record<string, string>): JsonElement =>
+    ({ type: 'node', id, lon: destination[0] + metresEast / 70_000, lat: destination[1], tags: { entrance: 'yes', ...tags } });
+  const guide = (...doors: JsonElement[]) => arrival.extractArrivalGuidance(doors, destination, { includeParking: false });
+
+  const both = guide(door(1, 3, { access: 'private' }), door(2, 12, {}), door(3, 1, { access: 'no' }));
+  assert.equal(both?.entrances.length, 2);
+  assert.deepEqual(arrival.bestWalkTarget(both, destination), both!.entrances[0].point);
+  assert.equal(both!.entrances[0].access, undefined);
+
+  assert.deepEqual(arrival.bestWalkTarget(guide(door(1, 3, { access: 'private' })), destination), destination);
+  const home = guide(door(1, 3, { access: 'private', entrance: 'main' }));
+  assert.deepEqual(arrival.bestWalkTarget(home, destination), home!.entrances[0].point);
+});
+
 test('extractArrivalGuidance returns undefined when neither entrance nor public parking exists', () => {
   const destination: [number, number] = [2.3522, 48.8566]; // Paris
   const elements: JsonElement[] = [
