@@ -234,3 +234,21 @@ test('a result found by a courier says what the place does for it', () => {
   assert.equal(search.courierNote('corner market', shop({ drop_off: true })), undefined, 'not a search for a courier');
   assert.equal(search.courierNote('fedex', at('FedEx Office', [{ name: 'FedEx', drop_off: true }])), undefined, 'found by its name');
 });
+
+test('a search refused for coming too soon is asked again after the pause, not remembered as finding nothing', async () => {
+  const fetchBefore = globalThis.fetch;
+  const clock = Date.now;
+  let busy = true;
+  globalThis.fetch = async () => busy
+    ? Response.json({ type: '/api/wayline/v1/problems/rate-limited', title: 'Too many requests', status: 429 }, { status: 429 })
+    : Response.json({ results: [{ id: 'osm:relation:1', name: 'Riverton', type: 'area', kind: 'city', lat: 1, lon: 2, areas: [] }], attribution: [] });
+  try {
+    assert.equal(await world.worldSearch('Riverton again', farAway), world.unanswered);
+    busy = false;
+    Date.now = () => clock() + 11_000;
+    assert.deepEqual((await world.worldSearch('Riverton again', farAway)).map(({ name }) => name), ['Riverton']);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    Date.now = clock;
+  }
+});
