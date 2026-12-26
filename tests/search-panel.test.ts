@@ -188,6 +188,23 @@ test('displayBrowse renders cards, counts, end-of-list marker and Photon credit'
   assert.match(end.textContent!, /Photon/);
 });
 
+test('every listed place shows whether it is open, also when only the server can read its hours', async () => {
+  const { searchPanel } = setup();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => Response.json(String(input).endsWith('/meta')
+    ? { server: {} } : { open: { status: 'open', changes_at: '2100-01-01T17:00:00Z' } });
+  try {
+    searchPanel.displayBrowse(Array.from({ length: 12 }, (_, index) => ({
+      ...place(`cafe${index}`, `Cafe ${index}`), osm: `node/${index + 1}`, openingHours: 'Mo-Su 09:00-17:00; PH off',
+    })));
+    const open = () => win.document.querySelectorAll('#place-list .hours-open').length;
+    for (let wait = 0; wait < 100 && open() < 12; wait++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(open(), 12);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('syncSelection marks the open selected browse card as aria-current', () => {
   const { searchPanel, setSelected } = setup();
   const a = place('1', 'Bean One');
