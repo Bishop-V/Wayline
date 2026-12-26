@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import { Window } from 'happy-dom';
 
 let server: ViteDevServer;
 let editor: typeof import('../src/hours-editor.ts');
 before(async () => {
-  server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true } });
+  server = await createTestServer();
   editor = await server.ssrLoadModule('/src/hours-editor.ts') as typeof editor;
 });
 after(async () => { await server?.close(); });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { Place, Point } from '../src/places.ts';
 import region from '../config/region.json' with { type: 'json' };
@@ -19,7 +19,7 @@ before(async () => {
   }
   // No place index in tests: the region's own data answers with nothing, so only the places passed in are ranked.
   globalThis.fetch = async () => new Response('', { status: 404 });
-  server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true } });
+  server = await createTestServer();
   world = await server.ssrLoadModule('/src/world-search.ts') as typeof world;
   search = await server.ssrLoadModule('/src/place-search.ts') as typeof search;
   results = await server.ssrLoadModule('/src/place-results.ts') as typeof results;

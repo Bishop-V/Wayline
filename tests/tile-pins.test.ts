@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // Outside the prepared region every pin comes from the map tiles and is drawn from this markup as an image.
@@ -16,10 +16,7 @@ before(async () => {
   for (const key of ['window', 'document', 'XMLSerializer', 'Element', 'Node']) {
     Object.defineProperty(globals, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
   }
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
 });
 after(async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 let server: ViteDevServer;
@@ -9,10 +9,7 @@ let auth: typeof import('../src/wikimedia-auth.ts');
 before(async () => {
   // The module reads the page address when it loads.
   (globalThis as { document?: unknown }).document ??= { baseURI: 'https://maps.example.org/' };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   auth = await server.ssrLoadModule('/src/wikimedia-auth.ts') as typeof auth;
 });
 after(() => server.close());

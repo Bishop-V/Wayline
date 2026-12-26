@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { Journey, Mode } from '../src/motis.ts';
 import type { Place } from '../src/places.ts';
@@ -17,13 +17,7 @@ before(async () => {
   for (const key of ['window', 'document', 'localStorage', 'HTMLElement', 'Element', 'Node', 'Event', 'FormData', 'DOMParser']) {
     globals[key] = (win as unknown as Record<string, unknown>)[key];
   }
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname,
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   module = await server.ssrLoadModule('/src/directions-panel.ts') as typeof module;
 });
 

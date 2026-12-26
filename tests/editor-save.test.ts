@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 let server: ViteDevServer;
@@ -23,10 +23,7 @@ before(async () => {
     requests++;
     return new Response('unexpected request');
   };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   api = await server.ssrLoadModule('/src/osm-api.ts') as typeof api;
 });
 

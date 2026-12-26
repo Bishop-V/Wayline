@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 let server: ViteDevServer;
@@ -28,13 +28,7 @@ before(async () => {
     if (address.endsWith('/api/0.6/user/details.json')) return Response.json({ user: { id: 7, display_name: 'Mapper' } });
     return new Response('', { status: 404 });
   }) as typeof fetch;
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname,
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   osm = await server.ssrLoadModule('/src/osm-api.ts') as typeof osm;
 });
 

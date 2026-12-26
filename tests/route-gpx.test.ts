@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 let server: ViteDevServer;
@@ -12,13 +12,7 @@ before(async () => {
   win = new Window({ url: 'https://wayline.test/' });
   const globals = globalThis as Record<string, unknown>;
   for (const key of ['window', 'document', 'HTMLElement', 'Element', 'Node']) globals[key] = (win as unknown as Record<string, unknown>)[key];
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname,
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   gpx = await server.ssrLoadModule('/src/route-gpx.ts') as typeof gpx;
 });
 

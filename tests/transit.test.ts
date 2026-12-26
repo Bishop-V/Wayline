@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { RouteOptions } from '../src/motis.ts';
 import type { Trip, TripStop } from '../src/server-api.ts';
@@ -18,10 +18,7 @@ before(async () => {
     requests.push({ url: String(input), body: JSON.parse(String(init?.body ?? '{}')) });
     return answer();
   };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   routing = await server.ssrLoadModule('/src/routing.ts') as typeof routing;
   motis = await server.ssrLoadModule('/src/motis.ts') as typeof motis;
 });

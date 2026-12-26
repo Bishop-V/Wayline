@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // "Add a missing place" runs in the browser, so load it through Vite with a happy-dom window standing in for one.
@@ -36,10 +36,7 @@ before(async () => {
     return route ? route[1](request) : new Response('not found', { status: 404 });
   };
   process.env.VITE_OSM_TEST_CLIENT_ID = 'test-client';
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   api = await server.ssrLoadModule('/src/osm-api.ts') as typeof api;
   types = await server.ssrLoadModule('/src/place-types.ts') as typeof types;
   editor = await server.ssrLoadModule('/src/place-editor.ts') as typeof editor;

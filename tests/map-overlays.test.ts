@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { MapLayerState } from '../src/map-layers.ts';
 
@@ -11,10 +11,7 @@ let createMapOverlays: typeof import('../src/map-overlays.ts').createMapOverlays
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   ({ defaultLayers } = await server.ssrLoadModule('/src/map-layers.ts') as typeof import('../src/map-layers.ts'));
   ({ createMapOverlays } = await server.ssrLoadModule('/src/map-overlays.ts') as typeof import('../src/map-overlays.ts'));
 });

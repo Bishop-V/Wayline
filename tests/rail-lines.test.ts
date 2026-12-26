@@ -2,7 +2,7 @@ import { createExpression } from '@maplibre/maplibre-gl-style-spec';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // The rail lines file was renamed; servers whose data was built before still have the old name.
@@ -16,10 +16,7 @@ before(async () => {
   for (const [key, value] of [['window', win], ['document', win.document]] as const) {
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   }
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   rail = await server.ssrLoadModule('/src/rail-lines.ts') as typeof rail;
 });
 after(async () => {

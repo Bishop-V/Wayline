@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // Countries, provinces, states, cities and Indigenous lands are names only, and their boundary is found by the
@@ -11,10 +11,7 @@ let areas: typeof import('../src/areas.ts');
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   admin = await server.ssrLoadModule('/src/admin-areas.ts') as typeof admin;
   areas = await server.ssrLoadModule('/src/areas.ts') as typeof areas;
 });

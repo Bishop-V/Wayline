@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { Place, Point } from '../src/places.ts';
 
@@ -43,13 +43,7 @@ before(async () => {
     }
     return new Response('not found', { status: 404 });
   };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname,
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   routeSearch = await server.ssrLoadModule('/src/route-search.ts') as typeof routeSearch;
 });
 

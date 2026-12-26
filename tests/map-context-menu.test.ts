@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // The map's right-click menu and its "Measure distance" tool, checked with a happy-dom window standing in for a browser.
@@ -16,10 +16,7 @@ before(async () => {
   for (const key of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'Event', 'KeyboardEvent', 'PointerEvent', 'MouseEvent']) {
     Object.defineProperty(globals, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
   }
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   menus = await server.ssrLoadModule('/src/map-context-menu.ts') as typeof menus;
   measure = await server.ssrLoadModule('/src/map-measure.ts') as typeof measure;
 });

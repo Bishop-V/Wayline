@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // The account panel and its requests, against a fake accounts service. Nothing here changes behaviour; it pins it.
@@ -65,13 +65,7 @@ before(async () => {
     fake.sent.push({ path: address.pathname + address.search, method: init.method ?? 'GET', body });
     return await answer(path, init.method ?? 'GET', body);
   }) as typeof fetch;
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname,
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   api = await server.ssrLoadModule('/src/account-api.ts') as typeof api;
   panel = await server.ssrLoadModule('/src/account.ts') as typeof panel;
 });

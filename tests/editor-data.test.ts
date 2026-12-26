@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // The full editor's data, edits, upload document and kinds of feature. None of this touches the page or the network.
@@ -11,10 +11,7 @@ let change: typeof import('../src/editor/osm-change.ts');
 let presets: typeof import('../src/editor/presets.ts');
 
 before(async () => {
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   graph = await server.ssrLoadModule('/src/editor/osm-graph.ts') as typeof graph;
   actions = await server.ssrLoadModule('/src/editor/actions.ts') as typeof actions;
   change = await server.ssrLoadModule('/src/editor/osm-change.ts') as typeof change;

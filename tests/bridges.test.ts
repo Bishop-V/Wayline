@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import { Building2, Store } from 'lucide';
 import { placeRecord } from '../scripts/prepare-places.mjs';
@@ -14,10 +14,7 @@ let renderer: typeof import('../src/map-renderer.ts');
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   symbols = await server.ssrLoadModule('/src/poi-symbols.ts') as typeof symbols;
   details = await server.ssrLoadModule('/src/osm-details.ts') as typeof details;
   places = await server.ssrLoadModule('/src/places.ts') as typeof places;

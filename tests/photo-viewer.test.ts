@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // The viewer and its zoom run on the photo viewer's own markup from index.html.
@@ -19,7 +19,7 @@ before(async () => {
     Object.defineProperty(globalThis, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
   }
   globals.matchMedia = win.matchMedia.bind(win);
-  server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true } });
+  server = await createTestServer();
   zoomModule = await server.ssrLoadModule('/src/photo-zoom.ts') as typeof zoomModule;
   viewerModule = await server.ssrLoadModule('/src/photo-viewer.ts') as typeof viewerModule;
 });

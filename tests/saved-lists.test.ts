@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { Place } from '../src/places.ts';
 
@@ -9,10 +9,7 @@ let server: ViteDevServer;
 let lists: typeof import('../src/saved-lists.ts');
 
 before(async () => {
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   lists = await server.ssrLoadModule('/src/saved-lists.ts') as typeof lists;
 });
 after(() => server?.close());

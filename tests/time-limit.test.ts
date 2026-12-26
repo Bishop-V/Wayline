@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import { timeLimit } from '../src/time-limit.ts';
 
@@ -13,7 +13,7 @@ before(async () => {
   for (const key of ['window', 'document', 'location', 'localStorage']) {
     Object.defineProperty(globalThis, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
   }
-  server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true } });
+  server = await createTestServer();
   world = await server.ssrLoadModule('/src/world-search.ts') as typeof world;
 });
 after(async () => {

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import { makeReviewKey, publicKeyPem } from '../src/mangrove.ts';
 
-const server = await createServer({
-  root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true },
-});
+const server = await createTestServer();
 after(() => server.close());
 const { claimIdentity, didKey, findIdentity, identityPage, linkedIdentity, mangroveAccountPage } = await server
   .ssrLoadModule('/src/mangrove-link.ts') as typeof import('../src/mangrove-link.ts');

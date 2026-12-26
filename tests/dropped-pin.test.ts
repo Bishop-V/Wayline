@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 type Point = [number, number];
@@ -16,13 +16,7 @@ before(async () => {
   for (const key of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'Event', 'SVGElement']) {
     globals[key] = (win as unknown as Record<string, unknown>)[key];
   }
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname,
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   pins = await server.ssrLoadModule('/src/dropped-pin.ts') as typeof pins;
 });
 

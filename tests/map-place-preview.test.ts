@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 let server: ViteDevServer;
@@ -21,10 +21,7 @@ before(async () => {
   }
   originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('not found', { status: 404 });
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   const module = await server.ssrLoadModule('/src/map-place-preview.ts') as typeof import('../src/map-place-preview.ts');
   createPlaceHover = module.createPlaceHover;
 });

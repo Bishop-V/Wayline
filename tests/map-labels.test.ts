@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import type { PinFrame, PoiViewport, Rect } from '../src/map-renderer.ts';
 
@@ -17,10 +17,7 @@ before(async () => {
     Object.defineProperty(globals, key, { value: (win as unknown as Record<string, unknown>)[key], configurable: true, writable: true });
   }
   globals.fetch = async () => new Response('not found', { status: 404 });
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   renderer = await server.ssrLoadModule('/src/map-renderer.ts') as typeof renderer;
 });
 after(async () => {

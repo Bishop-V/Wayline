@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 import { areaKinds, preparePlaceOverviews } from '../scripts/prepare-overviews.mjs';
 
@@ -15,10 +15,7 @@ let admin: typeof import('../src/admin-areas.ts');
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   descriptions = await server.ssrLoadModule('/src/place-description.ts') as typeof descriptions;
   details = await server.ssrLoadModule('/src/osm-details.ts') as typeof details;
   admin = await server.ssrLoadModule('/src/admin-areas.ts') as typeof admin;

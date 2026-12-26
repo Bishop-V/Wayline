@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createServer } from 'vite';
+import { createTestServer } from './helpers/vite-dom.ts';
 import type { ViteDevServer } from 'vite';
 
 // A dropped connection or a server error is asked again on the next use; a file the site doesn't have is asked once.
@@ -11,10 +11,7 @@ const realFetch = globalThis.fetch;
 
 before(async () => {
   (globalThis as { document?: unknown }).document ??= { baseURI: 'http://localhost/' };
-  server = await createServer({
-    root: new URL('..', import.meta.url).pathname, configFile: false, appType: 'custom', logLevel: 'error',
-    server: { middlewareMode: true },
-  });
+  server = await createTestServer();
   areas = await server.ssrLoadModule('/src/areas.ts') as typeof areas;
   mapCells = await server.ssrLoadModule('/src/map-cells.ts') as typeof mapCells;
 });
