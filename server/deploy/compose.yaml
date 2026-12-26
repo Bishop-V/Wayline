@@ -4,6 +4,7 @@
 #
 #   mkdir -p settings
 #   docker compose run --rm --no-deps --user "$(id -u):$(id -g)" wayline init
+#   docker compose run --rm --no-deps wayline data sync
 #   docker compose up -d
 #   docker compose exec wayline wayline doctor
 #
@@ -19,6 +20,8 @@ services:
     volumes:
       # Holds wayline.toml. `wayline init` writes it here.
       - ./settings:/etc/wayline
+      # The map data `wayline data sync` builds.
+      - data:/var/lib/wayline
     # Caddy uses this container's network (below), so its ports are published here.
     ports:
       - "80:80"
@@ -41,5 +44,6 @@ services:
       - caddy-config:/config
 
 volumes:
+  data:
   caddy-data:
   caddy-config:
