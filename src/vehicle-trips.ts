@@ -15,6 +15,9 @@ import { vehicleDrawing } from './vehicle-icons';
 import type { RenderTime } from './trip-clock';
 import { element, iconAction } from './ui';
 
+/** A trip picked on a departure board, whose vehicle may not be reporting. */
+export type PickedDeparture = { route: string; headsign?: string; trip: string };
+
 /** What the map knows about a vehicle. The last two need a server that reads them from its timetable. */
 export type PickedVehicle = {
   id: string; location: Point; route: string; headsign?: string; trip?: string; icon: string; bearing: number;
@@ -27,8 +30,12 @@ export function vehicleName({ route, headsign }: Pick<PickedVehicle, 'route' | '
 }
 
 /** Around a vehicle, wide enough that it is still inside when the next report arrives. */
-const around = ([lon, lat]: Point): [number, number, number, number] =>
-  [lon - 0.02, Math.max(-90, lat - 0.02), lon + 0.02, Math.min(90, lat + 0.02)];
+const around = ([lon, lat]: Point) => boxAround([[lon, lat]]);
+function boxAround(points: Point[]): [number, number, number, number] {
+  const lons = points.map(([lon]) => lon), lats = points.map(([, lat]) => lat);
+  return [Math.min(...lons) - 0.02, Math.max(-90, Math.min(...lats) - 0.02),
+    Math.max(...lons) + 0.02, Math.min(90, Math.max(...lats) + 0.02)];
+}
 
 export function setupVehicleTrips(map: () => MapView | undefined, { panel, show, routeTime, close }: {
   panel: HTMLElement;
@@ -51,25 +58,35 @@ export function setupVehicleTrips(map: () => MapView | undefined, { panel, show,
     map()?.setRoute();
   }
 
-  function follow(vehicle: PickedVehicle, note: HTMLElement) {
-    let location = vehicle.location;
+  /**
+   * Keeps the picked trip's vehicle drawn. One picked on the map is followed where it is; a departure's is looked for
+   * along its route, and shown once it reports.
+   */
+  function follow(picked: PickedVehicle | PickedDeparture, note: HTMLElement, along?: Point[]) {
+    let vehicle = 'id' in picked ? picked : undefined;
+    let location = vehicle?.location;
+    const route = along && boxAround(along);
     live = followVehicles({
-      box: () => around(location),
+      box: () => location ? around(location) : route!,
       show: ({ vehicles }: LiveVehiclesInView) => {
-        const found = vehicles.find(({ id }) => id === vehicle.id);
-        note.textContent = found ? '' : 'This vehicle has stopped reporting.';
-        if (found) location = found.location as Point;
-        map()?.setSelectedVehicle?.(found ? { ...vehicle, location, ...vehicleDrawing(found) } : undefined);
+        const found = vehicles.find((item) => vehicle ? item.id === vehicle.id : item.timetable_trip_id === picked.trip);
+        note.textContent = found || !vehicle ? '' : 'This vehicle has stopped reporting.';
+        if (found) {
+          location = found.location as Point;
+          vehicle ??= { ...picked, id: found.id, location, icon: '', bearing: 0 };
+        }
+        map()?.setSelectedVehicle?.(found && { ...vehicle!, location: location!, ...vehicleDrawing(found) });
         live?.moved();
       },
-      failed: () => { note.textContent = 'Its position is unavailable right now.'; },
+      failed: () => { if (vehicle) note.textContent = 'Its position is unavailable right now.'; },
     });
   }
 
-  async function open(vehicle: PickedVehicle) {
+  async function open(picked: PickedVehicle | PickedDeparture) {
     stop();
     const current = request = new AbortController();
-    const title = element('h1', '', vehicleName(vehicle));
+    const vehicle = 'id' in picked ? picked : undefined;
+    const title = element('h1', '', vehicleName(picked));
     title.tabIndex = -1;
     const header = element('div', 'route-panel-header');
     header.append(title, iconAction('x', 'Close vehicle', close, 'icon-button'));
@@ -79,14 +96,16 @@ export function setupVehicleTrips(map: () => MapView | undefined, { panel, show,
     panel.replaceChildren(header, note, body);
     show();
     title.focus({ preventScroll: true });
-    map()?.setSelectedVehicle?.(vehicle);
-    follow(vehicle, note);
+    if (vehicle) {
+      map()?.setSelectedVehicle?.(vehicle);
+      follow(vehicle, note);
+    }
     const unknown = () => body.replaceChildren(element('p', 'muted',
-      'This vehicle’s trip isn’t known, so its route can’t be shown.'));
-    if (!vehicle.trip) return unknown();
+      'This ' + (vehicle ? 'vehicle' : 'departure') + '’s trip isn’t known, so its route can’t be shown.'));
+    if (!picked.trip) return unknown();
     body.replaceChildren(element('p', 'muted', 'Loading the route…'));
     try {
-      const answer = await serverTrip(thisSite(), vehicle.trip,
+      const answer = await serverTrip(thisSite(), picked.trip,
         { signal: AbortSignal.any([current.signal, timeLimit(lookupTimeLimit)]) });
       if (request !== current) return;
       const transitous = answer.providers.some(({ name }) => name === 'Transitous');
@@ -94,6 +113,9 @@ export function setupVehicleTrips(map: () => MapView | undefined, { panel, show,
       body.replaceChildren(stopList(journey), transitous ? transitousCredit('Trip from')
         : element('p', 'journey-attribution muted', 'Scheduled times from the transit feed.'));
       map()?.setRoute(journey);
+      const along = journey.legs.flatMap((leg) => [leg.from, ...leg.intermediateStops ?? [], leg.to])
+        .map(({ lon, lat }) => [lon, lat] as Point);
+      if (!vehicle && along.length) follow(picked, note, along);
     } catch {
       if (request === current) unknown();
     }

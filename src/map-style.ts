@@ -1,7 +1,7 @@
 import { language_script_pairs, layers } from '@protomaps/basemaps';
 import type { LegacyFilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { hiddenTrailKinds, labelPriority, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt } from './map-detail';
+import { hiddenTrailKinds, labelPriority, localEdgeFade, mainRoadKinds, mapDetail, roadBands, roadLabelSpacing, roadWidth, sidewalkKinds, trailKinds, widthAt } from './map-detail';
 import type { WidthStops } from './map-detail';
 import { asset, basemapArchive, mainRoadsArchive } from './region';
 import { neighbourhoodKinds } from './areas';
@@ -199,6 +199,9 @@ const roadWidths: [RegExp, ExpressionSpecification][] = [
 ];
 /** Footpath widths, which stay thin at every zoom. */
 const footpathWidth: WidthStops = [[14, 0.5], [17, 1.35], [20, 3]];
+const localCasing = /^roads_(?:(?:tunnels|bridges)_)?minor_casing$/;
+/** Cross ticks on railway track: their length, thickness and spacing in CSS pixels. */
+const railTicks = { length: 8, thickness: 1.5, every: 27, zoom: 13.5 };
 const raisedCasings = ['roads_major_casing_early', 'roads_highway_casing_early'];
 const stackedRoad = /^roads_(?:bridges|tunnels)_/;
 
@@ -230,6 +233,17 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
     if (width && layer.type === 'line') {
       // Casings draw around the fill, so they take the fill width as their gap.
       layer.paint = { ...layer.paint, [layer.id.includes('_casing') ? 'line-gap-width' : 'line-width']: width };
+    }
+    if (localCasing.test(layer.id) && layer.type === 'line') {
+      layer.paint = { ...layer.paint,
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], localEdgeFade[0], 0, localEdgeFade[1], 1] };
+    }
+    // Each track is its own pale hairline, so a rail yard reads as texture, not as a dark block.
+    if (layer.id === 'roads_rail' && layer.type === 'line') {
+      // Yards and sidings, where the basemap says so, wait until close in.
+      layer.filter = ['all', ['==', ['get', 'kind'], 'rail'], ['step', ['zoom'], ['!', ['has', 'service']], 14, true]];
+      layer.layout = { ...layer.layout, 'line-join': 'round', 'line-cap': 'round' };
+      layer.paint = { 'line-color': palette.railway, 'line-width': 1 };
     }
     const trunkColor = trunkColors[layer.id];
     if (trunkColor && layer.type === 'line') {
@@ -371,6 +385,14 @@ export function mapStyle(theme: Theme, { webPins = true, lazyDetails = true, lan
       return [{ ...overview, id: layer.id + '_overview', source: mainRoadsSource, maxzoom: overviewHighwayZoom }, basemap];
     }
     if (layer.id === 'roads_minor_service') return [...roadLayers(layer), parkingAisleLayer(theme)];
+    if (layer.id === 'roads_rail' && layer.type === 'line') return [layer, {
+      ...layer, id: 'roads_rail_ticks', minzoom: railTicks.zoom,
+      // Square ends, or each tick would grow into a blob.
+      layout: { ...layer.layout, 'line-cap': 'butt' },
+      // A wide line cut into very short dashes: the width is the tick's length, and dashes are in line widths.
+      paint: { ...layer.paint, 'line-width': railTicks.length, 'line-dasharray':
+        [railTicks.thickness / railTicks.length, (railTicks.every - railTicks.thickness) / railTicks.length] },
+    }];
     if (layer.id === 'buildings' && layer.type === 'fill') return [
       ...parkingLayers(theme),
       { ...layer, filter: ['==', 'kind', 'building'] },

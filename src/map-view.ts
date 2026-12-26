@@ -1,4 +1,4 @@
-import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom } from './vehicle-icons';
+import { drawVehicle, vehicleImage, vehicleLargest, vehicleMinZoom, vehicleSizes } from './vehicle-icons';
 import { transitLinesMinZoom } from './map-overlay-style';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import ScreenPoint from '@mapbox/point-geometry';
@@ -323,9 +323,12 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
     map.addSource('selected-vehicle', { type: 'geojson', data: selectedVehicle });
     map.addLayer({
       id: 'selected-vehicle', type: 'circle', source: 'selected-vehicle',
-      paint: { 'circle-color': '#245a8d', 'circle-opacity': 0.25, 'circle-radius': 16, 'circle-stroke-color': '#245a8d', 'circle-stroke-width': 3 },
+      paint: { 'circle-color': '#245a8d', 'circle-opacity': 0.25, 'circle-stroke-color': '#245a8d', 'circle-stroke-width': 3,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 11, 16, 18, 18, 25] },
     });
     map.addSource('transit-vehicles', { type: 'geojson', data: vehicles });
+    const vehicleSize: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], ...vehicleSizes.flat()] as
+      unknown as ExpressionSpecification;
     for (const shape of ['bus', 'train'] as const) {
       if (!map.hasImage(vehicleImage(shape))) {
         // Drawn at the largest size they're shown at, so they stay sharp.
@@ -344,7 +347,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       filter: ['!=', ['get', 'icon'], ''],
       layout: {
         'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, vehicleLargest], 'icon-allow-overlap': true,
+        'icon-size': vehicleSize, 'icon-allow-overlap': true,
+        // Where two meet, the same one stays on top, so neither flickers as they move.
+        'symbol-z-order': 'source',
       },
     });
     map.addLayer({
@@ -353,7 +358,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
         'text-field': ['get', 'route'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
         'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
         // Clear of the drawing, which lengthens toward street level.
-        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 2.2],
+        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 13, 1.1, 16, 1.6, 18, 2.3],
       },
       paint: { 'text-color': '#173e65', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
     });
@@ -361,7 +366,7 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
       id: 'selected-vehicle-icon', type: 'symbol', source: 'selected-vehicle', filter: ['!=', ['get', 'icon'], ''],
       layout: {
         'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, vehicleLargest], 'icon-allow-overlap': true,
+        'icon-size': vehicleSize, 'icon-allow-overlap': true,
       },
     });
     leaveSelectedOut();
