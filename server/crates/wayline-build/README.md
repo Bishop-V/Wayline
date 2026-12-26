@@ -13,7 +13,7 @@ Two stages run only when their settings ask for them: `basemap` when they name a
 | `place-store` | `places.jsonl`, `areas.jsonl`, `addresses.jsonl` | `places.sqlite`: the read-only place store, with the areas each place and address is in |
 | `main-roads` | The extract | `site/maps/main-roads.pmtiles`: motorways, trunk and primary roads for the zoomed-out map |
 | `side-streets` | The basemap this sync cut | `site/maps/side-streets.pmtiles`: the basemap's side streets at zoom 11, one before it has them. Only with `[data.basemap]`; `data.side_streets = false` leaves it out |
-| `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows, crosswalks and road-only sidewalks in 0.05° grid cells, with `cells.json` |
+| `street-markings` | The extract | `site/maps/street-markings/`: lane lines, lane arrows, crosswalks, road-only sidewalks, path surfaces and one-way junctions in 0.05° grid cells, with `cells.json` |
 | `map-details` | The extract | `site/maps/map-details/`: traffic lights, parking lots and aisles, public restrooms and numbered or named station entrances in 0.25° grid cells, with `cells.json` |
 | `indoor` | The extract | `site/maps/indoor.geojson`: rooms, areas and corridors with the floors they are on, and a `facilities` list of stairs, lifts, toilets and the like, for the indoor floors |
 | `rail-lines` | The extract | `site/maps/rail-lines.geojson`: the light rail, subway and tram routes, each with its `ref`, `name` and `colour`, for the transit lines layer (and a copy as `ctrain.geojson`, the name web apps from 0.3.0 and before ask for) |

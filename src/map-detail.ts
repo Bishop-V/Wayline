@@ -1,3 +1,5 @@
+import type { ExpressionSpecification } from 'maplibre-gl';
+
 // Use MapLibre zoom levels throughout.
 export const mapDetail = {
   rail: 12,
@@ -52,6 +54,9 @@ export const roadWidth = {
   service: [[15.5, 2.5], [16, 5], [17, 11], [18, 24], [20, 96]],
 } satisfies Record<string, WidthStops>;
 
+/** Sidewalk bands, about 4 m wide on the ground from zoom 17. */
+export const sidewalkWidth: WidthStops = [[16, 3.5], [17, 10], [18, 20], [20, 80]];
+
 /** The same exponential (base 1.6) curve MapLibre draws between `stops`. */
 export function widthAt(stops: WidthStops, zoom: number) {
   if (zoom <= stops[0][0]) return stops[0][1];
@@ -70,6 +75,14 @@ export const localEdgeFade = [15.5, 16.5] as const;
 /** Main streets are one flat pale band until here, and turn white with an edge over the next zoom. */
 export const mainEdgeFade = localEdgeFade;
 
+/** Close in, streets turn one flat blue-grey with no outline over these zooms. */
+export const closeColorZooms = [16.5, 17.5] as const;
+/**
+ * Lanes and driveways end square close in, so one that stops at a wall or a ramp has no bulb on its end. The square
+ * reaches half the lane's width past the end, which fills corners where two lanes meet and the gap at a slanted wall.
+ */
+export const laneCap: ExpressionSpecification = ['step', ['zoom'], 'round', closeColorZooms[0], 'square'];
+
 export const sidewalkKinds = ['sidewalk', 'crossing'];
 export const trailKinds = ['cycleway', 'bridleway', 'path'];
 export const hiddenTrailKinds = [...sidewalkKinds, 'corridor', 'pier'];
@@ -87,6 +100,8 @@ export const labelPriority = {
   trail: 7,
   access: 8,
   address: 9,
+  // Invisible boxes over junctions and crosswalks, placed just before the arrows so no arrow lands there.
+  arrowClear: 9.5,
   arrow: 10,
 };
 

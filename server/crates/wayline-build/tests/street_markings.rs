@@ -12,7 +12,7 @@ use wayline_build::{
         STREET_MARKINGS_FOLDER, StreetMarkings,
         street_markings::{
             Road,
-            crossings::{crossing_style, crosswalk_line, road_width, sidewalk_sides},
+            crossings::{crossing_style, crosswalk_line, road_width, sidewalk_sides, surface_look},
             draws_lane_lines, drives_left, lane_arrow, lane_layout,
         },
     },
@@ -108,7 +108,11 @@ fn the_stage_writes_cells_of_markings() {
                     ("turn:lanes:forward", "left|through"),
                 ],
             ),
-            way(11, &[4, 1, 5], &[("highway", "residential")]),
+            way(
+                11,
+                &[4, 1, 5],
+                &[("highway", "residential"), ("oneway", "yes")],
+            ),
             way(12, &[6, 3, 7], &[("highway", "residential")]),
         ],
     );
@@ -146,6 +150,12 @@ fn the_stage_writes_cells_of_markings() {
     assert_eq!(
         kinds.iter().filter(|kind| *kind == "arrow").count(),
         2,
+        "{kinds:?}"
+    );
+    // Only the junction on the one-way street is marked, to keep the map's arrows out of it.
+    assert_eq!(
+        kinds.iter().filter(|kind| *kind == "junction").count(),
+        1,
         "{kinds:?}"
     );
     assert!(!context.work_file("street-markings.buckets").exists());
@@ -342,4 +352,117 @@ fn a_crosswalk_covers_the_road_however_its_path_is_drawn() {
     // Mapped on one side only, or stopping short of the curb: it still reaches both.
     let one = [vec![[0.0, 0.0], [0.0, 1.0]]];
     close(crosswalk_line(east, 8.0, &one), [[0.0, -4.0], [0.0, 4.0]]);
+}
+
+#[test]
+fn paths_say_what_they_are_made_of() {
+    for (surface, look) in [
+        ("concrete:plates", Some("concrete")),
+        ("sett", Some("stone")),
+        ("bricks", Some("brick")),
+        ("fine_gravel", Some("gravel")),
+        ("paved", None),
+        ("asphalt;concrete", None),
+    ] {
+        assert_eq!(surface_look(surface), look, "{surface}");
+    }
+
+    let folder = std::env::temp_dir().join(format!("wayline-paths-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let extract = folder.join("paths.osm.pbf");
+    let sidewalk = ("footway", "sidewalk");
+    support::write(
+        &extract,
+        &[
+            node(1, 7.4400, 46.9200, &[]),
+            node(2, 7.4410, 46.9200, &[]),
+            way(10, &[1, 2], &[("highway", "footway"), ("surface", "wood")]),
+            way(
+                11,
+                &[1, 2],
+                &[("highway", "footway"), sidewalk, ("surface", "asphalt")],
+            ),
+            // Nothing new to draw: the usual slabs, a crossing, a bridge, no useful surface.
+            way(
+                12,
+                &[1, 2],
+                &[("highway", "footway"), sidewalk, ("surface", "concrete")],
+            ),
+            way(
+                13,
+                &[1, 2],
+                &[
+                    ("highway", "footway"),
+                    ("footway", "crossing"),
+                    ("surface", "asphalt"),
+                ],
+            ),
+            way(
+                14,
+                &[1, 2],
+                &[
+                    ("highway", "footway"),
+                    ("bridge", "yes"),
+                    ("surface", "wood"),
+                ],
+            ),
+            way(
+                15,
+                &[1, 2],
+                &[("highway", "pedestrian"), ("surface", "paved")],
+            ),
+            way(
+                16,
+                &[1, 2],
+                &[
+                    ("highway", "residential"),
+                    ("sidewalk", "both"),
+                    ("sidewalk:left:surface", "paving_stones"),
+                    ("sidewalk:right:surface", "concrete"),
+                ],
+            ),
+        ],
+    );
+    let context = Context {
+        extract,
+        work: folder.join("work"),
+    };
+    StreetMarkings.run(&context).expect("the stage runs");
+    let cell = context
+        .work_file(STREET_MARKINGS_FOLDER)
+        .join("148_938.json");
+    let cell = fs::read_to_string(cell).expect("a cell");
+    let cell: serde_json::Value = serde_json::from_str(&cell).expect("GeoJSON");
+    let mut found: Vec<String> = cell["features"]
+        .as_array()
+        .expect("features")
+        .iter()
+        .filter(|feature| feature["properties"]["marking"] != "crossing")
+        .map(|feature| {
+            let said = |key: &str| {
+                feature["properties"][key]
+                    .as_str()
+                    .unwrap_or("-")
+                    .to_owned()
+            };
+            format!(
+                "{} {} {}",
+                said("marking"),
+                said(if said("path") == "-" { "side" } else { "path" }),
+                said("surface")
+            )
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "path footpath wood",
+            "path sidewalk asphalt",
+            "sidewalk left stone",
+            "sidewalk right -",
+        ]
+    );
+    let _ = fs::remove_dir_all(&folder);
 }

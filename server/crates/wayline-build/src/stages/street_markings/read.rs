@@ -45,6 +45,10 @@ pub(super) struct Roads {
     pub(super) roads: Vec<LaneRoad>,
     pub(super) table: Table,
     pub(super) crosswalks: Vec<Marking>,
+    /// The junctions on one-way roads.
+    pub(super) junctions: Vec<Marking>,
+    /// The sidewalks and footpaths that say what they are made of.
+    pub(super) paths: Vec<Marking>,
 }
 
 const LANE_KEYS: [&str; 4] = [
@@ -60,13 +64,38 @@ struct CrossingWay {
     style: Style,
 }
 
+/// A sidewalk or footpath with a look of its own.
+struct SurfacedPath {
+    nodes: Vec<i64>,
+    path: &'static str,
+    surface: &'static str,
+}
+
+/// The path a way draws as and its look, where its `surface` says one that isn't the usual.
+fn surfaced<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<(&'static str, &'static str)> {
+    let look = surface_look(tag("surface")?)?;
+    let hidden = ["bridge", "tunnel", "covered", "area", "indoor"]
+        .into_iter()
+        .any(|key| tag(key).is_some_and(|value| value != "no"));
+    let path = match (tag("highway")?, tag("footway")) {
+        ("footway" | "path", Some("sidewalk")) => "sidewalk",
+        (_, Some("crossing")) => return None,
+        ("footway" | "pedestrian", _) => "footpath",
+        _ => return None,
+    };
+    (!hidden && !(path == "sidewalk" && look == DEFAULT_SIDEWALK)).then_some((path, look))
+}
+
 /// The roads kept in full, the crossing ways and the crossing points.
 #[derive(Default)]
 struct Mapped {
     roads: Vec<(Vec<i64>, BTreeMap<String, String>)>,
     crossing_ways: Vec<CrossingWay>,
+    /// The nodes of one-way roads, which the map draws arrows along.
+    one_way: HashSet<i64>,
     /// Each `highway=crossing` node that doesn't say `crossing=no`.
     points: HashMap<i64, Style>,
+    paths: Vec<SurfacedPath>,
 }
 
 fn open_extract(extract: &Path) -> anyhow::Result<ElementReader<std::io::BufReader<fs::File>>> {
@@ -99,6 +128,16 @@ fn read_mapped(extract: &Path) -> anyhow::Result<Mapped> {
                         nodes: way.refs().collect(),
                         style: crossing_style(tag),
                     });
+                }
+                if let Some((path, surface)) = surfaced(tag) {
+                    mapped.paths.push(SurfacedPath {
+                        nodes: way.refs().collect(),
+                        path,
+                        surface,
+                    });
+                }
+                if tag("highway").is_some_and(is_junction_road) && is_one_way(tag) {
+                    mapped.one_way.extend(way.refs());
                 }
                 if wanted {
                     let tags: BTreeMap<String, String> = way
@@ -182,6 +221,12 @@ fn read_meetings(
     Ok((arms, passing))
 }
 
+/// Whether traffic on a road goes one way only.
+fn is_one_way<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    matches!(tag("oneway"), Some("yes" | "1" | "true" | "-1"))
+        || (tag("highway") == Some("motorway") && tag("oneway") != Some("no"))
+}
+
 /// A crosswalk at every node where a road meets a mapped crossing way or has a crossing point,
 /// once each.
 fn crosswalks(
@@ -256,6 +301,7 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         .roads
         .iter()
         .flat_map(|(refs, _)| refs.iter().copied())
+        .chain(mapped.one_way.iter().copied())
         .collect();
     let crossed: HashSet<i64> = mapped
         .crossing_ways
@@ -266,6 +312,14 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
 
     // Then every road end that meets them, and the roads that pass each possible crosswalk.
     let (arms, passing) = read_meetings(extract, &kept, &crossed)?;
+    // In node order, so the output is the same every time.
+    let mut junction_nodes: Vec<i64> = mapped
+        .one_way
+        .iter()
+        .copied()
+        .filter(|id| arms.get(id).is_some_and(|arms| *arms >= 3))
+        .collect();
+    junction_nodes.sort_unstable();
     let wanted: HashSet<i64> =
         kept.iter()
             .copied()
@@ -274,6 +328,12 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
                     .crossing_ways
                     .iter()
                     .flat_map(|way| way.nodes.iter().copied()),
+            )
+            .chain(
+                mapped
+                    .paths
+                    .iter()
+                    .flat_map(|path| path.nodes.iter().copied()),
             )
             .chain(passing.iter().flat_map(|(id, roads)| {
                 roads.iter().flat_map(|road| [*id, road.before, road.after])
@@ -302,6 +362,22 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         sides: HashMap::new(),
     };
     let crosswalks = crosswalks(&mapped, &passing, &positions);
+    let junctions = junction_nodes
+        .iter()
+        .filter_map(|id| positions.get(id))
+        .map(|&point| Marking::Junction { point })
+        .collect();
+    let paths = mapped
+        .paths
+        .iter()
+        .filter_map(|path| {
+            Some(Marking::Path {
+                path: path.path,
+                surface: path.surface,
+                line: line_of(&path.nodes, &positions)?,
+            })
+        })
+        .collect();
     let roads = mapped
         .roads
         .into_iter()
@@ -317,6 +393,8 @@ pub(super) fn read_roads(extract: &Path) -> anyhow::Result<Roads> {
         roads,
         table,
         crosswalks,
+        junctions,
+        paths,
     })
 }
 
