@@ -143,6 +143,7 @@ fn from_index(hit: Hit) -> SearchResult {
         lat: hit.point[1],
         lon: hit.point[0],
         areas: hit.areas,
+        couriers: hit.couriers,
         found_in: FoundIn::Index,
     }
 }

@@ -385,6 +385,20 @@ fn release_sources(stages: &[&dyn Stage]) -> Vec<SourceEntry> {
             updated: None,
         });
     }
+    if has("place-overviews") {
+        sources.push(SourceEntry {
+            name: "Wikipedia and Wikivoyage".to_owned(),
+            licence: "CC-BY-SA-4.0".to_owned(),
+            url: Some("https://www.wikipedia.org/".to_owned()),
+            updated: None,
+        });
+        sources.push(SourceEntry {
+            name: "Wikidata".to_owned(),
+            licence: "CC0-1.0".to_owned(),
+            url: Some("https://www.wikidata.org/".to_owned()),
+            updated: None,
+        });
+    }
     if has("map-assets") || has("basemap") {
         sources.push(SourceEntry {
             name: "Protomaps".to_owned(),

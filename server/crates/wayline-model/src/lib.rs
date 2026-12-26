@@ -43,7 +43,7 @@ pub use routing::{
     RoutePreference, RouteRequest, RouteStep, Routes, StreetMode,
 };
 pub use search::{
-    FoundIn, Nearby, ResultType, Reverse, SearchArea, SearchCategories, SearchCategory,
+    Courier, FoundIn, Nearby, ResultType, Reverse, SearchArea, SearchCategories, SearchCategory,
     SearchResult, SearchResults,
 };
 pub use server::{

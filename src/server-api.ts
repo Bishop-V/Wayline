@@ -260,6 +260,10 @@ export const serverIsochrones = (server: string | URL, body: IsochroneRequestBod
 export const serverTrips = (server: string | URL, body: TripRequestBody, options?: Options) =>
   postJson(server, '/api/wayline/v1/trips', body, options);
 
+/** One timetabled trip with its stops and times, from `/transit/trips/{id}`. */
+export const serverTrip = (server: string | URL, id: string, options?: Options) =>
+  getJson(server, '/api/wayline/v1/transit/trips/{id}', { ...options, params: { id } });
+
 /** One departure board for a station's stops, or for the stops around a position, from `/transit/departures`. */
 export const serverDepartures = (server: string | URL,
   query: { stop?: readonly string[]; lat?: string; lon?: string; kind?: ServiceKind; window?: string }, options?: Options) =>

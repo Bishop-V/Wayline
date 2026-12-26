@@ -55,6 +55,10 @@ export interface MapView {
   /** Bus stop names are off unless the person turns them on in the Layers menu. */
   showStopNames(visible: boolean): void;
   setVehicles(data: Vehicles): void;
+  /** Hovering and clicking live vehicles. `click` answers false to leave the click to the map. */
+  onVehicle?(handlers: { card: (vehicle: Vehicles['features'][number]) => string; click: (vehicle: Vehicles['features'][number]) => boolean }): void;
+  /** Draws the vehicle being followed, ringed, at any zoom, or removes it. */
+  setSelectedVehicle?(vehicle?: { id: string; location: Point; icon: string; bearing: number }): void;
   setTheme(theme: Theme): void;
   setResultPins(places: Place[], emphasize?: boolean): void;
   /** Places on lists shown on the map; their pins take the list's icon and colour. */

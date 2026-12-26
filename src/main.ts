@@ -12,8 +12,7 @@ import type { EditorHooks } from './place-editor';
 import { addPlacesEnabled, contributionsEnabled, fullEditorEnabled, osmWebsite } from './osm-api';
 import { onAccountChange, setListSyncSettings, setupAccount } from './account';
 import { stationDepartures } from './departure-board';
-import { setupIndoorMap } from './indoor';
-import { setupLiveTransit } from './live-transit';
+import { setupVehicleTrips } from './vehicle-trips';
 import { renderLocalityRecommendations, renderLocalityWeather } from './locality-details';
 import { createPlaceHover } from './map-place-preview';
 import type { MapClick, MapPlaceHover, MapView } from './map-renderer';
@@ -118,9 +117,9 @@ function storeLocal(key: string, value: unknown) {
   try { localStorage.setItem('wayline:' + key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
-type View = 'explore' | 'route' | 'saved' | 'recents';
+type View = 'explore' | 'route' | 'saved' | 'recents' | 'trip';
 type RecentSearch = { query: string } | { place: Place };
-const views: View[] = ['explore', 'route', 'saved', 'recents'];
+const views: View[] = ['explore', 'route', 'saved', 'recents', 'trip'];
 const searchInput = byId<HTMLInputElement>('search-input');
 const searchLoading = byId('search-loading');
 const cancelNearbySearch = byId<HTMLButtonElement>('cancel-nearby-search');
@@ -460,7 +459,7 @@ byId('place-detail').addEventListener('scroll', (event) => {
   detail.toggleAttribute('data-detail-scrolled', detail.scrollTop >= 48);
 }, { passive: true });
 function syncResultPins() {
-  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : routeAlongPins;
+  const places = view === 'explore' ? searchPanel.pins : view === 'saved' ? savedLists.panelPlaces() : view === 'recents' ? recents.places() : view === 'trip' ? [] : routeAlongPins;
   mapView?.setResultPins(places.filter((place) => onMap(place.point)), view === 'explore' && activeBrowse?.category === 'food');
 }
 function switchView(next: View, openPanel = true) {
@@ -469,6 +468,7 @@ function switchView(next: View, openPanel = true) {
   droppedPin.dismiss();
   const changed = next !== view;
   if (changed) {
+    if (view === 'trip') vehicleTrips.stop();
     cancelInitialLocationCentering();
     cancelPlaceSelection();
     clearAreaTrail();
@@ -1524,7 +1524,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   heading.append(kind);
   // Closed for now is said under the kind of place too, where it's seen before the details.
   if (isTemporarilyClosed(place)) heading.append(element('p', 'hours-closed detail-closed', 'Temporarily closed'));
-  if (locality) renderLocalityWeather(heading, place, time);
+  if (locality) renderLocalityWeather(heading, place, (value, zone) => tripClock.timeIn(value, zone));
   const overviewPanel = element('div');
   const reviewsPanel = element('div');
   const aboutPanel = element('div');
@@ -2389,6 +2389,13 @@ function drawJourneyOnMap() {
   mapView?.setRoute(activeJourney, directions.alternatives, (journey) => directions.choose(journey));
 }
 
+const vehicleTrips = setupVehicleTrips(() => mapView, {
+  panel: byId('view-trip'),
+  show: () => { clearAreaTrail(); switchView('trip'); },
+  routeTime,
+  close: () => switchView('explore'),
+});
+
 const routeAlong = byId('route-along');
 const routeAlongPanel = createRouteSearchPanel(routeAlong, {
   route() {
@@ -2756,6 +2763,8 @@ accountDialog.addEventListener('close', () => { if (!reviewAccount) reviewAfterS
 accountDialog.addEventListener('close', scheduleAddressSync);
 // Apart from the map's own part of the address, so the settings open even while the map is still loading.
 window.addEventListener('popstate', followAccountAddress);
+// Back leaves a picked vehicle's page, and its route with it.
+window.addEventListener('popstate', () => { if (view === 'trip') switchView('explore'); });
 shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) shortcutsDialog.close();
 });
@@ -3123,6 +3132,11 @@ clockSwitch.addEventListener('change', () => {
   storeLocal('clock-24h', clock24h);
   tripClock.refresh();
   for (const node of document.querySelectorAll<HTMLTimeElement>('time[data-route-time], time[data-locality-time]')) {
+    const townZone = node.dataset.localityTime;
+    if (townZone) {
+      node.textContent = tripClock.timeIn(node.dateTime, townZone);
+      continue;
+    }
     const end = node.dataset.routeTime;
     const zones = routeTimeZones.get(node) ?? [];
     node.textContent = end ? tripClock.range(node.dateTime, end, zones) : time(node.dateTime, zones[0]);
@@ -3170,6 +3184,11 @@ window.addEventListener('keydown', (event) => {
     const boardBack = resultsPanel.querySelector<HTMLButtonElement>('.place-detail[data-tab="departures"]:not([hidden]) .detail-back');
     if (closeNearbyChooser(true)) {
       event.preventDefault();
+      return;
+    }
+    if (view === 'trip') {
+      event.preventDefault();
+      switchView('explore');
       return;
     }
     if (!searchDropdown.hidden) {
@@ -3290,7 +3309,8 @@ async function startMap() {
   showMapStatus(onlineBasemap ? 'Loading the ' + onlineBasemap.name + ' map…' : 'Loading the map…');
   void loadAreas();
   // Fetch the map code while the start view is worked out (which can wait on the device's position), not after it.
-  const mapCode = import('./map-view');
+  // What only works with a map comes with it, so none of it delays the start of the app.
+  const mapCode = Promise.all([import('./map-view'), import('./live-transit'), import('./indoor')]);
   mapCode.catch(() => undefined);
   const start = await chooseStartView();
   const container = byId('map');
@@ -3327,9 +3347,10 @@ async function startMap() {
     }
     clickMap(point, place, true, keyboard);
   };
+  let code: Awaited<typeof mapCode>;
   try {
-    const { createMap } = await mapCode;
-    mapView = createMap(theme, click, hover, start);
+    code = await mapCode;
+    mapView = code[0].createMap(theme, click, hover, start);
   } catch (error) {
     console.warn('Wayline could not start the map.', error);
     showNoMap(container);
@@ -3349,7 +3370,13 @@ async function startMap() {
   const scale = container.querySelector('.map-scale-bar');
   if (scale) byId('map-scale').replaceChildren(scale);
   watchMapMenuGestures(container, ({ x, y, keyboard }) => openMapContextMenu(x, y, keyboard));
-  setupLiveTransit(mapView);
+  const [, { setupLiveTransit }, { setupIndoorMap }] = code;
+  setupLiveTransit(mapView, (vehicle) => {
+    // A click while measuring adds a point, whatever it lands on.
+    if (measure.active) return false;
+    void vehicleTrips.open(vehicle);
+    return true;
+  });
   setupIndoorMap(mapView);
   mapLayers.attach();
   mapView.onMoveEnd(() => mapLayers.moved());
