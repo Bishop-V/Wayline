@@ -14,7 +14,7 @@ motis_url = "http://127.0.0.1:8097"
 contact = "https://maps.example.org/"
 ```
 
-`npm run dev` and `npm start` pass `/api/wayline/` to a `wayline serve` on `127.0.0.1:8100` (`WAYLINE_SERVER`), so start one with this section to see trips and boards while you work on the web app. Without the module the rest of the app works, and Transit and departure boards say they're unavailable.
+`npm run dev` and `npm run preview` pass `/api/wayline/` to a `wayline serve` on `127.0.0.1:8100` (`WAYLINE_SERVER`), so start one with this section to see trips and boards while you work on the web app. Without the module the rest of the app works, and Transit and departure boards say they're unavailable.
 
 ## Trip planning
 

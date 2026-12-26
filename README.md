@@ -17,6 +17,8 @@ The demo is available here: [Wayline](https://phobos-station.uk/wayline/)
 
 ## Run it locally
 
+New to the code? [Finding your way around](docs/code-tour.md) runs Wayline on a made-up town with no map downloads, and says where things are.
+
 You need Node.js 22.18 or newer (the build alone works on 20.19+ or 22.12+).
 
 ```sh
@@ -34,7 +36,7 @@ Add `-- --routing` to the `data:prepare` step to build the MOTIS graph that addr
 
 On other platforms, install the [PMTiles](https://github.com/protomaps/go-pmtiles/releases) and [MOTIS](https://github.com/motis-project/motis/releases/tag/v2.11.4) releases yourself. Some data steps also need [Osmium](https://osmcode.org/osmium-tool/). To use another city, change [`config/region.json`](config/region.json); nothing else in the code names a city.
 
-For a production build, run `npm run build` and then `npm start`. Before a pull request, run `npm run check`, `npm test` and `npm run build`.
+To serve a built app, let `wayline serve` host it ([Serving the web app too](server/RUNNING.md#serving-the-web-app-too)). Before a pull request, run `npm run check`, `npm test` and `npm run build`.
 
 To run a public Wayline server with the one `wayline` program, follow [Running a Wayline server](server/RUNNING.md). The `stable` branch is the newest release and `unstable` is the continuous one ([releases](docs/backend/releases.md#branches)).
 
@@ -48,18 +50,17 @@ The same job adds up what a first visit downloads before the app starts, gzipped
 
 - [Vision](docs/vision.md): what Wayline is for and the principles behind it.
 - [Architecture](docs/architecture.md): how Wayline builds its data, draws and labels the map, ranks places, and updates offline downloads.
+- [Running a Wayline server](server/RUNNING.md): set one up for a city, a region or a campus.
+- [Moving a server](docs/migration.md): steps a live server needs after a change.
+- [Server design](docs/backend/README.md): how the Rust server is put together and how to extend it.
 - [Preparing map and place data](docs/data.md): place overviews, area outlines, traffic lights and parking, and search filters.
 - [Place contributions](docs/contributions.md): suggesting edits, adding places, and the full map editor.
 - [Place photos](docs/commons-photos.md): Wikimedia Commons and Panoramax photos, and photo uploads.
 - [Accounts](docs/accounts.md): Wayline accounts and OpenStreetMap sign-in.
-- [Wayline server](docs/backend/README.md): the plan for one Rust backend that every client uses, and how to port Wayline onto it.
 - [Transit](docs/transit.md): trip planning, Transitous, and departure boards.
 - [Turn-by-turn navigation](docs/navigation.md): Valhalla routes and spoken guidance.
-- [Moving a server](docs/migration.md): steps a live server needs after a change.
 - [Native apps](docs/native-apps.md): Android and iOS feature parity status.
-- [Google Maps reference](docs/google-maps/README.md): how Google Maps behaves, and where Wayline matches it.
-- [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests.
-- [Rules for changes](AGENTS.md): rules for anyone changing the code, people and coding agents alike.
+- [Contributing](CONTRIBUTING.md): how to report bugs, suggest ideas and send pull requests, and the rules changes follow.
 
 ## License
 

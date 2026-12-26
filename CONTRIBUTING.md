@@ -4,7 +4,7 @@ Thanks for helping. Wayline is an open-source map built on OpenStreetMap, and fi
 
 ## Get it running
 
-Follow [Run it locally](README.md#run-it-locally) in the README. It covers the tools you need, preparing map data for one region, and starting the dev server.
+For a first look, [run it on the made-up town](docs/code-tour.md), which also says where things are in the code. With real map data, follow [Run it locally](README.md#run-it-locally) in the README. It covers the tools you need, preparing map data for one region, and starting the dev server.
 
 ## Report a bug or suggest an idea
 

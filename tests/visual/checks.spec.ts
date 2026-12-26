@@ -832,8 +832,18 @@ test('a category that can’t be loaded says so, not that nothing matches', asyn
   await expect(page.locator('#explore-status')).toHaveText('Places couldn’t be loaded. Check your connection and try again.');
 });
 
-test('a change in the map editor gets as far as review without sending anything', async ({ page }) => {
+test('the live map offers no full map editor, and an #edit address just opens the map', async ({ page }) => {
   await openTown(page);
+  await expect(page.locator('#edit-map')).toBeHidden();
+  await page.goto('./#edit=18/0/0');
+  await page.reload();
+  await page.waitForFunction(() => typeof window.__waylineReady === 'function');
+  await page.evaluate(() => window.__waylineReady?.());
+  await expect(page.getByRole('dialog', { name: 'Map editor' })).toHaveCount(0);
+});
+
+test('a change in the map editor gets as far as review without sending anything', async ({ page }) => {
+  await openTown(page, undefined, '?osm=test');
   const sent: string[] = [];
   await page.route(/openstreetmap\.org/, (route) => {
     const request = route.request();
@@ -865,7 +875,7 @@ test('a change in the map editor gets as far as review without sending anything'
   await name.press('Tab');
   await editor.getByRole('button', { name: 'Save (1)' }).click();
   await expect(editor.getByText('Changed Harbour Light Coffee')).toBeVisible();
-  // The town is on the live map, where the full editor can't save.
+  // Nobody is signed in to the test server, so it can't be saved.
   await expect(editor.getByRole('button', { name: 'Save to OpenStreetMap' })).toBeDisabled();
   expect(sent).toEqual([]);
 });

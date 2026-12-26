@@ -10,7 +10,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 | If you know something is wrong but not the right value, choose "Don't know, but this is incorrect". Adding a photo helps the check. | [Suggest an edit help (computer)][hc-edit] | **Matches.** Report a data problem files an OpenStreetMap Note. |
 | A renamed or replaced business: mark the old one permanently closed and add the new one as a missing place. | [Suggest an edit help (computer)][hc-edit] | **Not checked.** |
 | Features and services (for example wheelchair access or payment types) can only be edited in the phone app: About > Features > Edit features, each set to True, False or Unsure. | [Suggest an edit help (computer)][hc-edit] | **Doesn't match.** The web editors can change any detail, including features and services. |
-| Wrong pin or address: Suggest an edit > "Wrong pin location or address"; if the address doesn't come up in search, Menu > Edit the map. If the road is missing, add the road first. | [Wrong pin help][hc-pin] | **Matches.** "Move pin" in the guided editor. |
+| Wrong pin or address: Suggest an edit > "Wrong pin location or address"; if the address doesn't come up in search, Menu > Edit the map. If the road is missing, add the road first. | [Wrong pin help][hc-pin] | **Matches.** "Move pin" in the guided editor. The full editor, for roads that are missing, is off on the live map for now. |
 | Every edit is checked by Google before it shows. | [Suggest an edit help (computer)][hc-edit] | **Won't match:** OpenStreetMap saves edits straight away with no review first; that is how OpenStreetMap works. Notes wait for a mapper. |
 | **Wayline-specific rule:** "Describe your change" starts empty and must be written by the person, in all save flows. | | PR #47. |
 
@@ -25,7 +25,7 @@ How people fix and add to Google Maps. Wayline's edits go to OpenStreetMap inste
 
 | Google Maps | Source | Wayline today |
 |---|---|---|
-| Web: Menu > Edit the map > Add or fix a road. To fix one, select it, check the selected stretch, choose what's wrong, then Done. To add one, click "Add road", drag from start to end, then give its name and type. Roads can be marked private. | [Road edits help (computer)][hc-roads] | **Partly.** The full map editor ("Edit the map", right-click "Edit the map here", or `#edit=z/lat/lon`) edits any feature, draws lines and areas, with undo, warnings and a review before saving ([src/editor](../../src/editor), PR #43). Saving is currently available only on OpenStreetMap's test server (`?osm=test`). Marked W.I.P. |
+| Web: Menu > Edit the map > Add or fix a road. To fix one, select it, check the selected stretch, choose what's wrong, then Done. To add one, click "Add road", drag from start to end, then give its name and type. Roads can be marked private. | [Road edits help (computer)][hc-roads] | **Partly.** The full map editor ("Edit the map", right-click "Edit the map here", or `#edit=z/lat/lon`) edits any feature, draws lines and areas, with undo, warnings and a review before saving ([src/editor](../../src/editor), PR #43). It is off on the live map for now, because it can only save to OpenStreetMap's test server; `?osm=test` turns it on. Marked W.I.P. |
 | Android: Contribute > Update road. Report wrong or missing names, one-way errors, badly drawn roads, closures, roads that don't exist, or draw a missing road point by point. | [Road edits help (Android)][hc-roads-android] | **Not checked.** |
 
 ## Reviews and photos
