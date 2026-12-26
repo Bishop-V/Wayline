@@ -1465,6 +1465,83 @@
      0,
      9.5,
      1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    }
   },
@@ -2478,6 +2555,467 @@
    }
   },
   {
+   "id": "sidewalk_edge",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#dadfe5",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     5,
+     17,
+     8.5,
+     18,
+     14.5,
+     20,
+     51.5
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 16
+  },
+  {
+   "id": "roads_other_sidewalk",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     3.5,
+     17,
+     7,
+     18,
+     13,
+     20,
+     50
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 16
+  },
+  {
+   "id": "sidewalk_dots_1",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e3e6ea",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.4375,
+     17,
+     0.875,
+     18,
+     1.625,
+     20,
+     6.25
+    ],
+    "line-dasharray": [
+     0,
+     2.6
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     -1.129032258064516,
+     17,
+     -2.258064516129032,
+     18,
+     -4.193548387096774,
+     20,
+     -16.129032258064516
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
+   "id": "sidewalk_dots_2",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e3e6ea",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.4375,
+     17,
+     0.875,
+     18,
+     1.625,
+     20,
+     6.25
+    ],
+    "line-dasharray": [
+     0,
+     2.6
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0,
+     17,
+     0,
+     18,
+     0,
+     20,
+     0
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
+   "id": "sidewalk_dots_3",
+   "type": "line",
+   "source": "basemap",
+   "source-layer": "roads",
+   "filter": [
+    "all",
+    [
+     "all",
+     [
+      "all",
+      [
+       "!has",
+       "is_tunnel"
+      ],
+      [
+       "!has",
+       "is_bridge"
+      ],
+      [
+       "in",
+       "kind",
+       "other",
+       "path"
+      ],
+      [
+       "!=",
+       "kind_detail",
+       "pier"
+      ]
+     ],
+     [
+      "all",
+      [
+       "==",
+       "kind",
+       "path"
+      ],
+      [
+       "in",
+       "kind_detail",
+       "sidewalk",
+       "crossing"
+      ]
+     ]
+    ],
+    [
+     "==",
+     "kind_detail",
+     "sidewalk"
+    ]
+   ],
+   "paint": {
+    "line-color": "#e3e6ea",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.4375,
+     17,
+     0.875,
+     18,
+     1.625,
+     20,
+     6.25
+    ],
+    "line-dasharray": [
+     0,
+     2.6
+    ],
+    "line-offset": [
+     "interpolate",
+     [
+      "exponential",
+      2
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     1.129032258064516,
+     17,
+     2.258064516129032,
+     18,
+     4.193548387096774,
+     20,
+     16.129032258064516
+    ]
+   },
+   "layout": {
+    "line-join": "round",
+    "line-cap": "round"
+   },
+   "minzoom": 17.5
+  },
+  {
    "id": "buildings",
    "type": "fill",
    "source": "basemap",
@@ -2749,10 +3287,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -2772,16 +3314,98 @@
       "#7790b5",
       "#b4bdca"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#7790b5",
+      "#b4bdca"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#7790b5",
+      "#b4bdca"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#7790b5",
       "#b4bdca"
@@ -3040,6 +3664,83 @@
      0,
      9.5,
      1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -3188,7 +3889,7 @@
       "kind"
      ],
      "path",
-     "#82a08f",
+     "#7fcdb0",
      "#dbe0e8"
     ],
     "line-width": [
@@ -3208,7 +3909,7 @@
        "kind"
       ],
       "path",
-      0.5,
+      0.8,
       2.5
      ],
      15.5,
@@ -3219,7 +3920,7 @@
        "kind"
       ],
       "path",
-      0.7810978834404387,
+      1.196844070739443,
       2.5
      ],
      16,
@@ -3230,7 +3931,7 @@
        "kind"
       ],
       "path",
-      0.928294573643411,
+      1.4046511627906977,
       3.5
      ],
      17,
@@ -3241,7 +3942,7 @@
        "kind"
       ],
       "path",
-      1.35,
+      2,
       6.5
      ],
      18,
@@ -3252,7 +3953,7 @@
        "kind"
       ],
       "path",
-      1.669767441860465,
+      2.2906976744186047,
       13
      ],
      20,
@@ -3263,7 +3964,7 @@
        "kind"
       ],
       "path",
-      3,
+      3.5,
       52
      ]
     ]
@@ -3358,7 +4059,7 @@
       "kind"
      ],
      "path",
-     "#82a08f",
+     "#7fcdb0",
      "#dbe0e8"
     ],
     "line-width": [
@@ -3378,7 +4079,7 @@
        "kind"
       ],
       "path",
-      0.5,
+      0.8,
       2.5
      ],
      15.5,
@@ -3389,7 +4090,7 @@
        "kind"
       ],
       "path",
-      0.7810978834404387,
+      1.196844070739443,
       2.5
      ],
      16,
@@ -3400,7 +4101,7 @@
        "kind"
       ],
       "path",
-      0.928294573643411,
+      1.4046511627906977,
       3.5
      ],
      17,
@@ -3411,7 +4112,7 @@
        "kind"
       ],
       "path",
-      1.35,
+      2,
       6.5
      ],
      18,
@@ -3422,7 +4123,7 @@
        "kind"
       ],
       "path",
-      1.669767441860465,
+      2.2906976744186047,
       13
      ],
      20,
@@ -3433,7 +4134,7 @@
        "kind"
       ],
       "path",
-      3,
+      3.5,
       52
      ]
     ]
@@ -3531,7 +4232,7 @@
       "kind"
      ],
      "path",
-     "#82a08f",
+     "#7fcdb0",
      "#dbe0e8"
     ],
     "line-width": [
@@ -3551,7 +4252,7 @@
        "kind"
       ],
       "path",
-      0.5,
+      0.8,
       2.5
      ],
      15.5,
@@ -3562,7 +4263,7 @@
        "kind"
       ],
       "path",
-      0.7810978834404387,
+      1.196844070739443,
       2.5
      ],
      16,
@@ -3573,7 +4274,7 @@
        "kind"
       ],
       "path",
-      0.928294573643411,
+      1.4046511627906977,
       3.5
      ],
      17,
@@ -3584,7 +4285,7 @@
        "kind"
       ],
       "path",
-      1.35,
+      2,
       6.5
      ],
      18,
@@ -3595,7 +4296,7 @@
        "kind"
       ],
       "path",
-      1.669767441860465,
+      2.2906976744186047,
       13
      ],
      20,
@@ -3606,7 +4307,7 @@
        "kind"
       ],
       "path",
-      3,
+      3.5,
       52
      ]
     ]
@@ -3616,144 +4317,6 @@
     "line-cap": "round"
    },
    "minzoom": 15
-  },
-  {
-   "id": "roads_other_sidewalk",
-   "type": "line",
-   "source": "basemap",
-   "source-layer": "roads",
-   "filter": [
-    "all",
-    [
-     "all",
-     [
-      "!has",
-      "is_tunnel"
-     ],
-     [
-      "!has",
-      "is_bridge"
-     ],
-     [
-      "in",
-      "kind",
-      "other",
-      "path"
-     ],
-     [
-      "!=",
-      "kind_detail",
-      "pier"
-     ]
-    ],
-    [
-     "all",
-     [
-      "==",
-      "kind",
-      "path"
-     ],
-     [
-      "in",
-      "kind_detail",
-      "sidewalk",
-      "crossing"
-     ]
-    ]
-   ],
-   "paint": {
-    "line-color": [
-     "match",
-     [
-      "get",
-      "kind"
-     ],
-     "path",
-     "#82a08f",
-     "#dbe0e8"
-    ],
-    "line-width": [
-     "interpolate",
-     [
-      "exponential",
-      1.6
-     ],
-     [
-      "zoom"
-     ],
-     14,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      0.5,
-      2.5
-     ],
-     15.5,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      0.7810978834404387,
-      2.5
-     ],
-     16,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      0.928294573643411,
-      3.5
-     ],
-     17,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      1.35,
-      6.5
-     ],
-     18,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      1.669767441860465,
-      13
-     ],
-     20,
-     [
-      "match",
-      [
-       "get",
-       "kind"
-      ],
-      "path",
-      3,
-      52
-     ]
-    ]
-   },
-   "layout": {
-    "line-join": "round",
-    "line-cap": "round"
-   },
-   "minzoom": 16
   },
   {
    "id": "roads_link",
@@ -3943,15 +4506,14 @@
     "line-color": [
      "interpolate",
      [
-      "exponential",
-      1.6
+      "linear"
      ],
      [
       "zoom"
      ],
-     11,
-     "#d8e0e7",
-     16,
+     15.5,
+     "#e3e8ed",
+     16.5,
      "#d8e0e7"
     ],
     "line-width": [
@@ -4011,10 +4573,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -4034,16 +4600,98 @@
       "#8199bb",
       "#bfc7d2"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#8199bb",
+      "#bfc7d2"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#8199bb",
+      "#bfc7d2"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#8199bb",
       "#bfc7d2"
@@ -4355,6 +5003,83 @@
      ],
      9.5,
      1
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -4385,10 +5110,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -4408,16 +5137,98 @@
       "#9bb0cb",
       "#fefefe"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#9bb0cb",
+      "#d8e0e7"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#9bb0cb",
+      "#d8e0e7"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#9bb0cb",
       "#fefefe"
@@ -4445,6 +5256,22 @@
       ],
       1.0923076923076922,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.0923076923076922,
+      [
        "==",
        [
         "get",
@@ -4465,6 +5292,22 @@
         "kind_detail"
        ],
        "trunk"
+      ],
+      1.4,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
       ],
       1.4,
       [
@@ -4491,6 +5334,22 @@
       ],
       1.7,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.7,
+      [
        "==",
        [
         "get",
@@ -4514,6 +5373,22 @@
       ],
       2,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.8,
+      [
        "==",
        [
         "get",
@@ -4521,8 +5396,8 @@
        ],
        "primary"
       ],
-      1.8,
-      1.8
+      3.4000000000000004,
+      3.4000000000000004
      ],
      14,
      [
@@ -4537,6 +5412,22 @@
       ],
       4,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      3.6,
+      [
        "==",
        [
         "get",
@@ -4544,8 +5435,8 @@
        ],
        "primary"
       ],
-      3.6,
-      3.6
+      5.2,
+      5.2
      ],
      15,
      [
@@ -4560,6 +5451,22 @@
       ],
       6,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      5.4,
+      [
        "==",
        [
         "get",
@@ -4567,8 +5474,8 @@
        ],
        "primary"
       ],
-      5.4,
-      5.4
+      7,
+      7
      ],
      16,
      [
@@ -4583,6 +5490,22 @@
       ],
       9.5,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      8.5,
+      [
        "==",
        [
         "get",
@@ -4590,8 +5513,8 @@
        ],
        "primary"
       ],
-      8.5,
-      8.5
+      9.1,
+      9.1
      ],
      17,
      [
@@ -4605,6 +5528,22 @@
        "trunk"
       ],
       17,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      15,
       [
        "==",
        [
@@ -4629,6 +5568,22 @@
       ],
       32,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      29,
+      [
        "==",
        [
         "get",
@@ -4651,6 +5606,22 @@
        "trunk"
       ],
       128,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      116,
       [
        "==",
        [
@@ -7532,10 +8503,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -7555,16 +8530,98 @@
       "#7088ad",
       "#a9b3c1"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#7088ad",
+      "#a9b3c1"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#7088ad",
+      "#a9b3c1"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#7088ad",
       "#a9b3c1"
@@ -7823,6 +8880,83 @@
      0,
      9.5,
      1.5
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     9.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      1,
+      0
+     ],
+     16.5,
+     1
     ]
    },
    "layout": {
@@ -8170,7 +9304,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#d8e0e7",
+    "line-color": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     "#e3e8ed",
+     16.5,
+     "#d8e0e7"
+    ],
     "line-width": [
      "interpolate",
      [
@@ -8245,7 +9391,19 @@
     ]
    ],
    "paint": {
-    "line-color": "#d8e0e7",
+    "line-color": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15.5,
+     "#e3e8ed",
+     16.5,
+     "#d8e0e7"
+    ],
     "line-width": [
      "interpolate",
      [
@@ -8337,10 +9495,14 @@
    ],
    "paint": {
     "line-color": [
-     "step",
+     "interpolate",
+     [
+      "linear"
+     ],
      [
       "zoom"
      ],
+     9,
      [
       "case",
       [
@@ -8360,16 +9522,98 @@
       "#9bb0cb",
       "#fefefe"
      ],
-     9,
+     9.5,
      [
       "case",
       [
-       "==",
+       "any",
        [
-        "get",
-        "kind_detail"
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
        ],
-       "trunk"
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#9bb0cb",
+      "#d8e0e7"
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
+      ],
+      "#9bb0cb",
+      "#d8e0e7"
+     ],
+     16.5,
+     [
+      "case",
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "trunk"
+       ],
+       [
+        "all",
+        [
+         "==",
+         [
+          "get",
+          "kind_detail"
+         ],
+         "primary"
+        ],
+        [
+         "has",
+         "ref"
+        ]
+       ]
       ],
       "#9bb0cb",
       "#fefefe"
@@ -8397,6 +9641,22 @@
       ],
       1.0923076923076922,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.0923076923076922,
+      [
        "==",
        [
         "get",
@@ -8417,6 +9677,22 @@
         "kind_detail"
        ],
        "trunk"
+      ],
+      1.4,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
       ],
       1.4,
       [
@@ -8443,6 +9719,22 @@
       ],
       1.7,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.7,
+      [
        "==",
        [
         "get",
@@ -8466,6 +9758,22 @@
       ],
       2,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      1.8,
+      [
        "==",
        [
         "get",
@@ -8473,8 +9781,8 @@
        ],
        "primary"
       ],
-      1.8,
-      1.8
+      3.4000000000000004,
+      3.4000000000000004
      ],
      14,
      [
@@ -8489,6 +9797,22 @@
       ],
       4,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      3.6,
+      [
        "==",
        [
         "get",
@@ -8496,8 +9820,8 @@
        ],
        "primary"
       ],
-      3.6,
-      3.6
+      5.2,
+      5.2
      ],
      15,
      [
@@ -8512,6 +9836,22 @@
       ],
       6,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      5.4,
+      [
        "==",
        [
         "get",
@@ -8519,8 +9859,8 @@
        ],
        "primary"
       ],
-      5.4,
-      5.4
+      7,
+      7
      ],
      16,
      [
@@ -8535,6 +9875,22 @@
       ],
       9.5,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      8.5,
+      [
        "==",
        [
         "get",
@@ -8542,8 +9898,8 @@
        ],
        "primary"
       ],
-      8.5,
-      8.5
+      9.1,
+      9.1
      ],
      17,
      [
@@ -8557,6 +9913,22 @@
        "trunk"
       ],
       17,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      15,
       [
        "==",
        [
@@ -8581,6 +9953,22 @@
       ],
       32,
       [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      29,
+      [
        "==",
        [
         "get",
@@ -8603,6 +9991,22 @@
        "trunk"
       ],
       128,
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ],
+      116,
       [
        "==",
        [

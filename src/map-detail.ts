@@ -64,6 +64,8 @@ export function widthAt(stops: WidthStops, zoom: number) {
 
 /** Local streets are flat until here, and their edge fades in over the next zoom, as on Google Maps. */
 export const localEdgeFade = [15.5, 16.5] as const;
+/** Main streets are one flat pale band until here, and turn white with an edge over the next zoom. */
+export const mainEdgeFade = localEdgeFade;
 
 export const sidewalkKinds = ['sidewalk', 'crossing'];
 export const trailKinds = ['cycleway', 'bridleway', 'path'];
