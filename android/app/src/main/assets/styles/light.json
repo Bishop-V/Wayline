@@ -1678,6 +1678,66 @@
      1
     ]
    },
+   "layout": {
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
+   },
    "minzoom": 4
   },
   {
@@ -2654,7 +2714,65 @@
     ]
    },
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
    },
    "minzoom": 4
   },
@@ -4392,7 +4510,65 @@
    },
    "layout": {
     "line-join": "round",
-    "line-cap": "round"
+    "line-cap": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
    }
   },
   {
@@ -5962,7 +6138,65 @@
    },
    "layout": {
     "line-join": "round",
-    "line-cap": "round"
+    "line-cap": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
    },
    "minzoom": 4
   },
@@ -6463,7 +6697,65 @@
    },
    "layout": {
     "line-join": "round",
-    "line-cap": "round"
+    "line-cap": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
    },
    "minzoom": 4
   },
@@ -10100,7 +10392,65 @@
     ]
    },
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
    }
   },
   {
@@ -11182,7 +11532,65 @@
     ]
    },
    "layout": {
-    "line-join": "round"
+    "line-join": "round",
+    "line-sort-key": [
+     "case",
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "trunk"
+     ],
+     4,
+     [
+      "any",
+      [
+       "==",
+       [
+        "get",
+        "kind_detail"
+       ],
+       "trunk"
+      ],
+      [
+       "all",
+       [
+        "==",
+        [
+         "get",
+         "kind_detail"
+        ],
+        "primary"
+       ],
+       [
+        "has",
+        "ref"
+       ]
+      ]
+     ],
+     3,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "primary"
+     ],
+     2,
+     [
+      "==",
+      [
+       "get",
+       "kind_detail"
+      ],
+      "tertiary"
+     ],
+     0,
+     1
+    ]
    }
   },
   {

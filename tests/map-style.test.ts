@@ -482,3 +482,23 @@ test('nothing for a covered way is drawn over a building', () => {
     assert.match(JSON.stringify(mapStyle('light').layers.find((layer) => layer.id === id)), /\["!has","is_tunnel"\]/, id);
   }
 });
+
+test('major road layers sort higher road classes above lower ones so routes do not look segmented', () => {
+  const layers = mapStyle('light').layers;
+  for (const id of ['roads_major', 'roads_bridges_major', 'roads_tunnels_major', 'roads_major_casing_late']) {
+    const layer = layers.find((l) => l.id === id);
+    assert.ok(layer?.type === 'line', id);
+    const sortKey = layer.layout?.['line-sort-key'];
+    assert.ok(sortKey !== undefined, `${id} missing line-sort-key`);
+    const parsed = createExpression(sortKey, { type: 'number', 'property-type': 'data-driven',
+      expression: { interpolated: false, parameters: ['feature'] } } as never);
+    assert.equal(parsed.result, 'success', id);
+    const rank = (properties: Record<string, unknown>) =>
+      (parsed.value as { evaluate: (...args: unknown[]) => number })
+        .evaluate({ zoom: 13 }, { type: 2, properties: { kind: 'major_road', ...properties } });
+    assert.ok(rank({ kind_detail: 'trunk' }) > rank({ kind_detail: 'primary', ref: '91' }), id);
+    assert.ok(rank({ kind_detail: 'primary', ref: '91' }) > rank({ kind_detail: 'primary' }), id);
+    assert.ok(rank({ kind_detail: 'primary' }) > rank({ kind_detail: 'secondary' }), id);
+    assert.ok(rank({ kind_detail: 'secondary' }) > rank({ kind_detail: 'tertiary' }), id);
+  }
+});
