@@ -21,6 +21,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 
 ### Added
 
+- `wayline data sync` builds the basemap's side streets for city zoom (the `side-streets` stage), and the web app draws them as thin lines. It takes some disk beside the basemap; `data.side_streets = false` leaves it out.
 - `GET /api/wayline/v1/transit/stops?q=` finds stops and stations of the server's own timetables by name, with their stop IDs, positions, kinds of service and areas. It needs the `transit` module and no new setting.
 - A transit trip that ends with a walk from a station says which exit to take, when the walking path goes through an entrance OpenStreetMap numbers or names. The map detail files carry those entrances.
 - Searching for a courier or post also finds the places that handle its parcels or letters, such as a shop with `post_office:parcel_from=FedEx;DHL`, on the server and in offline areas. Search results name them in `couriers`, and the web app says what the place does for the one searched for, such as "FedEx drop-off".

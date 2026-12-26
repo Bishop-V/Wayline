@@ -18,6 +18,7 @@ mod places;
 pub mod rail_lines;
 pub mod routing;
 mod search_index;
+pub mod side_streets;
 pub mod street_markings;
 pub mod transit;
 
@@ -38,6 +39,7 @@ pub use places::{PLACES_FILE, Places};
 pub use rail_lines::{OLD_RAIL_LINES_FILE, RAIL_LINES_FILE, RailLines};
 pub use routing::{ROUTING_CONFIG_FILE, ROUTING_TILES_FILE, Routing, RoutingPlan};
 pub use search_index::{SEARCH_INDEX_FOLDER, SearchIndex};
+pub use side_streets::{SIDE_STREETS_FILE, SideStreets};
 pub use street_markings::{STREET_MARKINGS_FOLDER, StreetMarkings};
 pub use transit::{TRANSIT_FOLDER, Transit, TransitPlan};
 
