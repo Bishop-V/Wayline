@@ -253,6 +253,26 @@ test('zoomed out, a highway keeps one look where its class changes, and primary 
   assert.ok(majorWidth(14, 'primary') < majorWidth(14, 'trunk'));
 });
 
+test('crosswalks are painted as their style says, and unmarked ones not at all', () => {
+  const layers = mapStyle('light').layers;
+  const drawn = (style?: string, kind = 'crossing') => layers.filter((layer) => {
+    if (!layer.id.startsWith('street_crossings') || layer.type !== 'line') return false;
+    return featureFilter(layer.filter as never, 'layers.crossing.filter').filter({ zoom: 18 },
+      { type: 2, properties: { marking: kind, ...(style ? { style } : {}) } });
+  }).map((layer) => layer.id.replace('street_crossings', ''));
+  assert.deepEqual(drawn('zebra'), ['']);
+  assert.deepEqual(drawn('marked'), ['']);
+  assert.deepEqual(drawn('lines'), ['_lines_1', '_lines_2']);
+  assert.deepEqual(drawn('ladder'), ['', '_lines_1', '_lines_2']);
+  assert.deepEqual(drawn('dashes'), ['_dashes_1', '_dashes_2']);
+  assert.deepEqual(drawn('dots'), ['_dots_1', '_dots_2']);
+  assert.deepEqual(drawn('surface'), ['_surface']);
+  assert.deepEqual(drawn('unknown'), ['_plain']);
+  // Cells built before styles existed still show their crossings.
+  assert.deepEqual(drawn(), ['_plain']);
+  assert.deepEqual(drawn('none', 'crossing_unmarked'), []);
+});
+
 test('lane lines, turn arrows and crosswalks draw on the road surface, under bridges and names', async () => {
   const { roadPixels18 } = await import('../scripts/prepare-street-markings.mjs');
   const { roadWidth, widthAt } = await server.ssrLoadModule('/src/map-detail.ts') as typeof import('../src/map-detail.ts');
