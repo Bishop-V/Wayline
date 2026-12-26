@@ -63,3 +63,14 @@ export function formatDistanceValue(metres: number, units: ResolvedDistanceUnits
   }
   return metres >= 1000 ? (metres / 1000).toFixed(1) + ' km' : Math.round(metres) + ' m';
 }
+
+/** A distance rounded for reading at a glance on the way: 80 m, 350 m, 2.4 km, 12 km, or 250 ft, 0.6 mi, 12 mi. */
+export function formatRoundedDistance(metres: number, units: ResolvedDistanceUnits = resolveDistanceUnits()): string {
+  const [small, perSmall, large, perLarge] = units === 'miles' ? ['ft', metresPerFoot, 'mi', metresPerMile] as const
+    : ['m', 1, 'km', 1000] as const;
+  const length = metres / perSmall;
+  const rounded = length >= 100 ? Math.round(length / 50) * 50 : Math.max(5, Math.round(length / 10) * 10);
+  if (rounded < 1000) return rounded + ' ' + small;
+  const far = metres / perLarge;
+  return far.toFixed(far >= 9.95 ? 0 : 1) + ' ' + large;
+}

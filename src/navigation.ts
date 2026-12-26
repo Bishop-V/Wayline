@@ -2,6 +2,7 @@ import {
   bestWalkTarget, fetchArrivalGuidance, hasArrivalData, nearArrival,
 } from './arrival';
 import type { ArrivalGuidance } from './arrival';
+import { formatRoundedDistance } from './distance-units';
 import { driveStatus, laneAdvice, laneDrawing, LaneVoice } from './drive-guidance';
 import type { DriveStatus, Lane } from './drive-guidance';
 import { landmarkTurn, landmarkWords, turnLandmark, withLandmark } from './landmarks';
@@ -10,7 +11,7 @@ import { mapDetailsAround } from './map-details';
 import type { MapView } from './map-renderer';
 import type { Journey } from './motis';
 import {
-  createTrip, distance, formatSpokenDistance, locate, offRouteCheck, progressAt, simulate, VoiceQueue,
+  createTrip, distance, locate, offRouteCheck, progressAt, simulate, VoiceQueue,
 } from './navigation-core';
 import type { LonLat, NavInstruction, NavTrip, OsrmRoute } from './navigation-core';
 import { simulationSpeed } from './navigation-start';
@@ -94,10 +95,6 @@ function maneuverIcon({ type, modifier }: NavInstruction) {
 function durationText(seconds: number) {
   const minutes = Math.max(1, Math.round(seconds / 60));
   return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
-}
-
-function distanceText(metres: number) {
-  return metres >= 1000 ? (metres / 1000).toFixed(metres >= 10_000 ? 0 : 1) + ' km' : formatSpokenDistance(metres);
 }
 
 /** True when this browser can follow a route: it needs a location source and a Valhalla route. */
@@ -309,7 +306,7 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     }
     if (mode === 'CAR' && arrivalData.parking.length) {
       const lot = arrivalData.parking[0];
-      parts.push(lot.name ? `Parking: ${lot.name} (${lot.distanceMetres} m)` : `Public parking ${lot.distanceMetres} m away`);
+      parts.push(lot.name ? `Parking: ${lot.name} (${formatRoundedDistance(lot.distanceMetres)})` : `Public parking ${formatRoundedDistance(lot.distanceMetres)} away`);
     }
     arrivalInfo.textContent = parts.join(' · ');
     walkFromHere.hidden = !(mode === 'CAR' && (finished || remainingMetres <= 120));
@@ -405,12 +402,12 @@ export function startNavigation(journey: Journey, host: NavigationHost) {
     bannerLandmark.textContent = cue ? landmarkWords(cue).replace(/^./, (first) => first.toUpperCase()) : '';
     bannerLandmark.hidden = !cue;
     bannerIcon.replaceChildren(icon(maneuverIcon(instruction)));
-    bannerDistance.textContent = instruction.type === 'arrive' && toManeuver < 20 ? '' : distanceText(toManeuver);
+    bannerDistance.textContent = instruction.type === 'arrive' && toManeuver < 20 ? '' : formatRoundedDistance(toManeuver);
     bannerInstruction.textContent = instruction.text;
     then.textContent = instruction.then ? 'Then ' + instruction.then.replace(/^./, (first) => first.toLowerCase()) : '';
     then.hidden = !instruction.then;
     arrival.textContent = host.time(new Date(Date.now() + remainingSeconds * 1000).toISOString());
-    remaining.textContent = durationText(remainingSeconds) + ' · ' + distanceText(remainingMetres);
+    remaining.textContent = durationText(remainingSeconds) + ' · ' + formatRoundedDistance(remainingMetres);
     maybeFetchArrival(remainingMetres);
   }
 

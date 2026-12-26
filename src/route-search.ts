@@ -1,3 +1,4 @@
+import { formatRoundedDistance } from './distance-units';
 import { decodeLine } from './motis';
 import type { Journey, RouteOptions } from './motis';
 import { loadBrowseTerms, parseBrowseQuery, searchPlaces } from './place-search';
@@ -265,7 +266,8 @@ export function createRouteSearchPanel(container: HTMLElement, options: RouteSea
       label.append(element('strong', '', match.place.name));
       const details = [kindLabel(match.place), match.place.address || match.place.area].filter(Boolean).join(' · ');
       if (details) label.append(element('small', '', details));
-      label.append(element('small', 'route-along-detour', formatAheadLabel(match.ahead) + ' · ' + formatDetourLabel(match)));
+      label.append(element('small', 'route-along-detour', formatAheadLabel(match.ahead, formatRoundedDistance)
+        + ' · ' + formatDetourLabel(match, formatRoundedDistance)));
       const addLabel = element('span', 'route-along-add');
       addLabel.append(icon('plus'), document.createTextNode('Add stop'));
       row.append(badge, label, addLabel);

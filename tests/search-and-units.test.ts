@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   defaultDistanceUnits,
   formatDistanceValue,
+  formatRoundedDistance,
   onDistanceUnitsChange,
   parseDistanceUnitPreference,
   readDistanceUnitPreference,
@@ -10,6 +11,13 @@ import {
   saveDistanceUnitPreference,
 } from '../src/distance-units.ts';
 import { extractCuisineOptions, formatCuisineLabel, placeCuisines } from '../src/cuisine-filter.ts';
+
+test('distances along the way are rounded, in kilometres or miles', () => {
+  const metric = (metres: number) => formatRoundedDistance(metres, 'kilometers');
+  const miles = (metres: number) => formatRoundedDistance(metres, 'miles');
+  assert.deepEqual([2, 84, 340, 990, 2440, 12_300].map(metric), ['5 m', '80 m', '350 m', '1.0 km', '2.4 km', '12 km']);
+  assert.deepEqual([2, 25, 80, 320, 2440, 20_000].map(miles), ['10 ft', '80 ft', '250 ft', '0.2 mi', '1.5 mi', '12 mi']);
+});
 
 test('distance units parse, format, and notify listeners cleanly', () => {
   assert.equal(parseDistanceUnitPreference('miles'), 'miles');
