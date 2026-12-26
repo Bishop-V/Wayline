@@ -74,4 +74,4 @@ Messages are JSON text. The client sends `LiveRequest` and gets `LiveMessage`, b
 
 ## Depends on
 
-`wayline-model`, `wayline-kit`, `axum` (with `ws`), `chrono`, `chrono-tz`, `csv`, `prost`, `serde`, `serde_json`, `tokio`, `tracing`, `utoipa` and `zip`.
+`wayline-model`, `wayline-kit`, `axum` (with `ws`), `chrono`, `jiff`, `csv`, `prost`, `serde`, `serde_json`, `tokio`, `tracing`, `utoipa` and `zip`.

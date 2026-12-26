@@ -13,8 +13,7 @@ use std::{
 };
 
 use anyhow::Context as _;
-use chrono::{NaiveDate, TimeZone as _};
-use chrono_tz::Tz;
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::{Deserialize, de::DeserializeOwned};
 use wayline_model::TransitMode;
 use zip::ZipArchive;
@@ -70,7 +69,7 @@ pub(crate) struct Trip {
 /// One feed's trips.
 #[derive(Debug)]
 pub(crate) struct Timetable {
-    zone: Option<Tz>,
+    zone: Option<TimeZone>,
     routes: Vec<Route>,
     route_index: HashMap<Box<str>, u32>,
     trips: HashMap<Box<str>, Trip>,
@@ -179,7 +178,9 @@ impl Timetable {
         let mut archive = ZipArchive::new(File::open(path)?)?;
         let mut zone = None;
         rows(&mut archive, "agency.txt", |row: AgencyRow| {
-            zone = zone.or_else(|| row.agency_timezone.parse().ok());
+            if zone.is_none() {
+                zone = TimeZone::get(row.agency_timezone.trim()).ok();
+            }
         })?;
         let mut routes = Vec::new();
         let mut route_index = HashMap::new();
@@ -283,34 +284,39 @@ impl Timetable {
             .and_then(seconds)
             .or_else(|| trip.times.map(|(start, _)| start))?;
         let date = match start_date {
-            Some(date) => NaiveDate::parse_from_str(date, "%Y%m%d").ok()?,
+            Some(date) => Date::strptime("%Y%m%d", date).ok()?,
             None => self.service_day(trip, seen)?,
         };
         Some((
-            date.format("%Y%m%d").to_string(),
+            date.strftime("%Y%m%d").to_string(),
             format!("{:02}:{:02}", time / 3600, time / 60 % 60),
         ))
     }
 
     /// The service day whose run of the trip is nearest to `seen`. A trip after midnight
     /// belongs to the day before.
-    fn service_day(&self, trip: &Trip, seen: i64) -> Option<NaiveDate> {
+    fn service_day(&self, trip: &Trip, seen: i64) -> Option<Date> {
         let (start, end) = trip.times?;
-        let zone = self.zone?;
-        let today = zone.timestamp_opt(seen, 0).single()?.date_naive();
+        let zone = self.zone.as_ref()?;
+        let today = Timestamp::from_second(seen)
+            .ok()?
+            .to_zoned_datetime(zone.clone())
+            .date();
+        let yesterday = today.yesterday().ok()?;
         [
-            today.pred_opt()?.pred_opt()?,
-            today.pred_opt()?,
+            yesterday.yesterday().ok()?,
+            yesterday,
             today,
-            today.succ_opt()?,
+            today.tomorrow().ok()?,
         ]
         .into_iter()
         .filter_map(|day| {
             // GTFS counts from twelve hours before noon, which stays right when clocks change.
             let noon = zone
-                .from_local_datetime(&day.and_hms_opt(12, 0, 0)?)
-                .single()?
-                .timestamp();
+                .to_ambiguous_timestamp(day.at(12, 0, 0, 0))
+                .unambiguous()
+                .ok()?
+                .as_second();
             let from = noon - 12 * 3600 + i64::from(start);
             let to = noon - 12 * 3600 + i64::from(end);
             Some((
@@ -428,7 +434,7 @@ mod tests {
             times: Some((seconds("24:30:00").unwrap(), seconds("25:10:00").unwrap())),
         };
         let table = Timetable {
-            zone: Some(chrono_tz::America::Vancouver),
+            zone: Some(TimeZone::get("America/Vancouver").unwrap()),
             routes: Vec::new(),
             route_index: HashMap::new(),
             trips: HashMap::new(),
@@ -437,9 +443,7 @@ mod tests {
         // 00:45 on 10 March 2027 in Vancouver, then 23:55 the evening before, when the
         // vehicle already waits for its run.
         for seen in ["2027-03-10T08:45:00Z", "2027-03-10T07:55:00Z"] {
-            let seen = chrono::DateTime::parse_from_rfc3339(seen)
-                .unwrap()
-                .timestamp();
+            let seen = seen.parse::<Timestamp>().unwrap().as_second();
             assert_eq!(
                 table.start_of(&trip, None, None, seen),
                 Some(("20270309".to_owned(), "24:30".to_owned()))

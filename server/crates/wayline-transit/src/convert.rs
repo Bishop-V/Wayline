@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
 use wayline_model::{Departure, TransitMode, Trip, TripLeg, TripPreference, TripStep, TripStop};
 
 use crate::{
@@ -12,15 +12,15 @@ use crate::{
     polyline,
 };
 
-/// Validates an IANA time zone name against `chrono-tz`.
+/// Validates an IANA time zone name against `jiff`'s time zone database.
 pub fn valid_time_zone(tz: Option<&str>) -> Option<String> {
     let raw = tz?.trim();
     if raw.is_empty() {
         return None;
     }
-    raw.parse::<Tz>()
+    TimeZone::get(raw)
         .ok()
-        .map(|parsed| parsed.name().to_owned())
+        .and_then(|parsed| parsed.iana_name().map(str::to_owned))
 }
 
 /// Converts a MOTIS place/stop into a [`TripStop`], preserving RFC 3339 offset and IANA time zone.

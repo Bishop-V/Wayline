@@ -89,7 +89,8 @@ export function createDroppedPin(card: HTMLElement, host: DroppedPinHost): Dropp
     });
     void host.address(place.point, current.signal).then((match) => {
       if (!match || current.signal.aborted) return;
-      address.textContent = 'Near ' + match;
+      // A house number the server worked out already says it is near.
+      address.textContent = match.startsWith('Near ') ? match : 'Near ' + match;
       address.hidden = false;
     }).catch(() => {});
   }

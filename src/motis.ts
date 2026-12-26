@@ -1,5 +1,6 @@
 import type { OsrmRoute } from './navigation-core';
 import type { Place, Point } from './places';
+import { serverReverse, thisSite } from './server-api';
 import type { DriveAvoidOption } from './drive-options';
 import { visitorLanguage } from './language';
 import { serverStops } from './server-geocode';
@@ -110,13 +111,25 @@ async function motisGeocode(text: string, center: Point, signal?: AbortSignal): 
     }));
 }
 
+/**
+ * The street address at a point, when one is close, from this site's `/reverse`. "Near" marks a house number worked
+ * out from the houses beside it. MOTIS's geocoder is asked only where the server has no search data.
+ */
 export async function nearbyAddress(point: Point, signal: AbortSignal) {
+  const [lon, lat] = point;
+  const found = await serverReverse(thisSite(), { lat: lat.toFixed(5), lon: lon.toFixed(5) }, { signal }).catch((error: unknown) => {
+    if (signal.aborted) throw error;
+  });
+  if (found?.covered) {
+    const address = found.address;
+    if (!address?.name.trim()) return;
+    return address.estimated ? `Near ${address.name}` : address.name;
+  }
   const matches = await get<Match[]>('api/v1/reverse-geocode', {
     place: latLon(point), type: 'ADDRESS', numResults: '1',
   }, signal);
   const address = matches[0];
   if (!address?.houseNumber || !address.street) return;
-  const [lon, lat] = point;
   const meters = 111_195 * Math.hypot((address.lon - lon) * Math.cos(lat * Math.PI / 180), address.lat - lat);
   if (meters <= 80) return `${address.houseNumber} ${address.street}`;
 }

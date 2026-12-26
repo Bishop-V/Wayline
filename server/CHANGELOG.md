@@ -43,6 +43,7 @@ A pull request that changes what an operator sees (a setting, an endpoint, a com
 ### Changed
 
 - The web app looks names up with `GET /api/wayline/v1/search` and `/transit/stops`, and asks MOTIS's geocoder only on a server without a search index or timetables.
+- The web app takes the address at a dropped point from `GET /api/wayline/v1/reverse`, as the phone apps do, and asks MOTIS only where the server has no search data. It now shows an address up to 60 m away (before, 80 m), and marks a house number worked out from its neighbours with "Near". A pull and a build are enough.
 - The web app no longer offers **Edit the map** (the full map editor) on the live map, where it can't save yet. It still opens with `?osm=test`. Suggest an edit, adding a place and moving a pin are unchanged. A pull and a build are enough.
 - A search for a name whose only local matches share a word with it, such as a shop named after a country, also lists the town, country or station called that, from the worldwide geocoder. A search such as “Central station” also finds a station mapped as just “Central”.
 - On a first visit, with no saved view or location, the web app that `wayline` serves opens on the area the server states it covers instead of its wide default view.
