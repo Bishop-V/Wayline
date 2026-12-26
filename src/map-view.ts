@@ -12,6 +12,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import region from '../config/region.json';
 import { areaLabelHoverColor, filterKinds, mainRoadsSource, mapLanguage, mapStyle, neighbourhoodFilter } from './map-style';
+import { sideStreetsSource } from './side-streets';
 import { featureName } from './language';
 import { asset, basemapArchive, mapBounds, mapMinZoom, onlineBasemap, showMapStatus } from './region';
 import { sparseProtocol } from './sparse-basemap';
@@ -761,8 +762,9 @@ export function createMap(theme: Theme, click: MapClick, hover: MapPlaceHover, s
   let basemapFailed = false;
   map.once('idle', () => { if (!basemapFailed) showMapStatus(''); });
   map.on('error', (event) => {
-    // Without the zoomed-out highways the map still works, with the basemap's own main roads.
-    if ('sourceId' in event && event.sourceId === mainRoadsSource) return;
+    // Without the zoomed-out highways the map still works, with the basemap's own main roads, and without the side
+    // streets as it was before them.
+    if ('sourceId' in event && (event.sourceId === mainRoadsSource || event.sourceId === sideStreetsSource)) return;
     if (('sourceId' in event && event.sourceId === 'basemap') || /pmtiles|magic number|206|range.*request/i.test(event.error.message)) {
       basemapFailed = true;
       showMapStatus('Basemap unavailable. Run the data setup and use a host with byte-range support.');

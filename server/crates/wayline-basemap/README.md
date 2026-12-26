@@ -1,6 +1,8 @@
 # wayline-basemap
 
-Reads the named places out of the basemap archive the web app's map is drawn from, so that whatever the map shows can also be listed and searched where the server's place data doesn't reach. Layer 1: the `places` and `search` modules use it.
+Also reads its side streets for the `side-streets` build stage (`each_street_tile`): the `minor_road` lines of the `roads` layer at zoom 12, less service roads and parking aisles, gathered one tile of zoom 11 at a time.
+
+Reads the named places out of the basemap archive the web app's map is drawn from, so that whatever the map shows can also be listed and searched where the server's place data doesn't reach. Layer 1: the `places` and `search` modules and the data build use it.
 
 ## What it reads
 
@@ -20,7 +22,8 @@ An archive whose metadata lists its layers without `pois`, such as a map of road
 
 - `lib.rs`: reading the places in a box, the kept tiles, and the basemap a module follows across data releases
 - `archive.rs`: the PMTiles header, directories and tiles
-- `tile.rs`: decoding the `pois` layer
+- `tile.rs`: decoding the `pois` layer, and lines
+- `streets.rs`: the side streets
 - `fixture.rs`: small archives for tests, behind the `fixture` feature
 
 ## Depends on
