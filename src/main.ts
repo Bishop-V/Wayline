@@ -992,7 +992,7 @@ function openMapContextMenu(x: number, y: number, keyboard: boolean) {
 }
 
 // Rows of facts on a place page (see place-rows.ts).
-const { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHoursRow, isTemporarilyClosed, redrawHours } = createPlaceRows({
+const { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHoursRow, syncClosedBanner, redrawHours } = createPlaceRows({
   copy: (value, prompt, button) => { void copyToClipboard(value, prompt, button); },
   use24h: () => clock24h,
   suggestHours: (place) => contributionsEnabled && osmFeature(place)
@@ -1113,16 +1113,7 @@ function renderDetail(detail: HTMLElement, place: Place, photos: PlacePhoto[], o
   if (transit) heading.append(transit.stopCodes);
   heading.append(kind);
   // Closed for now is said under the kind of place too, where it's seen before the details.
-  const closedBanner = element('p', 'hours-closed detail-closed', 'Temporarily closed');
-  const syncClosedBanner = () => {
-    const closed = isTemporarilyClosed(place);
-    if (closed && !closedBanner.isConnected) kind.after(closedBanner);
-    else if (!closed && closedBanner.isConnected) closedBanner.remove();
-  };
-  syncClosedBanner();
-  if (place.openingHours && !timeZoneAt(place.point)) {
-    void resolveTimeZoneAt(place.point).then(() => { if (heading.isConnected) syncClosedBanner(); });
-  }
+  syncClosedBanner(kind, place);
   if (locality) renderLocalityWeather(heading, place, (value, zone) => tripClock.timeIn(value, zone));
   const overviewPanel = element('div');
   const reviewsPanel = element('div');

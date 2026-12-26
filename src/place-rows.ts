@@ -172,6 +172,40 @@ export function createPlaceRows(host: PlaceRowsHost) {
   const isTemporarilyClosed = (place: Pick<Place, 'openingHours' | 'point'>) => Boolean(place.openingHours
     && placeHours(place.openingHours, new Date(), host.use24h(), zoneFromData(hoursZone(place.point)))?.temporarilyClosed);
 
+  function syncClosedBanner(kind: HTMLElement, place: Pick<Place, 'openingHours' | 'point'>) {
+    const banner = element('p', 'hours-closed detail-closed', 'Temporarily closed');
+    const update = () => {
+      const closed = isTemporarilyClosed(place);
+      if (closed && !banner.isConnected) kind.after(banner);
+      else if (!closed && banner.isConnected) banner.remove();
+    };
+    update();
+    if (place.openingHours && !timeZoneAt(place.point)) {
+      void resolveTimeZoneAt(place.point).then(() => { if (kind.isConnected) update(); });
+    }
+  }
+
+  function fetchServerHours(hours: HTMLDetailsElement, value: string, place: Place) {
+    if (placeHours(value, new Date(), host.use24h(), zoneFromData(hours.dataset.hoursZone) ?? undefined)) return;
+    void host.serverOpenState(place).then((state) => {
+      if (!state || !hours.isConnected) return;
+      serverHours.set(hours, state);
+      renderHoursSchedule(hours, value);
+    });
+  }
+
+  function watchRowTimeZone(row: HTMLElement, hours: HTMLDetailsElement, value: string, place: Place, wasClosed: boolean) {
+    if (hours.dataset.hoursZone !== '-') return;
+    void resolveTimeZoneAt(place.point).then((resolved) => {
+      if (!resolved || !hours.isConnected) return;
+      hours.dataset.hoursZone = resolved;
+      renderHoursSchedule(hours, value);
+      const closed = isTemporarilyClosed(place);
+      row.classList.toggle('detail-closed-row', closed);
+      if (closed !== wasClosed) row.firstElementChild?.replaceWith(icon(closed ? 'triangle-alert' : 'clock'));
+    });
+  }
+
   function addHoursRow(list: HTMLElement, value: string, place: Place) {
     if (value.trim() === '24/7') {
       addDetailRow(list, 'clock', element('span', 'hours-open', 'Open 24 hours'));
@@ -183,32 +217,11 @@ export function createPlaceRows(host: PlaceRowsHost) {
     const suggest = host.suggestHours(place);
     if (suggest) hoursSuggestions.set(hours, suggest);
     renderHoursSchedule(hours, value);
-    const needsServer = hours.dataset.hoursZone === '-'
-      ? !placeHours(value, new Date(), host.use24h())
-      : !placeHours(value, new Date(), host.use24h(), zoneFromData(hours.dataset.hoursZone));
-    if (needsServer) {
-      void host.serverOpenState(place).then((state) => {
-        if (!state || !hours.isConnected) return;
-        serverHours.set(hours, state);
-        renderHoursSchedule(hours, value);
-      });
-    }
-    let closed = isTemporarilyClosed(place);
+    fetchServerHours(hours, value, place);
+    const closed = isTemporarilyClosed(place);
     const row = addDetailRow(list, closed ? 'triangle-alert' : 'clock', hours);
     row.classList.toggle('detail-closed-row', closed);
-    if (hours.dataset.hoursZone === '-') {
-      void resolveTimeZoneAt(place.point).then((resolved) => {
-        if (!resolved || !hours.isConnected) return;
-        hours.dataset.hoursZone = resolved;
-        renderHoursSchedule(hours, value);
-        const closedNow = isTemporarilyClosed(place);
-        row.classList.toggle('detail-closed-row', closedNow);
-        if (closedNow !== closed) {
-          closed = closedNow;
-          row.firstElementChild?.replaceWith(icon(closedNow ? 'triangle-alert' : 'clock'));
-        }
-      });
-    }
+    watchRowTimeZone(row, hours, value, place, closed);
   }
 
   /** Writes every opening hours row and status under root again, after the 12- or 24-hour setting changes. */
@@ -228,5 +241,5 @@ export function createPlaceRows(host: PlaceRowsHost) {
     }
   }
 
-  return { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHoursRow, isTemporarilyClosed, redrawHours };
+  return { openingHoursLabel, addCopyDetailRow, addWebsiteRow, addPhoneRows, addHoursRow, isTemporarilyClosed, syncClosedBanner, redrawHours };
 }
