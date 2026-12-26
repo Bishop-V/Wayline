@@ -4,7 +4,7 @@ import {
   Droplets, Dumbbell, Ear, Feather, Film, Fish, Flame, Flower, Flower2, Footprints, Fuel, Gamepad2, Gavel, Gem, Gift,
   GlassWater, Glasses, GraduationCap, Guitar, Hammer, HandCoins, HandHeart, IceCreamCone, Info, Key, Lamp, Landmark,
   LandPlot, Laptop, Leaf, Library, Luggage, Mail, Martini, Milk, MoonStar, Mountain, Music, Newspaper, Nut, Package,
-  PaintBucket, Paintbrush, Palette, PawPrint, PenTool, PencilRuler, Pill, Plane, PlugZap, Plus, Printer, Sailboat,
+  PaintBucket, Paintbrush, Palette, PawPrint, PenTool, PencilRuler, Pill, Plane, PlugZap, Plus, Printer, Sailboat, Scooter, Ship,
   Sandwich, Scissors, Shield, Shirt, ShoppingBag, ShoppingCart, Siren, Smartphone, Snowflake, Sofa, Sparkles,
   Speaker, Sprout, Stethoscope, Store, Target, Tent, Ticket, Toilet, ToyBrick, Tractor, TramFront, TreePine, Trees, Trophy,
   Umbrella, Utensils, Warehouse, WashingMachine, Watch, Waves, Wheat, Wine, Wrench, createElement,
@@ -55,6 +55,8 @@ const colors = {
   lodging: '#c2457c',
   nature: '#23874a',
   transit: '#3a5fb0',
+  // Stops, stations, docks and bikes share one slate, apart from the blue of search results and shops.
+  stop: '#4a6276',
   airport: '#4a6fa8',
   hospital: '#d0352c',
   health: '#d2465a',
@@ -93,9 +95,10 @@ category(Tent, colors.nature, 14, ['camp_site']);
 category(hikerSign, colors.nature, 15, ['trailhead'], 13.5);
 // Small gardens and playgrounds come in with the shops, not before the cafés around them.
 category(Trees, colors.nature, 15, ['garden', 'dog_park', 'playground']);
-category(TramFront, colors.transit, 12.75, ['station', 'railway_station', 'ferry_terminal'], 12.25);
-category(TramFront, colors.transit, 13.5, ['tram_stop', 'light_rail']);
-category(BusFront, colors.transit, 16, ['bus_station', 'bus_stop', 'platform', 'stop', 'stop_position']);
+category(TramFront, colors.stop, 12.75, ['station', 'railway_station'], 12.25);
+category(Ship, colors.stop, 12.75, ['ferry_terminal'], 12.25);
+category(TramFront, colors.stop, 13.5, ['tram_stop', 'light_rail']);
+category(BusFront, colors.stop, 16, ['bus_station', 'bus_stop', 'platform', 'stop', 'stop_position']);
 category(Plane, colors.airport, 12.75, ['aerodrome', 'airport'], 10.5);
 category(Plane, colors.airport, 14, ['terminal']);
 category(ShoppingBag, colors.shopping, 13.25, ['mall'], 12);
@@ -154,7 +157,11 @@ category(GraduationCap, colors.education, 12.75, ['university'], 11.25);
 category(GraduationCap, colors.education, 13.5, ['college']);
 category(GraduationCap, colors.school, 14.5, ['school', 'kindergarten']);
 category(Baby, colors.school, 17.5, ['childcare']);
-category(Bike, colors.nature, 15, ['sports_centre', 'fitness_centre', 'bicycle_rental']);
+category(Dumbbell, colors.nature, 15, ['sports_centre', 'fitness_centre']);
+category(Bike, colors.stop, 15, ['bicycle_rental']);
+category(Scooter, colors.stop, 17, ['kick-scooter_rental']);
+category(CarFront, colors.stop, 16, ['car_sharing']);
+category(Wrench, colors.stop, 17, ['bicycle_repair_station']);
 category(Building2, colors.services, 16, ['building', 'office']);
 category(Mail, colors.services, 16, ['post_office']);
 category(Banknote, colors.services, 16, ['bank']);
@@ -243,7 +250,7 @@ category(Waves, colors.nature, 15, ['water_park']);
 category(cashMachine, colors.cash, 17.5, ['atm']);
 category(Banknote, colors.services, 17.5, ['payment_centre']);
 category(PlugZap, colors.services, 17.5, ['charging_station']);
-category(Bike, colors.services, 17.5, ['bicycle_parking']);
+category(Bike, colors.stop, 17.5, ['bicycle_parking']);
 // Grey like Google's bridge pins; a bridge with a Wikidata link is a landmark and shows earlier.
 category(bridgeSign, colors.services, 16, ['bridge'], 14.5);
 category(Siren, colors.civic, 15, ['police', 'fire_station']);
@@ -354,11 +361,18 @@ export function poiPriority(place: Pick<Place, 'kind' | 'campus'>, minZoom: numb
   return 3;
 }
 
-const transitKinds = new Set(['station', 'railway_station', 'tram_stop', 'light_rail', 'bus_station',
+const transitKinds = new Set(['station', 'railway_station', 'ferry_terminal', 'tram_stop', 'light_rail', 'bus_station',
   'bus_stop', 'platform', 'stop', 'stop_position']);
 
 /** A stop or station: its pin says enough without a name, and it is never left out to thin the map. */
 export const isTransitKind = (kind: string) => transitKinds.has(kind);
+
+/** Bikes, scooters and shared cars waiting to be picked up. Their square badge says enough on the map. */
+export const vehicleStandKinds = new Set(['bicycle_rental', 'bicycle_parking', 'bicycle_repair_station',
+  'kick-scooter_rental', 'car_sharing']);
+
+/** Kinds drawn as a square badge rather than a pointed pin: everything you board or ride from. */
+export const isBadgeKind = (kind: string) => transitKinds.has(kind) || vehicleStandKinds.has(kind);
 
 export function poiLabelKey(place: Place) {
   const kind = transitKinds.has(place.kind) ? 'transit' : place.kind;

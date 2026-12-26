@@ -7,7 +7,10 @@ import type { Journey } from './motis';
 import type { Place, PlaceBounds, Point } from './places';
 import { osmFeature, poiPlaceIndex } from './places';
 import { baseOsmReference, placeCell } from './place-index-fields';
-import { earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, isTransitKind, poiLabelKey, poiMinZoom, poiPriority } from './poi-symbols';
+import {
+  earlyKinds, earlyKindsZoom, hasKindLine, innerAreaKinds, innerAreaLabelScale, isBadgeKind, isTransitKind, poiLabelKey,
+  poiMinZoom, poiPriority, vehicleStandKinds,
+} from './poi-symbols';
 import type { SavedMark } from './saved-lists';
 import placeSubtitles from './place-subtitles.json';
 import { areaDisplayGroups, isLocality } from './areas';
@@ -128,8 +131,8 @@ const districtPinRadius = 52;
 /** How much room a pin reserves around itself, so how close the next may stand. Never grows on zooming in. */
 export const pinRadius = (zoom: number) => Math.max(minPinSpacing / 2, 64 - (zoom - poiOverlayZoom) * 11.5,
   zoom >= streetZoom ? 0 : districtPinRadius - Math.max(0, zoom - 13) * 6);
-/** Short of street level a pin without its name says too little to be worth its room, except at a stop. */
-export const needsPinName = ({ kind }: Pick<Place, 'kind'>, zoom: number) => zoom < streetZoom && !isTransitKind(kind);
+/** Short of street level a pin without its name says too little to be worth its room, except at a square badge. */
+export const needsPinName = ({ kind }: Pick<Place, 'kind'>, zoom: number) => zoom < streetZoom && !isBadgeKind(kind);
 const panLayoutInterval = 100;
 const minPanBuffer = 96;
 const maxPanBuffer = 192;
@@ -159,7 +162,7 @@ const parkKinds = new Set(['park', 'nature_reserve', 'national_park', 'garden', 
  */
 export const isParkArea = (place: Pick<Place, 'kind' | 'osm' | 'areaM2'>) => place.kind === 'aboriginal_lands' ||
   (parkKinds.has(place.kind) && (place.areaM2 != null || /^(way|relation)\//.test(place.osm ?? '')));
-const stopKinds = new Set(['bus_stop', 'stop', 'stop_position']);
+const stopKinds = new Set(['bus_stop', 'stop', 'stop_position', 'platform']);
 const stationReachM = 300;
 /** Ground distance across one screen pixel, on a map of 512-pixel tiles. */
 const metresPerPixel = (zoom: number, latitude: number) =>
@@ -554,7 +557,9 @@ export function poiPlacement(viewport: () => PoiViewport, draw: (frame: PinFrame
       const group = displayGroups.get(id);
       if (group && groupsWithAreaLabels.has(group) && id !== selectedKey) return hidden;
       // Stops show as pins alone unless stop names are turned on; the selected stop and search results keep theirs.
-      if (!stopNames && stopKinds.has(place.kind) && id !== selectedKey && !resultKeys.has(id)) return hidden;
+      const asked = id === selectedKey || resultKeys.has(id);
+      if (!stopNames && stopKinds.has(place.kind) && !asked) return hidden;
+      if (vehicleStandKinds.has(place.kind) && !asked) return hidden;
       if (!required && hasNearbyName(pin)) return hidden;
       const padding = labelPadding;
       const campus = isCampus(place);

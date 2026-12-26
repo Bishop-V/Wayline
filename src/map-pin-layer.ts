@@ -6,7 +6,7 @@ import type { MapClick, MapPlaceHover, PinFrame, PlacedPoi, PoiViewport } from '
 import { labelGlow } from './map-palette';
 import type { Theme } from './map-palette';
 import {
-  pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, resultPinColors, selectedPinColors, selectedPinDot, selectedPinPath, selectedPinSymbol,
+  isBadgeKind, pinOutlinePath, pinShadow, poiGlyph, poiSymbol, resultDot, resultPinColors, selectedPinColors, selectedPinDot, selectedPinPath, selectedPinSymbol,
 } from './poi-symbols';
 import type { Place, Point } from './places';
 import type { SavedMark } from './saved-lists';
@@ -65,7 +65,7 @@ function pinShape(glyph: Glyph, selected: boolean, dot = false, red = false, mar
   if (dot) return 'result';
   if (red) return 'result-pin';
   if (mark) return 'pin';
-  return glyph.kind === 'parking' ? 'parking' : glyph.kind === 'bus_stop' ? 'bus' : 'pin';
+  return glyph.kind === 'parking' ? 'parking' : isBadgeKind(glyph.kind) ? 'badge' : 'pin';
 }
 
 export function pinImageId({ kind, campus, religion }: Glyph, theme: Theme, selected: boolean, dot = false, red = false, mark?: SavedMark) {
@@ -199,9 +199,12 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
   const color = shape === 'result-pin' ? resultPinColors.fill : mark?.color ?? poiSymbol(glyph.kind, glyph.campus).color;
   // Every pin, the selected one included, is drawn at one size.
   const scale = poiMarkerSize / 30 * pixelRatio;
+  // A selected stop keeps its square, with the red pin standing on top of it.
+  const stacked = shape === 'selected' && isBadgeKind(glyph.kind);
+  const lift = stacked ? pinTip - badgeTop : 0;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(30 * scale);
-  canvas.height = Math.ceil(36 * scale);
+  canvas.height = Math.ceil((36 + lift) * scale);
   const context = canvas.getContext('2d')!;
   context.scale(scale, scale);
   context.lineJoin = 'round';
@@ -231,6 +234,10 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     context.arc(selectedPinDot.cx, selectedPinDot.cy, selectedPinDot.r, 0, Math.PI * 2);
     context.fillStyle = selectedPinColors.dot;
     context.fill();
+    if (stacked) {
+      context.translate(0, lift);
+      drawBadge(context, poiSymbol(glyph.kind, glyph.campus).color, poiGlyph(glyph), theme, scale);
+    }
     return context.getImageData(0, 0, canvas.width, canvas.height);
   }
   if (shape === 'result') {
@@ -261,7 +268,10 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     context.strokeStyle = shape === 'result-pin' ? resultPinColors.edge : '#ffffff';
     context.lineWidth = 2;
     context.stroke(outline);
-  } else if (shape === 'parking') {
+  } else if (shape === 'badge') {
+    drawBadge(context, color, poiGlyph(glyph), theme, scale);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } else {
     context.beginPath();
     context.arc(15, 14.5, 10, 0, Math.PI * 2);
     context.fillStyle = colors.panel;
@@ -269,22 +279,22 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     context.strokeStyle = color;
     context.lineWidth = 1.3;
     context.stroke();
-  } else {
-    const badge = new Path2D();
-    if (badge.roundRect) badge.roundRect(4.5, 4, 21, 21, 5);
-    else badge.rect(4.5, 4, 21, 21);
-    context.fillStyle = color;
-    context.fill(badge);
-    context.strokeStyle = colors.panel;
-    context.lineWidth = 1.4;
-    context.stroke(badge);
   }
   const ink = shape !== 'parking' ? '#ffffff'
     : theme === 'dark' ? mixColor(color, '#ffffff', 0.45) : color;
+  drawGlyph(context, mark?.glyph ?? poiGlyph(glyph), ink, 16);
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** Where the selected pin's tip is, and the square badge's top edge, in the 30 by 36 frame. */
+const pinTip = 34.5;
+const badgeTop = 2;
+
+/** A glyph `size` units across, centred on the pin's head. */
+function drawGlyph(context: CanvasRenderingContext2D, symbol: ReturnType<typeof poiGlyph>, ink: string, size: number) {
   context.save();
-  context.translate(7, 6.5);
-  context.scale(16 / 24, 16 / 24);
-  const symbol = mark?.glyph ?? poiGlyph(glyph);
+  context.translate(15 - size / 2, 14.5 - size / 2);
+  context.scale(size / 24, size / 24);
   if ('icon' in symbol) {
     context.strokeStyle = ink;
     context.lineWidth = 2.25;
@@ -298,7 +308,26 @@ function drawPin({ glyph, theme, selected, dot, red, mark }: PinImage, pixelRati
     context.fillText(symbol.character, 12, 12);
   }
   context.restore();
-  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** A rounded square with no pointer, a thin light edge and a soft shadow. */
+function drawBadge(context: CanvasRenderingContext2D, color: string, symbol: ReturnType<typeof poiGlyph>,
+  theme: Theme, scale: number) {
+  const badge = new Path2D();
+  if (badge.roundRect) badge.roundRect(2.5, badgeTop, 25, 25, 6);
+  else badge.rect(2.5, badgeTop, 25, 25);
+  context.save();
+  context.shadowColor = `rgba(0, 0, 0, ${themeColors[theme].shadow})`;
+  context.shadowBlur = 2 * scale;
+  context.shadowOffsetY = 0.5 * scale;
+  // Lifted a little in the dark theme, where the slate would sink into the land.
+  context.fillStyle = theme === 'dark' ? mixColor(color, '#ffffff', 0.85) : color;
+  context.fill(badge);
+  context.restore();
+  context.strokeStyle = theme === 'dark' ? '#dfe7ee' : '#ffffff';
+  context.lineWidth = 1.8;
+  context.stroke(badge);
+  drawGlyph(context, symbol, '#ffffff', 17);
 }
 
 /** Native map pins, with the same hover previews, clicks and keyboard access as before. */
@@ -481,8 +510,10 @@ export function mapPinLayer(
     frame = next;
     updateKeys(next);
     const { enter, leave } = motion(next);
-    if (leave) playMotion('leave', leave.key, leave.point);
-    if (enter) playMotion('enter', enter.key, enter.point);
+    // A square badge stays put under the red pin, so there is nothing to grow from or shrink back to.
+    const squared = (key: string) => next.pins.some(({ id, place }) => id === key && isBadgeKind(place.kind));
+    if (leave && !squared(leave.key)) playMotion('leave', leave.key, leave.point);
+    if (enter && !squared(enter.key)) playMotion('enter', enter.key, enter.point);
     const source = map.getSource(pinSourceId) as GeoJSONSource | undefined;
     if (!source) return;
     if (layersRem !== next.rem) {

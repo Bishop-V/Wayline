@@ -172,3 +172,14 @@ test('a place on a list shown on the map takes the list\'s pin, unless it is sel
   // A saved car park is drawn as a list pin, not as the round parking badge.
   assert.match(parkingPin.icon, /:saved:/);
 });
+
+test('everything you board or ride from is a square badge, and other places keep their pins', () => {
+  const shape = (kind: string) => pins.pinImageId({ kind }, 'light', false).split(':')[2];
+  for (const kind of ['bus_stop', 'platform', 'stop_position', 'bus_station', 'station', 'railway_station', 'tram_stop',
+    'light_rail', 'ferry_terminal', 'bicycle_rental', 'bicycle_parking', 'bicycle_repair_station', 'kick-scooter_rental',
+    'car_sharing']) {
+    assert.equal(shape(kind), 'badge', kind);
+  }
+  assert.equal(shape('parking'), 'parking');
+  for (const kind of ['cafe', 'bicycle', 'fitness_centre', 'marina']) assert.equal(shape(kind), 'pin', kind);
+});
