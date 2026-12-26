@@ -12,7 +12,7 @@ publish.workspace = true
 anyhow.workspace = true
 axum = { workspace = true, features = ["ws"] }
 chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 csv.workspace = true
 prost.workspace = true
 serde.workspace = true

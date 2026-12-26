@@ -8,6 +8,7 @@
 //! result's importance and, when the query gives a position, by how close the result is.
 
 use std::{
+    cell::RefCell,
     fs,
     ops::Bound,
     path::{Path, PathBuf},
@@ -231,13 +232,18 @@ fn analyzer() -> TextAnalyzer {
 
 /// The words the index would find `text` by: split, lower-cased and folded to plain letters.
 pub fn normalise(text: &str) -> Vec<String> {
-    let mut analyzer = analyzer();
-    let mut stream = analyzer.token_stream(text);
-    let mut words = Vec::new();
-    while stream.advance() {
-        words.push(stream.token().text.clone());
+    thread_local! {
+        static NORMALISER: RefCell<TextAnalyzer> = RefCell::new(analyzer());
     }
-    words
+    NORMALISER.with(|cell| {
+        let mut analyzer = cell.borrow_mut();
+        let mut stream = analyzer.token_stream(text);
+        let mut words = Vec::new();
+        while stream.advance() {
+            words.push(stream.token().text.clone());
+        }
+        words
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize)]

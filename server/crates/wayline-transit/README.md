@@ -55,4 +55,4 @@ When `mode` is `hybrid` or `transitous`, requests to Transitous follow its [usag
 
 ## Depends on
 
-`wayline-model`, `wayline-kit`, `axum`, `chrono`, `chrono-tz`, `futures-util`, `serde`, `serde_json`, `tokio`, `url` and `utoipa`.
+`wayline-model`, `wayline-kit`, `axum`, `chrono`, `jiff`, `futures-util`, `serde`, `serde_json`, `tokio`, `url` and `utoipa`.
