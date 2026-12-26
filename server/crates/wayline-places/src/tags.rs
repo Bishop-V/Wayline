@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use wayline_model::Courier;
+
 /// Other names a place goes by, besides `name`. Brand is left out: a chain's name lists
 /// branches.
 const OTHER_NAME_KEYS: &[&str] = &[
@@ -210,6 +212,76 @@ pub fn aliases(tags: &BTreeMap<String, String>, name: &str) -> Vec<String> {
     aliases
 }
 
+/// The tags whose value names the couriers or posts a place handles.
+const COURIER_KEYS: [&str; 7] = [
+    "post_office:service_provider",
+    "post_office:brand",
+    "post_office:parcel_from",
+    "post_office:parcel_to",
+    "post_office:parcel_pickup",
+    "post_office:letter_from",
+    "post_office:letter",
+];
+
+/// Values those tags take that name no one.
+const NOT_COURIERS: [&str; 8] = [
+    "yes", "no", "only", "limited", "none", "unknown", "some", "fixme",
+];
+
+/// The names listed in a tag's value.
+fn courier_names<'a>(
+    tags: &'a BTreeMap<String, String>,
+    key: &str,
+) -> impl Iterator<Item = &'a str> {
+    tags.get(key)
+        .into_iter()
+        .flat_map(|value| value.split(';').map(str::trim))
+        .filter(|name| !name.is_empty() && !NOT_COURIERS.contains(&name.to_lowercase().as_str()))
+}
+
+/// The couriers and posts whose parcels or letters a place handles, such as a shop that takes
+/// in parcels, and what it does for each. They find the place in a search but aren't its names.
+pub fn couriers(tags: &BTreeMap<String, String>) -> Vec<Courier> {
+    let providers: Vec<&str> = ["post_office:service_provider", "post_office:brand"]
+        .into_iter()
+        .flat_map(|key| courier_names(tags, key))
+        .collect();
+    let mut couriers: Vec<Courier> = Vec::new();
+    for key in COURIER_KEYS {
+        let drop_off = key == "post_office:parcel_from";
+        let pickup = matches!(key, "post_office:parcel_to" | "post_office:parcel_pickup");
+        // `parcel_pickup=yes` is said of whoever the place's provider is.
+        let of_providers = (drop_off || pickup)
+            && tags
+                .get(key)
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case("yes"));
+        let named =
+            courier_names(tags, key).chain(providers.iter().copied().filter(|_| of_providers));
+        for name in named {
+            let capitals = |name: &str| name.chars().filter(|c| c.is_uppercase()).count();
+            let lower = name.to_lowercase();
+            if let Some(courier) = couriers
+                .iter_mut()
+                .find(|courier| courier.name.to_lowercase() == lower)
+            {
+                // The spelling with capitals is the courier's own.
+                if capitals(name) > capitals(&courier.name) {
+                    name.clone_into(&mut courier.name);
+                }
+                courier.drop_off |= drop_off;
+                courier.pickup |= pickup;
+            } else {
+                couriers.push(Courier {
+                    name: name.to_owned(),
+                    drop_off,
+                    pickup,
+                });
+            }
+        }
+    }
+    couriers
+}
+
 /// The object's Wikidata item, when the tag holds a well-formed one.
 pub fn wikidata(tags: &BTreeMap<String, String>) -> Option<String> {
     tags.get("wikidata")
@@ -219,4 +291,73 @@ pub fn wikidata(tags: &BTreeMap<String, String>) -> Option<String> {
                 && value[1..].bytes().all(|byte| byte.is_ascii_digit())
         })
         .cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(tags: &[(&str, &str)]) -> Vec<(String, bool, bool)> {
+        let tags: BTreeMap<String, String> = tags
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        couriers(&tags)
+            .into_iter()
+            .map(|courier| (courier.name, courier.drop_off, courier.pickup))
+            .collect()
+    }
+
+    fn courier(name: &str, drop_off: bool, pickup: bool) -> (String, bool, bool) {
+        (name.to_owned(), drop_off, pickup)
+    }
+
+    #[test]
+    fn couriers_are_read_once_in_the_spelling_with_capitals() {
+        assert_eq!(
+            read(&[
+                ("post_office", "post_partner"),
+                ("post_office:service_provider", "fedex;DHL"),
+                ("post_office:parcel_from", "FedEx; Purolator;DHL"),
+                ("post_office:letter_from", "yes"),
+                ("post_office:parcel_to", "no"),
+                ("post_office:brand", "Canada Post"),
+            ]),
+            [
+                courier("FedEx", true, false),
+                courier("DHL", true, false),
+                courier("Canada Post", false, false),
+                courier("Purolator", true, false),
+            ]
+        );
+    }
+
+    /// A shop that takes in one courier's parcels, with no `amenity=post_office`.
+    #[test]
+    fn a_shop_that_takes_in_parcels_names_its_courier_once() {
+        assert_eq!(
+            read(&[
+                ("shop", "convenience"),
+                ("brand", "Corner Market"),
+                ("post_office", "post_partner"),
+                ("post_office:parcel_from", "FedEx"),
+                ("post_office:parcel_pickup", "FedEx"),
+                ("post_office:service_provider", "FedEx"),
+            ]),
+            [courier("FedEx", true, true)]
+        );
+    }
+
+    #[test]
+    fn yes_speaks_of_the_provider_and_no_of_no_one() {
+        assert_eq!(
+            read(&[
+                ("post_office:service_provider", "DHL"),
+                ("post_office:parcel_pickup", "yes"),
+                ("post_office:parcel_from", "no"),
+            ]),
+            [courier("DHL", false, true)]
+        );
+        assert!(read(&[("post_office:parcel_from", "yes")]).is_empty());
+    }
 }

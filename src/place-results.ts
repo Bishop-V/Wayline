@@ -33,7 +33,7 @@ export function suggestionSubtitle(
   return [kindLabel(place), distance].filter(Boolean).join(' · ');
 }
 
-export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void) {
+export function resultRow(glyph: Element, title: string, subtitle: string | undefined, choose: () => void, note?: string) {
   const button = element('button', 'result-row');
   button.type = 'button';
   const visual = element('span', 'result-icon');
@@ -41,19 +41,20 @@ export function resultRow(glyph: Element, title: string, subtitle: string | unde
   const label = element('span', 'result-label');
   label.append(element('strong', '', title));
   if (subtitle) label.append(element('small', '', subtitle));
+  if (note) label.append(element('small', 'result-note', note));
   button.append(visual, label);
   button.addEventListener('click', choose);
   return button;
 }
 
 export function renderRows(list: HTMLElement, places: Place[], choose: (place: Place) => void,
-  subtitle = (place: Place) => place.area || kindLabel(place)) {
+  subtitle = (place: Place) => place.area || kindLabel(place), note?: (place: Place) => string | undefined) {
   const focused = document.activeElement;
   const restoreKey = focused instanceof HTMLButtonElement && list.contains(focused) ? focused.dataset.placeKey : undefined;
   let restoreFocus: HTMLButtonElement | undefined;
   list.replaceChildren(...places.map((place) => {
     const row = element('li');
-    const button = resultRow(poiIcon(place), place.name, subtitle(place), () => choose(place));
+    const button = resultRow(poiIcon(place), place.name, subtitle(place), () => choose(place), note?.(place));
     button.dataset.placeKey = osmFeature(place) ?? place.id;
     if (restoreKey === button.dataset.placeKey) restoreFocus = button;
     row.append(button);

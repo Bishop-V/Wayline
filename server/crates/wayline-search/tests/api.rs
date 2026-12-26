@@ -132,6 +132,7 @@ fn entry(id: &str, record: Record, name: &str, point: [f64; 2]) -> Entry {
         point,
         areas: vec!["Riverton".to_owned(), "Exampleland".to_owned()],
         other_words: Vec::new(),
+        couriers: Vec::new(),
         importance: 0.1,
     }
 }
